@@ -21,15 +21,12 @@ import {
 	completeMode,
 	countCst,
 	GRAMMAR_VERSION,
-	highlight,
-	isCompletionAvailable,
+	highlightTokens,
 	lineColumnAt,
 	parse,
 	suggest,
 	type CompletionMode,
 	type CstCounts,
-	type CstElement,
-	type CstToken,
 	type ParsedStatement,
 	type ParseError,
 	type ParseResult,
@@ -46,6 +43,7 @@ join order_totals t on t.order_id = o.id
 where o.status = 'paid' and t.total > 20;
 
 -- "value" and "name" are keywords, used here as column names.
+deallocate all;
 prepare items_of_order (integer) as
 select i.value, i.quantity, p.name as "Product name"
 from order_items i join products p on p.id = i.product_id
@@ -97,8 +95,8 @@ function analyze(source: string): Analysis {
 	const result = parse(source);
 	const parseMilliseconds = performance.now() - startTime;
 	const ranges: Range<Decoration>[] = [];
-	for (const span of highlight(result)) {
-		if (span.end > span.start) ranges.push(markFor(span.tokenClass).range(span.start, span.end));
+	for (const token of highlightTokens(result)) {
+		if (token.end > token.start && token.class !== 'whitespace') ranges.push(markFor(token.class).range(token.start, token.end));
 	}
 	return { result, parseMilliseconds, counts: countCst(result), decorations: Decoration.set(ranges, true), isStale: false };
 }
@@ -216,7 +214,9 @@ const hoverField = StateField.define<DecorationSet>({
 // Completion
 
 let completionMode: CompletionMode = 'syntax';
-let schema: SchemaDescription | undefined;
+// Mode "schema" uses an empty description until the database is ready.
+let schema: SchemaDescription = { schemas: [] };
+let isSchemaLoaded = false;
 
 function completionSource(context: CompletionContext): CompletionResult | null {
 	const source = context.state.doc.toString();
@@ -400,8 +400,8 @@ function renderTree(): void {
 			statement.cst,
 			statement.terminator,
 			{
-				showTrivia: element<HTMLInputElement>('show-trivia').checked,
-				showEmpty: element<HTMLInputElement>('show-empty').checked,
+				shouldShowTrivia: element<HTMLInputElement>('show-trivia').checked,
+				shouldShowEmpty: element<HTMLInputElement>('show-empty').checked,
 			},
 			collapsedPaths.cst,
 		);
@@ -517,8 +517,7 @@ const MODE_EXPLANATIONS: Record<CompletionMode, string> = {
 
 function renderModeExplanation(): void {
 	let text = MODE_EXPLANATIONS[completionMode];
-	if (completionMode === 'schema' && !schema) text += ' The database is still starting, so the schema is empty for now.';
-	if (!isCompletionAvailable) text += ' The completion module is not part of this build of the library, so no mode gives suggestions.';
+	if (completionMode === 'schema' && !isSchemaLoaded) text += ' The database is still starting, so the schema is empty for now.';
 	element('mode-explanation').textContent = text;
 }
 
@@ -533,10 +532,6 @@ function addFact(list: HTMLElement, term: string, value: string): void {
 function renderCompletionAtCursor(): void {
 	const list = element('completion-at-cursor');
 	list.replaceChildren();
-	if (!isCompletionAvailable) {
-		addFact(list, 'Status', 'The completion module is not part of this build of the library.');
-		return;
-	}
 	const source = view.state.doc.toString();
 	const offset = view.state.selection.main.head;
 	try {
@@ -558,7 +553,7 @@ function renderCompletionAtCursor(): void {
 				return `${name}${alias}${kind}`;
 			});
 			addFact(list, 'Relations in scope', relations.join(', ') || 'none');
-			addFact(list, 'CTEs', raw.scope.commonTableExpressions.map((cte) => cte.name).join(', ') || 'none');
+			addFact(list, 'CTEs', raw.scope.commonTableExpressions.map((expression) => expression.name).join(', ') || 'none');
 		}
 		const byKind = new Map<string, number>();
 		for (const suggestion of suggestions) byKind.set(suggestion.kind, (byKind.get(suggestion.kind) ?? 0) + 1);
@@ -584,21 +579,10 @@ function setupCompletionPanel(): void {
 
 let db: PGlite | undefined;
 
-// The first keyword of a statement that can change the catalog.
-const SCHEMA_CHANGING_KEYWORDS = new Set(['CREATE', 'ALTER', 'DROP', 'COMMENT', 'IMPORT', 'SET', 'RESET']);
-
-function firstToken(element: CstElement): CstToken | undefined {
-	if (element.type === 'token') return element.isMissing ? undefined : element;
-	for (const child of element.children) {
-		const token = firstToken(child);
-		if (token) return token;
-	}
-	return undefined;
-}
-
 async function refreshSchema(): Promise<void> {
 	if (!db) return;
 	schema = await readSchema(db);
+	isSchemaLoaded = true;
 	renderModeExplanation();
 	renderCompletionAtCursor();
 }
@@ -702,8 +686,8 @@ async function runStatements(target: 'cursor' | 'all'): Promise<void> {
 	const blocks: HTMLElement[] = [];
 	for (const statement of statements) blocks.push(await runOne(result.source, statement));
 	output.replaceChildren(...blocks);
-	const isSchemaChanged = statements.some((statement) => SCHEMA_CHANGING_KEYWORDS.has(firstToken(statement.cst)?.kind ?? ''));
-	if (isSchemaChanged) await refreshSchema();
+	// Any statement can change the catalog, for example through DO or a function, and the catalog read is fast.
+	await refreshSchema();
 }
 
 async function setupDatabase(): Promise<void> {

@@ -295,24 +295,27 @@ input:disabled + * {
 /* Completion icons show the kind of a suggestion. */
 
 .cm-completionIcon {
-	width: 3.2em !important;
+	width: 6.5em !important;
+	text-align: left !important;
 	font-size: 10px;
 	opacity: 1 !important;
-	text-align: center;
 	font-family: ui-monospace, monospace;
 	color: var(--muted);
 }
+.cm-tooltip-autocomplete li[aria-selected] .cm-completionIcon {
+	color: inherit;
+}
 .cm-completionIcon-keyword::after {
-	content: "kw" !important;
+	content: "keyword" !important;
 }
 .cm-completionIcon-relation::after {
-	content: "table" !important;
+	content: "relation" !important;
 }
 .cm-completionIcon-column::after {
-	content: "col" !important;
+	content: "column" !important;
 }
 .cm-completionIcon-function::after {
-	content: "fn" !important;
+	content: "function" !important;
 }
 .cm-completionIcon-type::after {
 	content: "type" !important;
@@ -321,7 +324,7 @@ input:disabled + * {
 	content: "alias" !important;
 }
 .cm-completionIcon-cte::after {
-	content: "cte" !important;
+	content: "CTE" !important;
 }
 .cm-completionIcon-schema::after {
 	content: "schema" !important;

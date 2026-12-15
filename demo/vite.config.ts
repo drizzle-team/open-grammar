@@ -13,6 +13,8 @@ export default defineConfig({
 	},
 	build: {
 		target: 'es2022',
+		// The parser chunk holds the generated grammar tables, so it is larger than the default limit.
+		chunkSizeWarningLimit: 1500,
 		rolldownOptions: {
 			output: {
 				codeSplitting: {

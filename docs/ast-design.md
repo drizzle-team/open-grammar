@@ -115,3 +115,75 @@ Built: `DeleteStmt`, `InsertStmt`, `MergeStmt`, `SelectStmt`, `UpdateStmt`. The 
 **D. Utility** (38 kinds, 12928 statements): AlterObjectDependsStmt 4, AlterObjectSchemaStmt 64, AlterOwnerStmt 99, AlterSystemStmt 3, AnalyzeStmt 344, CallStmt 43, CheckPointStmt 10, ClosePortalStmt 39, CommentStmt 120, ConstraintsSetStmt 18, CopyStmt 394, CreateAssertionStmt 0, DeallocateStmt 48, DeclareCursorStmt 120, DiscardStmt 6, DoStmt 121, DropStmt 2876, ExecuteStmt 252, ExplainStmt 2383, FetchStmt 283, ListenStmt 3, LoadStmt 2, LockStmt 63, NotifyStmt 3, PrepareStmt 93, RefreshMatViewStmt 45, ReindexStmt 155, RenameStmt 217, RepackStmt 55, TransactionStmt 1121, TransactionStmtLegacy 770, TruncateStmt 192, UnlistenStmt 4, VacuumStmt 208, VariableResetStmt 745, VariableSetStmt 1889, VariableShowStmt 134, WaitStmt 2.
 
 `TransactionStmtLegacy` is the child of `toplevel_stmt` for `BEGIN ...` and `END ...`, and it is registered like a `stmt` child. `CreateAssertionStmt` has no valid input, because Postgres rejects it in the grammar.
+
+## Tables
+
+The forms of family A. The shared rules are in `build/columns.ts`.
+
+- Some booleans are true by default, because the clause that changes them is a negation: `isInheritable` (`NO INHERIT`), `isEnforced` (`NOT ENFORCED`), `isValidated` (`NOT VALID`), `areNullsDistinct` (`NULLS NOT DISTINCT`), `hasData` (`WITH NO DATA`). The positive clause and a missing clause give one AST.
+- `deferral` is `notDeferrable`, `deferrable` or `initiallyDeferred`. `INITIALLY DEFERRED` implies `DEFERRABLE`, `INITIALLY IMMEDIATE` adds nothing, and `NOT DEFERRABLE` is the default. `NOT ENFORCED` implies `NOT VALID`, as in Postgres.
+- In a column, the attribute clauses (`DEFERRABLE`, `NOT ENFORCED`, ...) are `columnConstraintAttribute` items of the constraint list. Postgres attaches them to the constraint before them only in the analysis, and the raw parser accepts them in any place. Table constraints hold the attributes in their own fields.
+- `COLLATE` in a column constraint list is the `collation` of the column. `name WITH OPTIONS ...` is `name ...`.
+- `MATCH SIMPLE`, `ON UPDATE NO ACTION` and `ON DELETE NO ACTION` are the defaults. `WITH OPERATOR(op)` in EXCLUDE is `WITH op`.
+- A missing index method of CREATE INDEX and EXCLUDE is `btree`. A missing table access method is null, because Postgres reads its default from a setting.
+- `LIKE t INCLUDING ... EXCLUDING ...` is the set of included options in a fixed order. `INCLUDING ALL` gives all of them.
+- `(a)` in `PARTITION BY` and in CREATE STATISTICS is the column `a`. The partition strategy is in lower case, also when it is quoted. `MODULUS` and `REMAINDER` can come in either order.
+- `GENERATED ALWAYS AS (e)` is `virtual`, as in the 19.0 grammar. `WITH CHECK OPTION` is `cascaded`. `WITHOUT OIDS` adds nothing in CREATE TABLE. `SET WITHOUT OIDS` is its own action in ALTER TABLE.
+- `INCREMENT BY`, `START WITH` and `RESTART WITH` are `INCREMENT`, `START` and `RESTART`. `SET` before an identity option adds nothing. `NO MAXVALUE` and `NO MINVALUE` are number options with a null value.
+- `ADD COLUMN` is `ADD`, `SET DATA TYPE` is `TYPE`, `RESTRICT` is a missing drop behavior, and an option in `OPTIONS (...)` without `ADD`, `SET` or `DROP` is `add`.
+- `ALTER CONSTRAINT` has null fields for the properties that it does not change. `ALTER CONSTRAINT c INHERIT` is `isInheritable: true`.
+- `ALTER TABLE`, `ALTER INDEX`, `ALTER SEQUENCE` with ALTER TABLE actions, `ALTER VIEW`, `ALTER MATERIALIZED VIEW` and `ALTER FOREIGN TABLE` are one `alterTable` node with an `objectType`. The `ALL IN TABLESPACE` forms are `alterTableMoveAll`.
+- A recursive view keeps the query as written. Postgres rewrites it into a `WITH RECURSIVE` select in the grammar.
+
+## Routines and types
+
+The forms of family B. The shared rules are in `build/signatures.ts`.
+
+- A function signature has `parameters: null` when the name has no parentheses, so any argument list matches. `f()` has an empty list.
+- A parameter without a written mode has the mode null, because Postgres looks up procedures differently for an explicit `IN`. `IN OUT` is `inOut`, and `= value` is `DEFAULT value`. `NONE` in an operator signature is a null type.
+- An aggregate signature has `parameters` and `orderedParameters`: `(*)` gives two empty lists, `(ORDER BY t)` gives only ordered parameters. A repeated `VARIADIC` item of an ordered-set aggregate stays in both lists.
+- The options of CREATE and ALTER FUNCTION and of CREATE EXTENSION are lists of option nodes in the written order. The list keeps repeats, because `SET` can repeat and Postgres rejects the other repeats later. `STRICT` is `RETURNS NULL ON NULL INPUT`, `EXTERNAL SECURITY x` is `SECURITY x`, `LANGUAGE 'x'` is `LANGUAGE x`, and `RESTRICT` after ALTER FUNCTION adds nothing.
+- A function has no body (a string in `AS` stays a string), a `functionReturn` body, or an `atomicBlock` body. An empty `BEGIN ATOMIC END` is an `atomicBlock` without statements. `RETURNS TABLE (...)` is a `returnsTable` node whose columns have the mode `table`.
+- Each construct of DefineStmt has its own node: `createAggregate`, `createOperator`, `createShellType`, `createBaseType`, `createCompositeType`, `createEnumType`, `createRangeType`, four `createTextSearch...` nodes and `createCollation`. The old CREATE AGGREGATE syntax has `isOldStyle` and keeps `basetype` in its options, because Postgres reads the type only later.
+- In `ALTER TYPE ... SET (...)` and `ALTER OPERATOR ... SET (...)`, `name = NONE` is an option without a value, as in Postgres. `SET DATA TYPE` of an attribute is `TYPE`.
+- Triggers: `EXECUTE PROCEDURE` is `EXECUTE FUNCTION`, `FOR ROW` is `FOR EACH ROW`, and no `FOR` clause is `FOR EACH STATEMENT`. The events are in the fixed order insert, update, delete, truncate. The arguments are strings, as Postgres stores them: `f(0x10)` is `f('16')`. A constraint trigger has the `deferral` of family A.
+- Rules: `DO ALSO` is `DO`, and `NOTHING` and `()` give no actions. Empty statements in a rule or an atomic block are not in the list.
+- `CREATE LANGUAGE name` without `HANDLER` is `createExtension`, and its `OR REPLACE` is `IF NOT EXISTS`, as in Postgres. `PROCEDURAL` adds nothing, and `NO VALIDATOR` is a null validator.
+- `WITHOUT FUNCTION` of CREATE CAST is the method `binary`, and no `AS` clause is the context `explicit`. `FOR SEARCH` of an operator class item adds nothing. The two functions of CREATE TRANSFORM can come in either order.
+- The seven DROP statements of the family, the object of `ALTER EXTENSION ... ADD | DROP` and the cast, transform and operator class nodes use the field names and the `ObjectReference` nodes of family D.
+- `ALTER DOMAIN ... ADD` gives a `checkConstraint` or a `columnNotNull` of family A, because only these two can follow `ADD`.
+
+## Utility
+
+The forms of family D. The shared rules are in `build/settings.ts` and `build/object-types.ts`.
+
+- A setting value that is a word, a string, `TRUE`, `FALSE` or `ON` is a string literal, as in Postgres. A number stays a number.
+- The special SET, RESET and SHOW forms use the name of their parameter: `TIME ZONE` is `timezone`, `NAMES` is `client_encoding`, `SCHEMA` is `search_path`, `ROLE` is `role`, `SESSION AUTHORIZATION` is `session_authorization`, `XML OPTION` is `xmloption`, `TRANSACTION ISOLATION LEVEL` is `transaction_isolation`, `SHOW ALL` is `all`. `TIME ZONE LOCAL`, `TIME ZONE DEFAULT` and `NAMES` without a value are `setDefault`. `SET SESSION` is `SET`.
+- `BEGIN` and `START TRANSACTION` are `beginTransaction`, `COMMIT` and `END` are `commitTransaction`, `ROLLBACK` and `ABORT` are `rollbackTransaction`. `WORK`, `TRANSACTION`, `SAVEPOINT` after `RELEASE` and `ROLLBACK TO`, and `AND NO CHAIN` add nothing.
+- EXPLAIN, VACUUM, ANALYZE, CLUSTER, REPACK, REINDEX, CHECKPOINT, WAIT and COPY have a list of `utilityOption` nodes. A keyword of the old syntax is the option of the list syntax: `EXPLAIN ANALYZE VERBOSE` is `EXPLAIN (ANALYZE, VERBOSE)`, `VACUUM FULL` is `VACUUM (FULL)`, and `REINDEX TABLE CONCURRENTLY t` is `REINDEX (CONCURRENTLY) TABLE t`. `ANALYSE` is `analyze`.
+- The old COPY options are the options of the list syntax, in the order of Postgres: a leading `BINARY` (`format binary`), `USING DELIMITERS`, then the others. `CSV` is `format csv`, `HEADER` and `FREEZE` have no value, `FORCE QUOTE a, b` is `force_quote` with a list, and `*` is `allColumns`. `STDIN` and `STDOUT` are a null file name.
+- `CLUSTER index ON table` is `CLUSTER table USING index`. CLUSTER and REPACK are one `repack` node with a `command`.
+- FETCH has a direction and a count: `NEXT`, `FORWARD` and no direction are `forward` 1, `PRIOR` is `backward` 1, `FIRST` is `absolute` 1, `LAST` is `absolute` -1, and `ALL` is a null count.
+- `LOCK t` has the mode `accessExclusive`. `TRUNCATE ... CONTINUE IDENTITY`, `WITHOUT HOLD`, `DEALLOCATE PREPARE` and `opt_column` in RENAME add nothing.
+- DROP, COMMENT, RENAME, SET SCHEMA, OWNER TO and DEPENDS ON have an `objectType` and an object of the union `ObjectReference`. The object is a `relation` where the grammar takes a relation (RENAME, SET SCHEMA, DEPENDS ON) and an `objectName` where it takes a name list (DROP, COMMENT). A column, constraint, trigger, policy or rule is an `objectMember` with its table. `ALTER ROLE`, `ALTER USER` and `ALTER GROUP` are the object type `role`, and `PROCEDURAL LANGUAGE` is `language`.
+- `CREATE TABLE ... AS EXECUTE` is `createTableAsExecute`, with the fields of `createTableAs` and an `execute` node.
+- The cursor options of DECLARE are a set in a fixed order, so a repeated option counts once. `SCROLL` with `NO SCROLL` keeps both, because the grammar accepts it.
+- A DO statement with two bodies or two languages throws `AstBuildError`. The grammar accepts it, and Postgres rejects it when it runs the statement.
+
+## Access
+
+The forms of family C. The shared rules are in `build/roles.ts` and `build/privileges.ts`.
+
+- A role is a `roleSpecification` with a `roleType`. The name `public` is PUBLIC, also when it is quoted, as in Postgres. `USER` in a user mapping is `currentUser`, and `GROUP` before a grantee adds nothing.
+- `ALL` and `ALL PRIVILEGES` are one privilege with the name null, and `ALL (a)` keeps its columns. `ALTER SYSTEM` is the privilege `alter system`. A role grant reads its roles as privileges, because the grammar does: `GRANT a(b) TO c` keeps the columns.
+- `GRANT ... ON t` is `ON TABLE t`. In ALTER DEFAULT PRIVILEGES, `ROUTINES` is `function`, as in Postgres, and `FOR USER` is `FOR ROLE`. Its action is a `grant` or `revoke` node with a `defaultPrivilegesTarget`.
+- `ADMIN OPTION` is `ADMIN TRUE`. `REVOKE x OPTION FOR` is the option `x` with `isEnabled: false`.
+- CREATE ROLE, CREATE USER and CREATE GROUP are `createRole`. CREATE USER has an implied `login` flag when no login flag is written, so `CREATE USER u` is `CREATE ROLE u LOGIN`. ALTER ROLE, ALTER USER and ALTER GROUP are `alterRole`, and `ALTER GROUP g ADD USER u` is `ALTER ROLE g USER u`. DROP ROLE, DROP USER and DROP GROUP are `dropRole`.
+- Role options keep the written order and repeated options. `ENCRYPTED PASSWORD` is `PASSWORD`, `ROLE` and `USER` are `members`, `IN ROLE` and `IN GROUP` are `memberOf`. `PASSWORD NULL` gives the password null.
+- A boolean of `IF EXISTS` and `IF NOT EXISTS` is `hasIfExists` and `hasIfNotExists`.
+- CREATE POLICY without `AS`, `FOR` and `TO` is `AS PERMISSIVE FOR ALL TO PUBLIC`, with an implied PUBLIC. ALTER POLICY without `TO` has no roles.
+- A database option has its name in lower case, and `CONNECTION LIMIT` is `connection_limit`. A word, `TRUE` and a string are a string, as in Postgres. `=` and `WITH` add nothing, and `ALTER DATABASE d SET TABLESPACE t` is the option `tablespace`. `DROP DATABASE d (FORCE)` is `isForced`.
+- A publication object without `TABLE` or `TABLES IN SCHEMA` takes the kind of the object before it. `t *` is `t`, and `CURRENT_SCHEMA` is a schema with the name null. `ALL TABLES` and `ALL SEQUENCES` are objects of the same list. `TABLE` before an except table adds nothing.
+- `ALTER SUBSCRIPTION s ENABLE` is the action `enable`. It differs from `SET (enabled = true)`, because Postgres runs a different command for it.
+- `OPTIONS (...)` of a create statement is a list of `definitionElement` nodes, and of an alter statement a list of `genericOptionChange` nodes, as in family A. `CREATE SERVER ... VERSION NULL` is no version, but `ALTER SERVER ... VERSION NULL` sets `hasVersion`.
+- The object of SECURITY LABEL has the same nodes as the object of COMMENT.

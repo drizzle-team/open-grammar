@@ -8,8 +8,8 @@ export interface TreeRow {
 }
 
 export interface CstOptions {
-	readonly showTrivia: boolean;
-	readonly showEmpty: boolean;
+	readonly shouldShowTrivia: boolean;
+	readonly shouldShowEmpty: boolean;
 }
 
 /** The paths of the collapsed rows, so that a new render keeps what the reader closed. */
@@ -64,7 +64,7 @@ export function renderCst(
 ): TreeRow[] {
 	const rows: TreeRow[] = [];
 	const addToken = (parent: HTMLElement, token: CstToken) => {
-		if (options.showTrivia) {
+		if (options.shouldShowTrivia) {
 			for (const trivia of token.leading) {
 				const row = leaf([
 					create('span', 'tree-trivia-kind', trivia.kind),
@@ -99,7 +99,7 @@ export function renderCst(
 		rows.push({ start: node.start, end: node.end, element: summary });
 		node.children.forEach((child, index) => {
 			if (child.type === 'token') addToken(body, child);
-			else if (options.showEmpty || hasContent(child)) addNode(body, child, `${path}.${index}`);
+			else if (options.shouldShowEmpty || hasContent(child)) addNode(body, child, `${path}.${index}`);
 		});
 	};
 	const tree = create('div', 'tree-root');

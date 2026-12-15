@@ -1,0 +1,27 @@
+import type { CstNode } from '../../../core/types.ts';
+import { type BuildContext, childOf, createNode, findChild, hasToken } from '../cst.ts';
+import type { AlterSequence, CreateSequence } from '../types/tables.ts';
+import { buildSequenceOptions } from './columns.ts';
+import { buildQualifiedName } from './names.ts';
+import { buildPersistence } from './tables.ts';
+
+/** Builds a CreateSeqStmt. */
+export function buildCreateSequence(ctx: BuildContext, node: CstNode): CreateSequence {
+	return createNode<CreateSequence>(node, {
+		kind: 'createSequence',
+		name: buildQualifiedName(ctx, childOf(node, 'qualified_name')),
+		persistence: buildPersistence(childOf(node, 'OptTemp')),
+		hasIfNotExists: hasToken(node, 'IF_P'),
+		options: buildSequenceOptions(ctx, childOf(node, 'OptSeqOptList')),
+	});
+}
+
+/** Builds an AlterSeqStmt. */
+export function buildAlterSequence(ctx: BuildContext, node: CstNode): AlterSequence {
+	return createNode<AlterSequence>(node, {
+		kind: 'alterSequence',
+		name: buildQualifiedName(ctx, childOf(node, 'qualified_name')),
+		hasIfExists: hasToken(node, 'IF_P'),
+		options: buildSequenceOptions(ctx, findChild(node, 'SeqOptList') ?? node),
+	});
+}

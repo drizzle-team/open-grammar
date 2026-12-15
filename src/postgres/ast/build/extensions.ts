@@ -1,0 +1,117 @@
+import type { CstNode } from '../../../core/types.ts';
+import { childrenOfKind, wordOf } from '../../cst-helpers.ts';
+import { type BuildContext, childOf, createNode, hasToken, productionOf, unexpectedNode } from '../cst.ts';
+import type { ObjectReference, ObjectType } from '../types/utility.ts';
+import type {
+	AlterExtensionMembers,
+	AlterExtensionUpdate,
+	CreateExtension,
+	ExtensionCascade,
+	ExtensionSchema,
+	ExtensionVersion,
+} from '../types/routines.ts';
+import { buildObjectTypeAnyName, buildObjectTypeName } from './object-types.ts';
+import { buildStatementOperatorClass } from './operators.ts';
+import { buildCastReference, buildTransformReference } from './routine-objects.ts';
+import { buildWordOrString } from './routines.ts';
+import { buildAggregateSignature, buildFunctionSignature, buildOperatorSignature } from './signatures.ts';
+import { buildTypeName } from './type-names.ts';
+import { buildObjectName } from './utility-objects.ts';
+
+/** Builds a CreateExtensionStmt. `WITH` adds nothing. */
+export function buildCreateExtension(ctx: BuildContext, node: CstNode): CreateExtension {
+	return createNode<CreateExtension>(node, {
+		kind: 'createExtension',
+		hasIfNotExists: hasToken(node, 'IF_P'),
+		name: wordOf(ctx.source, childOf(node, 'name')),
+		options: childrenOfKind(childOf(node, 'create_extension_opt_list'), 'create_extension_opt_item').map((item) => {
+			switch (productionOf(item)) {
+				case 'SCHEMA name':
+					return createNode<ExtensionSchema>(item, { kind: 'extensionSchema', schema: wordOf(ctx.source, childOf(item, 'name')) });
+				case 'VERSION_P NonReservedWord_or_Sconst':
+					return buildVersion(ctx, item);
+				case 'CASCADE':
+					return createNode<ExtensionCascade>(item, { kind: 'extensionCascade' });
+			}
+			throw unexpectedNode(item);
+		}),
+	});
+}
+
+function buildVersion(ctx: BuildContext, node: CstNode): ExtensionVersion {
+	return createNode<ExtensionVersion>(node, { kind: 'extensionVersion', version: buildWordOrString(ctx, childOf(node, 'NonReservedWord_or_Sconst')) });
+}
+
+/** Builds an AlterExtensionStmt: `ALTER EXTENSION name UPDATE [TO version]`. */
+export function buildAlterExtension(ctx: BuildContext, node: CstNode): AlterExtensionUpdate {
+	return createNode<AlterExtensionUpdate>(node, {
+		kind: 'alterExtensionUpdate',
+		name: wordOf(ctx.source, childOf(node, 'name')),
+		options: childrenOfKind(childOf(node, 'alter_extension_opt_list'), 'alter_extension_opt_item').map((item) => buildVersion(ctx, item)),
+	});
+}
+
+const routineObjectTypes: Record<string, ObjectType> = { FUNCTION: 'function', PROCEDURE: 'procedure', ROUTINE: 'routine' };
+
+/** Builds an AlterExtensionContentsStmt: `ALTER EXTENSION name ADD | DROP object`. */
+export function buildAlterExtensionMembers(ctx: BuildContext, node: CstNode): AlterExtensionMembers {
+	// The words after `ALTER EXTENSION name add_drop` name the object type and the object.
+	const tail = productionOf(node).slice('ALTER EXTENSION name add_drop '.length);
+	let objectType: ObjectType;
+	let member: ObjectReference;
+	switch (tail) {
+		case 'object_type_name name': {
+			const name = childrenOfKind(node, 'name')[1];
+			objectType = buildObjectTypeName(ctx, childOf(node, 'object_type_name'));
+			member = buildObjectName(ctx, name);
+			break;
+		}
+		case 'object_type_any_name any_name': {
+			const name = childOf(node, 'any_name');
+			objectType = buildObjectTypeAnyName(ctx, childOf(node, 'object_type_any_name'));
+			member = buildObjectName(ctx, name);
+			break;
+		}
+		case 'AGGREGATE aggregate_with_argtypes':
+			objectType = 'aggregate';
+			member = buildAggregateSignature(ctx, childOf(node, 'aggregate_with_argtypes'));
+			break;
+		case 'CAST ( Typename AS Typename )':
+			objectType = 'cast';
+			member = buildCastReference(ctx, node);
+			break;
+		case 'DOMAIN_P Typename':
+		case 'TYPE_P Typename':
+			objectType = tail.startsWith('DOMAIN_P') ? 'domain' : 'type';
+			member = buildTypeName(ctx, childOf(node, 'Typename'));
+			break;
+		case 'FUNCTION function_with_argtypes':
+		case 'PROCEDURE function_with_argtypes':
+		case 'ROUTINE function_with_argtypes':
+			objectType = routineObjectTypes[tail.split(' ')[0]];
+			member = buildFunctionSignature(ctx, childOf(node, 'function_with_argtypes'));
+			break;
+		case 'OPERATOR operator_with_argtypes':
+			objectType = 'operator';
+			member = buildOperatorSignature(ctx, childOf(node, 'operator_with_argtypes'));
+			break;
+		case 'OPERATOR CLASS any_name USING name':
+		case 'OPERATOR FAMILY any_name USING name':
+			objectType = tail.startsWith('OPERATOR CLASS') ? 'operatorClass' : 'operatorFamily';
+			member = buildStatementOperatorClass(ctx, node);
+			break;
+		case 'TRANSFORM FOR Typename LANGUAGE name':
+			objectType = 'transform';
+			member = buildTransformReference(ctx, node);
+			break;
+		default:
+			throw unexpectedNode(node);
+	}
+	return createNode<AlterExtensionMembers>(node, {
+		kind: 'alterExtensionMembers',
+		name: wordOf(ctx.source, childOf(node, 'name')),
+		action: hasToken(childOf(node, 'add_drop'), 'ADD_P') ? 'add' : 'drop',
+		objectType,
+		member,
+	});
+}
