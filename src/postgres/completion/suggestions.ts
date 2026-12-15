@@ -269,7 +269,16 @@ class Catalog {
 		);
 	}
 
-	/** The columns of a relation: the schema columns first, then the columns that only the text shows. */
+	/**
+	 * True when the schema description holds every schema in which a relation name of the text is looked up.
+	 * A relation that the text only uses, and that the description does not have, is then most likely misspelled.
+	 */
+	#isDescribed(schemaName: string | undefined): boolean {
+		if (schemaName !== undefined) return findByName(this.index.schemas, schemaName) !== undefined;
+		return this.searchPath.every((name) => findByName(this.index.schemas, name) !== undefined);
+	}
+
+	/** The columns of a relation: the schema columns first, then the columns that the text defines. Without schema columns, also those that the text uses. */
 	columnsOf(schemaName: string | undefined, name: string, label?: string): Suggestion[] {
 		const result: Suggestion[] = [];
 		const seen = new Set<string>();
@@ -281,7 +290,7 @@ class Catalog {
 			result.push(nameSuggestion('column', column.name, 'schema', column.type ?? label, owner));
 		}
 		for (const column of textRelations.flatMap((relation) => relation.columns)) {
-			if (seen.has(column.name)) continue;
+			if (seen.has(column.name) || (column.origin === 'usage' && found !== undefined && found.relation.columns.length > 0)) continue;
 			seen.add(column.name);
 			result.push(nameSuggestion('column', column.name, column.origin, textDetail(column.origin, column.type), owner));
 		}
@@ -310,7 +319,7 @@ class Catalog {
 			}
 		}
 		for (const relation of this.knowledge.relations) {
-			if (seen.has(relation.name) || !this.isVisible(relation, schemaName)) continue;
+			if (seen.has(relation.name) || !this.isVisible(relation, schemaName) || (relation.origin === 'usage' && this.#isDescribed(relation.schema))) continue;
 			seen.add(relation.name);
 			result.push(nameSuggestion('relation', relation.name, relation.origin, textDetail(relation.origin, relation.origin === 'definition' ? relation.kind : undefined), relation));
 		}

@@ -420,8 +420,8 @@ test('suggest: the time per call on a 30-line query', (context) => {
 		times.sort((left, right) => left - right);
 		context.diagnostic(`suggest ${name}: median ${times[50].toFixed(3)} ms, p90 ${times[90].toFixed(3)} ms`);
 	}
-	// The text uses u.email, u.nickname, u.active and u.created_at, so these columns follow the schema columns.
-	assert.deepEqual(labels(suggest(source, offset, schema)), ['id', 'name', 'Email', 'user', 'email', 'nickname', 'active', 'created_at']);
+	// The text uses u.email, u.nickname, u.active and u.created_at, which the schema does not have.
+	assert.deepEqual(labels(suggest(source, offset, schema)), ['id', 'name', 'Email', 'user']);
 });
 
 // Document knowledge
@@ -487,13 +487,13 @@ test('document: a broken statement elsewhere in the text does not break anything
 	assert.deepEqual(labels(suggestAt(text)), ['x']);
 });
 
-test('document: with a schema, the schema columns come first and the columns that only the text shows follow', () => {
+test('document: with a schema, the schema columns come first, the columns that the text defines follow, and used columns that the schema lacks are left out', () => {
 	const text = 'alter table users add column last_seen timestamptz;\nselect u.nickname from users u;\nselect u.| from users u';
 	const list = suggestAt(text, schema);
-	assert.deepEqual(labels(list), ['id', 'name', 'Email', 'user', 'last_seen', 'nickname']);
+	assert.deepEqual(labels(list), ['id', 'name', 'Email', 'user', 'last_seen']);
 	assert.deepEqual(
 		list.suggestions.map((suggestion) => suggestion.origin),
-		['schema', 'schema', 'schema', 'schema', 'definition', 'usage'],
+		['schema', 'schema', 'schema', 'schema', 'definition'],
 	);
 	assert.equal(detailOf(list, 'id'), 'integer');
 	assert.equal(detailOf(list, 'last_seen'), 'timestamptz, defined in this text');
@@ -513,6 +513,19 @@ test('document: with a schema, a relation that only the text knows is listed aft
 	assert.equal(detailOf(list, 'audit_log'), 'table, defined in this text');
 	assert.equal(detailOf(list, 'users'), 'table in public');
 	assert.deepEqual(labels(suggestAt('select * from users;\nselect * from |', schema), 'relation'), ['users', 'orders', 'Order Items']);
+});
+
+test('document: with a schema, a misspelled name in the text is not suggested', () => {
+	assert.deepEqual(labels(suggestAt('select emial from users;\nselect u.| from users u', schema)), ['id', 'name', 'Email', 'user']);
+	assert.deepEqual(labels(suggestAt('select emial from users where |', schema), 'column'), ['id', 'name', 'Email', 'user']);
+	assert.deepEqual(labels(suggestAt('select * from userz;\nselect * from |', schema), 'relation'), ['users', 'orders', 'Order Items']);
+	assert.deepEqual(labels(suggestAt('select emial from users;\nselect u.| from users u')), ['emial']);
+	assert.deepEqual(labels(suggestAt('select * from userz;\nselect * from |'), 'relation'), ['userz']);
+});
+
+test('document: a used relation stays when the description lacks its schema', () => {
+	assert.deepEqual(labels(suggestAt('select * from userz;\nselect * from |', { schemas: [] }), 'relation'), ['userz']);
+	assert.deepEqual(labels(suggestAt('select * from billing.invoices;\nselect * from billing.|', schema), 'relation'), ['invoices']);
 });
 
 test('document: types and functions from the text at a type and a function position', () => {

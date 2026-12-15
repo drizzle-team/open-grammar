@@ -44,7 +44,9 @@ Names are identifiers as Postgres sees them: downcased unless quoted. A relation
 
 ## Merge with a schema
 
-For a relation that both know, the schema gives the columns first. A column that only the text shows follows, because the text can be ahead of the database. A relation, function, type or schema that only the text knows is listed after the schema objects.
+For a relation that both know, the schema gives the columns first. A column that the text defines follows, for example with ALTER TABLE ADD COLUMN, because the text can be ahead of the database. A column that the text only uses is left out, because it is most likely misspelled.
+
+A relation that only the text defines is listed after the schema relations. A relation that the text only uses is listed only when the description lacks a schema in which the name is looked up. Functions, types and schemas that only the text knows are listed after those of the schema.
 
 Each suggestion has an `origin`: `schema`, `definition`, `usage`, or `statement` for a name of the statement at the cursor. A keyword has none. The `detail` of a fact from the text says where it comes from, for example `text, defined in this text` or `used in this text`.
 
