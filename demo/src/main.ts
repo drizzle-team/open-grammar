@@ -511,8 +511,8 @@ function setupTreeViewer(): void {
 
 const MODE_EXPLANATIONS: Record<CompletionMode, string> = {
 	syntax: 'Knows only the grammar: the keywords and the kinds of name that the grammar accepts at the cursor.',
-	scope: 'Also knows the statement: the tables, aliases and CTEs that are visible at the cursor.',
-	schema: 'Also knows the database: the schemas, tables, columns, functions and types from the PGlite catalog.',
+	scope: 'Knows the grammar and the statement: the keywords, and the tables, aliases and CTEs that are visible at the cursor.',
+	schema: 'Knows the grammar, the statement and the database: the keywords, the names that are visible at the cursor, and the schemas, tables, columns, functions and types from the PGlite catalog.',
 };
 
 function renderModeExplanation(): void {
