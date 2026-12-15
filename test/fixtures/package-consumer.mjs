@@ -1,18 +1,29 @@
-// Imports the built package by its name, as a consumer does, and prints one result of each entry point.
-import { cstText, lineColumnAt } from 'pg-parser/core';
-import { parse } from 'pg-parser/postgres';
-import { buildAst } from 'pg-parser/postgres/ast';
-import { suggest } from 'pg-parser/postgres/completion';
+// Imports the built package by its name, as a consumer does, and prints what the entry points give.
+import * as core from 'pg-parser/core';
+import * as postgres from 'pg-parser/postgres';
 
-const source = 'select a from t';
-const result = parse(source);
-const statement = result.statements[0];
+async function isExported(specifier) {
+	try {
+		await import(specifier);
+		return true;
+	} catch (error) {
+		if (error.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED') return false;
+		throw error;
+	}
+}
+
+const document = postgres.createDocument('select a from t');
+const statement = document.statements[0];
+const completion = postgres.createDocument('select a fr');
 console.log(
 	JSON.stringify({
-		errorCount: result.errors.length,
-		text: cstText(source, statement.cst),
-		line: lineColumnAt('a\nb', 2).line,
-		astKind: buildAst(source, statement).kind,
-		firstSuggestion: suggest('select a fr', 11, 'syntax').suggestions[0]?.label,
+		errorCount: document.errors.length,
+		text: core.cstText(document.source, statement.cst),
+		line: core.lineColumnAt('a\nb', 2).line,
+		astKind: document.ast(statement).kind,
+		firstSuggestion: completion.suggest(11).suggestions[0]?.label,
+		hasParseWith: typeof core.parseWith === 'function',
+		removedFunctions: ['parse', 'suggest', 'completeSyntax', 'completeScope', 'readDocument', 'highlightTokens', 'expectedAt', 'buildAst'].filter((name) => name in postgres || name in core),
+		removedEntryPoints: (await Promise.all(['pg-parser/postgres/completion', 'pg-parser/postgres/ast'].map(isExported))).filter(Boolean).length,
 	}),
 );

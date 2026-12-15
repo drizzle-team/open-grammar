@@ -1,4 +1,4 @@
-import type { CstElement, CstToken, ParseResult, TokenClass, Trivia } from '../core/types.ts';
+import type { CstElement, CstToken, ParsedStatement, ParseResult, TokenClass, Trivia } from '../core/types.ts';
 
 export type HighlightClass = TokenClass | 'function' | 'type';
 
@@ -50,43 +50,51 @@ interface Frame {
 }
 
 /**
- * The tokens and the trivia of the parse result in input order, with a class for each.
+ * The tokens and the trivia of one statement in input order, with a class for each, added to `output`.
  * The class starts from the lexer class. A keyword that the CST uses as a name gets the class
  * "identifier", the name of a called function gets "function", and the words of a type name get "type".
  */
-export function highlightTokens(result: ParseResult): HighlightToken[] {
-	const output: HighlightToken[] = [];
+export function highlightStatement(statement: ParsedStatement, output: HighlightToken[]): void {
 	const functionNames = new Set<CstToken>();
 	const emit = (token: CstToken, tokenClass: HighlightClass): void => {
 		for (const trivia of token.leading) output.push({ start: trivia.start, end: trivia.end, class: triviaClass(trivia) });
 		if (!token.isMissing) output.push({ start: token.start, end: token.end, class: tokenClass });
 	};
-	for (const statement of result.statements) {
-		// The walk uses its own stack, because some rules nest once per list item.
-		const pending: Frame[] = [{ element: statement.cst, parentKind: '', isInType: false }];
-		while (pending.length > 0) {
-			const { element, parentKind, isInType } = pending.pop() as Frame;
-			if (element.type === 'token') {
-				let tokenClass: HighlightClass = element.tokenClass;
-				if (functionNames.has(element)) tokenClass = 'function';
-				else if (isInType && isNameClass(element.tokenClass)) tokenClass = 'type';
-				else if (element.tokenClass === 'keyword' && nameRules.has(parentKind)) tokenClass = 'identifier';
-				emit(element, tokenClass);
-				continue;
-			}
-			if (element.kind === 'func_name' && parentKind !== 'AexprConst') {
-				const token = lastToken(element);
-				if (token !== null) functionNames.add(token);
-			}
-			let isChildInType = isInType;
-			if (typeRules.has(element.kind) || (element.kind === 'func_name' && parentKind === 'AexprConst')) isChildInType = true;
-			else if (typeArgumentRules.has(element.kind)) isChildInType = false;
-			for (let index = element.children.length - 1; index >= 0; index--) {
-				pending.push({ element: element.children[index], parentKind: element.kind, isInType: isChildInType });
-			}
+	// The walk uses its own stack, because some rules nest once per list item.
+	const pending: Frame[] = [{ element: statement.cst, parentKind: '', isInType: false }];
+	while (pending.length > 0) {
+		const { element, parentKind, isInType } = pending.pop() as Frame;
+		if (element.type === 'token') {
+			let tokenClass: HighlightClass = element.tokenClass;
+			if (functionNames.has(element)) tokenClass = 'function';
+			else if (isInType && isNameClass(element.tokenClass)) tokenClass = 'type';
+			else if (element.tokenClass === 'keyword' && nameRules.has(parentKind)) tokenClass = 'identifier';
+			emit(element, tokenClass);
+			continue;
 		}
-		if (statement.terminator !== undefined) emit(statement.terminator, statement.terminator.tokenClass);
+		if (element.kind === 'func_name' && parentKind !== 'AexprConst') {
+			const token = lastToken(element);
+			if (token !== null) functionNames.add(token);
+		}
+		let isChildInType = isInType;
+		if (typeRules.has(element.kind) || (element.kind === 'func_name' && parentKind === 'AexprConst')) isChildInType = true;
+		else if (typeArgumentRules.has(element.kind)) isChildInType = false;
+		for (let index = element.children.length - 1; index >= 0; index--) {
+			pending.push({ element: element.children[index], parentKind: element.kind, isInType: isChildInType });
+		}
 	}
-	for (const trivia of result.trailing) output.push({ start: trivia.start, end: trivia.end, class: triviaClass(trivia) });
+	if (statement.terminator !== undefined) emit(statement.terminator, statement.terminator.tokenClass);
+}
+
+/** The trivia after the last statement, with its class. */
+export function highlightTrailing(trailing: readonly Trivia[], output: HighlightToken[]): void {
+	for (const trivia of trailing) output.push({ start: trivia.start, end: trivia.end, class: triviaClass(trivia) });
+}
+
+/** The tokens and the trivia of the parse result in input order, with a class for each. See `highlightStatement`. */
+export function highlightTokens(result: ParseResult): HighlightToken[] {
+	const output: HighlightToken[] = [];
+	for (const statement of result.statements) highlightStatement(statement, output);
+	highlightTrailing(result.trailing, output);
 	return output;
 }

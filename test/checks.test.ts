@@ -4,7 +4,8 @@ import { parseWith, type Dialect, type GrammarCheck } from '../src/core/index.ts
 import { checkedProductions } from '../src/postgres/checks.ts';
 import { alternativeOf } from '../src/postgres/cst-helpers.ts';
 import { helperHashes, productionHashes } from '../src/postgres/generated/production-hashes.ts';
-import { parse, postgresDialect } from '../src/postgres/index.ts';
+import { postgresDialect } from '../src/postgres/dialect.ts';
+import { parse } from '../src/postgres/parse.ts';
 import { Oracle, type OracleResult } from '../tools/corpus/oracle.ts';
 
 /** Statements that trigger each grammar check, and near misses that Postgres accepts or rejects in another way. */

@@ -1,4 +1,4 @@
-import { parseWith } from '../../core/parse.ts';
+import { DialectParser } from '../../core/parse.ts';
 import type { ParsedStatement } from '../../core/types.ts';
 import { buildAst } from '../ast/index.ts';
 import type {
@@ -15,8 +15,7 @@ import type {
 	TypeName,
 } from '../ast/index.ts';
 import { postgresDialect } from '../dialect.ts';
-import { tokenize } from '../lexer.ts';
-import { splitStatements } from '../split.ts';
+import { postgresGrammar } from '../grammar.ts';
 import { readStatementNames } from './scope.ts';
 import type { DocumentKnowledge, KnowledgeOrigin, KnownColumn, KnownFunction, KnownRelation, KnownSchema, KnownType, SchemaRelation, TextRange } from './types.ts';
 
@@ -33,8 +32,8 @@ type ColumnSource = { readonly name: string; readonly type?: string } | { readon
 
 type Category = 'relation' | 'type' | 'function';
 
-/** One fact of a statement. The facts of all statements are applied in text order. */
-type Operation =
+/** One fact of a statement. The facts of all statements are applied in text order. Facts hold no offsets. */
+export type Operation =
 	| { readonly kind: 'defineRelation'; readonly target: Reference; readonly relationKind: SchemaRelation['kind']; readonly columns: readonly ColumnSource[]; readonly isComplete: boolean }
 	| { readonly kind: 'useRelation'; readonly target: Reference; readonly columns: readonly string[] }
 	| { readonly kind: 'addColumn'; readonly target: Reference; readonly name: string; readonly type?: string }
@@ -638,18 +637,22 @@ function cstOperations(text: string, statement: ParsedStatement): Operation[] {
 	return operations;
 }
 
+/** The facts of a statement from its AST. `source` is the text that the offsets of the AST point into. */
+export function readAstOperations(source: string, ast: Statement): Operation[] {
+	const reader = new AstReader(source);
+	reader.collectCommonTableExpressions(ast);
+	reader.statement(ast);
+	return reader.operations;
+}
+
 /** The facts of one statement text. A statement that gives nothing, or that fails to give anything, has no facts. */
-function readStatement(text: string): readonly Operation[] {
+export function readStatement(parser: DialectParser, text: string): readonly Operation[] {
 	const operations: Operation[] = [];
-	for (const statement of parseWith(postgresDialect, text).statements) {
+	for (const statement of parser.parse(text).statements) {
 		if (statement.end <= statement.start) continue;
 		if (statement.errors.length === 0 && !statement.hasRepair) {
 			try {
-				const ast = buildAst(text, statement);
-				const reader = new AstReader(text);
-				reader.collectCommonTableExpressions(ast);
-				reader.statement(ast);
-				operations.push(...reader.operations);
+				operations.push(...readAstOperations(text, buildAst(text, statement)));
 				continue;
 			} catch {
 				// A statement kind without an AST builder still has a CST to read.
@@ -897,12 +900,35 @@ class Knowledge {
 	}
 }
 
-// The caches. The completion runs on each keystroke, and most statements of the text do not change between two calls.
+/** Applies the facts of the statements in text order. */
+export function foldKnowledge(operationLists: Iterable<readonly Operation[]>): DocumentKnowledge {
+	const knowledge = new Knowledge();
+	for (const operations of operationLists) for (const operation of operations) knowledge.apply(operation);
+	return knowledge.result();
+}
 
-/** The facts of each statement text of the last call. Each call keeps only the entries of its own text. */
-let statementCache = new Map<string, readonly Operation[]>();
-/** The last results, newest first. */
-const resultCache: { source: string; ignore: string; knowledge: DocumentKnowledge }[] = [];
+/**
+ * True when the word at the cursor gets the placeholder. An empty range directly after a dot also gets it,
+ * because `alias.` alone breaks the statement. Before a word, the placeholder would make that word an alias,
+ * so the range stays empty there.
+ */
+export function isPlaceholderPlaced(source: string, ignore: TextRange | undefined): ignore is TextRange {
+	return (
+		ignore !== undefined &&
+		(ignore.end > ignore.start || (ignore.start > 0 && source[ignore.start - 1] === '.' && !/^[\p{L}_"]/u.test(source.slice(ignore.start, ignore.start + 1))))
+	);
+}
+
+/** True when the statement text from `start` to `end` gets the placeholder of the range. */
+export function isPlaceholderIn(ignore: TextRange, start: number, end: number): boolean {
+	return ignore.start <= end && ignore.end >= start;
+}
+
+/** The statement text that starts at `start`, with the placeholder in place of the range. */
+export function placeholderText(text: string, start: number, ignore: TextRange): string {
+	// The spaces keep the placeholder apart from a number or a word next to it.
+	return `${text.slice(0, Math.max(0, ignore.start - start))} ${placeholder} ${text.slice(Math.min(text.length, ignore.end - start))}`;
+}
 
 /**
  * Reads what all statements of the text show about the database: the relations with their columns,
@@ -911,37 +937,21 @@ const resultCache: { source: string; ignore: string; knowledge: DocumentKnowledg
  * does not suggest itself.
  */
 export function readDocument(source: string, ignore?: TextRange): DocumentKnowledge {
-	// An empty range directly after a dot also gets the placeholder, because `alias.` alone breaks the statement.
-	// Before a word, the placeholder would make that word an alias, so the range stays empty there.
-	const isPlaced =
-		ignore !== undefined &&
-		(ignore.end > ignore.start || (ignore.start > 0 && source[ignore.start - 1] === '.' && !/^[\p{L}_"]/u.test(source.slice(ignore.start, ignore.start + 1))));
-	const ignoreKey = isPlaced ? `${ignore.start}:${ignore.end}` : '';
-	const cached = resultCache.find((entry) => entry.source === source && entry.ignore === ignoreKey);
-	if (cached !== undefined) return cached.knowledge;
-
-	const tokens = tokenize(source).tokens;
-	const nextCache = new Map<string, readonly Operation[]>();
-	const knowledge = new Knowledge();
+	const isPlaced = isPlaceholderPlaced(source, ignore);
+	const parser = new DialectParser(postgresDialect, postgresGrammar);
+	const tokens = postgresDialect.tokenize(source).tokens;
+	const operationLists: (readonly Operation[])[] = [];
 	let isPlaceholderUsed = false;
-	for (const range of splitStatements(tokens)) {
+	for (const range of postgresDialect.splitStatements(tokens)) {
 		if (range.end <= range.start) continue;
 		const start = tokens[range.start].start;
 		const end = tokens[range.end - 1].end;
 		let text = source.slice(start, end);
-		if (isPlaced && !isPlaceholderUsed && ignore.start <= end && ignore.end >= start) {
+		if (isPlaced && !isPlaceholderUsed && isPlaceholderIn(ignore, start, end)) {
 			isPlaceholderUsed = true;
-			// The spaces keep the placeholder apart from a number or a word next to it.
-			text = `${text.slice(0, Math.max(0, ignore.start - start))} ${placeholder} ${text.slice(Math.min(text.length, ignore.end - start))}`;
+			text = placeholderText(text, start, ignore);
 		}
-		let operations = nextCache.get(text) ?? statementCache.get(text);
-		if (operations === undefined) operations = readStatement(text);
-		nextCache.set(text, operations);
-		for (const operation of operations) knowledge.apply(operation);
+		operationLists.push(readStatement(parser, text));
 	}
-	statementCache = nextCache;
-	const result = knowledge.result();
-	resultCache.unshift({ source, ignore: ignoreKey, knowledge: result });
-	resultCache.length = Math.min(resultCache.length, 2);
-	return result;
+	return foldKnowledge(operationLists);
 }

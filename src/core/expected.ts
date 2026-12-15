@@ -1,15 +1,10 @@
 import { resolveFallback } from './parser.ts';
 import { actionFor, errorAction, gotoFor, type Tables } from './tables.ts';
 
-let allTerminals: { readonly tables: Tables; readonly list: number[] } | null = null;
-
 function terminalsOf(tables: Tables): number[] {
-	if (allTerminals === null || allTerminals.tables !== tables) {
-		const list: number[] = [];
-		for (let terminal = 0; terminal < tables.terminalCount; terminal++) list.push(terminal);
-		allTerminals = { tables, list };
-	}
-	return allTerminals.list;
+	const list: number[] = [];
+	for (let terminal = 0; terminal < tables.terminalCount; terminal++) list.push(terminal);
+	return list;
 }
 
 /**

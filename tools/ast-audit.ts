@@ -9,7 +9,7 @@ import { parseArgs } from 'node:util';
 import type { CstElement, CstNode, CstToken, ParsedStatement } from '../src/core/types.ts';
 import { buildAst } from '../src/postgres/ast/index.ts';
 import { tokensOf, valueOf } from '../src/postgres/cst-helpers.ts';
-import { parse } from '../src/postgres/index.ts';
+import { parse } from '../src/postgres/parse.ts';
 import { buildMutants } from './corpus/mutate.ts';
 import { Oracle } from './corpus/oracle.ts';
 

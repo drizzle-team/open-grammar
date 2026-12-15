@@ -374,10 +374,6 @@ test('schema: a correlated subquery offers the columns of both queries', () => {
 	assert.ok(found.indexOf('total') < found.indexOf('name'));
 });
 
-test('suggest: a third argument that is no schema description counts as no schema', () => {
-	assert.equal(suggest('select a fr', 11, 'syntax' as unknown as SchemaDescription).suggestions[0]?.label, 'FROM');
-});
-
 const longQuery = `WITH recent_orders AS (
 	SELECT o.id, o.user_id, o.total, o.created_at
 	FROM orders o

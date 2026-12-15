@@ -7,7 +7,9 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseWith, type CstElement, type CstNode, type Dialect, type ParseResult, type Tables } from '../src/core/index.ts';
 import { tables as postgresTables } from '../src/postgres/generated/tables.ts';
-import { createPostgresDialect, parse, type Keyword } from '../src/postgres/index.ts';
+import { createPostgresDialect, type Keyword, type PostgresDialect } from '../src/postgres/index.ts';
+import { createDocument, createDocumentWith } from '../src/postgres/sql-document.ts';
+import { parse } from '../src/postgres/parse.ts';
 import { tokenValue } from '../src/postgres/lexer.ts';
 
 const repositoryDir = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -32,7 +34,7 @@ let firstOrder: GeneratorRun;
 let secondOrder: GeneratorRun;
 let conflict: GeneratorRun;
 let tables: Tables;
-let dialect: Dialect;
+let dialect: PostgresDialect;
 
 // Each build of gram.y takes about 1.5 seconds, so the three builds run in parallel processes.
 before(async () => {
@@ -86,6 +88,17 @@ test('the statements of the fragments parse with the derived dialect', () => {
 	}
 	assert.equal(statementNode(parseWith(dialect, newStatements[1])).kind, 'CreateStmt');
 	assert.equal(statementNode(parseWith(dialect, newStatements[2])).kind, 'IndexStmt');
+});
+
+test('a document of the derived dialect parses and completes the new statement', () => {
+	const document = createDocumentWith(dialect, 'PURGE TABLE events; SELECT 1');
+	assert.deepEqual(document.errors, []);
+	assert.equal(document.statements.length, 2);
+	assert.ok(document.expectedAt(0).includes('PURGE'));
+	assert.ok(document.suggest(0).suggestions.some((suggestion) => suggestion.label === 'PURGE'));
+	document.update('PURGE TABLE events; PURGE TABLE logs');
+	assert.deepEqual(document.errors, []);
+	assert.ok(!createDocument('').suggest(0).suggestions.some((suggestion) => suggestion.label === 'PURGE'));
 });
 
 test('the same statements are syntax errors for Postgres in the same process', () => {

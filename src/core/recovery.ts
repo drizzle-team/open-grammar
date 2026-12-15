@@ -35,23 +35,16 @@ export interface Repair {
 	readonly cost: number;
 }
 
-const costCache = new WeakMap<RecoveryCosts, RepairCosts>();
-
 export function repairCostsOf(tables: Tables, recovery: RecoveryCosts): RepairCosts {
-	let costs = costCache.get(recovery);
-	if (costs === undefined || costs.insertion.length !== tables.terminalCount) {
-		const insertion = new Float64Array(tables.terminalCount);
-		const deletion = new Float64Array(tables.terminalCount);
-		for (let terminal = 0; terminal < tables.terminalCount; terminal++) {
-			const kind = tables.symbolNames[terminal];
-			// The end, the error token and the undefined token are never inserted.
-			insertion[terminal] = terminal <= 2 ? Infinity : recovery.insertion(kind);
-			deletion[terminal] = recovery.deletion(kind);
-		}
-		costs = { insertion, deletion, recovery };
-		costCache.set(recovery, costs);
+	const insertion = new Float64Array(tables.terminalCount);
+	const deletion = new Float64Array(tables.terminalCount);
+	for (let terminal = 0; terminal < tables.terminalCount; terminal++) {
+		const kind = tables.symbolNames[terminal];
+		// The end, the error token and the undefined token are never inserted.
+		insertion[terminal] = terminal <= 2 ? Infinity : recovery.insertion(kind);
+		deletion[terminal] = recovery.deletion(kind);
 	}
-	return costs;
+	return { insertion, deletion, recovery };
 }
 
 interface Stack {

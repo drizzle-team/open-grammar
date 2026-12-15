@@ -14,15 +14,9 @@ export interface Grammar {
 	readonly terminalNumbers: ReadonlyMap<string, number>;
 }
 
-const grammars = new WeakMap<Tables, Grammar>();
-
+/** Builds the grammar of the tables. It takes about half a millisecond, so a caller keeps the result. */
 export function grammarOf(tables: Tables): Grammar {
-	let grammar = grammars.get(tables);
-	if (grammar === undefined) {
-		grammar = buildGrammar(tables);
-		grammars.set(tables, grammar);
-	}
-	return grammar;
+	return buildGrammar(tables);
 }
 
 /**

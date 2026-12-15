@@ -13,9 +13,18 @@ execFileSync(process.execPath, [join(repositoryDir, 'node_modules', 'typescript'
 
 const files = readdirSync(distDir, { recursive: true, encoding: 'utf8' }).map((file) => join(distDir, file));
 
-test('each entry point loads through the package name in plain Node', () => {
+test('the entry points load through the package name in plain Node, and the one-shot functions are gone', () => {
 	const output = execFileSync(process.execPath, [join(repositoryDir, 'test', 'fixtures', 'package-consumer.mjs')], { encoding: 'utf8' });
-	assert.deepEqual(JSON.parse(output), { errorCount: 0, text: 'select a from t', line: 2, astKind: 'select', firstSuggestion: 'FROM' });
+	assert.deepEqual(JSON.parse(output), {
+		errorCount: 0,
+		text: 'select a from t',
+		line: 2,
+		astKind: 'select',
+		firstSuggestion: 'FROM',
+		hasParseWith: true,
+		removedFunctions: [],
+		removedEntryPoints: 0,
+	});
 });
 
 test('the build holds no WebAssembly and imports neither Node modules nor PGlite', () => {

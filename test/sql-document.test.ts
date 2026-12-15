@@ -1,0 +1,281 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import corpus from './conformance/corpus.json' with { type: 'json' };
+import { AstBuildError } from '../src/postgres/ast/errors.ts';
+import { buildAst } from '../src/postgres/ast/index.ts';
+import { readDocument, suggest } from '../src/postgres/completion/index.ts';
+import { expectedAt } from '../src/postgres/completion/engine.ts';
+import type { SchemaDescription } from '../src/postgres/completion/types.ts';
+import { highlightTokens } from '../src/postgres/highlight.ts';
+import { parse } from '../src/postgres/parse.ts';
+import { createDocument, type SqlDocument } from '../src/postgres/sql-document.ts';
+
+const schema: SchemaDescription = {
+	schemas: [
+		{
+			name: 'public',
+			relations: [
+				{ name: 'users', kind: 'table', columns: [{ name: 'id', type: 'integer' }, { name: 'email', type: 'text' }] },
+				{ name: 'onek', kind: 'table', columns: [{ name: 'unique1', type: 'integer' }, { name: 'stringu1', type: 'name' }] },
+			],
+			functions: [{ name: 'user_count', signature: '() returns bigint' }],
+		},
+	],
+};
+
+const otherSchema: SchemaDescription = {
+	schemas: [{ name: 'public', relations: [{ name: 'orders', kind: 'table', columns: [{ name: 'total', type: 'numeric' }] }] }],
+};
+
+function labels(document: SqlDocument, offset: number): string[] {
+	return document.suggest(offset).suggestions.map((suggestion) => suggestion.label);
+}
+
+test('sql document: create gives the statements, the errors and the trailing trivia', () => {
+	const document = createDocument('select 1; selec 2; -- end\n');
+	assert.equal(document.source, 'select 1; selec 2; -- end\n');
+	assert.equal(document.statements.length, 2);
+	assert.deepEqual(document.statements, parse(document.source).statements);
+	assert.deepEqual(
+		document.errors.map((error) => [error.message, error.statement]),
+		[['syntax error at or near "selec"', 1]],
+	);
+	assert.deepEqual(
+		document.trailing.map((trivia) => trivia.kind),
+		['whitespace', 'line_comment', 'whitespace'],
+	);
+});
+
+test('sql document: update gives the results of the new text and keeps the objects of an unchanged statement', () => {
+	const document = createDocument('select a from t; select b from u; select c from v');
+	const first = document.statements[0];
+	const firstAst = document.ast(first);
+	document.update('select a from t; select bb from u; select c from v');
+	assert.equal(document.statements[0], first);
+	assert.equal(document.ast(0), firstAst);
+	assert.deepEqual(document.statements, parse(document.source).statements);
+	document.update('select aa from t; select bb from u; select c from v');
+	assert.deepEqual(document.ast(2), buildAst(document.source, parse(document.source).statements[2]));
+	assert.deepEqual(document.highlight(), highlightTokens(parse(document.source)));
+});
+
+test('sql document: setSchema replaces and removes the schema description', () => {
+	const document = createDocument('select  from users', { schema });
+	assert.equal(document.schema, schema);
+	assert.ok(labels(document, 7).includes('email'));
+	document.setSchema(otherSchema);
+	assert.equal(document.schema, otherSchema);
+	assert.ok(!labels(document, 7).includes('email'));
+	document.update('select  from orders');
+	assert.ok(labels(document, 7).includes('total'));
+	document.setSchema(undefined);
+	assert.equal(document.schema, undefined);
+	assert.ok(!labels(document, 7).includes('total'));
+});
+
+test('sql document: suggest without a schema uses what the text shows', () => {
+	const document = createDocument('create table audit_log (entry_id int, note text); select  from audit_log');
+	const offset = document.source.indexOf('select ') + 7;
+	assert.deepEqual(document.suggest(offset), suggest(document.source, offset));
+	assert.ok(labels(document, offset).includes('entry_id'));
+	assert.deepEqual(document.suggest(offset), document.suggest(offset));
+});
+
+test('sql document: suggest with a schema merges the schema and the text', () => {
+	const document = createDocument('select  from users u join audit_log a on true; create table audit_log (note text)', { schema });
+	assert.deepEqual(document.suggest(7), suggest(document.source, 7, schema));
+	assert.ok(labels(document, 7).includes('email'));
+	assert.ok(labels(document, 7).includes('note'));
+});
+
+test('sql document: the word at the cursor does not teach the completion about itself', () => {
+	const document = createDocument('select * from audit');
+	assert.ok(!labels(document, 19).includes('audit'));
+	assert.deepEqual(
+		document.knowledgeAt(19).relations.map((relation) => relation.name),
+		[],
+	);
+	assert.deepEqual(
+		document.knowledge.relations.map((relation) => relation.name),
+		['audit'],
+	);
+});
+
+test('sql document: statementAt gives the statement at the offset or the nearest one before it', () => {
+	const document = createDocument('  select 1;\n\nselect 2;  ');
+	assert.equal(document.statementAt(0), undefined);
+	assert.equal(document.statementAt(2), document.statements[0]);
+	assert.equal(document.statementAt(12), document.statements[0]);
+	assert.equal(document.statementAt(13), document.statements[1]);
+	assert.equal(document.statementAt(100), document.statements[1]);
+	assert.equal(createDocument('').statementAt(0), undefined);
+});
+
+test('sql document: ast is cached, and a statement with errors throws AstBuildError', () => {
+	const document = createDocument('select 1; select from from');
+	assert.equal(document.ast(0), document.ast(document.statements[0]));
+	assert.equal(document.ast(0).kind, 'select');
+	assert.throws(() => document.ast(1), AstBuildError);
+	const old = document.statements[1];
+	document.update('select 22; select from from');
+	assert.throws(() => document.ast(old), RangeError);
+});
+
+test('sql document: expectedAt reads the stored tokens', () => {
+	const document = createDocument('select 1; select a from');
+	assert.deepEqual(document.expectedAt(23), expectedAt(document.source, 23));
+	assert.ok(document.expectedAt(23).includes('IDENT'));
+	assert.ok(document.syntaxAt(17).positions.includes('column'));
+	assert.deepEqual(document.scopeAt(10).relations, []);
+});
+
+test('sql document: two instances do not affect each other', () => {
+	const left = createDocument('create table a (x int); select  from a');
+	const right = createDocument('create table a (y int); select  from a', { schema });
+	const offset = left.source.indexOf('select ') + 7;
+	const leftLabels = labels(left, offset);
+	const rightLabels = labels(right, offset);
+	assert.ok(leftLabels.includes('x') && !leftLabels.includes('y'));
+	right.update('create table a (z int); select  from a');
+	left.highlight();
+	assert.deepEqual(labels(left, offset), leftLabels);
+	assert.notDeepEqual(labels(right, offset), rightLabels);
+	assert.deepEqual(labels(right, offset), labels(createDocument(right.source, { schema }), offset));
+	assert.deepEqual(left.knowledge, createDocument(left.source).knowledge);
+});
+
+// The property test: any sequence of edits gives the same results as a fresh instance for the final text.
+
+const statements = (corpus as { sql: string }[]).map((item) => item.sql);
+
+/** A small fast generator with a seed, so that a failure can be repeated. */
+function createRandom(seed: number): () => number {
+	let state = seed >>> 0;
+	return () => {
+		state = (state + 0x6d2b79f5) >>> 0;
+		let value = state;
+		value = Math.imul(value ^ (value >>> 15), value | 1);
+		value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+		return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+	};
+}
+
+const fragments = ['a', 'x', ' ', ';', "'", '"', '(', ')', ',', '.', '-', '--', '/*', '*/', '$$', '\n', '1', 'select ', 'from ', 'end', 'begin atomic '];
+
+function pick<T>(random: () => number, items: readonly T[]): T {
+	return items[Math.floor(random() * items.length)];
+}
+
+function randomStatement(random: () => number): string {
+	const statement = pick(random, statements);
+	return statement.length > 200 ? statement.slice(0, 200) : statement;
+}
+
+function randomText(random: () => number): string {
+	const count = 2 + Math.floor(random() * 6);
+	const parts: string[] = [];
+	for (let index = 0; index < count; index++) parts.push(randomStatement(random));
+	return `${parts.join(random() < 0.5 ? ';\n' : '; ')}${random() < 0.5 ? ';' : ''}`;
+}
+
+/** One random edit of the text, and its name for the failure message. */
+function editText(random: () => number, document: SqlDocument): { text: string; name: string } {
+	const text = document.source;
+	const position = Math.floor(random() * (text.length + 1));
+	const choice = random();
+	if (choice < 0.2) return { text: text.slice(0, position) + pick(random, fragments) + text.slice(position), name: 'insert' };
+	if (choice < 0.35) return { text: text.slice(0, position) + text.slice(position + 1 + Math.floor(random() * 4)), name: 'delete' };
+	if (choice < 0.5) return { text: text.slice(0, position) + pick(random, fragments) + text.slice(position + 1 + Math.floor(random() * 3)), name: 'replace' };
+	if (choice < 0.62) {
+		const boundary = document.statements.length === 0 ? 0 : (pick(random, document.statements).terminator?.end ?? text.length);
+		return { text: `${text.slice(0, boundary)}\n${randomStatement(random)};${text.slice(boundary)}`, name: 'paste a statement' };
+	}
+	if (choice < 0.72 && document.statements.length > 0) {
+		const statement = pick(random, document.statements);
+		return { text: text.slice(0, statement.start) + text.slice(statement.terminator?.end ?? statement.end), name: 'delete a statement' };
+	}
+	if (choice < 0.9) {
+		const inside = document.highlight().filter((token) => token.class === 'string' || token.class === 'comment');
+		if (inside.length > 0) {
+			const token = pick(random, inside);
+			const at = token.start + 1 + Math.floor(random() * Math.max(1, token.end - token.start - 1));
+			return { text: text.slice(0, at) + pick(random, ["'", ';', '*/', '\n', '$$', 'x']) + text.slice(at), name: 'edit inside a string or a comment' };
+		}
+	}
+	if (choice < 0.95) return { text: `${randomStatement(random)};\n${text}`, name: 'paste before the first statement' };
+	return { text: `${text}\n${randomText(random)}`, name: 'extend the text' };
+}
+
+function astOutcomes(document: SqlDocument): unknown[] {
+	return document.statements.map((statement) => {
+		try {
+			return document.ast(statement);
+		} catch (error) {
+			return (error as Error).message;
+		}
+	});
+}
+
+function pureAstOutcomes(source: string): unknown[] {
+	return parse(source).statements.map((statement) => {
+		try {
+			return buildAst(source, statement);
+		} catch (error) {
+			return (error as Error).message;
+		}
+	});
+}
+
+/** Compares the instance with a fresh instance and the fresh instance with the pure functions. Each part runs on some steps only, so that the caches cross updates both filled and empty. */
+function compare(random: () => number, document: SqlDocument, message: string): void {
+	const source = document.source;
+	const fresh = createDocument(source, { schema: document.schema });
+	assert.deepStrictEqual(document.statements, fresh.statements, message);
+	assert.deepStrictEqual(document.errors, fresh.errors, message);
+	assert.deepStrictEqual(document.trailing, fresh.trailing, message);
+	if (random() < 0.2) {
+		const result = parse(source);
+		assert.deepStrictEqual(fresh.statements, result.statements, message);
+		assert.deepStrictEqual(fresh.errors, result.errors, message);
+		assert.deepStrictEqual(fresh.trailing, result.trailing, message);
+	}
+	if (random() < 0.4) {
+		assert.deepStrictEqual(document.highlight(), fresh.highlight(), message);
+		if (random() < 0.3) assert.deepStrictEqual(fresh.highlight(), highlightTokens(parse(source)), message);
+	}
+	if (random() < 0.4) {
+		assert.deepStrictEqual(document.knowledge, fresh.knowledge, message);
+		if (random() < 0.3) assert.deepStrictEqual(fresh.knowledge, readDocument(source), message);
+	}
+	if (random() < 0.3) {
+		assert.deepStrictEqual(astOutcomes(document), astOutcomes(fresh), message);
+		if (random() < 0.3) assert.deepStrictEqual(astOutcomes(fresh), pureAstOutcomes(source), message);
+	}
+	if (random() < 0.35) {
+		const offset = Math.floor(random() * (source.length + 1));
+		assert.deepStrictEqual(document.suggest(offset), fresh.suggest(offset), `${message} at offset ${offset}`);
+		assert.deepStrictEqual(document.knowledgeAt(offset), fresh.knowledgeAt(offset), `${message} at offset ${offset}`);
+		if (random() < 0.3) assert.deepStrictEqual(fresh.suggest(offset), suggest(source, offset, document.schema), `${message} at offset ${offset}`);
+		if (random() < 0.3) assert.deepStrictEqual(document.expectedAt(offset), expectedAt(source, offset), `${message} at offset ${offset}`);
+	}
+}
+
+/** The number of steps comes from PROPERTY_STEPS, so that a longer run needs no change of the test. */
+const totalSteps = Number(process.env.PROPERTY_STEPS ?? 3000);
+const stepsPerSequence = 150;
+
+test(`sql document: ${totalSteps} random edits give the same results as a fresh instance`, () => {
+	const firstSeed = Number(process.env.PROPERTY_SEED ?? 1);
+	let steps = 0;
+	for (let seed = firstSeed; steps < totalSteps; seed++) {
+		const random = createRandom(seed);
+		const document = createDocument(randomText(random), { schema: random() < 0.5 ? schema : undefined });
+		for (let step = 0; step < stepsPerSequence && steps < totalSteps; step++, steps++) {
+			if (random() < 0.05) document.setSchema(random() < 0.5 ? undefined : pick(random, [schema, otherSchema]));
+			const edit = document.source.length > 1200 ? { text: randomText(random), name: 'replace the text' } : editText(random, document);
+			document.update(edit.text);
+			compare(random, document, `seed ${seed}, step ${step} (${edit.name})`);
+		}
+	}
+	assert.equal(steps, totalSteps);
+});

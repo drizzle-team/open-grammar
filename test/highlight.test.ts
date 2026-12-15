@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { highlightTokens, parse, type HighlightToken } from '../src/postgres/index.ts';
+import { highlightTokens, type HighlightToken } from '../src/postgres/highlight.ts';
+import { parse } from '../src/postgres/parse.ts';
 
 function classes(source: string): [string, string][] {
 	return highlightTokens(parse(source))

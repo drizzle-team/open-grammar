@@ -104,37 +104,69 @@ interface TextObject {
 	readonly schema?: string;
 }
 
+/** A map from a name to the first item with that name, and one from the lower-case name to the first item with it. */
+interface NameMaps<T> {
+	readonly exact: ReadonlyMap<string, T>;
+	readonly lowerCase: ReadonlyMap<string, T>;
+}
+
+function nameMapsOf<T extends { readonly name: string }>(items: readonly T[]): NameMaps<T> {
+	const exact = new Map<string, T>();
+	const lowerCase = new Map<string, T>();
+	for (const item of items) {
+		if (!exact.has(item.name)) exact.set(item.name, item);
+		const lower = item.name.toLowerCase();
+		if (!lowerCase.has(lower)) lowerCase.set(lower, item);
+	}
+	return { exact, lowerCase };
+}
+
+/** The item with the same name, or else the first item whose name differs only in case. */
+function findByName<T>(maps: NameMaps<T>, name: string): T | undefined {
+	return maps.exact.get(name) ?? maps.lowerCase.get(name.toLowerCase());
+}
+
+/** The lookup maps of a schema description. They depend only on the description, so a caller can keep them. */
+export class SchemaIndex {
+	readonly description: SchemaDescription;
+	readonly searchPath: readonly string[];
+	readonly schemas: NameMaps<SchemaNamespace>;
+	readonly relations: ReadonlyMap<SchemaNamespace, NameMaps<SchemaRelation>>;
+	/** The schemas of the search path, as the description has them. */
+	readonly searchPathSchemas: readonly SchemaNamespace[];
+
+	constructor(description?: SchemaDescription) {
+		this.description = description ?? { schemas: [] };
+		this.searchPath = this.description.searchPath ?? ['public'];
+		this.schemas = nameMapsOf(this.description.schemas);
+		this.relations = new Map(this.description.schemas.map((schema) => [schema, nameMapsOf(schema.relations)]));
+		const searchPathSchemas: SchemaNamespace[] = [];
+		for (const name of this.searchPath) {
+			const schema = findByName(this.schemas, name);
+			if (schema !== undefined) searchPathSchemas.push(schema);
+		}
+		this.searchPathSchemas = searchPathSchemas;
+	}
+}
+
 /** The schema description and the document knowledge, read together. */
 class Catalog {
 	readonly description: SchemaDescription;
 	readonly knowledge: DocumentKnowledge;
 	readonly searchPath: readonly string[];
+	readonly index: SchemaIndex;
 
-	constructor(knowledge: DocumentKnowledge, description?: SchemaDescription) {
+	constructor(knowledge: DocumentKnowledge, index: SchemaIndex) {
 		this.knowledge = knowledge;
-		this.description = description ?? { schemas: [] };
-		this.searchPath = this.description.searchPath ?? ['public'];
-	}
-
-	findSchema(name: string): SchemaNamespace | undefined {
-		const schemas = this.description.schemas;
-		return schemas.find((schema) => schema.name === name) ?? schemas.find((schema) => sameName(schema.name, name));
-	}
-
-	/** The schemas of the search path, as the description has them. */
-	searchPathSchemas(): SchemaNamespace[] {
-		const result: SchemaNamespace[] = [];
-		for (const name of this.searchPath) {
-			const schema = this.findSchema(name);
-			if (schema !== undefined) result.push(schema);
-		}
-		return result;
+		this.index = index;
+		this.description = index.description;
+		this.searchPath = index.searchPath;
 	}
 
 	/** The schema namespaces in which an unqualified or a qualified name is looked up. */
-	lookupSchemas(schemaName: string | undefined): SchemaNamespace[] {
-		if (schemaName === undefined) return this.searchPathSchemas();
-		const schema = this.findSchema(schemaName);
+	lookupSchemas(schemaName: string | undefined): readonly SchemaNamespace[] {
+		if (schemaName === undefined) return this.index.searchPathSchemas;
+		const schema = findByName(this.index.schemas, schemaName);
 		return schema !== undefined ? [schema] : [];
 	}
 
@@ -146,7 +178,7 @@ class Catalog {
 
 	findSchemaRelation(schemaName: string | undefined, name: string): SchemaRelation | undefined {
 		for (const schema of this.lookupSchemas(schemaName)) {
-			const relation = schema.relations.find((candidate) => candidate.name === name) ?? schema.relations.find((candidate) => sameName(candidate.name, name));
+			const relation = findByName(this.index.relations.get(schema) as NameMaps<SchemaRelation>, name);
 			if (relation !== undefined) return relation;
 		}
 		return undefined;
@@ -263,8 +295,8 @@ class Catalog {
  * The suggestion list from the scope at the cursor, the knowledge of the whole text and an optional schema description.
  * For a relation that both know, the schema gives the columns first, and a column that only the text shows follows.
  */
-export function buildSuggestions(scope: ScopeCompletion, knowledge: DocumentKnowledge, description?: SchemaDescription): SuggestionList {
-	const catalog = new Catalog(knowledge, description);
+export function buildSuggestions(scope: ScopeCompletion, knowledge: DocumentKnowledge, schema: SchemaIndex): SuggestionList {
+	const catalog = new Catalog(knowledge, schema);
 	const positions = scope.positions;
 	const result: Suggestion[] = [];
 	const qualifier = scope.qualifier;

@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { advanceStates, expectedTerminals, grammarOf, terminalOf } from '../src/core/index.ts';
 import { completeSyntax } from '../src/postgres/completion/index.ts';
 import { tables } from '../src/postgres/generated/tables.ts';
-import { expectedAt, parse } from '../src/postgres/index.ts';
+import { expectedAt } from '../src/postgres/completion/engine.ts';
+import { parse } from '../src/postgres/parse.ts';
 
 function keywordsAt(text: string): readonly string[] {
 	return completeSyntax(text, text.length).keywords;

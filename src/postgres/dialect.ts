@@ -72,13 +72,20 @@ export interface PostgresDialectOptions {
 	readonly checks?: Readonly<Record<string, GrammarCheck>>;
 }
 
+/** A dialect that `createPostgresDialect` makes. The completion reads the keyword texts from it. */
+export interface PostgresDialect extends Dialect {
+	/** All keywords of the grammar, the Postgres keywords included. */
+	readonly keywords: readonly Keyword[];
+}
+
 /**
  * A dialect with the lexer, the token filter, the splitter and the error messages of Postgres, and other tables.
  * The Postgres checks stay correct for the rules of gram.y, because fragments do not change their production numbers.
  */
-export function createPostgresDialect(options: PostgresDialectOptions): Dialect {
+export function createPostgresDialect(options: PostgresDialectOptions): PostgresDialect {
 	return {
 		tables: options.tables,
+		keywords: options.keywords ?? keywords,
 		tokenize: options.keywords === undefined ? tokenize : createTokenizer(options.keywords),
 		splitStatements,
 		filterTokens: filterWithReadEnd,
@@ -92,4 +99,4 @@ export function createPostgresDialect(options: PostgresDialectOptions): Dialect 
 	};
 }
 
-export const postgresDialect: Dialect = createPostgresDialect({ tables });
+export const postgresDialect: PostgresDialect = createPostgresDialect({ tables });

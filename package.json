@@ -12,14 +12,6 @@
 		"./postgres": {
 			"types": "./dist/postgres/index.d.ts",
 			"default": "./dist/postgres/index.js"
-		},
-		"./postgres/completion": {
-			"types": "./dist/postgres/completion/index.d.ts",
-			"default": "./dist/postgres/completion/index.js"
-		},
-		"./postgres/ast": {
-			"types": "./dist/postgres/ast/index.d.ts",
-			"default": "./dist/postgres/ast/index.js"
 		}
 	},
 	"files": [

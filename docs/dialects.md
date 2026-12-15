@@ -32,16 +32,17 @@ It writes `tables.ts` and `keywords.ts` into the output directory. The keyword l
 ## The dialect object
 
 ```ts
-import { createPostgresDialect } from 'pg-parser/postgres';
+import { createDocumentWith, createPostgresDialect } from 'pg-parser/postgres';
 import { parseWith } from 'pg-parser/core';
 import { tables } from './my-dialect/tables.ts';
 import { keywords } from './my-dialect/keywords.ts';
 
 export const myDialect = createPostgresDialect({ tables, keywords });
 const result = parseWith(myDialect, 'PURGE TABLE events');
+const document = createDocumentWith(myDialect, 'PURGE TABLE events');
 ```
 
-The dialect uses the Postgres lexer with the new keyword list, and the Postgres token filter, splitter, error messages and recovery costs. `checks` is optional and defaults to the Postgres grammar checks. Several dialects can be used in one process, and they share no state. Completion (`pg-parser/postgres/completion`) and the AST work with the Postgres dialect only.
+The dialect uses the Postgres lexer with the new keyword list, and the Postgres token filter, splitter, error messages and recovery costs. `checks` is optional and defaults to the Postgres grammar checks. Several dialects can be used in one process, and they share no state. `parseWith` builds the grammar data of the tables on each call, which takes about half a millisecond, so an editor uses a document. A document of a derived dialect uses the dialect for the parse, the highlighting, the expected set and the keywords of the completion. The AST builders and the knowledge of the completion cover the rules of `gram.y` only.
 
 ## Order and conflicts
 

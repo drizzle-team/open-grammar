@@ -238,9 +238,8 @@ test('document: a broken statement or a statement without facts does not lose th
 	assert.deepEqual(names(text), ['a', 'b']);
 });
 
-test('document: the result is cached, and an edit of one statement gives the new facts', () => {
+test('document: an edit of one statement gives the new facts', () => {
 	const text = 'create table a (x int); create table b (y int)';
-	assert.equal(readDocument(text), readDocument(text));
 	assert.deepEqual(columnsOf('create table a (x int); create table b (z int)', 'b'), ['z int definition']);
 	assert.deepEqual(columnsOf(text, 'a'), ['x int definition']);
 });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { buildAst, type Expression, type Select, type Statement, type TypeName } from '../../src/postgres/ast/index.ts';
-import { parse } from '../../src/postgres/index.ts';
+import { parse } from '../../src/postgres/parse.ts';
 
 /** Builds the AST of a source with one statement. */
 export function ast(sql: string): Statement {

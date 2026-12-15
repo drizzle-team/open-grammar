@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cstText, parseWith, type CstElement, type CstNode, type CstToken, type Dialect, type ParseResult } from '../src/core/index.ts';
-import { parse, postgresDialect, tokenize } from '../src/postgres/index.ts';
+import { postgresDialect } from '../src/postgres/dialect.ts';
+import { parse, tokenize } from '../src/postgres/parse.ts';
 
 function rebuild(result: ParseResult): string {
 	let text = '';

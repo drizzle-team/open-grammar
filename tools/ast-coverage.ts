@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { rightSideOfRule } from '../src/core/tables.ts';
 import { AstNotImplementedError, buildAst, hasStatementBuilder } from '../src/postgres/ast/index.ts';
 import { tables } from '../src/postgres/generated/tables.ts';
-import { parse } from '../src/postgres/index.ts';
+import { parse } from '../src/postgres/parse.ts';
 import type { CstNode, ParsedStatement } from '../src/core/types.ts';
 
 interface OracleResult {

@@ -50,8 +50,8 @@ class StatementParser {
 	readonly checkState: CheckState = { source: '', index: 0, error: null, errorTime: 0, isStopped: false };
 	readonly costs: RepairCosts | null;
 
-	constructor(dialect: Dialect) {
-		this.grammar = grammarOf(dialect.tables);
+	constructor(dialect: Dialect, grammar: Grammar) {
+		this.grammar = grammar;
 		this.costs = dialect.recovery !== undefined ? repairCostsOf(dialect.tables, dialect.recovery) : null;
 		let callbacks: (NodeCallback | undefined)[] | null = null;
 		const checks = dialect.checks;
@@ -147,17 +147,6 @@ class StatementParser {
 	}
 }
 
-const statementParsers = new WeakMap<Dialect, StatementParser>();
-
-function statementParserOf(dialect: Dialect): StatementParser {
-	let statementParser = statementParsers.get(dialect);
-	if (statementParser === undefined) {
-		statementParser = new StatementParser(dialect);
-		statementParsers.set(dialect, statementParser);
-	}
-	return statementParser;
-}
-
 /** Collects the trivia tokens from `tokens[cursor]` that start before `offset`. */
 function collectTrivia(tokens: readonly LexToken[], cursor: number, offset: number, into: Trivia[]): number {
 	while (cursor < tokens.length && tokens[cursor].start < offset) {
@@ -188,24 +177,69 @@ function rangeOf(children: readonly CstElement[], fallback: number): { start: nu
 	return { start, end };
 }
 
-/**
- * Parses the source with the dialect. Each statement gets a CST and at most one error:
- * the first in the order in which the database would see it.
- */
-export function parseWith(dialect: Dialect, source: string): ParseResult {
-	const lexed = dialect.tokenize(source);
-	const tokens = lexed.tokens;
-	const lexicalErrors = lexed.errors;
-	const ranges = dialect.splitStatements(tokens);
-	const statementParser = statementParserOf(dialect);
-	const statements: ParsedStatement[] = [];
-	const errors: ParseError[] = [];
-	let cursor = 0;
-	let lexicalIndex = 0;
+/** The tokens of a text and its statements, as the lexer and the splitter of a dialect give them. */
+export interface SplitText {
+	readonly tokens: readonly LexToken[];
+	readonly lexicalErrors: readonly ParseError[];
+	readonly ranges: readonly StatementRange[];
+}
 
-	for (let statementIndex = 0; statementIndex < ranges.length; statementIndex++) {
+/** The result of one statement, and where the parse of the next statement starts. */
+export interface StatementOutcome {
+	readonly statement: ParsedStatement;
+	/** The index of the first token after the statement. */
+	readonly cursor: number;
+	/** The index of the first lexical error after the statement. */
+	readonly lexicalIndex: number;
+}
+
+/**
+ * A parser for one dialect. It keeps its stacks between two statements, so one caller owns it.
+ * Pass the grammar when a caller already has it, because `grammarOf` builds it from the tables.
+ */
+export class DialectParser {
+	readonly dialect: Dialect;
+	private readonly statementParser: StatementParser;
+
+	constructor(dialect: Dialect, grammar: Grammar = grammarOf(dialect.tables)) {
+		this.dialect = dialect;
+		this.statementParser = new StatementParser(dialect, grammar);
+	}
+
+	/**
+	 * Parses the source. Each statement gets a CST and at most one error:
+	 * the first in the order in which the database would see it.
+	 */
+	parse(source: string): ParseResult {
+		const lexed = this.dialect.tokenize(source);
+		const input: SplitText = { tokens: lexed.tokens, lexicalErrors: lexed.errors, ranges: this.dialect.splitStatements(lexed.tokens) };
+		const statements: ParsedStatement[] = [];
+		const errors: ParseError[] = [];
+		let cursor = 0;
+		let lexicalIndex = 0;
+		for (let statementIndex = 0; statementIndex < input.ranges.length; statementIndex++) {
+			const outcome = this.parseStatement(source, input, statementIndex, cursor, lexicalIndex);
+			statements.push(outcome.statement);
+			errors.push(...outcome.statement.errors);
+			cursor = outcome.cursor;
+			lexicalIndex = outcome.lexicalIndex;
+		}
+		return { source, statements, errors, trailing: trailingTrivia(input.tokens, cursor) };
+	}
+
+	/**
+	 * Parses the statement of one range. `cursor` is the index of the first token after the previous statement,
+	 * and `lexicalIndex` is the index of the first lexical error after it.
+	 * The result depends only on the text from the end of the previous terminator to the end of this terminator,
+	 * or to the end of the source for a last statement without a terminator. Its offsets are absolute.
+	 */
+	parseStatement(source: string, input: SplitText, statementIndex: number, cursor: number, lexicalIndex: number): StatementOutcome {
+		const ranges = input.ranges;
 		const range: StatementRange = ranges[statementIndex];
 		const isLast = statementIndex === ranges.length - 1;
+		const tokens = input.tokens;
+		const lexicalErrors = input.lexicalErrors;
+		const dialect = this.dialect;
 		const sourceTokens: LexToken[] = [];
 		for (let index = range.start; index < range.end; index++) {
 			if (!tokens[index].isTrivia) sourceTokens.push(tokens[index]);
@@ -255,7 +289,7 @@ export function parseWith(dialect: Dialect, source: string): ParseResult {
 		}
 
 		const endOffset = terminator !== undefined ? terminator.start : source.length;
-		const run = statementParser.run(source, grammarTokens, cstTokens, endOffset);
+		const run = this.statementParser.run(source, grammarTokens, cstTokens, endOffset);
 
 		let start: number;
 		let end: number;
@@ -317,12 +351,26 @@ export function parseWith(dialect: Dialect, source: string): ParseResult {
 		}
 
 		const statementErrors: ParseError[] = firstError !== undefined ? [firstError] : [];
-		if (firstError !== undefined) errors.push(firstError);
 
-		statements.push({ index: statementIndex, start, end, cst, terminator, errors: statementErrors, hasRepair: run.hasRepair });
+		return {
+			statement: { index: statementIndex, start, end, cst, terminator, errors: statementErrors, hasRepair: run.hasRepair },
+			cursor,
+			lexicalIndex,
+		};
 	}
+}
 
+/** Trivia from the token at `cursor` to the end of the input. */
+export function trailingTrivia(tokens: readonly LexToken[], cursor: number): Trivia[] {
 	const trailing: Trivia[] = [];
 	collectTrivia(tokens, cursor, Infinity, trailing);
-	return { source, statements, errors, trailing };
+	return trailing;
+}
+
+/**
+ * Parses the source with the dialect. Each statement gets a CST and at most one error:
+ * the first in the order in which the database would see it.
+ */
+export function parseWith(dialect: Dialect, source: string): ParseResult {
+	return new DialectParser(dialect).parse(source);
 }

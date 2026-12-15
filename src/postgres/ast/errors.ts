@@ -1,4 +1,4 @@
-/** Thrown by `buildAst` for a statement that has parse errors, a repair, or no content. */
+/** Thrown when an AST is asked for a statement that has parse errors, a repair, or no content. */
 export class AstBuildError extends Error {
 	constructor(message: string) {
 		super(message);
@@ -6,7 +6,7 @@ export class AstBuildError extends Error {
 	}
 }
 
-/** Thrown by `buildAst` for a statement kind that no builder covers yet. */
+/** Thrown when an AST is asked for a statement kind that no builder covers yet. */
 export class AstNotImplementedError extends Error {
 	/** The CST kind of the statement, for example `CreateStmt`. */
 	readonly cstKind: string;

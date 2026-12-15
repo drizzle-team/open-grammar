@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { AstBuildError, AstNotImplementedError, buildAst, hasStatementBuilder, type Select } from '../../src/postgres/ast/index.ts';
-import { parse } from '../../src/postgres/index.ts';
+import { parse } from '../../src/postgres/parse.ts';
 import { ast } from './helpers.ts';
 
 test('a statement with a syntax error has no AST', () => {

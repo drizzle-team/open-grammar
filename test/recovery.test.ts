@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { cstText, parseWith, type CstElement, type CstNode, type Dialect, type ParseResult } from '../src/core/index.ts';
-import { parse, postgresDialect, tokenize } from '../src/postgres/index.ts';
+import { postgresDialect } from '../src/postgres/dialect.ts';
+import { parse, tokenize } from '../src/postgres/parse.ts';
 
 const withoutRecovery: Dialect = { ...postgresDialect, recovery: undefined };
 

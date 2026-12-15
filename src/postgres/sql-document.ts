@@ -1,0 +1,398 @@
+import { DialectParser, trailingTrivia, type SplitText } from '../core/parse.ts';
+import { grammarOf } from '../core/parser.ts';
+import type { CstElement, ParsedStatement, ParseError, Trivia } from '../core/types.ts';
+import { buildAst } from './ast/index.ts';
+import type { Statement } from './ast/index.ts';
+import { foldKnowledge, isPlaceholderIn, isPlaceholderPlaced, placeholderText, readAstOperations, readStatement, type Operation } from './completion/document.ts';
+import { SyntaxEngine, wordRangeAt, type TokenizedText } from './completion/engine.ts';
+import { scopeOf, syntaxOf } from './completion/index.ts';
+import { buildSuggestions, SchemaIndex } from './completion/suggestions.ts';
+import type { DocumentKnowledge, SchemaDescription, ScopeCompletion, SuggestionList, SyntaxCompletion, TextRange } from './completion/types.ts';
+import { postgresDialect, type PostgresDialect } from './dialect.ts';
+import { postgresGrammar } from './grammar.ts';
+import { highlightStatement, highlightTrailing, type HighlightToken } from './highlight.ts';
+
+export interface DocumentOptions {
+	/** The description of the database for the completion. */
+	readonly schema?: SchemaDescription;
+}
+
+/**
+ * One SQL text with all results about it. An editor creates it one time, calls `update` when the text changes,
+ * and asks it for statements, errors, highlighting, trees and suggestions. All offsets are absolute.
+ * The objects that it returns stay valid until the next `update`, which can change their offsets.
+ */
+export interface SqlDocument {
+	/** The current text. */
+	readonly source: string;
+	/** Replace the text. The work of every statement whose text did not change is reused. */
+	update(source: string): void;
+	/** Set or replace the schema description. Pass undefined to remove it. */
+	setSchema(schema: SchemaDescription | undefined): void;
+	readonly schema: SchemaDescription | undefined;
+
+	readonly statements: readonly ParsedStatement[];
+	/** All lexical, syntax and check errors of all statements, in input order. */
+	readonly errors: readonly ParseError[];
+	/** Trivia after the last token of the text. */
+	readonly trailing: readonly Trivia[];
+	/** What all statements of the text show about the database. */
+	readonly knowledge: DocumentKnowledge;
+	/** What all statements of the text show about the database, without the word at the offset. The completion uses this. */
+	knowledgeAt(offset: number): DocumentKnowledge;
+
+	/** The tokens and the trivia of the text in input order, with a class for each. */
+	highlight(): readonly HighlightToken[];
+	/** The statement that holds the offset, or the nearest one before it. Undefined before the first statement. */
+	statementAt(offset: number): ParsedStatement | undefined;
+	/** The AST of a statement. Throws AstBuildError for a statement with errors. The result is cached. */
+	ast(statement: ParsedStatement | number): Statement;
+	/** The kinds of the source tokens that the grammar accepts at the offset. For a syntax error, pass the start of the error. */
+	expectedAt(offset: number): string[];
+	/** The suggestion list at the offset, from the grammar, the statement, the text and the schema description. */
+	suggest(offset: number): SuggestionList;
+	/** The keywords and the kinds of name that the grammar accepts at the offset. */
+	syntaxAt(offset: number): SyntaxCompletion;
+	/** The grammar result plus the relations and CTEs that the statement makes visible at the offset. */
+	scopeAt(offset: number): ScopeCompletion;
+}
+
+/**
+ * The results of one statement. The key is the text from the end of the previous terminator to the end of this terminator,
+ * or to the end of the text for a last statement without one. The parse of a statement depends only on its key,
+ * so a statement with the same key in a new text gets the same results, moved by the difference of the two bases.
+ */
+interface StatementRecord {
+	/** The offset where the key starts. */
+	base: number;
+	readonly keyLength: number;
+	statement: ParsedStatement;
+	/** The range of the statement tokens relative to `base`, or -1 for a statement without tokens. */
+	readonly textStart: number;
+	readonly textEnd: number;
+	/** The facts for the knowledge. They hold no offsets. */
+	operations?: readonly Operation[];
+	ast?: Statement;
+	/** The base for which the offsets of `ast` are correct. The AST moves on its next use. */
+	astBase: number;
+	highlight?: HighlightToken[];
+	highlightBase: number;
+}
+
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+
+/** Adds `delta` to every offset of a CST element in place. */
+function shiftElement(root: CstElement, delta: number): void {
+	const pending: CstElement[] = [root];
+	while (pending.length > 0) {
+		const element = pending.pop() as Mutable<CstElement>;
+		element.start += delta;
+		element.end += delta;
+		if (element.type === 'token') {
+			for (const trivia of element.leading as Mutable<Trivia>[]) {
+				trivia.start += delta;
+				trivia.end += delta;
+			}
+		} else {
+			for (const child of element.children) pending.push(child);
+		}
+	}
+}
+
+/** Adds `delta` to the offsets of every AST node in place. The link to the CST is not enumerable, so the walk skips it. */
+function shiftAst(value: unknown, delta: number): void {
+	if (typeof value !== 'object' || value === null) return;
+	if (Array.isArray(value)) {
+		for (const item of value) shiftAst(item, delta);
+		return;
+	}
+	const node = value as Record<string, unknown>;
+	if (typeof node.start === 'number' && typeof node.end === 'number') {
+		node.start += delta;
+		node.end += delta;
+	}
+	for (const key in node) shiftAst(node[key], delta);
+}
+
+/**
+ * A record can outlive the text that it was read from, and a slice of a string can keep the whole string in memory.
+ * The concatenation and the slice give a new string that holds only its own characters, in the engines that share slices.
+ */
+function copyString(text: string): string {
+	return text.length < 13 ? text : ` ${text}`.slice(1);
+}
+
+/** Replaces each string in the plain data of a record by a copy, in place. The link of an AST node to the CST is not enumerable, so the walk skips it. */
+function detachStrings(value: unknown): void {
+	if (typeof value !== 'object' || value === null) return;
+	const container = value as Record<string, unknown>;
+	for (const key in container) {
+		const field = container[key];
+		if (typeof field === 'string') container[key] = copyString(field);
+		else detachStrings(field);
+	}
+}
+
+function shiftError(error: ParseError, delta: number, statement: number): ParseError {
+	return { ...error, start: error.start + delta, end: error.end + delta, statement };
+}
+
+class DocumentInstance implements SqlDocument {
+	readonly #dialect: PostgresDialect;
+	readonly #parser: DialectParser;
+	readonly #engine: SyntaxEngine;
+	#source = '';
+	#text: TokenizedText = { tokens: [], ranges: [] };
+	#records: StatementRecord[] = [];
+	#statements: readonly ParsedStatement[] = [];
+	#errors: readonly ParseError[] = [];
+	#trailing: readonly Trivia[] = [];
+	#schema: SchemaDescription | undefined;
+	#schemaIndex: SchemaIndex | undefined;
+	#knowledge: DocumentKnowledge | undefined;
+	#cursorKnowledge: { readonly index: number; readonly text: string; readonly knowledge: DocumentKnowledge } | undefined;
+	#highlight: readonly HighlightToken[] | undefined;
+
+	constructor(dialect: PostgresDialect, source: string, options: DocumentOptions) {
+		const grammar = dialect === postgresDialect ? postgresGrammar : grammarOf(dialect.tables);
+		this.#dialect = dialect;
+		this.#parser = new DialectParser(dialect, grammar);
+		this.#engine = new SyntaxEngine(dialect, grammar);
+		this.#schema = options.schema;
+		this.#load(source);
+	}
+
+	get source(): string {
+		return this.#source;
+	}
+
+	get schema(): SchemaDescription | undefined {
+		return this.#schema;
+	}
+
+	get statements(): readonly ParsedStatement[] {
+		return this.#statements;
+	}
+
+	get errors(): readonly ParseError[] {
+		return this.#errors;
+	}
+
+	get trailing(): readonly Trivia[] {
+		return this.#trailing;
+	}
+
+	update(source: string): void {
+		if (source !== this.#source) this.#load(source);
+	}
+
+	setSchema(schema: SchemaDescription | undefined): void {
+		this.#schema = schema;
+		this.#schemaIndex = undefined;
+	}
+
+	#load(source: string): void {
+		const lexed = this.#dialect.tokenize(source);
+		const tokens = lexed.tokens;
+		const ranges = this.#dialect.splitStatements(tokens);
+		const input: SplitText = { tokens, lexicalErrors: lexed.errors, ranges };
+		// The keys come from the previous text when they are needed, so that no record keeps a slice of an old text alive.
+		const previousSource = this.#source;
+		const previous = new Map<string, StatementRecord[]>();
+		for (const record of this.#records) {
+			const key = previousSource.slice(record.base, record.base + record.keyLength);
+			const list = previous.get(key);
+			if (list === undefined) previous.set(key, [record]);
+			else list.push(record);
+		}
+		const records: StatementRecord[] = [];
+		const statements: ParsedStatement[] = [];
+		const errors: ParseError[] = [];
+		let lexicalIndex = 0;
+		for (let index = 0; index < ranges.length; index++) {
+			const range = ranges[index];
+			const base = index === 0 ? 0 : tokens[ranges[index - 1].terminator as number].end;
+			const keyEnd = range.terminator !== undefined ? tokens[range.terminator].end : source.length;
+			let record = previous.get(source.slice(base, keyEnd))?.shift();
+			if (record === undefined) {
+				while (lexicalIndex < lexed.errors.length && lexed.errors[lexicalIndex].start < base) lexicalIndex++;
+				const cursor = index === 0 ? 0 : (ranges[index - 1].terminator as number) + 1;
+				const statement = this.#parser.parseStatement(source, input, index, cursor, lexicalIndex).statement;
+				detachStrings(statement.errors);
+				const hasText = range.end > range.start;
+				record = {
+					base,
+					keyLength: keyEnd - base,
+					statement,
+					textStart: hasText ? tokens[range.start].start - base : -1,
+					textEnd: hasText ? tokens[range.end - 1].end - base : -1,
+					astBase: base,
+					highlightBase: base,
+				};
+			} else {
+				const delta = base - record.base;
+				const old = record.statement;
+				if (delta !== 0) {
+					shiftElement(old.cst, delta);
+					if (old.terminator !== undefined) shiftElement(old.terminator, delta);
+					record.base = base;
+				}
+				if (delta !== 0 || old.index !== index) {
+					record.statement = { ...old, index, start: old.start + delta, end: old.end + delta, errors: old.errors.map((error) => shiftError(error, delta, index)) };
+				}
+			}
+			records.push(record);
+			statements.push(record.statement);
+			for (const error of record.statement.errors) errors.push(error);
+		}
+		const last = ranges[ranges.length - 1];
+		const cursor = last === undefined ? 0 : last.terminator !== undefined ? last.terminator + 1 : last.end;
+		this.#source = source;
+		this.#text = { tokens, ranges };
+		this.#records = records;
+		this.#statements = statements;
+		this.#errors = errors;
+		this.#trailing = trailingTrivia(tokens, cursor);
+		this.#knowledge = undefined;
+		this.#cursorKnowledge = undefined;
+		this.#highlight = undefined;
+	}
+
+	#recordOf(statement: ParsedStatement | number): StatementRecord {
+		const index = typeof statement === 'number' ? statement : statement.index;
+		const record = this.#records[index];
+		if (record === undefined || (typeof statement !== 'number' && record.statement !== statement)) {
+			throw new RangeError('The statement is not part of the current text. Take the statement from `statements` after the last update.');
+		}
+		return record;
+	}
+
+	ast(statement: ParsedStatement | number): Statement {
+		const record = this.#recordOf(statement);
+		if (record.ast === undefined) {
+			const ast = buildAst(this.#source, record.statement);
+			detachStrings(ast);
+			record.ast = ast;
+			record.astBase = record.base;
+		} else if (record.astBase !== record.base) {
+			shiftAst(record.ast, record.base - record.astBase);
+			record.astBase = record.base;
+		}
+		return record.ast;
+	}
+
+	statementAt(offset: number): ParsedStatement | undefined {
+		const statements = this.#statements;
+		let low = 0;
+		let high = statements.length;
+		while (low < high) {
+			const middle = (low + high) >> 1;
+			if (statements[middle].start <= offset) low = middle + 1;
+			else high = middle;
+		}
+		return statements[low - 1];
+	}
+
+	highlight(): readonly HighlightToken[] {
+		if (this.#highlight !== undefined) return this.#highlight;
+		const output: HighlightToken[] = [];
+		for (const record of this.#records) {
+			if (record.highlight === undefined) {
+				record.highlight = [];
+				highlightStatement(record.statement, record.highlight);
+				record.highlightBase = record.base;
+			} else if (record.highlightBase !== record.base) {
+				const delta = record.base - record.highlightBase;
+				for (const token of record.highlight as Mutable<HighlightToken>[]) {
+					token.start += delta;
+					token.end += delta;
+				}
+				record.highlightBase = record.base;
+			}
+			for (const token of record.highlight) output.push(token);
+		}
+		highlightTrailing(this.#trailing, output);
+		this.#highlight = output;
+		return output;
+	}
+
+	#operationsOf(record: StatementRecord): readonly Operation[] {
+		if (record.operations !== undefined) return record.operations;
+		const statement = record.statement;
+		// A statement without errors parses to the same tree alone, so its own AST gives the same facts as a parse of its text.
+		if (statement.errors.length === 0 && !statement.hasRepair) {
+			try {
+				const operations = readAstOperations(this.#source, this.ast(statement));
+				detachStrings(operations);
+				record.operations = operations;
+				return operations;
+			} catch {
+				// The parse of the text alone reads the CST instead.
+			}
+		}
+		const operations = readStatement(this.#parser, this.#source.slice(record.base + record.textStart, record.base + record.textEnd));
+		detachStrings(operations);
+		record.operations = operations;
+		return operations;
+	}
+
+	get knowledge(): DocumentKnowledge {
+		this.#knowledge ??= foldKnowledge(this.#records.filter((record) => record.textStart >= 0).map((record) => this.#operationsOf(record)));
+		return this.#knowledge;
+	}
+
+	/** The knowledge with the placeholder in place of the word at the cursor, so that the word does not suggest itself. */
+	#knowledgeWithout(ignore: TextRange): DocumentKnowledge {
+		const source = this.#source;
+		if (!isPlaceholderPlaced(source, ignore)) return this.knowledge;
+		const records = this.#records;
+		const index = records.findIndex((record) => record.textStart >= 0 && isPlaceholderIn(ignore, record.base + record.textStart, record.base + record.textEnd));
+		if (index < 0) return this.knowledge;
+		const record = records[index];
+		const start = record.base + record.textStart;
+		const text = placeholderText(source.slice(start, record.base + record.textEnd), start, ignore);
+		const cached = this.#cursorKnowledge;
+		if (cached !== undefined && cached.index === index && cached.text === text) return cached.knowledge;
+		const operations = readStatement(this.#parser, text);
+		const knowledge = foldKnowledge(records.filter((other) => other.textStart >= 0).map((other) => (other === record ? operations : this.#operationsOf(other))));
+		this.#cursorKnowledge = { index, text, knowledge };
+		return knowledge;
+	}
+
+	knowledgeAt(offset: number): DocumentKnowledge {
+		return this.#knowledgeWithout(wordRangeAt(this.#text.tokens, offset));
+	}
+
+	expectedAt(offset: number): string[] {
+		return this.#engine.expectedAt(this.#source, this.#text, offset);
+	}
+
+	syntaxAt(offset: number): SyntaxCompletion {
+		return syntaxOf(this.#engine.analyze(this.#source, this.#text, offset));
+	}
+
+	scopeAt(offset: number): ScopeCompletion {
+		const analysis = this.#engine.analyze(this.#source, this.#text, offset);
+		return { ...syntaxOf(analysis), ...scopeOf(this.#parser, this.#source, analysis.replace, analysis.cursor.statement) };
+	}
+
+	suggest(offset: number): SuggestionList {
+		const analysis = this.#engine.analyze(this.#source, this.#text, offset);
+		const scope: ScopeCompletion = { ...syntaxOf(analysis), ...scopeOf(this.#parser, this.#source, analysis.replace, analysis.cursor.statement) };
+		this.#schemaIndex ??= new SchemaIndex(this.#schema);
+		return buildSuggestions(scope, this.#knowledgeWithout(analysis.replace), this.#schemaIndex);
+	}
+}
+
+/** Creates a document for a Postgres SQL text. */
+export function createDocument(source: string, options: DocumentOptions = {}): SqlDocument {
+	return new DocumentInstance(postgresDialect, source, options);
+}
+
+/**
+ * Creates a document for a text of a dialect from `createPostgresDialect`. The parse, the highlighting,
+ * the expected set and the keywords of the completion use the dialect. The AST and the knowledge cover the rules of gram.y.
+ */
+export function createDocumentWith(dialect: PostgresDialect, source: string, options: DocumentOptions = {}): SqlDocument {
+	return new DocumentInstance(dialect, source, options);
+}

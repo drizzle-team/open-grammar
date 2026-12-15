@@ -1,18 +1,19 @@
 # Completion
 
-`src/postgres/completion/index.ts` exports the completion. An editor calls one function:
+An editor asks a `SqlDocument` for the completion (see [api.md](api.md)):
 
 ```ts
-suggest(source: string, offset: number, schema?: SchemaDescription): SuggestionList
+const document = createDocument(source, { schema });
+document.suggest(offset); // SuggestionList
 ```
 
-The result depends only on whether a schema description is given. Without a schema, the completion uses what the text shows. With a schema, it uses the schema and what the text shows.
+The result depends only on whether the document has a schema description. `setSchema` sets, replaces or removes it. Without a schema, the completion uses what the text shows. With a schema, it uses the schema and what the text shows.
 
 ## What the completion uses
 
-1. The grammar at the cursor: the keywords and the kinds of name (`completeSyntax`).
-2. The statement at the cursor: its aliases, CTEs, relations in scope, and the columns that the statement itself fixes, such as a column alias list or the output names of a CTE (`completeScope`).
-3. All statements of the text: the relations with their columns, the functions, the types and the schemas (`readDocument`).
+1. The grammar at the cursor: the keywords and the kinds of name (`syntaxAt`).
+2. The statement at the cursor: its aliases, CTEs, relations in scope, and the columns that the statement itself fixes, such as a column alias list or the output names of a CTE (`scopeAt`).
+3. All statements of the text: the relations with their columns, the functions, the types and the schemas (`knowledge`, and `knowledgeAt` without the word at the cursor).
 4. The schema description, if it is given.
 
 The word at the cursor is never read as a fact, so the word being typed does not suggest itself.

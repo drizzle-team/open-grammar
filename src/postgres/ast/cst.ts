@@ -8,7 +8,10 @@ export interface BuildContext {
 	readonly source: string;
 }
 
-const productionTexts: (string | undefined)[] = [];
+/** The right side of each production, built one time from the tables. */
+const productionTexts: readonly string[] = Array.from({ length: tables.ruleCount + 1 }, (_, production) =>
+	Array.from(rightSideOfRule(tables, production), (symbol) => tables.symbolNames[symbol]).join(' '),
+);
 
 /**
  * The right side of the production of the node as the grammar writes it, with one space between
@@ -17,12 +20,7 @@ const productionTexts: (string | undefined)[] = [];
  * The other token and word helpers, such as `wordOf`, `valueOf`, `integerOf` and `nodeAt`, are in `cst-helpers.ts`.
  */
 export function productionOf(node: CstNode): string {
-	let text = productionTexts[node.production];
-	if (text === undefined) {
-		text = Array.from(rightSideOfRule(tables, node.production), (symbol) => tables.symbolNames[symbol]).join(' ');
-		productionTexts[node.production] = text;
-	}
-	return text;
+	return productionTexts[node.production] ?? '';
 }
 
 /** The error for a CST shape that a builder does not expect. It is a bug in the builder. */

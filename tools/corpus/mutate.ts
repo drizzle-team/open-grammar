@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { keywords } from '../../src/postgres/generated/keywords.ts';
-import { parse, tokenize } from '../../src/postgres/index.ts';
+import { parse, tokenize } from '../../src/postgres/parse.ts';
 import { Oracle, writeJsonList, type OracleResult } from './oracle.ts';
 import { corpusPath, oraclePath, readJson, type CorpusEntry, type OracleEntry } from './report.ts';
 

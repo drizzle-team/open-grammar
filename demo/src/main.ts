@@ -17,19 +17,14 @@ import {
 import type { PGlite } from '@electric-sql/pglite';
 import { readSchema, startDatabase } from './database.ts';
 import {
-	buildAst,
-	completeScope,
+	astOf,
 	countCst,
-	highlightTokens,
+	createDocument,
 	lineColumnAt,
-	parse,
-	readDocument,
-	suggest,
 	type CstCounts,
 	type KnownRelation,
 	type ParsedStatement,
 	type ParseError,
-	type ParseResult,
 	type SchemaDescription,
 } from './library.ts';
 import { deepestRowAt, renderAst, renderCst, showRow, type CollapsedPaths, type TreeRow } from './tree.ts';
@@ -73,8 +68,15 @@ function element<T extends HTMLElement>(id: string): T {
 
 // Parse state of the editor
 
+/** The text of the editor and its statements at one moment. */
+interface ParsedText {
+	readonly source: string;
+	readonly statements: readonly ParsedStatement[];
+	readonly errors: readonly ParseError[];
+}
+
 interface Analysis {
-	readonly result: ParseResult;
+	readonly result: ParsedText;
 	readonly parseMilliseconds: number;
 	readonly counts: CstCounts;
 	readonly decorations: DecorationSet;
@@ -95,14 +97,14 @@ function markFor(tokenClass: string): Decoration {
 }
 
 function analyze(source: string): Analysis {
-	const startTime = performance.now();
-	const result = parse(source);
-	const parseMilliseconds = performance.now() - startTime;
+	updateDocument(source);
+	const parseMilliseconds = lastUpdateMilliseconds;
+	const result: ParsedText = { source: sqlDocument.source, statements: sqlDocument.statements, errors: sqlDocument.errors };
 	const ranges: Range<Decoration>[] = [];
-	for (const token of highlightTokens(result)) {
+	for (const token of sqlDocument.highlight()) {
 		if (token.end > token.start && token.class !== 'whitespace') ranges.push(markFor(token.class).range(token.start, token.end));
 	}
-	return { result, parseMilliseconds, counts: countCst(result), decorations: Decoration.set(ranges, true), isStale: false };
+	return { result, parseMilliseconds, counts: countCst(result.statements), decorations: Decoration.set(ranges, true), isStale: false };
 }
 
 const reparseEffect = StateEffect.define<null>();
@@ -226,9 +228,23 @@ function completionSchema(): SchemaDescription | undefined {
 	return usesSchema ? schema : undefined;
 }
 
+/** The one document of the editor. Each change of the text updates it, and the completion and the panels read it. */
+const sqlDocument = createDocument('', { schema: completionSchema() });
+/** The time of the last update that changed the text. The completion can update first, while a slow parse waits for the next frame. */
+let lastUpdateMilliseconds = 0;
+
+function updateDocument(source: string): void {
+	if (source === sqlDocument.source) return;
+	const startTime = performance.now();
+	sqlDocument.update(source);
+	lastUpdateMilliseconds = performance.now() - startTime;
+}
+
 function completionSource(context: CompletionContext): CompletionResult | null {
 	const source = context.state.doc.toString();
-	const list = suggest(source, context.pos, completionSchema());
+	// A slow parse waits for the next frame, so the document can be behind the editor here.
+	updateDocument(source);
+	const list = sqlDocument.suggest(context.pos);
 	const isAfterDot = source[context.pos - 1] === '.';
 	if (!context.explicit && list.replace.start === list.replace.end && !isAfterDot) return null;
 	if (list.suggestions.length === 0) return null;
@@ -322,7 +338,7 @@ function currentAnalysis(): Analysis {
 	return view.state.field(analysisField);
 }
 
-function statementIndexAt(result: ParseResult, offset: number): number {
+function statementIndexAt(result: ParsedText, offset: number): number {
 	const index = result.statements.findIndex((statement) => offset <= (statement.terminator?.end ?? statement.end));
 	return index === -1 ? result.statements.length - 1 : index;
 }
@@ -423,7 +439,7 @@ function renderTree(): void {
 		treeJson = () => ({ cst: statement.cst, terminator: statement.terminator ?? null });
 		return;
 	}
-	const outcome = buildAst(result.source, statement);
+	const outcome = result.source === sqlDocument.source ? astOf(sqlDocument, statement) : { kind: 'message' as const, message: 'Parsing' };
 	if (outcome.kind === 'message') {
 		container.replaceChildren(Object.assign(document.createElement('p'), { className: 'tree-message', textContent: outcome.message }));
 		treeRows = [];
@@ -578,8 +594,9 @@ function renderCompletionAtCursor(): void {
 	const source = view.state.doc.toString();
 	const offset = view.state.selection.main.head;
 	try {
-		const scope = completeScope(source, offset);
-		const suggestions = suggest(source, offset, completionSchema()).suggestions;
+		updateDocument(source);
+		const scope = sqlDocument.scopeAt(offset);
+		const suggestions = sqlDocument.suggest(offset).suggestions;
 		addFact(list, 'Word', scope.prefix ? `"${scope.prefix}" at ${scope.replace.start}–${scope.replace.end}` : 'none');
 		if (scope.qualifier.length > 0) addFact(list, 'Qualifier', scope.qualifier.join('.'));
 		addFact(list, 'Name positions', scope.positions.join(', ') || 'none');
@@ -590,7 +607,7 @@ function renderCompletionAtCursor(): void {
 			return `${name}${alias}${kind}`;
 		});
 		addFact(list, 'Relations in scope', relations.join(', ') || 'none');
-		addKnownRelations(list, readDocument(source, scope.replace).relations);
+		addKnownRelations(list, sqlDocument.knowledgeAt(offset).relations);
 		const byKind = new Map<string, number>();
 		for (const suggestion of suggestions) byKind.set(suggestion.kind, (byKind.get(suggestion.kind) ?? 0) + 1);
 		const kinds = [...byKind].map(([kind, count]) => `${count} ${kind}`).join(', ');
@@ -607,6 +624,7 @@ function setupCompletionSwitch(): void {
 		for (const input of inputs) {
 			if (input.checked) usesSchema = input.value === 'with';
 		}
+		sqlDocument.setSchema(completionSchema());
 		renderChoiceLabel();
 		renderCompletionAtCursor();
 	};
@@ -623,6 +641,7 @@ async function refreshSchema(): Promise<void> {
 	if (!db) return;
 	schema = await readSchema(db);
 	isSchemaLoaded = true;
+	sqlDocument.setSchema(completionSchema());
 	renderChoiceLabel();
 	renderCompletionAtCursor();
 }

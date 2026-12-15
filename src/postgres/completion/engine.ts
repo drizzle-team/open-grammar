@@ -1,21 +1,17 @@
 import { expectedTerminals, reduceBeforeShift } from '../../core/expected.ts';
-import { advanceStates, grammarOf, terminalOf } from '../../core/parser.ts';
-import { advanceWithRepairs, repairCostsOf } from '../../core/recovery.ts';
-import { actionFor, endSymbol, errorAction, nonterminalsWithGoto } from '../../core/tables.ts';
+import type { StatementRange } from '../../core/dialect.ts';
+import { advanceStates, terminalOf, type Grammar } from '../../core/parser.ts';
+import { advanceWithRepairs, repairCostsOf, type RepairCosts } from '../../core/recovery.ts';
+import { actionFor, endSymbol, errorAction, nonterminalsWithGoto, type Tables } from '../../core/tables.ts';
 import type { LexToken } from '../../core/types.ts';
-import { postgresDialect } from '../dialect.ts';
-import { keywords } from '../generated/keywords.ts';
-import { tokenize, tokenValue } from '../lexer.ts';
-import { splitStatements } from '../split.ts';
+import { postgresDialect, type PostgresDialect } from '../dialect.ts';
+import { postgresGrammar } from '../grammar.ts';
+import { tokenValue } from '../lexer.ts';
 import { lookaheadKind } from '../token-filter.ts';
 import { keywordCategoryRules, nameMarks, schemaKeywordTokens } from './marks.ts';
 import type { NamePosition, SyntaxCompletion, TextRange } from './types.ts';
 
-const tables = postgresDialect.tables;
-const grammar = grammarOf(tables);
-const costs = repairCostsOf(tables, postgresDialect.recovery as NonNullable<typeof postgresDialect.recovery>);
 const maxRepairs = 5;
-const identifierTerminal = terminalOf(grammar, 'IDENT');
 
 /** The source token kinds whose grammar token the filter decides from the next token. */
 const pendingKinds: ReadonlySet<string> = new Set(['FORMAT', 'NOT', 'NULLS_P', 'WITH', 'WITHOUT']);
@@ -27,7 +23,12 @@ const lookaheadSources: Readonly<Record<string, string>> = {
 	WITH_LA: 'WITH',
 	WITHOUT_LA: 'WITHOUT',
 };
-const keywordTexts = new Map(keywords.map((keyword) => [keyword.token, keyword.name.toUpperCase()]));
+
+/** The tokens of a text and its statements. The completion reads the text through them and never lexes it again. */
+export interface TokenizedText {
+	readonly tokens: readonly LexToken[];
+	readonly ranges: readonly StatementRange[];
+}
 
 /** The statement at the cursor and the word that the cursor touches. */
 export interface Cursor {
@@ -50,8 +51,9 @@ function isNameToken(token: LexToken): boolean {
 }
 
 /** The non-trivia tokens and the terminator of the statement that contains the offset. */
-function statementAt(tokens: readonly LexToken[], offset: number): { tokens: LexToken[]; terminator?: LexToken } {
-	for (const range of splitStatements(tokens)) {
+function statementTokensAt(text: TokenizedText, offset: number): { tokens: LexToken[]; terminator?: LexToken } {
+	const tokens = text.tokens;
+	for (const range of text.ranges) {
 		const terminator = range.terminator !== undefined ? tokens[range.terminator] : undefined;
 		if (terminator !== undefined && terminator.end <= offset) continue;
 		const statementTokens: LexToken[] = [];
@@ -63,14 +65,29 @@ function statementAt(tokens: readonly LexToken[], offset: number): { tokens: Lex
 	return { tokens: [] };
 }
 
-export function cursorAt(source: string, offset: number): Cursor {
-	const tokens = tokenize(source).tokens;
-	let replace: TextRange = { start: offset, end: offset };
-	for (const token of tokens) {
-		if (token.start >= offset) break;
-		if (token.end >= offset && isWordToken(token)) replace = { start: token.start, end: token.end };
+/** The index of the first token that starts at or after the offset. */
+function tokenIndexAt(tokens: readonly LexToken[], offset: number): number {
+	let low = 0;
+	let high = tokens.length;
+	while (low < high) {
+		const middle = (low + high) >> 1;
+		if (tokens[middle].start < offset) low = middle + 1;
+		else high = middle;
 	}
-	const statement = statementAt(tokens, replace.start);
+	return low;
+}
+
+/** The word that the offset touches, or an empty range at the offset. */
+export function wordRangeAt(tokens: readonly LexToken[], offset: number): TextRange {
+	// Only the token that ends last before the offset can touch it, and that is the token just before the first token at the offset.
+	const touching = tokens[tokenIndexAt(tokens, offset) - 1];
+	if (touching !== undefined && touching.end >= offset && isWordToken(touching)) return { start: touching.start, end: touching.end };
+	return { start: offset, end: offset };
+}
+
+function cursorAt(source: string, text: TokenizedText, offset: number): Cursor {
+	const replace = wordRangeAt(text.tokens, offset);
+	const statement = statementTokensAt(text, replace.start);
 	const before = statement.tokens.filter((token) => token.end <= replace.start);
 	const first = statement.tokens[0];
 	const last = statement.terminator ?? statement.tokens[statement.tokens.length - 1];
@@ -86,79 +103,10 @@ interface Stack {
 	readonly depth: number;
 }
 
-function feed(source: string, tokens: readonly LexToken[]): Stack {
-	const filtered = postgresDialect.filterTokens(source, tokens).tokens;
-	const terminals = filtered.map((token) => terminalOf(grammar, token.kind));
-	return advanceWithRepairs(tables, [0], 1, terminals, costs, maxRepairs);
-}
-
-function shift(stack: Stack, kind: string): Stack | null {
-	const states = stack.states.slice(0, stack.depth);
-	const depth = advanceStates(tables, states, stack.depth, terminalOf(grammar, kind));
-	return depth < 0 ? null : { states, depth };
-}
-
 /** One terminal that the grammar accepts at the cursor, and the stack from which it is shifted. */
 interface Expected {
 	readonly terminal: number;
 	readonly stack: Stack;
-}
-
-/**
- * The expected set at the cursor. When the last token waits for its next token in the filter,
- * each candidate is tried with the form of the pending token that the candidate gives it.
- */
-function expectedAtCursor(stack: Stack, pendingKind: string | null): Expected[] {
-	if (pendingKind === null) return expectedTerminals(tables, stack.states, stack.depth).map((terminal) => ({ terminal, stack }));
-	const result: Expected[] = [];
-	const forms = new Set([pendingKind, ...Object.keys(lookaheadSources).filter((kind) => lookaheadSources[kind] === pendingKind)]);
-	for (const form of forms) {
-		const after = shift(stack, form);
-		if (after === null) continue;
-		for (const terminal of expectedTerminals(tables, after.states, after.depth)) {
-			const name = tables.symbolNames[terminal];
-			if (lookaheadKind(pendingKind, lookaheadSources[name] ?? name) === form) result.push({ terminal, stack: after });
-		}
-	}
-	return result;
-}
-
-const categoryOnlyStates = new Map<number, boolean>();
-
-/** True when the state after a keyword shift can only turn the keyword into a name. */
-function isCategoryOnlyState(state: number): boolean {
-	let result = categoryOnlyStates.get(state);
-	if (result === undefined) {
-		result = true;
-		for (let terminal = 0; terminal < tables.terminalCount && result; terminal++) {
-			const action = actionFor(tables, state, terminal);
-			if (action === errorAction) continue;
-			if (action > 0 || !keywordCategoryRules.has(tables.symbolNames[tables.r1[-action]])) result = false;
-		}
-		categoryOnlyStates.set(state, result);
-	}
-	return result;
-}
-
-function isNameOnlyKeyword(expected: Expected): boolean {
-	const states = expected.stack.states.slice(0, expected.stack.depth);
-	const depth = advanceStates(tables, states, expected.stack.depth, expected.terminal);
-	return depth > 0 && isCategoryOnlyState(states[depth - 1]);
-}
-
-/** The name positions from the gotos of the state that an identifier would be shifted from. */
-function positionsAt(stack: Stack, previousKind: string | undefined): NamePosition[] {
-	const states = stack.states.slice(0, stack.depth);
-	const depth = reduceBeforeShift(tables, states, stack.depth, identifierTerminal);
-	if (depth < 0) return [];
-	const found = new Set<NamePosition>();
-	for (const symbol of nonterminalsWithGoto(tables, states[depth - 1])) {
-		const marks = nameMarks[tables.symbolNames[symbol]];
-		if (marks !== undefined) for (const mark of marks) found.add(mark);
-	}
-	if (found.size > 1) found.delete('name');
-	if (found.size === 1 && found.has('name') && previousKind !== undefined && schemaKeywordTokens.has(previousKind)) return ['schema'];
-	return [...found];
 }
 
 /** The dotted names directly before the cursor, and the index of the first of them in `before`. */
@@ -177,62 +125,177 @@ export interface SyntaxAnalysis extends SyntaxCompletion {
 	readonly cursor: Cursor;
 }
 
-/** Feeds the tokens before the cursor. A last token that waits for its next token in the filter is not fed. */
-function feedBefore(source: string, before: readonly LexToken[]): { stack: Stack; pendingKind: string | null } {
-	const last = before[before.length - 1];
-	if (last !== undefined && pendingKinds.has(last.kind)) return { stack: feed(source, before.slice(0, -1)), pendingKind: last.kind };
-	return { stack: feed(source, before), pendingKind: null };
+/** The grammar part of the completion for one dialect. It keeps a cache of table facts, so one caller owns it. */
+export class SyntaxEngine {
+	readonly dialect: PostgresDialect;
+	readonly tables: Tables;
+	readonly grammar: Grammar;
+	readonly costs: RepairCosts;
+	readonly identifierTerminal: number;
+	readonly keywordTexts: ReadonlyMap<string, string>;
+	/** For each state after a keyword shift: true when the state can only turn the keyword into a name. */
+	readonly categoryOnlyStates = new Map<number, boolean>();
+
+	constructor(dialect: PostgresDialect, grammar: Grammar) {
+		this.dialect = dialect;
+		this.tables = dialect.tables;
+		this.grammar = grammar;
+		this.costs = repairCostsOf(dialect.tables, dialect.recovery as NonNullable<PostgresDialect['recovery']>);
+		this.identifierTerminal = terminalOf(grammar, 'IDENT');
+		this.keywordTexts = new Map(dialect.keywords.map((keyword) => [keyword.token, keyword.name.toUpperCase()]));
+	}
+
+	feed(source: string, tokens: readonly LexToken[]): Stack {
+		const filtered = this.dialect.filterTokens(source, tokens).tokens;
+		const terminals = filtered.map((token) => terminalOf(this.grammar, token.kind));
+		return advanceWithRepairs(this.tables, [0], 1, terminals, this.costs, maxRepairs);
+	}
+
+	shift(stack: Stack, kind: string): Stack | null {
+		const states = stack.states.slice(0, stack.depth);
+		const depth = advanceStates(this.tables, states, stack.depth, terminalOf(this.grammar, kind));
+		return depth < 0 ? null : { states, depth };
+	}
+
+	/**
+	 * The expected set at the cursor. When the last token waits for its next token in the filter,
+	 * each candidate is tried with the form of the pending token that the candidate gives it.
+	 */
+	expectedAtCursor(stack: Stack, pendingKind: string | null): Expected[] {
+		const tables = this.tables;
+		if (pendingKind === null) return expectedTerminals(tables, stack.states, stack.depth).map((terminal) => ({ terminal, stack }));
+		const result: Expected[] = [];
+		const forms = new Set([pendingKind, ...Object.keys(lookaheadSources).filter((kind) => lookaheadSources[kind] === pendingKind)]);
+		for (const form of forms) {
+			const after = this.shift(stack, form);
+			if (after === null) continue;
+			for (const terminal of expectedTerminals(tables, after.states, after.depth)) {
+				const name = tables.symbolNames[terminal];
+				if (lookaheadKind(pendingKind, lookaheadSources[name] ?? name) === form) result.push({ terminal, stack: after });
+			}
+		}
+		return result;
+	}
+
+	isCategoryOnlyState(state: number): boolean {
+		const tables = this.tables;
+		let result = this.categoryOnlyStates.get(state);
+		if (result === undefined) {
+			result = true;
+			for (let terminal = 0; terminal < tables.terminalCount && result; terminal++) {
+				const action = actionFor(tables, state, terminal);
+				if (action === errorAction) continue;
+				if (action > 0 || !keywordCategoryRules.has(tables.symbolNames[tables.r1[-action]])) result = false;
+			}
+			this.categoryOnlyStates.set(state, result);
+		}
+		return result;
+	}
+
+	isNameOnlyKeyword(expected: Expected): boolean {
+		const states = expected.stack.states.slice(0, expected.stack.depth);
+		const depth = advanceStates(this.tables, states, expected.stack.depth, expected.terminal);
+		return depth > 0 && this.isCategoryOnlyState(states[depth - 1]);
+	}
+
+	/** The name positions from the gotos of the state that an identifier would be shifted from. */
+	positionsAt(stack: Stack, previousKind: string | undefined): NamePosition[] {
+		const tables = this.tables;
+		const states = stack.states.slice(0, stack.depth);
+		const depth = reduceBeforeShift(tables, states, stack.depth, this.identifierTerminal);
+		if (depth < 0) return [];
+		const found = new Set<NamePosition>();
+		for (const symbol of nonterminalsWithGoto(tables, states[depth - 1])) {
+			const marks = nameMarks[tables.symbolNames[symbol]];
+			if (marks !== undefined) for (const mark of marks) found.add(mark);
+		}
+		if (found.size > 1) found.delete('name');
+		if (found.size === 1 && found.has('name') && previousKind !== undefined && schemaKeywordTokens.has(previousKind)) return ['schema'];
+		return [...found];
+	}
+
+	/** Feeds the tokens before the cursor. A last token that waits for its next token in the filter is not fed. */
+	feedBefore(source: string, before: readonly LexToken[]): { stack: Stack; pendingKind: string | null } {
+		const last = before[before.length - 1];
+		if (last !== undefined && pendingKinds.has(last.kind)) return { stack: this.feed(source, before.slice(0, -1)), pendingKind: last.kind };
+		return { stack: this.feed(source, before), pendingKind: null };
+	}
+
+	/** The keywords and the kinds of name that the grammar accepts at the offset. Only the statement at the offset is parsed. */
+	analyze(source: string, text: TokenizedText, offset: number): SyntaxAnalysis {
+		const tables = this.tables;
+		const cursor = cursorAt(source, text, offset);
+		const last = cursor.before[cursor.before.length - 1];
+		const { stack, pendingKind } = this.feedBefore(source, cursor.before);
+		const qualifier = qualifierOf(cursor);
+
+		let positionStack: Stack | null = stack;
+		if (qualifier.names.length > 0) positionStack = this.feed(source, cursor.before.slice(0, qualifier.start));
+		else if (pendingKind !== null) positionStack = this.shift(stack, lookaheadKind(pendingKind, 'IDENT'));
+		const previous = qualifier.names.length > 0 ? cursor.before[qualifier.start - 1] : last;
+		const positions = positionStack === null ? [] : this.positionsAt(positionStack, previous?.kind);
+
+		const found = new Set<string>();
+		for (const expected of this.expectedAtCursor(stack, pendingKind)) {
+			const name = tables.symbolNames[expected.terminal];
+			const isLookahead = lookaheadSources[name] !== undefined;
+			const keywordText = this.keywordTexts.get(lookaheadSources[name] ?? name);
+			if (keywordText === undefined || found.has(keywordText)) continue;
+			if (positions.length > 0 && !isLookahead && this.isNameOnlyKeyword(expected)) continue;
+			found.add(keywordText);
+		}
+		return {
+			cursor,
+			replace: cursor.replace,
+			prefix: cursor.prefix,
+			qualifier: qualifier.names,
+			keywords: [...found].sort(),
+			positions,
+		};
+	}
+
+	/**
+	 * The expected set at an offset of the source: the kinds of the source tokens that can come next after
+	 * the tokens of the statement that end at or before the offset. A lookahead token of the filter is given
+	 * as its source kind, and terminals that the lexer never produces are left out. For a syntax error,
+	 * pass the start of the error.
+	 */
+	expectedAt(source: string, text: TokenizedText, offset: number): string[] {
+		const tables = this.tables;
+		const statement = statementTokensAt(text, offset);
+		const { stack, pendingKind } = this.feedBefore(
+			source,
+			statement.tokens.filter((token) => token.end <= offset),
+		);
+		const found = new Set<number>();
+		for (const expected of this.expectedAtCursor(stack, pendingKind)) {
+			const name = tables.symbolNames[expected.terminal];
+			const terminal = lookaheadSources[name] !== undefined ? terminalOf(this.grammar, lookaheadSources[name]) : expected.terminal;
+			if (terminal !== endSymbol && this.costs.insertion[terminal] === Infinity) continue;
+			found.add(terminal);
+		}
+		return [...found].sort((left, right) => left - right).map((terminal) => tables.symbolNames[terminal]);
+	}
 }
 
+/** The engine of the Postgres dialect for a call without an instance. Each call gets its own engine. */
+function postgresEngine(): SyntaxEngine {
+	return new SyntaxEngine(postgresDialect, postgresGrammar);
+}
+
+function tokenizedText(engine: SyntaxEngine, source: string): TokenizedText {
+	const tokens = engine.dialect.tokenize(source).tokens;
+	return { tokens, ranges: engine.dialect.splitStatements(tokens) };
+}
+
+/** The grammar at the offset of a Postgres text. */
 export function analyzeSyntax(source: string, offset: number): SyntaxAnalysis {
-	const cursor = cursorAt(source, offset);
-	const last = cursor.before[cursor.before.length - 1];
-	const { stack, pendingKind } = feedBefore(source, cursor.before);
-	const qualifier = qualifierOf(cursor);
-
-	let positionStack: Stack | null = stack;
-	if (qualifier.names.length > 0) positionStack = feed(source, cursor.before.slice(0, qualifier.start));
-	else if (pendingKind !== null) positionStack = shift(stack, lookaheadKind(pendingKind, 'IDENT'));
-	const previous = qualifier.names.length > 0 ? cursor.before[qualifier.start - 1] : last;
-	const positions = positionStack === null ? [] : positionsAt(positionStack, previous?.kind);
-
-	const found = new Set<string>();
-	for (const expected of expectedAtCursor(stack, pendingKind)) {
-		const name = tables.symbolNames[expected.terminal];
-		const isLookahead = lookaheadSources[name] !== undefined;
-		const text = keywordTexts.get(lookaheadSources[name] ?? name);
-		if (text === undefined || found.has(text)) continue;
-		if (positions.length > 0 && !isLookahead && isNameOnlyKeyword(expected)) continue;
-		found.add(text);
-	}
-	return {
-		cursor,
-		replace: cursor.replace,
-		prefix: cursor.prefix,
-		qualifier: qualifier.names,
-		keywords: [...found].sort(),
-		positions,
-	};
+	const engine = postgresEngine();
+	return engine.analyze(source, tokenizedText(engine, source), offset);
 }
 
-/**
- * The expected set at an offset of the source: the kinds of the source tokens that can come next after
- * the tokens of the statement that end at or before the offset. A lookahead token of the filter is given
- * as its source kind, and terminals that the lexer never produces are left out. For a syntax error,
- * pass the start of the error.
- */
+/** The expected set at the offset of a Postgres text. See `SyntaxEngine.expectedAt`. */
 export function expectedAt(source: string, offset: number): string[] {
-	const statement = statementAt(tokenize(source).tokens, offset);
-	const { stack, pendingKind } = feedBefore(
-		source,
-		statement.tokens.filter((token) => token.end <= offset),
-	);
-	const found = new Set<number>();
-	for (const expected of expectedAtCursor(stack, pendingKind)) {
-		const name = tables.symbolNames[expected.terminal];
-		const terminal = lookaheadSources[name] !== undefined ? terminalOf(grammar, lookaheadSources[name]) : expected.terminal;
-		if (terminal !== endSymbol && costs.insertion[terminal] === Infinity) continue;
-		found.add(terminal);
-	}
-	return [...found].sort((left, right) => left - right).map((terminal) => tables.symbolNames[terminal]);
+	const engine = postgresEngine();
+	return engine.expectedAt(source, tokenizedText(engine, source), offset);
 }

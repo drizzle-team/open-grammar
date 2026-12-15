@@ -1,6 +1,6 @@
 /**
- * The types of the completion. `completeSyntax` reads the grammar at the cursor, `completeScope` adds the names
- * of the statement at the cursor, `readDocument` reads what the whole text shows about the database,
+ * The types of the completion. `syntaxAt` of a document reads the grammar at the cursor, `scopeAt` adds the names
+ * of the statement at the cursor, `knowledge` holds what the whole text shows about the database,
  * and `suggest` merges all of it with an optional schema description.
  */
 

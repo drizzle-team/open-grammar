@@ -1,7 +1,7 @@
-import { grammarOf } from '../core/parser.ts';
 import { rightSideOfRule } from '../core/tables.ts';
 import type { CstElement, CstNode, CstToken, LexToken } from '../core/types.ts';
 import { tables } from './generated/tables.ts';
+import { postgresGrammar } from './grammar.ts';
 import { tokenize, tokenValue } from './lexer.ts';
 import { filterTokens } from './token-filter.ts';
 
@@ -64,7 +64,7 @@ export function tokensOf(element: CstElement, into: CstToken[] = []): CstToken[]
  * has a nonterminal between the items or more than 3 symbols, as in `values_clause , ( expr_list )`.
  */
 const nestedListKinds = ((): ReadonlySet<string> => {
-	const { splicePositions } = grammarOf(tables);
+	const { splicePositions } = postgresGrammar;
 	const sides = new Map<number, number>();
 	for (let rule = 1; rule <= tables.ruleCount; rule++) {
 		const left = tables.r1[rule];
@@ -111,35 +111,13 @@ export function nodeAt(node: CstNode, index: number): CstNode {
 	return child;
 }
 
-let cachedSource: string | null = null;
-let cachedTokens: LexToken[] = [];
-
-/** The lexer tokens of the source. The last result is kept, because the checks of one parse use the same source. */
-function lexerTokensOf(source: string): LexToken[] {
-	if (cachedSource !== source) {
-		cachedTokens = tokenize(source).tokens;
-		cachedSource = source;
-	}
-	return cachedTokens;
-}
-
-/** The index of the first lexer token that starts at or after the offset. */
-function lexerIndexAt(tokens: readonly LexToken[], offset: number): number {
-	let low = 0;
-	let high = tokens.length;
-	while (low < high) {
-		const middle = (low + high) >> 1;
-		if (tokens[middle].start < offset) low = middle + 1;
-		else high = middle;
-	}
-	return low;
-}
-
-/** The first token that is no whitespace or comment and starts at or after the offset, or undefined at the end of the input. */
+/**
+ * The first token that is no whitespace or comment and starts at or after the offset, or undefined at the end of the input.
+ * The offset must be the end of a token. Only error paths of the checks call this, so it lexes the rest of the source.
+ */
 export function nextTokenAfter(source: string, offset: number): LexToken | undefined {
-	const tokens = lexerTokensOf(source);
-	for (let index = lexerIndexAt(tokens, offset); index < tokens.length; index++) {
-		if (!tokens[index].isTrivia) return tokens[index];
+	for (const token of tokenize(source.slice(offset)).tokens) {
+		if (!token.isTrivia) return { ...token, start: token.start + offset, end: token.end + offset };
 	}
 	return undefined;
 }
@@ -154,12 +132,10 @@ function startsWithUnicodePrefix(source: string, offset: number): boolean {
  */
 export function valueOf(source: string, token: CstToken): string {
 	if ((token.kind === 'IDENT' || token.kind === 'SCONST') && startsWithUnicodePrefix(source, token.start)) {
-		const lexerTokens = lexerTokensOf(source);
-		const covered: LexToken[] = [];
-		for (let index = lexerIndexAt(lexerTokens, token.start); index < lexerTokens.length && lexerTokens[index].start < token.end; index++) {
-			if (!lexerTokens[index].isTrivia) covered.push(lexerTokens[index]);
-		}
-		const value = filterTokens(source, covered).tokens[0]?.value;
+		// The grammar token covers all of its source tokens, so its own text lexes to the same tokens.
+		const text = source.slice(token.start, token.end);
+		const covered = tokenize(text).tokens.filter((lexerToken) => !lexerToken.isTrivia);
+		const value = filterTokens(text, covered).tokens[0]?.value;
 		if (value !== undefined) return value;
 	}
 	return tokenValue(source, { kind: token.kind, start: token.start, end: token.end, tokenClass: token.tokenClass, isTrivia: false });
