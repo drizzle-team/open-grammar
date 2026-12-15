@@ -1,0 +1,262 @@
+import type { CheckError, Dialect, GrammarToken, StatementRange } from './dialect.ts';
+import { grammarOf, Parser, terminalOf, type Grammar, type NodeCallback } from './parser.ts';
+import type { CstElement, CstNode, CstToken, LexToken, ParseError, ParsedStatement, ParseResult, Trivia, TriviaKind } from './types.ts';
+
+const noTrivia: readonly Trivia[] = Object.freeze([]);
+
+/** The parse of one statement. After a syntax error, `parser` holds the stacks before the failing token. */
+interface StatementRun {
+	readonly parser: Parser;
+	/** The index of the first token without an action, the token count if the end has no action, or -1 if the statement is accepted. */
+	readonly failedIndex: number;
+	readonly checkError: CheckError | null;
+	/** The time of the check error on the scale of the error order. */
+	readonly checkTime: number;
+}
+
+interface CheckState {
+	source: string;
+	/** The index of the grammar token that the parser handles now. */
+	index: number;
+	error: CheckError | null;
+	errorTime: number;
+}
+
+/**
+ * The errors of a statement are ordered by the time at which the database raises them, on one scale
+ * over the grammar token indexes. The parser reads token `i` at time `i`, and a filter error of that
+ * token happens then. A lexical error happens while the lexer reads the token, just before that.
+ * Default reductions before the read come before both, and other reductions and the syntax error come after.
+ */
+const lexicalTimeOffset = -0.1;
+const reductionBeforeReadOffset = -0.25;
+const reductionAfterReadOffset = 0.25;
+const syntaxErrorOffset = 0.5;
+
+class StatementParser {
+	readonly grammar: Grammar;
+	readonly parser: Parser;
+	readonly checkState: CheckState = { source: '', index: 0, error: null, errorTime: 0 };
+
+	constructor(dialect: Dialect) {
+		this.grammar = grammarOf(dialect.tables);
+		let callbacks: (NodeCallback | undefined)[] | null = null;
+		const checks = dialect.checks;
+		if (checks !== undefined) {
+			const tables = dialect.tables;
+			const state = this.checkState;
+			callbacks = new Array<NodeCallback | undefined>(tables.symbolNames.length).fill(undefined);
+			for (let symbol = tables.terminalCount; symbol < tables.symbolNames.length; symbol++) {
+				const check = Object.hasOwn(checks, tables.symbolNames[symbol]) ? checks[tables.symbolNames[symbol]] : undefined;
+				if (check === undefined) continue;
+				callbacks[symbol] = (node: CstNode): void => {
+					if (state.error !== null) return;
+					const error = check(node, state.source);
+					if (error !== undefined) {
+						state.error = error;
+						state.errorTime = state.index + (this.parser.hasReadLookahead ? reductionAfterReadOffset : reductionBeforeReadOffset);
+					}
+				};
+			}
+		}
+		this.parser = new Parser(this.grammar, callbacks);
+	}
+
+	run(source: string, grammarTokens: readonly GrammarToken[], tokens: readonly CstToken[], endOffset: number): StatementRun {
+		const parser = this.parser;
+		const state = this.checkState;
+		state.source = source;
+		state.error = null;
+		parser.reset();
+		let failedIndex = -1;
+		for (let index = 0; index < grammarTokens.length; index++) {
+			state.index = index;
+			if (!parser.push(terminalOf(this.grammar, grammarTokens[index].kind), tokens[index])) {
+				failedIndex = index;
+				break;
+			}
+		}
+		if (failedIndex < 0) {
+			state.index = grammarTokens.length;
+			if (!parser.pushEnd(endOffset)) failedIndex = grammarTokens.length;
+		}
+		return { parser, failedIndex, checkError: state.error, checkTime: state.errorTime };
+	}
+}
+
+const statementParsers = new WeakMap<Dialect, StatementParser>();
+
+function statementParserOf(dialect: Dialect): StatementParser {
+	let statementParser = statementParsers.get(dialect);
+	if (statementParser === undefined) {
+		statementParser = new StatementParser(dialect);
+		statementParsers.set(dialect, statementParser);
+	}
+	return statementParser;
+}
+
+/** Collects the trivia tokens from `tokens[cursor]` that start before `offset`. */
+function collectTrivia(tokens: readonly LexToken[], cursor: number, offset: number, into: Trivia[]): number {
+	while (cursor < tokens.length && tokens[cursor].start < offset) {
+		const token = tokens[cursor];
+		if (token.isTrivia) into.push({ kind: token.kind as TriviaKind, start: token.start, end: token.end });
+		cursor++;
+	}
+	return cursor;
+}
+
+function rangeOf(children: readonly CstElement[], fallback: number): { start: number; end: number } {
+	let start = fallback;
+	let end = fallback;
+	for (let index = 0; index < children.length; index++) {
+		const child = children[index];
+		if (child.type === 'token' || child.start !== child.end) {
+			start = child.start;
+			break;
+		}
+	}
+	for (let index = children.length - 1; index >= 0; index--) {
+		const child = children[index];
+		if (child.type === 'token' || child.start !== child.end) {
+			end = child.end;
+			break;
+		}
+	}
+	return { start, end };
+}
+
+/**
+ * Parses the source with the dialect. Each statement gets a CST and at most one error:
+ * the first in the order in which the database would see it.
+ */
+export function parseWith(dialect: Dialect, source: string): ParseResult {
+	const lexed = dialect.tokenize(source);
+	const tokens = lexed.tokens;
+	const lexicalErrors = lexed.errors;
+	const ranges = dialect.splitStatements(tokens);
+	const statementParser = statementParserOf(dialect);
+	const statements: ParsedStatement[] = [];
+	const errors: ParseError[] = [];
+	let cursor = 0;
+	let lexicalIndex = 0;
+
+	for (let statementIndex = 0; statementIndex < ranges.length; statementIndex++) {
+		const range: StatementRange = ranges[statementIndex];
+		const isLast = statementIndex === ranges.length - 1;
+		const sourceTokens: LexToken[] = [];
+		for (let index = range.start; index < range.end; index++) {
+			if (!tokens[index].isTrivia) sourceTokens.push(tokens[index]);
+		}
+		const statementTokenCount = sourceTokens.length;
+		if (range.terminator !== undefined) sourceTokens.push(tokens[range.terminator]);
+		let grammarTokens = dialect.filterTokens(source, sourceTokens).tokens;
+		const lastToken = grammarTokens[grammarTokens.length - 1];
+		if (lastToken !== undefined && lastToken.tokenIndex >= statementTokenCount) grammarTokens = grammarTokens.slice(0, -1);
+
+		const cstTokens = new Array<CstToken>(grammarTokens.length);
+		for (let index = 0; index < grammarTokens.length; index++) {
+			const grammarToken = grammarTokens[index];
+			let leading = noTrivia;
+			if (cursor < tokens.length && tokens[cursor].start < grammarToken.start) {
+				const trivia: Trivia[] = [];
+				cursor = collectTrivia(tokens, cursor, grammarToken.start, trivia);
+				if (trivia.length > 0) leading = trivia;
+			}
+			while (cursor < tokens.length && tokens[cursor].start < grammarToken.end) cursor++;
+			cstTokens[index] = {
+				type: 'token',
+				kind: grammarToken.kind,
+				tokenClass: sourceTokens[grammarToken.tokenIndex].tokenClass,
+				start: grammarToken.start,
+				end: grammarToken.end,
+				leading,
+				isMissing: false,
+			};
+		}
+
+		let terminator: CstToken | undefined;
+		if (range.terminator !== undefined) {
+			const token = tokens[range.terminator];
+			const trivia: Trivia[] = [];
+			cursor = collectTrivia(tokens, cursor, token.start, trivia);
+			cursor = range.terminator + 1;
+			terminator = {
+				type: 'token',
+				kind: token.kind,
+				tokenClass: token.tokenClass,
+				start: token.start,
+				end: token.end,
+				leading: trivia.length > 0 ? trivia : noTrivia,
+				isMissing: false,
+			};
+		}
+
+		const endOffset = terminator !== undefined ? terminator.start : source.length;
+		const run = statementParser.run(source, grammarTokens, cstTokens, endOffset);
+
+		let start: number;
+		let end: number;
+		if (grammarTokens.length > 0) {
+			start = grammarTokens[0].start;
+			end = grammarTokens[grammarTokens.length - 1].end;
+		} else {
+			start = end = endOffset;
+		}
+
+		const rangeEnd = terminator !== undefined ? terminator.end : isLast ? Infinity : end;
+		let firstError: ParseError | undefined;
+		let firstTime = Infinity;
+		const consider = (error: ParseError | CheckError, time: number): void => {
+			if (time < firstTime) {
+				firstError = { ...error, statement: statementIndex };
+				firstTime = time;
+			}
+		};
+		let tokenIndex = 0;
+		while (lexicalIndex < lexicalErrors.length && lexicalErrors[lexicalIndex].start < rangeEnd) {
+			const error = lexicalErrors[lexicalIndex];
+			while (tokenIndex < grammarTokens.length && (grammarTokens[tokenIndex].readEnd ?? grammarTokens[tokenIndex].end) <= error.start) tokenIndex++;
+			consider(error, tokenIndex + lexicalTimeOffset);
+			lexicalIndex++;
+		}
+		for (let index = 0; index < grammarTokens.length; index++) {
+			const error = grammarTokens[index].error;
+			if (error !== undefined) {
+				consider(error, index);
+				break;
+			}
+		}
+		if (run.checkError !== null) consider(run.checkError, run.checkTime);
+
+		let cst: CstNode;
+		if (run.failedIndex < 0) {
+			cst = run.parser.root as CstNode;
+		} else {
+			const parser = run.parser;
+			const children: CstElement[] = parser.elements.slice(1, parser.depth);
+			for (let index = run.failedIndex; index < cstTokens.length; index++) children.push(cstTokens[index]);
+			const errorRange = rangeOf(children, endOffset);
+			cst = { type: 'node', kind: 'error', production: -1, start: errorRange.start, end: errorRange.end, children };
+
+			let failedToken: GrammarToken | null = null;
+			if (run.failedIndex < grammarTokens.length) {
+				failedToken = grammarTokens[run.failedIndex];
+			} else if (terminator !== undefined) {
+				failedToken = { kind: terminator.kind, start: terminator.start, end: terminator.end, tokenIndex: statementTokenCount, tokenCount: 1 };
+			}
+			const described = dialect.syntaxError(source, failedToken);
+			const errorStart = failedToken !== null ? failedToken.start : source.length;
+			const errorEnd = failedToken !== null ? failedToken.end : source.length;
+			consider({ kind: 'syntax', message: described.message, code: described.code, start: errorStart, end: errorEnd }, run.failedIndex + syntaxErrorOffset);
+		}
+
+		const statementErrors: ParseError[] = firstError !== undefined ? [firstError] : [];
+		if (firstError !== undefined) errors.push(firstError);
+
+		statements.push({ index: statementIndex, start, end, cst, terminator, errors: statementErrors, hasRepair: false });
+	}
+
+	const trailing: Trivia[] = [];
+	collectTrivia(tokens, cursor, Infinity, trailing);
+	return { source, statements, errors, trailing };
+}
