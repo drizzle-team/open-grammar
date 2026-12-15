@@ -1,5 +1,6 @@
 export type * from '../core/types.ts';
 export type * from './ast/types/index.ts';
+export type { AstNode } from './ast/types/nodes.ts';
 export type * from './completion/types.ts';
 export { AstBuildError, AstNotImplementedError } from './ast/errors.ts';
 export { createPostgresDialect, postgresDialect, type PostgresDialect, type PostgresDialectOptions } from './dialect.ts';
@@ -8,3 +9,4 @@ export type { HighlightClass, HighlightToken } from './highlight.ts';
 export { tokenValue } from './lexer.ts';
 export { tokenize } from './parse.ts';
 export { createDocument, createDocumentWith, type DocumentOptions, type SqlDocument } from './sql-document.ts';
+export * as utils from './utils/index.ts';

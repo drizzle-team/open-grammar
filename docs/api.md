@@ -24,12 +24,17 @@ document.setSchema(undefined); // the completion now uses only the text
   - `'upper'` (the default): `SELECT`.
   - `'lower'`: `select`.
   - `'typed'`: the case of what the person typed. If the prefix at the cursor has a letter, a prefix in lower case gives lower case, and any other prefix gives upper case. Without a letter in the prefix, the nearest keyword before the cursor decides by its first letter: first in the statement, then in the text before it. A text without a keyword before the cursor gives upper case.
+- `arrangeSuggestions`, `setArrangeSuggestions(fn)`: a function that gets the finished suggestion list and returns the list of `suggest`. It can remove, reorder, change and add entries. The option `arrangeSuggestions` of `createDocument` sets it first. `undefined` removes it. See [completion.md](completion.md#arrange-the-suggestions).
 - `statements`, `errors`, `trailing`: the parse result, with absolute offsets.
 - `highlight()`: the tokens and the trivia with a class for each.
 - `statementAt(offset)`: the last statement that starts at or before the offset.
 - `ast(statement)`: the AST of a statement, by object or by index. It throws `AstBuildError` for a statement with errors or a repair, and `AstNotImplementedError` for a statement kind without a builder.
 - `knowledge`: what all statements show about the database and the session: relations, functions, types, schemas, and the names of prepared statements, cursors, savepoints and notification channels. `knowledgeAt(offset)` is the same without the word at the offset, as the completion sees it.
-- `suggest(offset)`: the suggestion list. `syntaxAt(offset)` and `scopeAt(offset)` give the lower-level results, and `expectedAt(offset)` gives the expected set.
+- `suggest(offset)`: the suggestion list. Its `syntax` holds the grammar result at the offset, as `syntaxAt` gives it. `syntaxAt(offset)` and `scopeAt(offset)` give the lower-level results, and `expectedAt(offset)` gives the expected set.
+
+Both postgres entry points also export `utils`: helpers that walk a CST or an AST, find nodes in it and resolve names. See [utils.md](utils.md).
+
+The CodeMirror 6 editor extensions are in [codemirror.md](codemirror.md).
 
 The objects that the document returns stay valid until the next `update`. An update can move the offsets of a statement that it keeps, so take the statements again after each update.
 
@@ -46,7 +51,7 @@ The objects that the document returns stay valid until the next `update`. An upd
 | the AST of a statement | an update that changes the key of the statement |
 | the schema lookup maps | `setSchema` |
 
-No cached result depends on `keywordCase`, so `setKeywordCase` applies to the next `suggest` call.
+No cached result depends on `keywordCase` or `arrangeSuggestions`, so `setKeywordCase` and `setArrangeSuggestions` apply to the next `suggest` call.
 
 `suggest` lexes and parses nothing of the whole text. It parses the statement at the cursor up to the cursor, parses that statement once more with a placeholder for the word at the cursor, and reads the facts of that one statement again without the word. The facts of all other statements come from the cache.
 

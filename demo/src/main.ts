@@ -1,33 +1,26 @@
-import { acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, startCompletion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
+import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, startCompletion } from '@codemirror/autocomplete';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
-import { linter, lintKeymap, type Diagnostic } from '@codemirror/lint';
-import { EditorSelection, Prec, StateEffect, StateField, type Range } from '@codemirror/state';
-import {
-	Decoration,
-	drawSelection,
-	EditorView,
-	highlightActiveLine,
-	highlightActiveLineGutter,
-	keymap,
-	lineNumbers,
-	ViewPlugin,
-	type DecorationSet,
-	type ViewUpdate,
-} from '@codemirror/view';
+import { lintKeymap } from '@codemirror/lint';
+import { EditorSelection, Prec, StateEffect, StateField } from '@codemirror/state';
+import { Decoration, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, type DecorationSet } from '@codemirror/view';
 import type { PGlite } from '@electric-sql/pglite';
 import { readSchema, startDatabase } from './database.ts';
+import { hideSystemObjects } from './system-objects.ts';
 import {
 	astOf,
 	countCst,
-	createDocument,
 	lineColumnAt,
-	type CstCounts,
+	parseStatusOf,
+	postgresEditor,
+	sqlDocumentOf,
+	updatePostgresOptions,
 	type DocumentKnowledge,
 	type KeywordCase,
 	type KnownRelation,
 	type ParsedStatement,
 	type ParseError,
 	type SchemaDescription,
+	type SqlDocument,
 } from './library.ts';
 import { deepestRowAt, renderAst, renderCst, showRow, type CollapsedPaths, type TreeRow } from './tree.ts';
 import './style.css';
@@ -68,137 +61,12 @@ function element<T extends HTMLElement>(id: string): T {
 	return document.getElementById(id) as T;
 }
 
-// Parse state of the editor
-
-/** The text of the editor and its statements at one moment. */
-interface ParsedText {
-	readonly source: string;
-	readonly statements: readonly ParsedStatement[];
-	readonly errors: readonly ParseError[];
-}
-
-interface Analysis {
-	readonly result: ParsedText;
-	readonly parseMilliseconds: number;
-	readonly counts: CstCounts;
-	readonly decorations: DecorationSet;
-	/** True when the decorations were mapped through a change, and a new parse waits for the next frame. */
-	readonly isStale: boolean;
-}
-
-const SLOW_PARSE_MILLISECONDS = 30;
-
-const markByClass = new Map<string, Decoration>();
-function markFor(tokenClass: string): Decoration {
-	let mark = markByClass.get(tokenClass);
-	if (!mark) {
-		mark = Decoration.mark({ class: `token-${tokenClass}` });
-		markByClass.set(tokenClass, mark);
-	}
-	return mark;
-}
-
-function analyze(source: string): Analysis {
-	updateDocument(source);
-	const parseMilliseconds = lastUpdateMilliseconds;
-	const result: ParsedText = { source: sqlDocument.source, statements: sqlDocument.statements, errors: sqlDocument.errors };
-	const ranges: Range<Decoration>[] = [];
-	for (const token of sqlDocument.highlight()) {
-		if (token.end > token.start && token.class !== 'whitespace') ranges.push(markFor(token.class).range(token.start, token.end));
-	}
-	return { result, parseMilliseconds, counts: countCst(result.statements), decorations: Decoration.set(ranges, true), isStale: false };
-}
-
-const reparseEffect = StateEffect.define<null>();
-
-const analysisField = StateField.define<Analysis>({
-	create: (state) => analyze(state.doc.toString()),
-	update(value, transaction) {
-		if (transaction.effects.some((effect) => effect.is(reparseEffect))) return analyze(transaction.state.doc.toString());
-		if (!transaction.docChanged) return value;
-		if (value.parseMilliseconds > SLOW_PARSE_MILLISECONDS) {
-			return { ...value, decorations: value.decorations.map(transaction.changes), isStale: true };
-		}
-		return analyze(transaction.state.doc.toString());
-	},
-	provide: (field) => EditorView.decorations.from(field, (value) => value.decorations),
-});
-
-let diagnosticWaiters: ((diagnostics: Diagnostic[]) => void)[] = [];
-
-const deferredParse = ViewPlugin.fromClass(
-	class {
-		frame = 0;
-		readonly view: EditorView;
-		constructor(view: EditorView) {
-			this.view = view;
-		}
-		update(update: ViewUpdate) {
-			if (!update.state.field(analysisField).isStale || this.frame) return;
-			this.frame = requestAnimationFrame(() => {
-				this.frame = 0;
-				this.view.dispatch({ effects: reparseEffect.of(null) });
-				const diagnostics = diagnosticsOf(this.view);
-				for (const resolve of diagnosticWaiters) resolve(diagnostics);
-				diagnosticWaiters = [];
-			});
-		}
-		destroy() {
-			cancelAnimationFrame(this.frame);
-		}
-	},
-);
-
 // Errors
 
 function describeError(source: string, error: ParseError): string {
 	const { line, column } = lineColumnAt(source, error.start);
 	return `SQLSTATE ${error.code ?? 'none'}, ${error.kind} error, line ${line}, column ${column}`;
 }
-
-/** The range to underline. An empty range, such as the end of the input, moves back to the last character before it. */
-function visibleRange(source: string, error: ParseError): { from: number; to: number } {
-	let from = Math.min(error.start, source.length);
-	let to = Math.min(error.end, source.length);
-	if (from < to) return { from, to };
-	while (from > 0 && /\s/.test(source[from - 1])) from--;
-	to = from;
-	if (from > 0) from--;
-	else if (to < source.length) to++;
-	return { from, to };
-}
-
-function diagnosticsOf(view: EditorView): Diagnostic[] {
-	const source = view.state.doc.toString();
-	return view.state.field(analysisField).result.errors.map((error) => ({
-		...visibleRange(source, error),
-		severity: 'error',
-		message: `${error.message} (${describeError(source, error)})`,
-		renderMessage: () => {
-			const box = document.createElement('div');
-			const message = document.createElement('strong');
-			message.textContent = error.message;
-			const facts = document.createElement('div');
-			facts.textContent = describeError(source, error);
-			box.append(message, facts);
-			for (const extra of [error.detail && `Detail: ${error.detail}`, error.hint && `Hint: ${error.hint}`]) {
-				if (!extra) continue;
-				const line = document.createElement('div');
-				line.textContent = extra;
-				box.append(line);
-			}
-			return box;
-		},
-	}));
-}
-
-const parseLinter = linter(
-	(view) => {
-		if (view.state.field(analysisField).isStale) return new Promise((resolve) => diagnosticWaiters.push(resolve));
-		return diagnosticsOf(view);
-	},
-	{ delay: 0 },
-);
 
 // Hover range of a tree row
 
@@ -230,39 +98,6 @@ function completionSchema(): SchemaDescription | undefined {
 	return usesSchema ? schema : undefined;
 }
 
-/** The one document of the editor. Each change of the text updates it, and the completion and the panels read it. */
-const sqlDocument = createDocument('', { schema: completionSchema() });
-/** The time of the last update that changed the text. The completion can update first, while a slow parse waits for the next frame. */
-let lastUpdateMilliseconds = 0;
-
-function updateDocument(source: string): void {
-	if (source === sqlDocument.source) return;
-	const startTime = performance.now();
-	sqlDocument.update(source);
-	lastUpdateMilliseconds = performance.now() - startTime;
-}
-
-function completionSource(context: CompletionContext): CompletionResult | null {
-	const source = context.state.doc.toString();
-	// A slow parse waits for the next frame, so the document can be behind the editor here.
-	updateDocument(source);
-	const list = sqlDocument.suggest(context.pos);
-	const isAfterDot = source[context.pos - 1] === '.';
-	if (!context.explicit && list.replace.start === list.replace.end && !isAfterDot) return null;
-	if (list.suggestions.length === 0) return null;
-	return {
-		from: list.replace.start,
-		to: Math.max(list.replace.end, context.pos),
-		filter: false,
-		options: list.suggestions.map((suggestion) => ({
-			label: suggestion.label,
-			apply: suggestion.insertText ?? suggestion.label,
-			detail: suggestion.detail,
-			type: suggestion.kind,
-		})),
-	};
-}
-
 // Editor
 
 let view: EditorView;
@@ -282,15 +117,19 @@ const editorTheme = EditorView.theme({
 	'.cm-completionDetail': { color: 'inherit', opacity: '0.7' },
 });
 
+const sql = postgresEditor({ schema: completionSchema(), arrangeSuggestions: hideSystemObjects });
+
 const editorUpdates = EditorView.updateListener.of((update) => {
-	const isParseChanged = update.startState.field(analysisField) !== update.state.field(analysisField);
+	const isStale = parseStatusOf(update.state).isStale;
+	// A slow parse waits for the next frame, so the panels keep the last parse until then.
+	const isParseChanged = !isStale && (update.docChanged || parseStatusOf(update.startState).isStale);
+	if (update.docChanged || isParseChanged) renderStats();
 	if (isParseChanged) {
-		renderStats();
 		renderErrors();
 		renderStatementPicker();
 		renderTree();
 	}
-	if (isParseChanged || update.selectionSet) {
+	if (isParseChanged || (update.selectionSet && !isStale)) {
 		syncTreeToCursor();
 		renderCompletionAtCursor();
 	}
@@ -310,11 +149,13 @@ function createEditor(): EditorView {
 			EditorView.lineWrapping,
 			editorTheme,
 			EditorView.contentAttributes.of({ 'aria-label': 'SQL editor' }),
-			analysisField,
-			deferredParse,
+			sql.highlighting,
+			sql.diagnostics,
+			sql.completion,
+			autocompletion({ icons: true, defaultKeymap: false }),
+			sql.inlineSuggestions,
+			sql.keymap,
 			hoverField,
-			parseLinter,
-			autocompletion({ override: [completionSource], activateOnTyping: true, icons: true, defaultKeymap: false }),
 			Prec.highest(
 				keymap.of([
 					{ key: 'Ctrl-Enter', run: () => (runStatements('cursor'), true) },
@@ -325,7 +166,6 @@ function createEditor(): EditorView {
 			),
 			keymap.of([
 				{ key: 'Alt-Escape', run: startCompletion },
-				{ key: 'Tab', run: acceptCompletion },
 				...closeBracketsKeymap,
 				...completionKeymap.filter((binding) => binding.run !== startCompletion),
 				...lintKeymap,
@@ -337,11 +177,11 @@ function createEditor(): EditorView {
 	});
 }
 
-function currentAnalysis(): Analysis {
-	return view.state.field(analysisField);
+function currentDocument(): SqlDocument {
+	return sqlDocumentOf(view.state);
 }
 
-function statementIndexAt(result: ParsedText, offset: number): number {
+function statementIndexAt(result: SqlDocument, offset: number): number {
 	const index = result.statements.findIndex((statement) => offset <= (statement.terminator?.end ?? statement.end));
 	return index === -1 ? result.statements.length - 1 : index;
 }
@@ -349,16 +189,20 @@ function statementIndexAt(result: ParsedText, offset: number): number {
 // Stats
 
 function renderStats(): void {
-	const { result, parseMilliseconds, counts, isStale } = currentAnalysis();
-	element('stats').textContent = isStale
-		? 'Parsing'
-		: `Parse: ${parseMilliseconds.toFixed(2)} ms. Statements: ${result.statements.length}. Tokens: ${counts.tokens}. CST nodes: ${counts.nodes}.`;
+	const { parseMilliseconds, isStale } = parseStatusOf(view.state);
+	if (isStale) {
+		element('stats').textContent = 'Parsing';
+		return;
+	}
+	const result = currentDocument();
+	const counts = countCst(result.statements);
+	element('stats').textContent = `Parse: ${parseMilliseconds.toFixed(2)} ms. Statements: ${result.statements.length}. Tokens: ${counts.tokens}. CST nodes: ${counts.nodes}.`;
 }
 
 // Errors panel
 
 function renderErrors(): void {
-	const { result } = currentAnalysis();
+	const result = currentDocument();
 	const source = result.source;
 	const list = element('error-list');
 	element('error-count').textContent = String(result.errors.length);
@@ -404,7 +248,7 @@ function statementLabel(source: string, statement: ParsedStatement): string {
 }
 
 function renderStatementPicker(): void {
-	const { result } = currentAnalysis();
+	const result = currentDocument();
 	const picker = element<HTMLSelectElement>('statement-picker');
 	selectedStatement = Math.min(selectedStatement, Math.max(0, result.statements.length - 1));
 	picker.replaceChildren(
@@ -415,7 +259,7 @@ function renderStatementPicker(): void {
 }
 
 function renderTree(): void {
-	const { result } = currentAnalysis();
+	const result = currentDocument();
 	const container = element('tree');
 	const statement = result.statements[selectedStatement];
 	const isCst = treeTab === 'cst';
@@ -442,7 +286,7 @@ function renderTree(): void {
 		treeJson = () => ({ cst: statement.cst, terminator: statement.terminator ?? null });
 		return;
 	}
-	const outcome = result.source === sqlDocument.source ? astOf(sqlDocument, statement) : { kind: 'message' as const, message: 'Parsing' };
+	const outcome = astOf(result, statement);
 	if (outcome.kind === 'message') {
 		container.replaceChildren(Object.assign(document.createElement('p'), { className: 'tree-message', textContent: outcome.message }));
 		treeRows = [];
@@ -455,7 +299,7 @@ function renderTree(): void {
 
 function syncTreeToCursor(): void {
 	if (!element<HTMLInputElement>('follow-cursor').checked) return;
-	const { result } = currentAnalysis();
+	const result = currentDocument();
 	const offset = view.state.selection.main.head;
 	const index = statementIndexAt(result, offset);
 	if (index !== selectedStatement && index >= 0) {
@@ -606,10 +450,9 @@ function addSessionNames(list: HTMLElement, knowledge: DocumentKnowledge): void 
 function renderCompletionAtCursor(): void {
 	const list = element('completion-at-cursor');
 	list.replaceChildren();
-	const source = view.state.doc.toString();
 	const offset = view.state.selection.main.head;
 	try {
-		updateDocument(source);
+		const sqlDocument = currentDocument();
 		const scope = sqlDocument.scopeAt(offset);
 		const suggestions = sqlDocument.suggest(offset).suggestions;
 		addFact(list, 'Word', scope.prefix ? `"${scope.prefix}" at ${scope.replace.start}–${scope.replace.end}` : 'none');
@@ -641,7 +484,7 @@ function setupCompletionSwitch(): void {
 		for (const input of inputs) {
 			if (input.checked) usesSchema = input.value === 'with';
 		}
-		sqlDocument.setSchema(completionSchema());
+		view.dispatch({ effects: updatePostgresOptions({ schema: completionSchema() }) });
 		renderChoiceLabel();
 		renderCompletionAtCursor();
 	};
@@ -655,7 +498,7 @@ function setupKeywordCaseSwitch(): void {
 	// After a reload, the browser restores the last checked input without a change event.
 	const readCheckedChoice = (): void => {
 		for (const input of inputs) {
-			if (input.checked) sqlDocument.setKeywordCase(input.value as KeywordCase);
+			if (input.checked) view.dispatch({ effects: updatePostgresOptions({ keywordCase: input.value as KeywordCase }) });
 		}
 		renderCompletionAtCursor();
 	};
@@ -672,7 +515,7 @@ async function refreshSchema(): Promise<void> {
 	if (!db) return;
 	schema = await readSchema(db);
 	isSchemaLoaded = true;
-	sqlDocument.setSchema(completionSchema());
+	view.dispatch({ effects: updatePostgresOptions({ schema: completionSchema() }) });
 	renderChoiceLabel();
 	renderCompletionAtCursor();
 }
@@ -763,7 +606,7 @@ async function runStatements(target: 'cursor' | 'all'): Promise<void> {
 		output.replaceChildren(Object.assign(document.createElement('p'), { textContent: 'The database is still starting. Try again in a moment.' }));
 		return;
 	}
-	const { result } = currentAnalysis();
+	const result = currentDocument();
 	const statements =
 		target === 'all'
 			? result.statements.filter((statement) => statement.end > statement.start)

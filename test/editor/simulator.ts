@@ -1,0 +1,204 @@
+// A headless editor over the real extensions. It keeps a real EditorState and changes it with transactions.
+// The key handling of the view needs a DOM, so the simulator calls the same pure functions as the view
+// (inlineSuggestionAt, tabActionOf, acceptInlineSpec, completionSource) and models the popup:
+// it opens on typing when the completion source gives a result, or by `open()`, and its first entry is selected.
+
+import { CompletionContext, insertCompletionText, type Completion } from '@codemirror/autocomplete';
+import { history, undo } from '@codemirror/commands';
+import { EditorSelection, EditorState, type TransactionSpec } from '@codemirror/state';
+import { completionSource, diagnosticsOf, inlineSuggestionAt, parseStatusOf, postgresEditor, sqlDocumentOf, tabActionOf, type PostgresEditorOptions } from '../../src/codemirror/index.ts';
+import { reparseEffect } from '../../src/codemirror/document.ts';
+import { acceptInlineSpec, hideInlineEffect } from '../../src/codemirror/inline.ts';
+import type { SchemaDescription, SqlDocument } from '../../src/postgres/index.ts';
+
+export const CURSOR = '▏';
+
+export interface ErrorRange {
+	readonly from: number;
+	readonly to: number;
+	readonly message: string;
+}
+
+export class Editor {
+	state: EditorState;
+	/** The popup entries, or undefined when the popup is closed. */
+	#popup: readonly Completion[] | undefined;
+	#isPopupExplicit = false;
+
+	constructor(initial: string, options: PostgresEditorOptions) {
+		const cursor = initial.indexOf(CURSOR);
+		const doc = initial.replace(CURSOR, '');
+		this.state = EditorState.create({
+			doc,
+			selection: EditorSelection.cursor(cursor < 0 ? doc.length : cursor),
+			extensions: [postgresEditor(options).extension, history()],
+		});
+		this.#settle();
+	}
+
+	get offset(): number {
+		return this.state.selection.main.head;
+	}
+
+	get document(): SqlDocument {
+		return sqlDocumentOf(this.state);
+	}
+
+	#dispatch(spec: TransactionSpec): void {
+		this.state = this.state.update(spec).state;
+		this.#settle();
+	}
+
+	/** A slow parse waits for the next frame in the view. Here the frame comes at once. */
+	#settle(): void {
+		if (parseStatusOf(this.state).isStale) this.state = this.state.update({ effects: reparseEffect.of(null) }).state;
+	}
+
+	#query(isExplicit: boolean): readonly Completion[] | undefined {
+		return completionSource(new CompletionContext(this.state, this.offset, isExplicit))?.options;
+	}
+
+	/** After typing or deleting, an open popup asks again, and a closed one opens when the source gives a result. */
+	#refreshPopup(): void {
+		this.#popup = this.#query(this.#isPopupExplicit && this.#popup !== undefined);
+		if (this.#popup === undefined) this.#isPopupExplicit = false;
+	}
+
+	#closePopup(): void {
+		this.#popup = undefined;
+		this.#isPopupExplicit = false;
+	}
+
+	text(): string {
+		const source = this.state.doc.toString();
+		return source.slice(0, this.offset) + CURSOR + source.slice(this.offset);
+	}
+
+	/** The gray text after the cursor, or ''. */
+	inline(): string {
+		return inlineSuggestionAt(this.state)?.text ?? '';
+	}
+
+	/** The labels of the popup, or [] when it is closed. */
+	options(): string[] {
+		return (this.#popup ?? []).map((completion) => completion.label);
+	}
+
+	isPopupOpen(): boolean {
+		return this.#popup !== undefined;
+	}
+
+	errors(): ErrorRange[] {
+		return diagnosticsOf(this.state).map(({ from, to, message }) => ({ from, to, message }));
+	}
+
+	type(text: string): this {
+		for (const character of text) {
+			const offset = this.offset;
+			this.#dispatch({ changes: { from: offset, to: this.state.selection.main.to, insert: character }, selection: { anchor: offset + character.length }, userEvent: 'input.type' });
+			this.#refreshPopup();
+		}
+		return this;
+	}
+
+	/** Tab as the keymap of the package runs it. Returns false when Tab goes on to the next key binding. */
+	pressTab(): boolean {
+		const action = tabActionOf(inlineSuggestionAt(this.state), this.#popup?.[0] ?? null);
+		if (action.kind === 'none') return false;
+		if (action.kind === 'inline') {
+			this.#dispatch(acceptInlineSpec(action.inline));
+		} else {
+			const list = this.document.suggest(this.offset);
+			this.#dispatch({ ...insertCompletionText(this.state, action.completion.apply as string, list.replace.start, Math.max(list.replace.end, this.offset)), userEvent: 'input.complete' });
+		}
+		this.#closePopup();
+		return true;
+	}
+
+	tab(): this {
+		this.pressTab();
+		return this;
+	}
+
+	escape(): this {
+		if (inlineSuggestionAt(this.state) !== null) this.#dispatch({ effects: hideInlineEffect.of(null) });
+		this.#closePopup();
+		return this;
+	}
+
+	backspace(): this {
+		const { from, to } = this.state.selection.main;
+		if (from === to && from === 0) return this;
+		this.#dispatch({ changes: { from: from === to ? from - 1 : from, to }, userEvent: 'delete.backward' });
+		if (this.#popup !== undefined) this.#refreshPopup();
+		return this;
+	}
+
+	delete(): this {
+		const { from, to } = this.state.selection.main;
+		if (from === to && to === this.state.doc.length) return this;
+		this.#dispatch({ changes: { from, to: from === to ? to + 1 : to }, userEvent: 'delete.forward' });
+		if (this.#popup !== undefined) this.#refreshPopup();
+		return this;
+	}
+
+	moveTo(offset: number): this {
+		this.#dispatch({ selection: { anchor: Math.max(0, Math.min(offset, this.state.doc.length)) }, userEvent: 'select' });
+		this.#closePopup();
+		return this;
+	}
+
+	left(): this {
+		return this.moveTo(this.offset - 1);
+	}
+
+	right(): this {
+		return this.moveTo(this.offset + 1);
+	}
+
+	select(from: number, to: number): this {
+		this.#dispatch({ selection: { anchor: from, head: to }, userEvent: 'select' });
+		this.#closePopup();
+		return this;
+	}
+
+	/** Opens the popup as an explicit request does, for example Alt+Escape. */
+	open(): this {
+		this.#isPopupExplicit = true;
+		this.#popup = this.#query(true);
+		return this;
+	}
+
+	undo(): this {
+		undo({ state: this.state, dispatch: (transaction) => (this.state = transaction.state) });
+		this.#settle();
+		this.#closePopup();
+		return this;
+	}
+
+	setOptions(spec: TransactionSpec): this {
+		this.#dispatch(spec);
+		return this;
+	}
+}
+
+/** A headless editor. `▏` in the text marks the cursor, and the end of the text is the default. */
+export function editor(initial: string, options: PostgresEditorOptions = {}): Editor {
+	return new Editor(initial, options);
+}
+
+/** A small database for the tests. */
+export const schema = {
+	schemas: [
+		{
+			name: 'public',
+			relations: [
+				{ name: 'users', kind: 'table', columns: [{ name: 'id', type: 'integer' }, { name: 'name', type: 'text' }, { name: 'email', type: 'text' }, { name: 'created_at', type: 'timestamptz' }] },
+				{ name: 'orders', kind: 'table', columns: [{ name: 'id', type: 'integer' }, { name: 'user_id', type: 'integer' }, { name: 'status', type: 'text' }, { name: 'total', type: 'numeric' }] },
+				{ name: 'Order Items', kind: 'table', columns: [{ name: 'order_id', type: 'integer' }, { name: 'Unit Price', type: 'numeric' }] },
+			],
+			functions: [{ name: 'order_count', signature: '(customer integer) returns bigint' }],
+			types: ['order_status'],
+		},
+	],
+} as const satisfies SchemaDescription;

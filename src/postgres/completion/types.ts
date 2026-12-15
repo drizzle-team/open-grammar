@@ -122,13 +122,36 @@ export interface Suggestion {
 	readonly detail?: string;
 	/** Absent for a keyword. */
 	readonly origin?: SuggestionOrigin;
+	/** The schema of a relation, a function or a type, when the schema description or the text gives it. */
+	readonly schema?: string;
+	/** The relation of a column, with its schema when it is known. Absent for a column of a subquery or a function call. */
+	readonly relation?: SuggestionRelation;
+}
+
+export interface SuggestionRelation {
+	readonly name: string;
+	readonly schema?: string;
 }
 
 export interface SuggestionList {
 	readonly replace: TextRange;
 	/** Sorted with the best match first. Filtered by the prefix. */
 	readonly suggestions: readonly Suggestion[];
+	/** What the grammar accepts at the cursor, as `syntaxAt` gives it. `arrangeSuggestions` does not change it. */
+	readonly syntax: SyntaxCompletion;
 }
+
+/** What a function that arranges the suggestions knows about the cursor. */
+export interface SuggestionContext extends Pick<ScopeCompletion, 'prefix' | 'qualifier' | 'positions' | 'relations'> {
+	/** The offset that `suggest` was called with. */
+	readonly offset: number;
+}
+
+/**
+ * Takes the finished suggestion list and returns the list that `suggest` gives. It can remove, reorder, change and add entries.
+ * The document calls it for every `suggest` call, also when the list is empty.
+ */
+export type ArrangeSuggestions = (suggestions: readonly Suggestion[], context: SuggestionContext) => readonly Suggestion[];
 
 /** `definition`: the text creates or changes the object. `usage`: the text uses the object without a definition. */
 export type KnowledgeOrigin = 'definition' | 'usage';

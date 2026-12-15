@@ -6,6 +6,7 @@ import { actionFor, gotoFor, type Tables } from '../src/core/tables.ts';
 import { findCalls, splitFunctions, type CFunction } from './c-text.ts';
 import { mergeFragments, type FragmentSource } from './fragments.ts';
 import { readGrammar, type Grammar, type KeywordDeclaration, type Production } from './grammar-reader.ts';
+import { findRuleLines, renderReference } from './grammar-reference.ts';
 import { readKeywords, renderDerivedKeywordsModule } from './keywords.ts';
 import { actionOf, buildAutomaton, describeConflicts, numberGrammar, type Automaton } from './lalr.ts';
 import { packTables } from './pack.ts';
@@ -17,6 +18,7 @@ export const grammarPath = join(repositoryDir, 'upstream', 'postgres', 'REL_19_0
 const tablesPath = join(repositoryDir, 'src', 'postgres', 'generated', 'tables.ts');
 const hashesPath = join(repositoryDir, 'src', 'postgres', 'generated', 'production-hashes.ts');
 const checksPath = join(repositoryDir, 'generator', 'reports', 'checks.md');
+export const referencePath = join(repositoryDir, 'docs', 'grammar', 'postgres.md');
 
 export interface GrammarTables {
 	readonly grammar: Grammar;
@@ -32,15 +34,28 @@ export interface GrammarTables {
  * It throws on conflicts that `%expect` does not allow.
  */
 export function buildTables(source: string, fragments: readonly FragmentSource[] = [], subset?: SubsetOptions): GrammarTables {
-	const merged = fragments.length === 0 ? readGrammar(source) : mergeFragments(readGrammar(source), fragments);
-	const restricted = subset === undefined ? undefined : restrictGrammar(merged, subset);
-	const grammar = restricted?.grammar ?? merged;
+	const { grammar, subsetReport } = compileGrammar(source, fragments, subset);
 	const automaton = buildAutomaton(numberGrammar(grammar));
 	const conflictMessage = describeConflicts(automaton, grammar);
 	if (conflictMessage !== undefined) {
 		throw new Error(conflictMessage);
 	}
-	return { grammar, automaton, tables: packTables(automaton), subsetReport: restricted?.report };
+	return { grammar, automaton, tables: packTables(automaton), subsetReport };
+}
+
+/** The grammar that `buildTables` compiles: gram.y with the fragments, then the subset. */
+export function compileGrammar(source: string, fragments: readonly FragmentSource[] = [], subset?: SubsetOptions): { grammar: Grammar; subsetReport?: SubsetReport } {
+	const merged = fragments.length === 0 ? readGrammar(source) : mergeFragments(readGrammar(source), fragments);
+	const restricted = subset === undefined ? undefined : restrictGrammar(merged, subset);
+	return { grammar: restricted?.grammar ?? merged, subsetReport: restricted?.report };
+}
+
+/** The fragments and the subset of a derived dialect, as the headers of its generated files name them. */
+export function describeSources(fragmentNames: readonly string[], subset: SubsetOptions | undefined): string {
+	return [
+		...(fragmentNames.length === 0 ? [] : [`the fragments ${[...fragmentNames].sort().join(', ')}`]),
+		...(subset === undefined ? [] : [`the statements ${subset.statements.join(', ')} and the modes ${subset.modes.join(', ') || 'none'}`]),
+	].join(' and ');
 }
 
 /** A list of the lookups where the packed tables differ from the automaton. */
@@ -230,6 +245,27 @@ function renderChecks(grammar: Grammar, helpers: readonly CFunction[], sourceNam
 	return { text, count: entries.length };
 }
 
+/** For each keyword token of the grammar: the keyword in lower case, from kwlist.h and the `%keyword` lines of the fragments. */
+export function keywordNamesOf(grammar: Grammar): Map<string, string> {
+	const keywords = readKeywords(readFileSync(join(dirname(grammarPath), 'kwlist.h'), 'utf8'));
+	return new Map([...keywords, ...grammar.keywords].map((keyword) => [keyword.token, keyword.name]));
+}
+
+/**
+ * The Markdown grammar reference of a compiled grammar. `command` is the command that writes it,
+ * and `sources` names the fragments and the subset, as the header of the tables does.
+ */
+export function buildReference(grammar: Grammar, title: string, command: string, sources: readonly string[] = []): string {
+	return renderReference(grammar, {
+		title,
+		command,
+		sourceName: [relative(repositoryDir, grammarPath), ...sources].join(' with '),
+		sourceFileName: basename(grammarPath),
+		ruleLines: findRuleLines(readFileSync(grammarPath, 'utf8')),
+		keywordNames: keywordNamesOf(grammar),
+	});
+}
+
 function generate(): void {
 	const startTime = performance.now();
 	const source = readFileSync(grammarPath, 'utf8');
@@ -253,8 +289,12 @@ function generate(): void {
 	writeAtomically(tablesPath, renderTables(tables, header));
 	writeAtomically(hashesPath, renderHashes(grammar, helpers, header));
 	writeAtomically(checksPath, checks.text);
+	writeAtomically(referencePath, buildReference(grammar, 'postgres', 'npm run generate'));
 	console.log(`Built ${tables.stateCount} states and ${tables.ruleCount} rules in ${Math.round(buildTime)} ms.`);
-	console.log(`Wrote ${relative(repositoryDir, tablesPath)}, ${relative(repositoryDir, hashesPath)} and ${relative(repositoryDir, checksPath)} (${checks.count} productions with checks).`);
+	console.log(
+		`Wrote ${relative(repositoryDir, tablesPath)}, ${relative(repositoryDir, hashesPath)}, ${relative(repositoryDir, referencePath)} ` +
+			`and ${relative(repositoryDir, checksPath)} (${checks.count} productions with checks).`,
+	);
 }
 
 function importPath(fromDir: string, file: string): string {
@@ -269,7 +309,7 @@ export const defaultSubsetModes: readonly string[] = ['MODE_TYPE_NAME'];
  * Writes the tables of the Postgres grammar with fragments, a subset of its statement kinds, or both, into the output directory.
  * With fragments it also writes the keyword list. Without fragments the dialect uses the Postgres keyword list.
  */
-function generateDerived(fragmentPaths: readonly string[], subset: SubsetOptions | undefined, outputDir: string): void {
+function generateDerived(fragmentPaths: readonly string[], subset: SubsetOptions | undefined, outputDir: string, referenceFile: string | undefined): void {
 	const startTime = performance.now();
 	const fragments = fragmentPaths.map((path) => ({ name: basename(path), source: readFileSync(path, 'utf8') }));
 	const { grammar, automaton, tables, subsetReport } = buildTables(readFileSync(grammarPath, 'utf8'), fragments, subset);
@@ -279,11 +319,11 @@ function generateDerived(fragmentPaths: readonly string[], subset: SubsetOptions
 		throw new Error(`The packed tables differ from the automaton:\n${mismatches.join('\n')}`);
 	}
 
-	const sources = [
-		...(fragments.length === 0 ? [] : [`the fragments ${fragments.map((fragment) => fragment.name).sort().join(', ')}`]),
-		...(subset === undefined ? [] : [`the statements ${subset.statements.join(', ')} and the modes ${subset.modes.join(', ') || 'none'}`]),
-	];
-	const header = `// This file is generated by \`node generator/main.ts\` from gram.y with ${sources.join(' and ')}. Do not edit it.`;
+	const sources = describeSources(
+		fragments.map((fragment) => fragment.name),
+		subset,
+	);
+	const header = `// This file is generated by \`node generator/main.ts\` from gram.y with ${sources}. Do not edit it.`;
 	const tablesPath = join(outputDir, 'tables.ts');
 	writeAtomically(tablesPath, renderTables(tables, header, importPath(outputDir, join(repositoryDir, 'src', 'core', 'tables.ts'))));
 	const written = [tablesPath];
@@ -302,6 +342,11 @@ function generateDerived(fragmentPaths: readonly string[], subset: SubsetOptions
 		writeAtomically(keywordsPath, renderDerivedKeywordsModule(keywords, header, keywordsModule));
 		written.push(keywordsPath);
 	}
+	if (referenceFile !== undefined) {
+		const title = basename(referenceFile).replace(/\.md$/, '');
+		writeAtomically(referenceFile, buildReference(grammar, title, 'node generator/main.ts', [sources]));
+		written.push(referenceFile);
+	}
 	console.log(`Built ${tables.stateCount} states and ${tables.ruleCount} rules in ${Math.round(buildTime)} ms.`);
 	if (subsetReport !== undefined) {
 		console.log(
@@ -319,18 +364,18 @@ function listOption(value: string | undefined): string[] | undefined {
 
 if (import.meta.main) {
 	const { values, positionals } = parseArgs({
-		options: { fragment: { type: 'string', multiple: true }, statements: { type: 'string' }, modes: { type: 'string' }, output: { type: 'string' } },
+		options: { fragment: { type: 'string', multiple: true }, statements: { type: 'string' }, modes: { type: 'string' }, output: { type: 'string' }, reference: { type: 'string' } },
 		allowPositionals: true,
 	});
 	const fragmentPaths = [...(values.fragment ?? []), ...positionals].map((path) => resolve(path));
 	const statements = listOption(values.statements);
 	const modes = listOption(values.modes);
 	const isDerived = fragmentPaths.length > 0 || statements !== undefined;
-	if (!isDerived && values.output === undefined && modes === undefined) {
+	if (!isDerived && values.output === undefined && modes === undefined && values.reference === undefined) {
 		generate();
 	} else if (!isDerived || values.output === undefined) {
 		console.error('A derived dialect needs fragments or statement kinds, and an output directory:');
-		console.error('node generator/main.ts [--fragment <file>]... [--statements <kind>,... [--modes <token>,...|none]] --output <dir>');
+		console.error('node generator/main.ts [--fragment <file>]... [--statements <kind>,... [--modes <token>,...|none]] --output <dir> [--reference <file.md>]');
 		process.exitCode = 2;
 	} else if (modes !== undefined && statements === undefined) {
 		console.error('The option --modes needs --statements.');
@@ -338,7 +383,7 @@ if (import.meta.main) {
 	} else {
 		try {
 			const subset = statements === undefined ? undefined : { statements, modes: modes ?? defaultSubsetModes };
-			generateDerived(fragmentPaths, subset, resolve(values.output));
+			generateDerived(fragmentPaths, subset, resolve(values.output), values.reference === undefined ? undefined : resolve(values.reference));
 		} catch (error) {
 			console.error((error as Error).message);
 			process.exitCode = 1;

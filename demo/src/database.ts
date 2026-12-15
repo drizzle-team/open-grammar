@@ -78,16 +78,6 @@ insert into reviews (product_id, user_id, rating, body) values
 	(1, 1, 5, 'Clear and short.'), (3, 2, 4, null), (4, 3, 5, 'Good wood.');
 `;
 
-// The built-in functions and types of `pg_catalog` that the completion offers with the schema.
-const COMMON_FUNCTIONS = [
-	'abs', 'array_agg', 'avg', 'concat', 'count', 'date_trunc', 'jsonb_build_object', 'length', 'lower',
-	'max', 'min', 'now', 'round', 'string_agg', 'sum', 'to_char', 'upper',
-];
-const COMMON_TYPES = [
-	'bool', 'bytea', 'date', 'float8', 'int2', 'int4', 'int8', 'interval', 'json', 'jsonb', 'numeric',
-	'text', 'timestamp', 'timestamptz', 'uuid', 'varchar',
-];
-
 export async function startDatabase(): Promise<{ db: PGlite; version: string }> {
 	const db = await PGlite.create();
 	await db.exec(SAMPLE_SCHEMA);
@@ -104,17 +94,23 @@ const relationKinds: Record<string, SchemaRelation['kind']> = {
 	S: 'sequence',
 };
 
-const userSchemaFilter = `n.nspname not in ('pg_catalog', 'information_schema') and n.nspname not like 'pg\\_%'`;
+// The TOAST and temporary schemas hold nothing that a query names.
+const schemaFilter = `(n.nspname = 'pg_catalog' or n.nspname not like 'pg\\_%')`;
+
+// A query cannot call a function that returns one of these types or takes an argument of type internal or cstring.
+const internalReturnTypes = ['trigger', 'event_trigger', 'internal', 'language_handler', 'fdw_handler', 'index_am_handler', 'table_am_handler', 'tsm_handler']
+	.map((type) => `'${type}'::regtype`)
+	.join(', ');
 
 /** Reads the schemas, relations, columns, functions and types of the database from its catalog. */
 export async function readSchema(db: PGlite): Promise<SchemaDescription> {
 	const namespaces = await db.query<{ name: string }>(
-		`select n.nspname as name from pg_namespace n where ${userSchemaFilter} order by 1`,
+		`select n.nspname as name from pg_namespace n where ${schemaFilter} order by 1`,
 	);
 	const relations = await db.query<{ schema: string; name: string; kind: string }>(
 		`select n.nspname as schema, c.relname as name, c.relkind as kind
 		from pg_class c join pg_namespace n on n.oid = c.relnamespace
-		where ${userSchemaFilter} and c.relkind in ('r', 'p', 'v', 'm', 'f', 'S')
+		where ${schemaFilter} and c.relkind in ('r', 'p', 'v', 'm', 'f', 'S')
 		order by 1, 2`,
 	);
 	const columns = await db.query<{ schema: string; relation: string; name: string; type: string }>(
@@ -122,26 +118,25 @@ export async function readSchema(db: PGlite): Promise<SchemaDescription> {
 		from pg_attribute a
 		join pg_class c on c.oid = a.attrelid
 		join pg_namespace n on n.oid = c.relnamespace
-		where ${userSchemaFilter} and c.relkind in ('r', 'p', 'v', 'm', 'f') and a.attnum > 0 and not a.attisdropped
+		where ${schemaFilter} and c.relkind in ('r', 'p', 'v', 'm', 'f') and a.attnum > 0 and not a.attisdropped
 		order by 1, 2, a.attnum`,
 	);
 	const functions = await db.query<{ schema: string; name: string; signature: string }>(
 		`select distinct on (n.nspname, p.proname) n.nspname as schema, p.proname as name,
 			'(' || pg_get_function_identity_arguments(p.oid) || ') returns ' || pg_get_function_result(p.oid) as signature
 		from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-		where (${userSchemaFilter}) or (n.nspname = 'pg_catalog' and p.proname = any($1))
+		where ${schemaFilter}
+			and p.prorettype not in (${internalReturnTypes})
+			and not exists (select from unnest(p.proargtypes::oid[]) as argument (type) where argument.type in ('internal'::regtype, 'cstring'::regtype))
 		order by n.nspname, p.proname, p.pronargs`,
-		[COMMON_FUNCTIONS],
 	);
 	const types = await db.query<{ schema: string; name: string }>(
 		`select n.nspname as schema, t.typname as name
 		from pg_type t join pg_namespace n on n.oid = t.typnamespace
-		where ((${userSchemaFilter}) and t.typtype in ('e', 'd', 'r'))
-			or (n.nspname = 'pg_catalog' and t.typname = any($1))
+		where ${schemaFilter} and t.typtype in ('b', 'd', 'e', 'm', 'r') and t.typcategory <> 'A'
 		order by 1, 2`,
-		[COMMON_TYPES],
 	);
-	const searchPath = await db.query<{ schemas: string[] }>('select current_schemas(true) as schemas');
+	const searchPath = await db.query<{ schemas: string[] }>('select current_schemas(false) as schemas');
 
 	const byName = new Map<string, { relations: SchemaRelation[]; functions: { name: string; signature: string }[]; types: string[] }>();
 	const namespaceOf = (name: string) => {

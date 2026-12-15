@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, relative, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -26,6 +27,9 @@ test('the entry points load through the package name in plain Node, and the one-
 		queryAstKind: 'createView',
 		queryError: 'syntax error at or near "table"',
 		removedEntryPoints: 0,
+		isUtilsShared: true,
+		viewReads: ['t'],
+		codemirrorMembers: ['completion', 'completionSource', 'diagnostics', 'extension', 'highlighting', 'inlineSuggestions', 'keymap'],
 	});
 });
 
@@ -61,4 +65,76 @@ test('the query entry point imports no completion, highlight, recovery, expected
 		names.filter((name) => forbidden.some((pattern) => pattern.test(name))),
 		[],
 	);
+});
+
+/** The repository files with bytes in an esbuild bundle of the source, or null when esbuild cannot run. esbuild is not a dependency, so npx runs it. */
+function bundledFiles(source: string): string[] | null {
+	const dir = mkdtempSync(join(tmpdir(), 'pg-parser-bundle-'));
+	try {
+		writeFileSync(join(dir, 'consumer.ts'), source);
+		const metafile = join(dir, 'meta.json');
+		try {
+			execFileSync('npx', ['--yes', 'esbuild', join(dir, 'consumer.ts'), '--bundle', '--minify', '--format=esm', `--metafile=${metafile}`, `--outfile=${join(dir, 'out.js')}`, '--log-level=error'], { cwd: repositoryDir, stdio: 'ignore' });
+		} catch {
+			return null;
+		}
+		const meta = JSON.parse(readFileSync(metafile, 'utf8')) as { outputs: Record<string, { inputs: Record<string, { bytesInOutput: number }> }> };
+		return Object.entries(Object.values(meta.outputs)[0].inputs)
+			.filter(([, input]) => input.bytesInOutput > 0)
+			.map(([path]) => relative(repositoryDir, resolve(repositoryDir, path)));
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+}
+
+test('a consumer that does not use utils bundles none of it, and a consumer of utils gets no completion code from the query entry point', (context) => {
+	const entry = join(repositoryDir, 'src', 'postgres', 'query', 'index.ts');
+	const plain = bundledFiles(`import { createQueryDocument } from ${JSON.stringify(entry)};\nconsole.log(createQueryDocument('select 1').ast(0).kind);\n`);
+	if (plain === null) {
+		context.skip('esbuild is not available');
+		return;
+	}
+	assert.ok(plain.includes('src/postgres/ast/build/views.ts'), plain.join(', '));
+	assert.deepEqual(
+		plain.filter((file) => file.startsWith('src/postgres/utils/')),
+		[],
+	);
+	const withUtils = bundledFiles(`import { createQueryDocument, utils } from ${JSON.stringify(entry)};\nutils.ast.walk(createQueryDocument('select 1').ast(0), {});\n`) ?? [];
+	assert.ok(withUtils.includes('src/postgres/utils/ast.ts'), withUtils.join(', '));
+	assert.deepEqual(
+		withUtils.filter((file) => /^src\/postgres\/(completion\/|highlight\.ts|sql-document\.ts|generated\/tables\.ts|ast\/statements\/)|^src\/core\/(recovery|expected)\.ts/.test(file)),
+		[],
+	);
+});
+
+test('only the codemirror entry point imports CodeMirror, and no other entry point reaches it', () => {
+	const importPattern = /^(?:(?:import|export)\b[^;\n]*?\bfrom|import) ['"]([^'"]+)['"];$/gm;
+	const exportsField = (JSON.parse(readFileSync(join(repositoryDir, 'package.json'), 'utf8')) as { exports: Record<string, { default: string }> }).exports;
+	const pending = Object.entries(exportsField)
+		.filter(([name]) => name !== './codemirror')
+		.map(([, target]) => join(repositoryDir, target.default));
+	assert.ok(pending.length >= 3);
+	const reached = new Set<string>();
+	const bad: string[] = [];
+	while (pending.length > 0) {
+		const file = pending.pop()!;
+		if (reached.has(file)) continue;
+		reached.add(file);
+		for (const match of readFileSync(file, 'utf8').matchAll(importPattern)) {
+			if (match[1].startsWith('.')) pending.push(join(dirname(file), match[1]));
+			else bad.push(`${file}: ${match[1]}`);
+		}
+	}
+	assert.ok(reached.size > 3);
+	assert.deepEqual(
+		[...reached].filter((file) => file.includes(`${join('dist', 'codemirror')}`)),
+		[],
+	);
+	assert.deepEqual(bad, []);
+	const outside = files.filter((file) => file.endsWith('.js') && !file.includes(`${join('dist', 'codemirror')}`) && readFileSync(file, 'utf8').includes('@codemirror/'));
+	assert.deepEqual(outside, []);
+});
+
+test('the code under src/ outside src/codemirror/ compiles without the DOM library', () => {
+	execFileSync(process.execPath, [join(repositoryDir, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', join(repositoryDir, 'tsconfig.nodom.json')], { stdio: 'inherit' });
 });

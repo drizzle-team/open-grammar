@@ -4,6 +4,10 @@ import { defineConfig } from 'vite';
 const repositoryRoot = fileURLToPath(new URL('..', import.meta.url));
 
 export default defineConfig({
+	resolve: {
+		// The files of the package outside demo/ would get the CodeMirror packages of the root node_modules. Two copies of @codemirror/state break the editor.
+		dedupe: ['@codemirror/state', '@codemirror/view', '@codemirror/autocomplete', '@codemirror/lint', '@codemirror/commands', '@codemirror/language'],
+	},
 	optimizeDeps: {
 		// PGlite loads its .wasm and .data files relative to its own module, so it must not be prebundled.
 		exclude: ['@electric-sql/pglite'],
@@ -21,7 +25,7 @@ export default defineConfig({
 					groups: [
 						{ name: 'parser', test: /[\\/]pg-parser[\\/]src[\\/]/ },
 						{ name: 'pglite', test: /[\\/]node_modules[\\/]@electric-sql[\\/]/ },
-						{ name: 'codemirror', test: /[\\/]node_modules[\\/](@codemirror|@lezer|@marijn|crelt|style-mod|w3c-keyname)[\\/]/ },
+						{ name: 'codemirror', priority: 1, test: /[\\/]node_modules[\\/](@codemirror|@lezer|@marijn|crelt|style-mod|w3c-keyname)[\\/]/ },
 					],
 				},
 			},

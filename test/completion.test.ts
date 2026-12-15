@@ -550,6 +550,35 @@ test('document: names of the statement have the origin "statement", keywords hav
 	assert.equal(list.suggestions.find((suggestion) => suggestion.kind === 'keyword')?.origin, undefined);
 });
 
+/** The schema and the relation of each suggestion of a kind, by label. */
+function ownersOf(list: SuggestionList, kind: string): Record<string, unknown> {
+	return Object.fromEntries(list.suggestions.filter((suggestion) => suggestion.kind === kind).map((suggestion) => [suggestion.label, { schema: suggestion.schema, relation: suggestion.relation }]));
+}
+
+test('schema: a relation, a function and a type carry their schema, and a column carries its relation', () => {
+	const relations = ownersOf(suggestAt('SELECT * FROM |', { ...schema, searchPath: ['public', 'audit'] }), 'relation');
+	assert.deepEqual(relations.users, { schema: 'public', relation: undefined });
+	assert.deepEqual(relations.log, { schema: 'audit', relation: undefined });
+	assert.deepEqual(ownersOf(suggestAt('SELECT audit.|', schema), 'function').log_event, { schema: 'audit', relation: undefined });
+	assert.deepEqual(ownersOf(suggestAt('CREATE TABLE t (a |', schema), 'type').mood, { schema: 'public', relation: undefined });
+	const columns = ownersOf(suggestAt('SELECT | FROM users u JOIN audit.log l ON true', schema), 'column');
+	assert.deepEqual(columns.name, { schema: undefined, relation: { name: 'users', schema: 'public' } });
+	assert.deepEqual(columns.message, { schema: undefined, relation: { name: 'log', schema: 'audit' } });
+	assert.deepEqual(ownersOf(suggestAt('SELECT orders.|', schema), 'column').total, { schema: undefined, relation: { name: 'orders', schema: 'public' } });
+});
+
+test('document: the schema and the relation of a fact from the text, when the text gives them', () => {
+	const text = 'create table billing.invoices (id int);\ncreate table notes (body text);\ncreate function util.slugify(x text) returns text as $$ x $$ language sql;\n';
+	assert.deepEqual(ownersOf(suggestAt(`${text}select * from billing.|`), 'relation').invoices, { schema: 'billing', relation: undefined });
+	assert.deepEqual(ownersOf(suggestAt(`${text}select | from notes`), 'column').body, { schema: undefined, relation: { name: 'notes' } });
+	assert.deepEqual(ownersOf(suggestAt(`${text}select i.| from billing.invoices i`), 'column').id, { schema: undefined, relation: { name: 'invoices', schema: 'billing' } });
+	assert.deepEqual(ownersOf(suggestAt(`${text}select util.|`), 'function').slugify, { schema: 'util', relation: undefined });
+	assert.deepEqual(ownersOf(suggestAt(`${text}select * from |`), 'relation').notes, { schema: undefined, relation: undefined });
+	const statementColumns = ownersOf(suggestAt('with r as (select 1 as x) select | from r, (select 2 as y) s'), 'column');
+	assert.deepEqual(statementColumns.x, { schema: undefined, relation: { name: 'r' } });
+	assert.deepEqual(statementColumns.y, { schema: undefined, relation: undefined });
+});
+
 test('document: readDocument shows the same facts that suggest uses', () => {
 	const knowledge: DocumentKnowledge = readDocument('create table t (a int); select t.b from t');
 	assert.deepEqual(knowledge.relations.map((relation) => relation.name), ['t']);
@@ -699,4 +728,44 @@ test('session: the knowledge lists the session names with their origins', () => 
 
 test('session: the session names keep the relations of the prepared query', () => {
 	assert.deepEqual(readDocument(prepared).relations.map((relation) => `${relation.name}[${relation.columns.map((column) => column.name)}]`), ['order_items[order_id]']);
+});
+
+// The implicit pg_catalog
+
+const withCatalog: SchemaDescription = {
+	schemas: [
+		...schema.schemas,
+		{
+			name: 'pg_catalog',
+			relations: [{ name: 'pg_class', kind: 'table', columns: [{ name: 'relname' }, { name: 'relkind' }] }, { name: 'users', kind: 'view', columns: [{ name: 'catalog_column' }] }],
+			functions: [{ name: 'count' }],
+			types: ['int4'],
+		},
+	],
+	searchPath: ['public'],
+};
+
+test('pg_catalog: a search path without it still finds its relations, functions and types without a qualifier', () => {
+	assert.deepEqual(labels(suggestAt('select relk| from pg_class', withCatalog), 'column'), ['relkind']);
+	includesAll(labels(suggestAt('select | from users', withCatalog), 'function'), ['count']);
+	includesAll(labels(suggestAt('select 1::|', withCatalog), 'type'), ['int4']);
+});
+
+test('pg_catalog: its relations come after the relations of the named search path', () => {
+	assert.deepEqual(labels(suggestAt('select * from |', withCatalog), 'relation'), ['users', 'orders', 'Order Items', 'pg_class']);
+});
+
+test('pg_catalog: it comes first for name resolution, as in Postgres', () => {
+	assert.deepEqual(labels(suggestAt('select | from users', withCatalog), 'column').slice(0, 1), ['catalog_column']);
+});
+
+test('pg_catalog: a search path that names it keeps its order', () => {
+	const named = { ...withCatalog, searchPath: ['public', 'pg_catalog'] };
+	assert.deepEqual(labels(suggestAt('select | from users', named), 'column').slice(0, 2), ['id', 'name']);
+	const first = { ...withCatalog, searchPath: ['pg_catalog', 'public'] };
+	assert.deepEqual(labels(suggestAt('select * from |', first), 'relation').slice(0, 2), ['pg_class', 'users']);
+});
+
+test('pg_catalog: without it in the description, nothing changes', () => {
+	assert.deepEqual(labels(suggestAt('select * from |', schema), 'relation'), ['users', 'orders', 'Order Items']);
 });

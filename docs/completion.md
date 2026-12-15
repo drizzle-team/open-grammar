@@ -48,6 +48,39 @@ For a relation that both know, the schema gives the columns first. A column that
 
 Each suggestion has an `origin`: `schema`, `definition`, `usage`, or `statement` for a name of the statement at the cursor. A keyword has none. The `detail` of a fact from the text says where it comes from, for example `text, defined in this text` or `used in this text`.
 
+## Arrange the suggestions
+
+The library hides nothing. A schema description that holds `pg_catalog` and `information_schema` fills the list with system relations. The option `arrangeSuggestions` of `createDocument`, or `setArrangeSuggestions`, takes a function that gets the finished list and returns the list of `suggest`:
+
+```ts
+type ArrangeSuggestions = (suggestions: readonly Suggestion[], context: SuggestionContext) => readonly Suggestion[];
+```
+
+- The function runs last: after the merge, the prefix filter, the sort and the keyword case. It can remove, reorder, change and add entries.
+- It runs for every `suggest` call, also when the list is empty.
+- An error that it throws reaches the caller of `suggest` unchanged.
+- The document caches nothing that depends on it.
+- `context` holds `prefix`, `qualifier`, `positions` and `relations` as in `scopeAt`, and the `offset` of the call.
+
+A suggestion carries the data for a decision. `schema` is the schema of a relation, a function or a type. `relation` is the relation of a column, with its schema when it is known. Both come from the schema description, or from the text when the text gives them.
+
+This function hides the system relations, unless the person typed a system schema or a `pg_` prefix:
+
+```ts
+const systemSchemas = new Set(['pg_catalog', 'information_schema']);
+
+const hideSystemRelations: ArrangeSuggestions = (suggestions, context) => {
+	if (context.qualifier.some((name) => systemSchemas.has(name)) || context.prefix.toLowerCase().startsWith('pg_')) return suggestions;
+	return suggestions.filter((suggestion) => suggestion.kind !== 'relation' || !systemSchemas.has(suggestion.schema ?? ''));
+};
+
+const document = createDocument(source, { schema, arrangeSuggestions: hideSystemRelations });
+```
+
+The demo also hides the system schemas, types and the columns of system relations that are not in scope, in `demo/src/system-objects.ts`.
+
+Postgres always searches `pg_catalog`. When the schema description has a schema `pg_catalog` and `searchPath` does not name it, the completion looks it up before the other schemas, as Postgres does. Its relations are still listed after the relations of the named search path. A search path that names `pg_catalog` keeps its order for both.
+
 ## Names of the session
 
 PREPARE, DECLARE CURSOR and SAVEPOINT define a name, and LISTEN and NOTIFY use a channel. DEALLOCATE and CLOSE remove a name, and DEALLOCATE ALL and CLOSE ALL remove all of them. These facts apply in text order, like the other facts, and a definition after the cursor counts too. A broken statement gives no session name.
@@ -63,7 +96,7 @@ At these positions the names come before the keywords. The names of PREPARE, DEC
 
 ## Order
 
-At a column position: the columns of the relations in scope first (schema and statement, then definition, then usage), then the aliases and relation names, then the functions, then the keywords. A match of the prefix with the same case comes before a match with another case.
+At a column position: the columns of the relations in scope first (schema and statement, then definition, then usage), then the aliases and relation names, then the functions, then the keywords. A match of the prefix with the same case comes before a match with another case. The relations, functions and types of the schema description follow the order of the search path, so with `pg_catalog` named first on the search path the system relations come before the user relations.
 
 ## Broken statements
 

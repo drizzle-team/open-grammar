@@ -247,44 +247,44 @@ input:disabled + * {
 
 /* Token colors from the parse */
 
-.token-keyword {
+.cm-pg-keyword {
 	color: var(--token-keyword);
 	font-weight: 600;
 }
-.token-identifier {
+.cm-pg-identifier {
 	color: var(--token-identifier);
 }
-.token-quoted_identifier {
+.cm-pg-quoted-identifier {
 	color: var(--token-quoted-identifier);
 }
-.token-string {
+.cm-pg-string {
 	color: var(--token-string);
 }
-.token-number {
+.cm-pg-number {
 	color: var(--token-number);
 }
-.token-operator {
+.cm-pg-operator {
 	color: var(--token-operator);
 }
-.token-punctuation {
+.cm-pg-punctuation {
 	color: var(--token-punctuation);
 }
-.token-parameter {
+.cm-pg-parameter {
 	color: var(--token-parameter);
 	font-weight: 600;
 }
-.token-comment {
+.cm-pg-comment {
 	color: var(--token-comment);
 	font-style: italic;
 }
-.token-function {
+.cm-pg-function {
 	color: var(--token-function);
 }
-.token-type {
+.cm-pg-type {
 	color: var(--token-type);
 	font-style: italic;
 }
-.token-invalid {
+.cm-pg-invalid {
 	color: var(--problem);
 }
 

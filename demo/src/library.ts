@@ -4,7 +4,9 @@ import { AstBuildError, AstNotImplementedError, type CstElement, type ParsedStat
 
 export { cstText, lineColumnAt } from '../../src/core/index.ts';
 export { createDocument } from '../../src/postgres/index.ts';
+export { parseStatusOf, postgresEditor, sqlDocumentOf, updatePostgresOptions } from '../../src/codemirror/index.ts';
 export type {
+	ArrangeSuggestions,
 	CstElement,
 	CstNode,
 	CstToken,
@@ -17,6 +19,8 @@ export type {
 	SchemaNamespace,
 	SchemaRelation,
 	SqlDocument,
+	Suggestion,
+	SuggestionContext,
 } from '../../src/postgres/index.ts';
 
 export interface CstCounts {

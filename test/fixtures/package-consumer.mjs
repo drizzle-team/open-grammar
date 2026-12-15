@@ -2,6 +2,7 @@
 import * as core from 'pg-parser/core';
 import * as postgres from 'pg-parser/postgres';
 import * as query from 'pg-parser/postgres/query';
+import * as codemirror from 'pg-parser/codemirror';
 
 async function isExported(specifier) {
 	try {
@@ -16,7 +17,7 @@ async function isExported(specifier) {
 const document = postgres.createDocument('select a from t');
 const statement = document.statements[0];
 const completion = postgres.createDocument('select a fr');
-const view = query.createQueryDocument('create view v as select 1; create table t (a int)');
+const view = query.createQueryDocument('create view v as select 1 from t; create table t (a int)');
 console.log(
 	JSON.stringify({
 		errorCount: document.errors.length,
@@ -29,5 +30,8 @@ console.log(
 		queryAstKind: view.ast(0).kind,
 		queryError: view.errors[0]?.message,
 		removedEntryPoints: (await Promise.all(['pg-parser/postgres/completion', 'pg-parser/postgres/ast'].map(isExported))).filter(Boolean).length,
+		isUtilsShared: postgres.utils.names.analyze === query.utils.names.analyze && postgres.utils.ast.walk === query.utils.ast.walk,
+		viewReads: query.utils.names.analyze(view.ast(0)).relations().map((usage) => usage.name),
+		codemirrorMembers: Object.keys(codemirror.postgresEditor()).sort(),
 	}),
 );

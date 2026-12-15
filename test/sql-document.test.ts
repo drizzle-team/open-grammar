@@ -5,7 +5,7 @@ import { AstBuildError } from '../src/postgres/ast/errors.ts';
 import { buildAst } from '../src/postgres/ast/index.ts';
 import { readDocument, suggest } from '../src/postgres/completion/index.ts';
 import { expectedAt } from '../src/postgres/completion/engine.ts';
-import type { SchemaDescription } from '../src/postgres/completion/types.ts';
+import type { ArrangeSuggestions, SchemaDescription, Suggestion, SuggestionContext } from '../src/postgres/completion/types.ts';
 import { highlightTokens } from '../src/postgres/highlight.ts';
 import { parse } from '../src/postgres/parse.ts';
 import { createDocument, type SqlDocument } from '../src/postgres/sql-document.ts';
@@ -150,6 +150,103 @@ test('sql document: the word at the cursor does not teach the completion about i
 		document.knowledge.relations.map((relation) => relation.name),
 		['audit'],
 	);
+});
+
+test('sql document: arrangeSuggestions can remove, reorder and change the suggestions', () => {
+	const text = 'select  from users';
+	const plain = createDocument(text, { schema }).suggest(7);
+	const withoutKeywords = createDocument(text, { schema, arrangeSuggestions: (suggestions) => suggestions.filter((suggestion) => suggestion.kind !== 'keyword') });
+	assert.deepEqual(withoutKeywords.suggest(7), { ...plain, suggestions: plain.suggestions.filter((suggestion) => suggestion.kind !== 'keyword') });
+	const reversed = createDocument(text, { schema, arrangeSuggestions: (suggestions) => [...suggestions].reverse() });
+	assert.deepEqual(reversed.suggest(7).suggestions, [...plain.suggestions].reverse());
+	const changed = createDocument(text, { schema, arrangeSuggestions: (suggestions) => suggestions.map((suggestion) => ({ ...suggestion, detail: 'changed' })) });
+	assert.ok(changed.suggest(7).suggestions.every((suggestion) => suggestion.detail === 'changed'));
+});
+
+test('sql document: arrangeSuggestions is called for an empty list and can add entries', () => {
+	const extra: Suggestion = { kind: 'relation', label: 'zzz_archive', detail: 'added' };
+	const calls: (readonly Suggestion[])[] = [];
+	const document = createDocument('select * from zzz', {
+		arrangeSuggestions: (suggestions) => {
+			calls.push(suggestions);
+			return [...suggestions, extra];
+		},
+	});
+	assert.deepEqual(document.suggest(17).suggestions, [extra]);
+	assert.deepEqual(calls, [[]]);
+});
+
+test('sql document: setArrangeSuggestions replaces and removes the function, and no result of it is cached', () => {
+	const document = createDocument('select  from users', { schema });
+	const plain = document.suggest(7);
+	assert.equal(document.arrangeSuggestions, undefined);
+	let limit = 1;
+	const first: ArrangeSuggestions = (suggestions) => suggestions.slice(0, limit);
+	document.setArrangeSuggestions(first);
+	assert.equal(document.arrangeSuggestions, first);
+	assert.equal(document.suggest(7).suggestions.length, 1);
+	limit = 2;
+	assert.equal(document.suggest(7).suggestions.length, 2);
+	const second: ArrangeSuggestions = () => [];
+	document.setArrangeSuggestions(second);
+	assert.equal(document.arrangeSuggestions, second);
+	assert.deepEqual(document.suggest(7).suggestions, []);
+	document.setArrangeSuggestions(undefined);
+	assert.equal(document.arrangeSuggestions, undefined);
+	assert.deepEqual(document.suggest(7), plain);
+});
+
+test('sql document: an error of arrangeSuggestions reaches the caller of suggest unchanged', () => {
+	const failure = new Error('The suggestions cannot be arranged.');
+	const document = createDocument('select  from users', {
+		arrangeSuggestions: () => {
+			throw failure;
+		},
+	});
+	assert.throws(() => document.suggest(7), (error) => error === failure);
+});
+
+test('sql document: arrangeSuggestions gets the prefix, the qualifier, the name positions, the relations in scope and the offset', () => {
+	const catalog: SchemaDescription = {
+		schemas: [...schema.schemas, { name: 'pg_catalog', relations: [{ name: 'pg_class', kind: 'table', columns: [{ name: 'relname', type: 'name' }] }] }],
+		searchPath: ['pg_catalog', 'public'],
+	};
+	const contexts: SuggestionContext[] = [];
+	const arrangeSuggestions: ArrangeSuggestions = (suggestions, context) => {
+		contexts.push(context);
+		return suggestions;
+	};
+	const document = createDocument('select c.rel from pg_class c join public.users on true', { schema: catalog, arrangeSuggestions });
+	const columns = document.suggest(12).suggestions;
+	assert.deepEqual(contexts[0], {
+		prefix: 'rel',
+		qualifier: ['c'],
+		positions: document.syntaxAt(12).positions,
+		relations: [
+			{ kind: 'table', name: 'pg_class', alias: 'c' },
+			{ kind: 'table', name: 'users', schema: 'public' },
+		],
+		offset: 12,
+	});
+	assert.ok(contexts[0].positions.includes('column'));
+	assert.deepEqual(columns.map((suggestion) => [suggestion.label, suggestion.relation]), [['relname', { name: 'pg_class', schema: 'pg_catalog' }]]);
+	document.update('select * from pg_catalog.');
+	document.suggest(document.source.length);
+	assert.deepEqual([contexts[1].prefix, contexts[1].qualifier, contexts[1].offset], ['', ['pg_catalog'], document.source.length]);
+	assert.ok(contexts[1].positions.includes('relation'));
+});
+
+test('sql document: arrangeSuggestions does not change syntaxAt, scopeAt and knowledge', () => {
+	const text = 'create table notes (body text); select  from notes n';
+	const offset = text.indexOf('select ') + 7;
+	const plain = createDocument(text, { schema });
+	const arranged = createDocument(text, { schema, arrangeSuggestions: () => [] });
+	assert.deepEqual(arranged.suggest(offset).suggestions, []);
+	assert.deepEqual(arranged.syntaxAt(offset), plain.syntaxAt(offset));
+	assert.deepEqual(arranged.scopeAt(offset), plain.scopeAt(offset));
+	assert.deepEqual(arranged.knowledge, plain.knowledge);
+	assert.deepEqual(arranged.knowledgeAt(offset), plain.knowledgeAt(offset));
+	assert.deepEqual(arranged.expectedAt(offset), plain.expectedAt(offset));
 });
 
 test('sql document: statementAt gives the statement at the offset or the nearest one before it', () => {

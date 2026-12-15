@@ -1,0 +1,76 @@
+# CodeMirror 6
+
+`pg-parser/codemirror` connects a `SqlDocument` to a CodeMirror 6 editor: highlighting, parse errors, completion and inline suggestions. It needs `@codemirror/state`, `@codemirror/view`, `@codemirror/autocomplete` and `@codemirror/lint`. They are optional peer dependencies, so the other entry points need none of them. Two copies of `@codemirror/state` in one page break the editor, so a bundler must resolve each package once (in Vite: `resolve.dedupe`).
+
+## Minimal setup
+
+```ts
+import { EditorView, basicSetup } from 'codemirror';
+import { postgresEditor } from 'pg-parser/codemirror';
+
+const view = new EditorView({
+	parent: document.body,
+	doc: 'select * from users',
+	extensions: [basicSetup, postgresEditor({ schema }).extension],
+});
+```
+
+## The separate extensions
+
+`postgresEditor(options)` returns `extension`, which holds all of them, and each one alone:
+
+- `highlighting`: a mark with a class of `tokenClassNames` on each token.
+- `diagnostics`: the parse errors as lint diagnostics. An empty error range, such as the end of the input, moves back to the last character before it. The tooltip shows the message, the SQLSTATE, the line and column, and the detail and the hint if the error has them.
+- `completion`: `autocompletion()` with `completionSource` as the source of the language data. The source has its own filter and order, and it replaces the whole word at the cursor.
+- `completionSource`: the source alone, for an `autocompletion({ override: [...] })` call of the consumer. Two `autocompletion` calls with different `override` lists throw a config merge error, so an editor with its own `override` adds this source to its list instead of using `completion`.
+- `inlineSuggestions`: the gray text after the cursor.
+- `keymap`: Tab and Escape at the highest precedence.
+
+An editor for several SQL languages adds the Postgres parts only for Postgres, and keeps its own completion call:
+
+```ts
+const sql = postgresEditor({ schema, keywordCase: 'lower' });
+const extensions = [
+	dialect === 'postgresql' ? [sql.highlighting, sql.diagnostics, sql.inlineSuggestions, sql.keymap] : otherLanguage(dialect),
+	autocompletion({ override: dialect === 'postgresql' ? [sql.completionSource, snippets] : [otherSource, snippets] }),
+	keymap.of([indentWithTab]),
+];
+```
+
+## Options and the document
+
+- `schema`, `keywordCase`, `arrangeSuggestions`: as in `createDocument` (see [api.md](api.md) and [completion.md](completion.md)).
+- `snippets`: the text that an inline suggestion of a keyword adds after it, by the keyword in lower case. The default is `defaultSnippets`: `select` adds ` * from `, `insert` adds ` into `, `delete` adds ` from `, `update` and `truncate` add a space. The snippet takes the case of the keyword. `false` switches the snippets off.
+
+A live editor changes options with an effect. An option that the object does not name keeps its value:
+
+```ts
+view.dispatch({ effects: updatePostgresOptions({ schema: undefined, keywordCase: 'typed' }) });
+```
+
+A full `StateEffect.reconfigure` with a new `postgresEditor(options)` also works. It keeps the document and takes the new options.
+
+Each editor state holds its own document in a state field, so two editors on one page share nothing. `sqlDocumentOf(view.state)` gives the document with the text and the options of that state. Read it again after each change. `parseStatusOf(state)` gives the time of the last parse and `isStale`. A parse that took more than 30 ms makes the next change wait for the next frame: the marks are mapped through the change until then, and the diagnostics wait for the parse. The completion and the inline suggestion always read the current text.
+
+## Inline suggestions
+
+The popup and the inline suggestion use one suggestion list, which `suggest` builds once per state.
+
+1. With a typed word: the rest of the first entry whose insert text continues the word, ignoring case. The rest is in the case of the entry, and a keyword adds its snippet.
+2. At an empty word: the first entry, only when all of these hold. The grammar takes a relation or a session name there and no column. The place does not often take a new name: it is not in a CREATE statement, and the grammar does not also take `IF` (as in `alter table |`) or `TEMPORARY` (as in `select 1 into |`). There is no qualifier. The token before the cursor is a keyword. No name follows the cursor. The first entry is a name. So `from |`, `join |`, `into |`, `update |` and `execute |` get a name, and a comma, an operator, `(` or a dot get none.
+3. There is none inside a word, with a selection or several cursors, without focus, in a read-only editor, while a slow parse waits for the next frame, or when the word already equals the entry.
+4. Accepting replaces the word with the entry and its snippet. A text that ends in a space takes the spaces after the cursor. An empty-word fill takes the spaces before `;`, `,`, `)` or the end of the line. So `sel`, Tab, Tab gives `SELECT * FROM users`. Undo after an accept gives back the text before the accept.
+5. Escape hides the inline suggestion until the next change of the text, and goes on to the next binding, for example the one that closes the popup.
+
+Tab does this, in order:
+
+1. If the popup has a selected entry and it is the entry of the inline suggestion, Tab accepts the inline suggestion with its snippet.
+2. If the popup has another selected entry, Tab accepts it. CodeMirror ignores an accept within 75 ms after the popup opens. In that time Tab still accepts an entry of this package, and it swallows the key for an entry of another source, so that Tab never moves the focus or inserts a tab.
+3. Without a popup, Tab accepts the inline suggestion.
+4. Otherwise Tab goes on to the next key binding, for example `indentWithTab`.
+
+The gray text has `aria-hidden`, so a screen reader does not read it as text.
+
+## CSS classes
+
+`tokenClassNames` maps each highlight class to a CSS class: `cm-pg-keyword`, `cm-pg-identifier`, `cm-pg-quoted-identifier`, `cm-pg-string`, `cm-pg-number`, `cm-pg-operator`, `cm-pg-punctuation`, `cm-pg-parameter`, `cm-pg-comment`, `cm-pg-invalid`, `cm-pg-function` and `cm-pg-type`. The package ships no colors for them. The gray text has the class `inlineSuggestionClassName` (`cm-pg-inline-suggestion`), and a base theme gives it `opacity: 0.5`. A theme of the consumer replaces it.

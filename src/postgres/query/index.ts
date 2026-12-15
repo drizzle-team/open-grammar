@@ -11,11 +11,13 @@ import { queryDialect } from './dialect.ts';
 export type * from '../../core/types.ts';
 export type * from '../ast/types/expressions.ts';
 export type * from '../ast/types/node.ts';
+export type { AstNode } from '../ast/types/nodes.ts';
 export type * from '../ast/types/options.ts';
 export type * from '../ast/types/queries.ts';
 export type { CreateMaterializedView, CreateView, RelationPersistence } from '../ast/types/tables.ts';
 export { AstBuildError } from '../ast/errors.ts';
 export { tokenValue } from '../lexer.ts';
+export * as utils from '../utils/index.ts';
 
 /** A statement that the query entry point parses: a query, a CREATE VIEW or a CREATE MATERIALIZED VIEW. */
 export type QueryStatement = SelectStatement | CreateView | CreateMaterializedView;

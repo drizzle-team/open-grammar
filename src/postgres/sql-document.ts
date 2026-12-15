@@ -7,7 +7,7 @@ import { foldKnowledge, isPlaceholderIn, isPlaceholderPlaced, placeholderText, r
 import { SyntaxEngine, wordRangeAt, type TokenizedText } from './completion/engine.ts';
 import { scopeOf, syntaxOf } from './completion/index.ts';
 import { buildSuggestions, keywordCaseAt, SchemaIndex } from './completion/suggestions.ts';
-import type { DocumentKnowledge, KeywordCase, SchemaDescription, ScopeCompletion, SuggestionList, SyntaxCompletion, TextRange } from './completion/types.ts';
+import type { ArrangeSuggestions, DocumentKnowledge, KeywordCase, SchemaDescription, ScopeCompletion, SuggestionContext, SuggestionList, SyntaxCompletion, TextRange } from './completion/types.ts';
 import { postgresDialect, type PostgresDialect } from './dialect.ts';
 import { postgresGrammar } from './grammar.ts';
 import { highlightStatement, highlightTrailing, type HighlightToken } from './highlight.ts';
@@ -17,6 +17,8 @@ export interface DocumentOptions {
 	readonly schema?: SchemaDescription;
 	/** The case of the keyword suggestions, see `KeywordCase`. The default is `upper`. */
 	readonly keywordCase?: KeywordCase;
+	/** A function that removes, reorders, changes or adds suggestions. See `ArrangeSuggestions`. */
+	readonly arrangeSuggestions?: ArrangeSuggestions;
 }
 
 /**
@@ -35,6 +37,9 @@ export interface SqlDocument {
 	/** Set the case of the keyword suggestions. */
 	setKeywordCase(keywordCase: KeywordCase): void;
 	readonly keywordCase: KeywordCase;
+	/** Set or replace the function that arranges the suggestions. Pass undefined to remove it. */
+	setArrangeSuggestions(arrangeSuggestions: ArrangeSuggestions | undefined): void;
+	readonly arrangeSuggestions: ArrangeSuggestions | undefined;
 
 	readonly statements: readonly ParsedStatement[];
 	/** All lexical, syntax and check errors of all statements, in input order. */
@@ -54,7 +59,10 @@ export interface SqlDocument {
 	ast(statement: ParsedStatement | number): Statement;
 	/** The kinds of the source tokens that the grammar accepts at the offset. For a syntax error, pass the start of the error. */
 	expectedAt(offset: number): string[];
-	/** The suggestion list at the offset, from the grammar, the statement, the text and the schema description. */
+	/**
+	 * The suggestion list at the offset, from the grammar, the statement, the text and the schema description.
+	 * The function `arrangeSuggestions`, if it is set, gets the finished list last, and its result is the list.
+	 */
 	suggest(offset: number): SuggestionList;
 	/** The keywords and the kinds of name that the grammar accepts at the offset. */
 	syntaxAt(offset: number): SyntaxCompletion;
@@ -155,6 +163,7 @@ class DocumentInstance implements SqlDocument {
 	#schema: SchemaDescription | undefined;
 	#schemaIndex: SchemaIndex | undefined;
 	#keywordCase: KeywordCase;
+	#arrangeSuggestions: ArrangeSuggestions | undefined;
 	#knowledge: DocumentKnowledge | undefined;
 	#cursorKnowledge: { readonly index: number; readonly text: string; readonly knowledge: DocumentKnowledge } | undefined;
 	#highlight: readonly HighlightToken[] | undefined;
@@ -166,6 +175,7 @@ class DocumentInstance implements SqlDocument {
 		this.#engine = new SyntaxEngine(dialect, grammar);
 		this.#schema = options.schema;
 		this.#keywordCase = options.keywordCase ?? 'upper';
+		this.#arrangeSuggestions = options.arrangeSuggestions;
 		this.#load(source);
 	}
 
@@ -195,6 +205,14 @@ class DocumentInstance implements SqlDocument {
 
 	setKeywordCase(keywordCase: KeywordCase): void {
 		this.#keywordCase = keywordCase;
+	}
+
+	get arrangeSuggestions(): ArrangeSuggestions | undefined {
+		return this.#arrangeSuggestions;
+	}
+
+	setArrangeSuggestions(arrangeSuggestions: ArrangeSuggestions | undefined): void {
+		this.#arrangeSuggestions = arrangeSuggestions;
 	}
 
 	update(source: string): void {
@@ -395,7 +413,11 @@ class DocumentInstance implements SqlDocument {
 		const analysis = this.#engine.analyze(this.#source, this.#text, offset);
 		const scope: ScopeCompletion = { ...syntaxOf(analysis), ...scopeOf(this.#parser, this.#source, analysis.replace, analysis.cursor.statement) };
 		this.#schemaIndex ??= new SchemaIndex(this.#schema);
-		return buildSuggestions(scope, this.#knowledgeWithout(analysis.replace), this.#schemaIndex, keywordCaseAt(this.#keywordCase, this.#source, this.#text.tokens, scope));
+		const list = buildSuggestions(scope, this.#knowledgeWithout(analysis.replace), this.#schemaIndex, keywordCaseAt(this.#keywordCase, this.#source, this.#text.tokens, scope));
+		const arrange = this.#arrangeSuggestions;
+		if (arrange === undefined) return list;
+		const context: SuggestionContext = { prefix: scope.prefix, qualifier: scope.qualifier, positions: scope.positions, relations: scope.relations, offset };
+		return { ...list, suggestions: arrange(list.suggestions, context) };
 	}
 }
 

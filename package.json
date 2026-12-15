@@ -16,6 +16,14 @@
 		"./postgres/query": {
 			"types": "./dist/postgres/query/index.d.ts",
 			"default": "./dist/postgres/query/index.js"
+		},
+		"./codemirror": {
+			"types": "./dist/codemirror/index.d.ts",
+			"default": "./dist/codemirror/index.js"
+		},
+		"./trace": {
+			"types": "./dist/postgres/trace/index.d.ts",
+			"default": "./dist/postgres/trace/index.js"
 		}
 	},
 	"files": [
@@ -25,12 +33,29 @@
 	"scripts": {
 		"build": "tsc -p tsconfig.build.json",
 		"generate": "node generator/main.ts && npm run generate:query",
-		"generate:query": "node generator/main.ts --statements SelectStmt,ViewStmt,CreateMatViewStmt --output src/postgres/query/generated",
+		"generate:query": "node generator/main.ts --statements SelectStmt,ViewStmt,CreateMatViewStmt --output src/postgres/query/generated --reference docs/grammar/query.md",
 		"generate:bison": "node generator/bison/main.ts",
 		"test": "node --test \"test/**/*.test.ts\"",
 		"typecheck": "tsc --noEmit"
 	},
+	"peerDependencies": {
+		"@codemirror/autocomplete": "^6.18.0",
+		"@codemirror/lint": "^6.8.0",
+		"@codemirror/state": "^6.5.0",
+		"@codemirror/view": "^6.35.0"
+	},
+	"peerDependenciesMeta": {
+		"@codemirror/autocomplete": { "optional": true },
+		"@codemirror/lint": { "optional": true },
+		"@codemirror/state": { "optional": true },
+		"@codemirror/view": { "optional": true }
+	},
 	"devDependencies": {
+		"@codemirror/autocomplete": "6.20.4",
+		"@codemirror/commands": "6.11.2",
+		"@codemirror/lint": "6.9.8",
+		"@codemirror/state": "6.7.6",
+		"@codemirror/view": "6.44.3",
 		"@electric-sql/pglite": "0.6.3",
 		"@types/node": "^24.0.0",
 		"typescript": "^5.9.0"
