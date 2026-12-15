@@ -2,16 +2,12 @@
 
 import type { CstElement, ParsedStatement, ParseResult } from '../../src/core/types.ts';
 import { AstBuildError, AstNotImplementedError, buildAst as buildStatementAst } from '../../src/postgres/ast/index.ts';
-import type { CompletionMode, SchemaDescription, ScopeCompletion, SuggestionList, SyntaxCompletion } from '../../src/postgres/completion/index.ts';
-import { completeSchema, completeScope, completeSyntax } from '../../src/postgres/completion/index.ts';
 
 export { cstText, lineColumnAt } from '../../src/core/index.ts';
 export type * from '../../src/core/types.ts';
 export type * from '../../src/postgres/completion/types.ts';
-export { suggest } from '../../src/postgres/completion/index.ts';
+export { completeScope, readDocument, suggest } from '../../src/postgres/completion/index.ts';
 export { highlightTokens, parse, type HighlightClass, type HighlightToken } from '../../src/postgres/index.ts';
-
-export const GRAMMAR_VERSION = '19.0';
 
 export interface CstCounts {
 	readonly tokens: number;
@@ -35,19 +31,6 @@ export function countCst(result: ParseResult): CstCounts {
 		if (statement.terminator) tokens++;
 	}
 	return { tokens, nodes };
-}
-
-/** The raw result of one mode at the cursor, before it becomes a list of suggestions. */
-export interface ModeResult {
-	readonly syntax?: SyntaxCompletion;
-	readonly scope?: ScopeCompletion;
-	readonly schema?: SuggestionList;
-}
-
-export function completeMode(source: string, offset: number, mode: CompletionMode, schema: SchemaDescription): ModeResult {
-	if (mode === 'syntax') return { syntax: completeSyntax(source, offset) };
-	if (mode === 'scope') return { scope: completeScope(source, offset) };
-	return { scope: completeScope(source, offset), schema: completeSchema(source, offset, schema) };
 }
 
 export type AstOutcome =

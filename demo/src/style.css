@@ -292,10 +292,10 @@ input:disabled + * {
 	background: var(--hover-range);
 }
 
-/* The first line of the completion popup names the mode that made the list. */
+/* The first line of the completion popup names the choice of the switch. */
 
 .cm-tooltip.cm-tooltip-autocomplete::before {
-	content: var(--completion-mode-label);
+	content: var(--completion-choice-label);
 	display: block;
 	padding: 3px 8px;
 	font-size: 11px;
@@ -536,10 +536,12 @@ summary.tree-row > * {
 	outline-offset: -2px;
 }
 
-.mode-explanation {
-	margin: 6px 0 0;
-	color: var(--muted);
-	font-size: 0.9rem;
+.completion-switch {
+	margin: 0 0 8px;
+}
+
+.known-relations summary {
+	cursor: pointer;
 }
 
 .facts {

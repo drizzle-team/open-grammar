@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-	completeSchema,
 	completeScope,
 	completeSyntax,
+	readDocument,
 	suggest,
-	type CompletionMode,
+	type DocumentKnowledge,
 	type SchemaDescription,
 	type ScopeRelation,
 	type SuggestionList,
@@ -41,7 +41,8 @@ function labels(list: SuggestionList, kind?: string): string[] {
 	return list.suggestions.filter((suggestion) => kind === undefined || suggestion.kind === kind).map((suggestion) => suggestion.label);
 }
 
-const suggestAt = (text: string, mode: CompletionMode, description: SchemaDescription = schema) => suggest(...cursor(text), mode, description);
+/** The suggestion list without a schema, or with the one given. */
+const suggestAt = (text: string, description?: SchemaDescription) => suggest(...cursor(text), description);
 
 function relationNames(relations: readonly ScopeRelation[]): string[] {
 	return relations.map((relation) => `${relation.kind}:${relation.alias ?? relation.name ?? ''}`);
@@ -55,7 +56,7 @@ function includesNone(found: readonly string[], unexpected: readonly string[]): 
 	for (const item of unexpected) assert.ok(!found.includes(item), `${item} must not be in ${JSON.stringify(found.slice(0, 40))}`);
 }
 
-// Mode "syntax"
+// Grammar
 
 test('syntax: the select list is a column and a function position with the keywords of real constructs', () => {
 	const result = syntaxAt('SELECT | FROM users u');
@@ -102,7 +103,7 @@ test('syntax: a word before the cursor is the prefix and is not fed to the parse
 	assert.equal(result.prefix, 'sel');
 	assert.deepEqual(result.replace, { start: 0, end: 3 });
 	includesAll(result.keywords, ['SELECT']);
-	assert.deepEqual(labels(suggestAt('sel|', 'syntax')), ['SELECT']);
+	assert.deepEqual(labels(suggestAt('sel|')), ['SELECT']);
 });
 
 test('syntax: a cursor in the middle of a word replaces the whole word', () => {
@@ -169,14 +170,13 @@ test('syntax: a cursor after a broken part of the statement still gets a result'
 	includesAll(syntaxAt('SELECT FROM WHERE x = |').positions, ['column']);
 });
 
-test('syntax: suggest returns only keywords', () => {
-	const list = suggestAt('SELECT * FROM users WHERE |', 'syntax');
-	assert.ok(list.suggestions.length > 0);
-	assert.ok(list.suggestions.every((suggestion) => suggestion.kind === 'keyword'));
-	includesAll(labels(list), ['NOT', 'EXISTS', 'CASE']);
+test('suggest: without a schema and without knowledge, a WHERE position gives only names of the statement and keywords', () => {
+	const list = suggestAt('SELECT * FROM users WHERE |');
+	assert.ok(list.suggestions.every((suggestion) => suggestion.kind === 'keyword' || suggestion.origin === 'statement'));
+	includesAll(labels(list), ['users', 'NOT', 'EXISTS', 'CASE']);
 });
 
-// Mode "scope"
+// Statement scope
 
 test('scope: the select list before FROM sees the FROM clause', () => {
 	const result = scopeAt('SELECT | FROM users u');
@@ -194,7 +194,7 @@ test('scope: a CTE reference gets the columns of the CTE', () => {
 	const result = scopeAt(text);
 	assert.deepEqual(result.relations, [{ kind: 'cte', name: 'recent', alias: 'r', columns: ['id', 'total'] }]);
 	assert.deepEqual(result.commonTableExpressions, [{ kind: 'cte', name: 'recent', columns: ['id', 'total'] }]);
-	assert.deepEqual(labels(suggestAt(text, 'scope')), ['id', 'total']);
+	assert.deepEqual(labels(suggestAt(text)), ['id', 'total']);
 });
 
 test('scope: UPDATE, INSERT and DELETE targets are visible', () => {
@@ -219,7 +219,7 @@ test('scope: a correlated subquery sees the outer alias, innermost first', () =>
 test('scope: a subquery in FROM gives its alias and the names of its select list', () => {
 	const result = scopeAt('SELECT s.| FROM (SELECT id AS x, name, count(*), u.email FROM users u) s');
 	assert.deepEqual(result.relations, [{ kind: 'subquery', alias: 's', columns: ['x', 'name', 'email'] }]);
-	assert.deepEqual(labels(suggestAt('SELECT s.| FROM (SELECT id AS x FROM users) AS s', 'scope')), ['x']);
+	assert.deepEqual(labels(suggestAt('SELECT s.| FROM (SELECT id AS x FROM users) AS s')), ['x']);
 });
 
 test('scope: a subquery in FROM sees the items next to it only with LATERAL', () => {
@@ -242,7 +242,7 @@ test('scope: the main query sees all CTEs, and a relation position offers them',
 	const text = 'WITH a AS (SELECT 1 AS x), b AS (SELECT 2 AS y) SELECT * FROM |';
 	assert.deepEqual(scopeAt(text).commonTableExpressions.map((expression) => expression.name), ['a', 'b']);
 	assert.deepEqual(scopeAt(text).relations, []);
-	assert.deepEqual(labels(suggestAt(text, 'scope'), 'cte'), ['a', 'b']);
+	assert.deepEqual(labels(suggestAt(text), 'cte'), ['a', 'b']);
 });
 
 test('scope: a function in FROM gives its alias and column names', () => {
@@ -273,17 +273,17 @@ test('scope: the word at the cursor is no relation', () => {
 });
 
 test('scope: suggest gives aliases and keywords at a column position', () => {
-	const list = suggestAt('SELECT | FROM users u', 'scope');
+	const list = suggestAt('SELECT | FROM users u');
 	assert.equal(list.suggestions[0].label, 'u');
 	assert.equal(list.suggestions[0].kind, 'alias');
 	includesAll(labels(list, 'keyword'), ['DISTINCT', 'CASE']);
 	assert.deepEqual(labels(list, 'column'), []);
 });
 
-// Mode "schema"
+// Schema
 
 test('schema: a column position gets the columns, the alias and the functions, then the keywords', () => {
-	const list = suggestAt('SELECT | FROM users u', 'schema');
+	const list = suggestAt('SELECT | FROM users u', schema);
 	const found = labels(list);
 	includesAll(labels(list, 'column'), ['id', 'name', 'Email']);
 	includesNone(labels(list, 'column'), ['user_id', 'total']);
@@ -295,21 +295,21 @@ test('schema: a column position gets the columns, the alias and the functions, t
 });
 
 test('schema: a name that needs quotes gets an insert text', () => {
-	const list = suggestAt('SELECT | FROM users u', 'schema');
+	const list = suggestAt('SELECT | FROM users u', schema);
 	assert.equal(list.suggestions.find((suggestion) => suggestion.label === 'Email')?.insertText, '"Email"');
 	assert.equal(list.suggestions.find((suggestion) => suggestion.label === 'user')?.insertText, '"user"');
 	assert.equal(list.suggestions.find((suggestion) => suggestion.label === 'id')?.insertText, undefined);
-	assert.equal(suggestAt('SELECT * FROM |', 'schema').suggestions.find((suggestion) => suggestion.label === 'Order Items')?.insertText, '"Order Items"');
+	assert.equal(suggestAt('SELECT * FROM |', schema).suggestions.find((suggestion) => suggestion.label === 'Order Items')?.insertText, '"Order Items"');
 });
 
 test('schema: after alias. only the columns of that relation', () => {
-	const list = suggestAt('SELECT u.| FROM users u JOIN orders o ON o.user_id = u.id', 'schema');
+	const list = suggestAt('SELECT u.| FROM users u JOIN orders o ON o.user_id = u.id', schema);
 	assert.deepEqual(labels(list), ['id', 'name', 'Email', 'user']);
-	assert.deepEqual(labels(suggestAt('SELECT * FROM users u JOIN orders o ON o.|', 'schema')), ['id', 'user_id', 'total']);
+	assert.deepEqual(labels(suggestAt('SELECT * FROM users u JOIN orders o ON o.|', schema)), ['id', 'user_id', 'total']);
 });
 
 test('schema: a relation position gets the relations first, then the schemas', () => {
-	const list = suggestAt('SELECT * FROM |', 'schema');
+	const list = suggestAt('SELECT * FROM |', schema);
 	const found = labels(list);
 	includesAll(labels(list, 'relation'), ['users', 'orders', 'Order Items']);
 	includesAll(labels(list, 'schema'), ['public', 'audit']);
@@ -320,62 +320,62 @@ test('schema: a relation position gets the relations first, then the schemas', (
 });
 
 test('schema: after schema. the relations of that schema', () => {
-	assert.deepEqual(labels(suggestAt('SELECT * FROM audit.|', 'schema'), 'relation'), ['log']);
-	assert.deepEqual(labels(suggestAt('SELECT * FROM public.us|', 'schema')), ['users']);
+	assert.deepEqual(labels(suggestAt('SELECT * FROM audit.|', schema), 'relation'), ['log']);
+	assert.deepEqual(labels(suggestAt('SELECT * FROM public.us|', schema)), ['users']);
 });
 
 test('schema: a CTE comes before the tables at a relation position', () => {
-	const list = suggestAt('WITH recent AS (SELECT id FROM orders) SELECT * FROM |', 'schema');
+	const list = suggestAt('WITH recent AS (SELECT id FROM orders) SELECT * FROM |', schema);
 	assert.equal(list.suggestions[0].label, 'recent');
 	assert.equal(list.suggestions[0].kind, 'cte');
 });
 
 test('schema: the columns of a CTE and of a subquery come from the query text', () => {
-	assert.deepEqual(labels(suggestAt('WITH recent AS (SELECT id, total FROM orders) SELECT r.| FROM recent r', 'schema')), ['id', 'total']);
-	assert.deepEqual(labels(suggestAt('SELECT x.| FROM (SELECT id AS x1 FROM users) x', 'schema')), ['x1']);
+	assert.deepEqual(labels(suggestAt('WITH recent AS (SELECT id, total FROM orders) SELECT r.| FROM recent r', schema)), ['id', 'total']);
+	assert.deepEqual(labels(suggestAt('SELECT x.| FROM (SELECT id AS x1 FROM users) x', schema)), ['x1']);
 });
 
 test('schema: the prefix filters case-insensitive, and a match with the same case comes first', () => {
-	const list = suggestAt('SELECT * FROM users WHERE na|me = 1', 'schema');
+	const list = suggestAt('SELECT * FROM users WHERE na|me = 1', schema);
 	assert.deepEqual(list.replace, { start: 26, end: 30 });
 	assert.equal(list.suggestions[0].label, 'name');
 	includesAll(labels(list), ['NATIONAL']);
 	includesNone(labels(list), ['id', 'Email']);
-	const upper = labels(suggestAt('SELECT E| FROM users', 'schema'));
+	const upper = labels(suggestAt('SELECT E| FROM users', schema));
 	assert.equal(upper[0], 'Email');
 	includesAll(upper, ['EXISTS', 'EXTRACT']);
 });
 
 test('schema: a fully qualified column prefix reads the schema relation', () => {
-	assert.deepEqual(labels(suggestAt('SELECT public.users.| FROM public.users', 'schema')), ['id', 'name', 'Email', 'user']);
-	assert.deepEqual(labels(suggestAt('SELECT a.| FROM audit.log a', 'schema')), ['at', 'message']);
+	assert.deepEqual(labels(suggestAt('SELECT public.users.| FROM public.users', schema)), ['id', 'name', 'Email', 'user']);
+	assert.deepEqual(labels(suggestAt('SELECT a.| FROM audit.log a', schema)), ['at', 'message']);
 });
 
 test('schema: a type position gets the types of the schema and the type keywords', () => {
-	const list = suggestAt('CREATE TABLE t (a |', 'schema');
+	const list = suggestAt('CREATE TABLE t (a |', schema);
 	assert.equal(list.suggestions[0].label, 'mood');
 	includesAll(labels(list, 'keyword'), ['INTEGER', 'VARCHAR']);
 });
 
 test('schema: the search path decides which relations need no qualifier', () => {
-	const list = suggestAt('SELECT * FROM |', 'schema', { ...schema, searchPath: ['audit'] });
+	const list = suggestAt('SELECT * FROM |', { ...schema, searchPath: ['audit'] });
 	assert.deepEqual(labels(list, 'relation'), ['log']);
-	assert.deepEqual(labels(completeSchema(...cursor('SELECT | FROM log'), { ...schema, searchPath: ['audit'] }), 'column'), ['at', 'message']);
+	assert.deepEqual(labels(suggestAt('SELECT | FROM log', { ...schema, searchPath: ['audit'] }), 'column'), ['at', 'message']);
 });
 
 test('schema: UPDATE SET and the INSERT column list get the target columns', () => {
-	assert.deepEqual(labels(suggestAt('UPDATE users SET |', 'schema'), 'column'), ['id', 'name', 'Email', 'user']);
-	assert.deepEqual(labels(suggestAt('INSERT INTO orders (|', 'schema'), 'column'), ['id', 'user_id', 'total']);
+	assert.deepEqual(labels(suggestAt('UPDATE users SET |', schema), 'column'), ['id', 'name', 'Email', 'user']);
+	assert.deepEqual(labels(suggestAt('INSERT INTO orders (|', schema), 'column'), ['id', 'user_id', 'total']);
 });
 
 test('schema: a correlated subquery offers the columns of both queries', () => {
-	const found = labels(suggestAt('SELECT * FROM users u WHERE EXISTS (SELECT 1 FROM orders o WHERE o.user_id = |)', 'schema'), 'column');
+	const found = labels(suggestAt('SELECT * FROM users u WHERE EXISTS (SELECT 1 FROM orders o WHERE o.user_id = |)', schema), 'column');
 	includesAll(found, ['user_id', 'total', 'name', 'Email']);
 	assert.ok(found.indexOf('total') < found.indexOf('name'));
 });
 
-test('suggest: mode "schema" needs a schema description', () => {
-	assert.throws(() => suggest('SELECT ', 7, 'schema'), TypeError);
+test('suggest: a third argument that is no schema description counts as no schema', () => {
+	assert.equal(suggest('select a fr', 11, 'syntax' as unknown as SchemaDescription).suggestions[0]?.label, 'FROM');
 });
 
 const longQuery = `WITH recent_orders AS (
@@ -412,16 +412,148 @@ LIMIT 50`;
 test('suggest: the time per call on a 30-line query', (context) => {
 	assert.equal(longQuery.split('\n').length, 30);
 	const [source, offset] = cursor(longQuery);
-	for (const mode of ['syntax', 'scope', 'schema'] as const) {
-		for (let index = 0; index < 20; index++) suggest(source, offset, mode, schema);
+	for (const [name, description] of [['without a schema', undefined], ['with a schema', schema]] as const) {
+		for (let index = 0; index < 20; index++) suggest(source, offset, description);
 		const times: number[] = [];
 		for (let index = 0; index < 100; index++) {
 			const started = performance.now();
-			suggest(source, offset, mode, schema);
+			suggest(source, offset, description);
 			times.push(performance.now() - started);
 		}
 		times.sort((left, right) => left - right);
-		context.diagnostic(`suggest "${mode}": median ${times[50].toFixed(3)} ms, p90 ${times[90].toFixed(3)} ms`);
+		context.diagnostic(`suggest ${name}: median ${times[50].toFixed(3)} ms, p90 ${times[90].toFixed(3)} ms`);
 	}
-	assert.deepEqual(labels(suggest(source, offset, 'schema', schema)), ['id', 'name', 'Email', 'user']);
+	// The text uses u.email, u.nickname, u.active and u.created_at, so these columns follow the schema columns.
+	assert.deepEqual(labels(suggest(source, offset, schema)), ['id', 'name', 'Email', 'user', 'email', 'nickname', 'active', 'created_at']);
+});
+
+// Document knowledge
+
+function detailOf(list: SuggestionList, label: string): string | undefined {
+	return list.suggestions.find((suggestion) => suggestion.label === label)?.detail;
+}
+
+test('document: a CREATE TABLE earlier in the text gives the columns later', () => {
+	const list = suggestAt('create table audit_log (id bigint, actor text, action text, at timestamptz);\nselect | from audit_log');
+	assert.deepEqual(labels(list, 'column'), ['id', 'actor', 'action', 'at']);
+	assert.equal(list.suggestions[0].origin, 'definition');
+	assert.equal(detailOf(list, 'actor'), 'text, defined in this text');
+});
+
+test('document: a CREATE TABLE after the cursor counts too', () => {
+	assert.deepEqual(labels(suggestAt('select a.| from audit_log a;\ncreate table audit_log (id int, actor text)')), ['id', 'actor']);
+});
+
+test('document: ALTER TABLE ADD COLUMN, DROP COLUMN and RENAME change the columns', () => {
+	const text = 'create table t (a int, b int); alter table t add column c text; alter table t drop column a; alter table t rename column b to bb;\nselect t.| from t';
+	assert.deepEqual(labels(suggestAt(text)), ['bb', 'c']);
+});
+
+test('document: DROP TABLE and RENAME TO change the relations at a relation position', () => {
+	const found = labels(suggestAt('create table old_name (a int); create table gone (b int); drop table gone; alter table old_name rename to new_name;\nselect * from |'), 'relation');
+	assert.deepEqual(found, ['new_name']);
+});
+
+test('document: a view and CREATE TABLE AS give their output columns', () => {
+	assert.deepEqual(labels(suggestAt('create view v as select id, name as label from users;\nselect v.| from v')), ['id', 'label']);
+	assert.deepEqual(labels(suggestAt('create table snapshot as select 1 as one, 2 as two;\nselect s.| from snapshot s')), ['one', 'two']);
+	assert.equal(detailOf(suggestAt('create view v as select 1 as x;\nselect * from |'), 'v'), 'view, defined in this text');
+});
+
+test('document: INSERT and UPDATE elsewhere in the text show used columns', () => {
+	const text = "insert into events (kind, payload) values (1, '{}');\nupdate events set seen = true;\nselect | from events";
+	const list = suggestAt(text);
+	assert.deepEqual(labels(list, 'column'), ['kind', 'payload', 'seen']);
+	assert.equal(detailOf(list, 'kind'), 'used in this text');
+	assert.equal(list.suggestions[0].origin, 'usage');
+});
+
+test('document: qualified references and single-relation queries show used columns', () => {
+	const text = 'select o.total from orders o;\nselect status from orders where placed_at > now();\nselect | from orders';
+	assert.deepEqual(labels(suggestAt(text), 'column'), ['total', 'status', 'placed_at']);
+});
+
+test('document: no column is learned from a CTE alias', () => {
+	const text = 'with r as (select 1 as x) select r.x, r.ghost from r;\nselect * from orders o where o.|';
+	assert.deepEqual(labels(suggestAt(text)), []);
+	assert.deepEqual(labels(suggestAt('with r as (select 1 as x) select r.ghost from r;\nselect * from |'), 'relation'), []);
+});
+
+test('document: the word being typed does not suggest itself', () => {
+	assert.deepEqual(labels(suggestAt('select stat| from orders'), 'column'), []);
+	assert.deepEqual(labels(suggestAt('select * from ord|'), 'relation'), []);
+	assert.deepEqual(labels(suggestAt('select status from orders;\nselect stat| from orders'), 'column'), ['status']);
+});
+
+test('document: a broken statement elsewhere in the text does not break anything', () => {
+	const text = 'create table a (x int);\nselect from where (((;\nselect a.| from a;\ninsert into';
+	assert.deepEqual(labels(suggestAt(text)), ['x']);
+});
+
+test('document: with a schema, the schema columns come first and the columns that only the text shows follow', () => {
+	const text = 'alter table users add column last_seen timestamptz;\nselect u.nickname from users u;\nselect u.| from users u';
+	const list = suggestAt(text, schema);
+	assert.deepEqual(labels(list), ['id', 'name', 'Email', 'user', 'last_seen', 'nickname']);
+	assert.deepEqual(
+		list.suggestions.map((suggestion) => suggestion.origin),
+		['schema', 'schema', 'schema', 'schema', 'definition', 'usage'],
+	);
+	assert.equal(detailOf(list, 'id'), 'integer');
+	assert.equal(detailOf(list, 'last_seen'), 'timestamptz, defined in this text');
+});
+
+test('document: with a schema, the column order is schema, then definition, then usage', () => {
+	const text = 'create table notes (like base_notes, body text);\nselect n.color from notes n;\nselect | from users u, notes n';
+	const found = labels(suggestAt(text, schema), 'column');
+	assert.ok(found.indexOf('Email') < found.indexOf('body'));
+	assert.ok(found.indexOf('body') < found.indexOf('color'));
+});
+
+test('document: with a schema, a relation that only the text knows is listed after the schema relations', () => {
+	const list = suggestAt('create table audit_log (id int);\nselect * from |', schema);
+	const found = labels(list, 'relation');
+	assert.deepEqual(found, ['users', 'orders', 'Order Items', 'audit_log']);
+	assert.equal(detailOf(list, 'audit_log'), 'table, defined in this text');
+	assert.equal(detailOf(list, 'users'), 'table in public');
+	assert.deepEqual(labels(suggestAt('select * from users;\nselect * from |', schema), 'relation'), ['users', 'orders', 'Order Items']);
+});
+
+test('document: types and functions from the text at a type and a function position', () => {
+	const text = "create type mood2 as enum ('a');\ncreate domain positive as int;\ncreate function score(x int) returns int as 'x' language sql;\n";
+	assert.deepEqual(labels(suggestAt(`${text}create table t (a |`), 'type'), ['mood2', 'positive']);
+	const list = suggestAt(`${text}select | from t`);
+	assert.deepEqual(labels(list, 'function'), ['score']);
+	assert.equal(detailOf(list, 'score'), '(x int) returns int, defined in this text');
+	assert.deepEqual(labels(suggestAt(`${text}create table t (a |`, schema), 'type'), ['mood', 'mood2', 'positive']);
+});
+
+test('document: schema-qualified names of the text after schema.', () => {
+	const text = "create schema billing;\ncreate table billing.invoices (id int, total numeric);\nselect util.slugify('x');\n";
+	assert.deepEqual(labels(suggestAt(`${text}select * from billing.|`)), ['invoices']);
+	assert.deepEqual(labels(suggestAt(`${text}select i.| from billing.invoices i`)), ['id', 'total']);
+	assert.deepEqual(labels(suggestAt(`${text}select util.|`), 'function'), ['slugify']);
+	includesAll(labels(suggestAt(`${text}select * from |`), 'schema'), ['billing', 'util']);
+	assert.deepEqual(labels(suggestAt(`${text}select * from |`), 'relation'), []);
+});
+
+test('document: a relation of the text on the search path needs no qualifier', () => {
+	assert.deepEqual(labels(suggestAt('create table public.items (sku text);\nselect | from items'), 'column'), ['sku']);
+	assert.deepEqual(labels(suggestAt('create table public.items (sku text);\nselect * from |'), 'relation'), ['items']);
+});
+
+test('document: relation. before the FROM clause gives the columns of that relation', () => {
+	assert.deepEqual(labels(suggestAt('create table t (a int, b int);\nselect t.|'), 'column'), ['a', 'b']);
+	assert.deepEqual(labels(suggestAt('select orders.|', schema), 'column'), ['id', 'user_id', 'total']);
+});
+
+test('document: names of the statement have the origin "statement", keywords have none', () => {
+	const list = suggestAt('with r as (select 1 as x) select | from r');
+	assert.equal(list.suggestions.find((suggestion) => suggestion.label === 'x')?.origin, 'statement');
+	assert.equal(list.suggestions.find((suggestion) => suggestion.label === 'r')?.origin, 'statement');
+	assert.equal(list.suggestions.find((suggestion) => suggestion.kind === 'keyword')?.origin, undefined);
+});
+
+test('document: readDocument shows the same facts that suggest uses', () => {
+	const knowledge: DocumentKnowledge = readDocument('create table t (a int); select t.b from t');
+	assert.deepEqual(knowledge.relations.map((relation) => relation.name), ['t']);
 });

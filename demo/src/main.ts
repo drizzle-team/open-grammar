@@ -18,15 +18,15 @@ import type { PGlite } from '@electric-sql/pglite';
 import { readSchema, startDatabase } from './database.ts';
 import {
 	buildAst,
-	completeMode,
+	completeScope,
 	countCst,
-	GRAMMAR_VERSION,
 	highlightTokens,
 	lineColumnAt,
 	parse,
+	readDocument,
 	suggest,
-	type CompletionMode,
 	type CstCounts,
+	type KnownRelation,
 	type ParsedStatement,
 	type ParseError,
 	type ParseResult,
@@ -56,6 +56,10 @@ with recent as (
 select upper(u.email)::text as email, count(*) as order_count
 from recent r join users u on u.id = r.user_id
 group by u.email;
+
+-- The table audit_log exists only in this text.
+create table audit_log (id bigint, actor text, action text, happened_at timestamptz);
+select a.actor, a.action from audit_log a where a.happened_at > now() - interval '1 day';
 
 -- This statement is broken.
 select name from products where price > ;
@@ -213,14 +217,18 @@ const hoverField = StateField.define<DecorationSet>({
 
 // Completion
 
-let completionMode: CompletionMode = 'schema';
-// Mode "schema" uses an empty description until the database is ready.
+let usesSchema = true;
+// The schema is empty until the database is ready.
 let schema: SchemaDescription = { schemas: [] };
 let isSchemaLoaded = false;
 
+function completionSchema(): SchemaDescription | undefined {
+	return usesSchema ? schema : undefined;
+}
+
 function completionSource(context: CompletionContext): CompletionResult | null {
 	const source = context.state.doc.toString();
-	const list = suggest(source, context.pos, completionMode, schema);
+	const list = suggest(source, context.pos, completionSchema());
 	const isAfterDot = source[context.pos - 1] === '.';
 	if (!context.explicit && list.replace.start === list.replace.end && !isAfterDot) return null;
 	if (list.suggestions.length === 0) return null;
@@ -365,7 +373,7 @@ function renderErrors(): void {
 // Tree viewer
 
 type TreeTab = 'cst' | 'ast';
-let treeTab: TreeTab = 'cst';
+let treeTab: TreeTab = 'ast';
 let selectedStatement = 0;
 let treeRows: TreeRow[] = [];
 let treeJson: () => unknown = () => null;
@@ -392,8 +400,8 @@ function renderTree(): void {
 	const container = element('tree');
 	const statement = result.statements[selectedStatement];
 	const isCst = treeTab === 'cst';
-	element<HTMLInputElement>('show-trivia').disabled = !isCst;
-	element<HTMLInputElement>('show-empty').disabled = !isCst;
+	element('show-trivia-label').hidden = !isCst;
+	element('show-empty-label').hidden = !isCst;
 	if (!statement) {
 		container.replaceChildren(Object.assign(document.createElement('p'), { className: 'empty', textContent: 'There is no statement.' }));
 		treeRows = [];
@@ -516,24 +524,10 @@ function setupTreeViewer(): void {
 
 // Completion panel
 
-const MODE_EXPLANATIONS: Record<CompletionMode, string> = {
-	syntax: 'Knows only the grammar: the keywords and the kinds of name that the grammar accepts at the cursor.',
-	scope: 'Knows the grammar and the statement: the keywords, and the tables, aliases and CTEs that are visible at the cursor.',
-	schema: 'Knows the grammar, the statement and the database: the keywords, the names that are visible at the cursor, and the schemas, tables, columns, functions and types from the PGlite catalog.',
-};
-
-const MODE_POPUP_LABELS: Record<CompletionMode, string> = {
-	syntax: 'Syntax only: grammar keywords',
-	scope: 'Query context: names in this statement',
-	schema: 'Full schema: names from the database',
-};
-
-function renderModeExplanation(): void {
+function renderChoiceLabel(): void {
 	// The style sheet shows this value as the first line of the completion popup.
-	document.documentElement.style.setProperty('--completion-mode-label', JSON.stringify(MODE_POPUP_LABELS[completionMode]));
-	let text = MODE_EXPLANATIONS[completionMode];
-	if (completionMode === 'schema' && !isSchemaLoaded) text += ' The database is still starting, so the schema is empty for now.';
-	element('mode-explanation').textContent = text;
+	const label = usesSchema ? (isSchemaLoaded ? 'With schema' : 'With schema (the database is starting)') : 'Without schema';
+	document.documentElement.style.setProperty('--completion-choice-label', JSON.stringify(label));
 }
 
 function addFact(list: HTMLElement, term: string, value: string): void {
@@ -544,32 +538,59 @@ function addFact(list: HTMLElement, term: string, value: string): void {
 	list.append(termElement, valueElement);
 }
 
+/** One line per relation: the name, where the text knows it from, and its columns. */
+function relationLine(relation: KnownRelation): string {
+	const name = relation.schema ? `${relation.schema}.${relation.name}` : relation.name;
+	const origin = relation.origin === 'definition' ? 'defined' : 'used';
+	const columns = relation.columns.map((column) => (column.origin === relation.origin ? column.name : `${column.name} (${column.origin === 'definition' ? 'defined' : 'used'})`));
+	return `${name} (${origin})${columns.length > 0 ? `: ${columns.join(', ')}` : ''}`;
+}
+
+const SHOWN_RELATIONS = 3;
+
+function addKnownRelations(list: HTMLElement, relations: readonly KnownRelation[]): void {
+	const term = document.createElement('dt');
+	term.textContent = 'Known from this text';
+	const value = document.createElement('dd');
+	const lines = relations.map(relationLine);
+	if (lines.length === 0) {
+		value.textContent = 'none';
+	} else if (lines.length <= SHOWN_RELATIONS) {
+		value.append(...lines.map((line) => Object.assign(document.createElement('div'), { textContent: line })));
+	} else {
+		const details = document.createElement('details');
+		details.className = 'known-relations';
+		const summary = document.createElement('summary');
+		summary.textContent = `${lines.length} relations: ${relations.slice(0, SHOWN_RELATIONS).map((relation) => relation.name).join(', ')}, …`;
+		details.append(summary, ...lines.map((line) => Object.assign(document.createElement('div'), { textContent: line })));
+		details.open = isKnownListOpen;
+		details.addEventListener('toggle', () => (isKnownListOpen = details.open));
+		value.append(details);
+	}
+	list.append(term, value);
+}
+
+let isKnownListOpen = false;
+
 function renderCompletionAtCursor(): void {
 	const list = element('completion-at-cursor');
 	list.replaceChildren();
 	const source = view.state.doc.toString();
 	const offset = view.state.selection.main.head;
 	try {
-		const raw = completeMode(source, offset, completionMode, schema);
-		const syntax = raw.syntax ?? raw.scope;
-		const suggestions = suggest(source, offset, completionMode, schema).suggestions;
-		if (syntax) {
-			addFact(list, 'Word', syntax.prefix ? `"${syntax.prefix}" at ${syntax.replace.start}–${syntax.replace.end}` : 'none');
-			if (syntax.qualifier.length > 0) addFact(list, 'Qualifier', syntax.qualifier.join('.'));
-			const sample = syntax.keywords.slice(0, 8).join(', ');
-			addFact(list, 'Keywords', `${syntax.keywords.length}${sample ? `: ${sample}${syntax.keywords.length > 8 ? ', …' : ''}` : ''}`);
-			addFact(list, 'Name positions', syntax.positions.join(', ') || 'none');
-		}
-		if (raw.scope) {
-			const relations = raw.scope.relations.map((relation) => {
-				const name = [relation.schema, relation.name].filter(Boolean).join('.') || `(${relation.kind})`;
-				const alias = relation.alias ? ` ${relation.alias}` : '';
-				const kind = relation.kind === 'table' ? '' : ` [${relation.kind}]`;
-				return `${name}${alias}${kind}`;
-			});
-			addFact(list, 'Relations in scope', relations.join(', ') || 'none');
-			addFact(list, 'CTEs', raw.scope.commonTableExpressions.map((expression) => expression.name).join(', ') || 'none');
-		}
+		const scope = completeScope(source, offset);
+		const suggestions = suggest(source, offset, completionSchema()).suggestions;
+		addFact(list, 'Word', scope.prefix ? `"${scope.prefix}" at ${scope.replace.start}–${scope.replace.end}` : 'none');
+		if (scope.qualifier.length > 0) addFact(list, 'Qualifier', scope.qualifier.join('.'));
+		addFact(list, 'Name positions', scope.positions.join(', ') || 'none');
+		const relations = scope.relations.map((relation) => {
+			const name = [relation.schema, relation.name].filter(Boolean).join('.') || `(${relation.kind})`;
+			const alias = relation.alias ? ` ${relation.alias}` : '';
+			const kind = relation.kind === 'table' ? '' : ` [${relation.kind}]`;
+			return `${name}${alias}${kind}`;
+		});
+		addFact(list, 'Relations in scope', relations.join(', ') || 'none');
+		addKnownRelations(list, readDocument(source, scope.replace).relations);
 		const byKind = new Map<string, number>();
 		for (const suggestion of suggestions) byKind.set(suggestion.kind, (byKind.get(suggestion.kind) ?? 0) + 1);
 		const kinds = [...byKind].map(([kind, count]) => `${count} ${kind}`).join(', ');
@@ -579,19 +600,19 @@ function renderCompletionAtCursor(): void {
 	}
 }
 
-function setupCompletionPanel(): void {
-	const inputs = document.querySelectorAll<HTMLInputElement>('input[name="completion-mode"]');
+function setupCompletionSwitch(): void {
+	const inputs = document.querySelectorAll<HTMLInputElement>('input[name="completion-schema"]');
 	// After a reload, the browser restores the last checked input without a change event.
-	const readCheckedMode = (): void => {
+	const readCheckedChoice = (): void => {
 		for (const input of inputs) {
-			if (input.checked) completionMode = input.value as CompletionMode;
+			if (input.checked) usesSchema = input.value === 'with';
 		}
-		renderModeExplanation();
+		renderChoiceLabel();
 		renderCompletionAtCursor();
 	};
-	for (const input of inputs) input.addEventListener('change', readCheckedMode);
-	window.addEventListener('pageshow', readCheckedMode);
-	readCheckedMode();
+	for (const input of inputs) input.addEventListener('change', readCheckedChoice);
+	window.addEventListener('pageshow', readCheckedChoice);
+	readCheckedChoice();
 }
 
 // Database
@@ -602,7 +623,7 @@ async function refreshSchema(): Promise<void> {
 	if (!db) return;
 	schema = await readSchema(db);
 	isSchemaLoaded = true;
-	renderModeExplanation();
+	renderChoiceLabel();
 	renderCompletionAtCursor();
 }
 
@@ -733,10 +754,9 @@ async function setupDatabase(): Promise<void> {
 
 // Start
 
-element('grammar-version').textContent = GRAMMAR_VERSION;
 setupTreeViewer();
 view = createEditor();
-setupCompletionPanel();
+setupCompletionSwitch();
 element('run-statement').addEventListener('click', () => runStatements('cursor'));
 element('run-all').addEventListener('click', () => runStatements('all'));
 renderStats();

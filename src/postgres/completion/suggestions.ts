@@ -1,5 +1,7 @@
 import { keywords } from '../generated/keywords.ts';
 import type {
+	DocumentKnowledge,
+	KnowledgeOrigin,
 	NamePosition,
 	SchemaDescription,
 	SchemaNamespace,
@@ -9,6 +11,7 @@ import type {
 	Suggestion,
 	SuggestionKind,
 	SuggestionList,
+	SuggestionOrigin,
 	SyntaxCompletion,
 } from './types.ts';
 
@@ -20,11 +23,21 @@ function needsQuotes(name: string): boolean {
 	return !/^[a-z_][a-z0-9_$]*$/.test(name) || quotedKeywords.has(name);
 }
 
-function nameSuggestion(kind: SuggestionKind, name: string, detail?: string): Suggestion {
+function nameSuggestion(kind: SuggestionKind, name: string, origin: SuggestionOrigin, detail?: string): Suggestion {
 	const suggestion: { -readonly [K in keyof Suggestion]: Suggestion[K] } = { kind, label: name };
 	if (needsQuotes(name)) suggestion.insertText = `"${name.replaceAll('"', '""')}"`;
 	if (detail !== undefined) suggestion.detail = detail;
+	suggestion.origin = origin;
 	return suggestion;
+}
+
+/** A fact of the schema or of the statement comes first, then a definition in the text, then a use in the text. */
+const originOrder: Readonly<Record<SuggestionOrigin, number>> = { schema: 0, statement: 0, definition: 1, usage: 2 };
+
+/** The detail of a fact from the text: what the text tells, then where it comes from. */
+function textDetail(origin: KnowledgeOrigin, fact?: string): string {
+	const source = origin === 'definition' ? 'defined in this text' : 'used in this text';
+	return fact !== undefined ? `${fact}, ${source}` : source;
 }
 
 /** The suggestions in the order of a column position, of a relation position, or of any other position. */
@@ -47,7 +60,7 @@ export function finish(syntax: SyntaxCompletion, suggestions: readonly Suggestio
 		const key = `${suggestion.kind}\u0000${suggestion.label}\u0000${suggestion.detail ?? ''}`;
 		if (seen.has(key)) continue;
 		seen.add(key);
-		const rank = (suggestion.label.startsWith(prefix) ? 0 : 10) + order[suggestion.kind];
+		const rank = (suggestion.label.startsWith(prefix) ? 0 : 100) + order[suggestion.kind] * 10 + (suggestion.origin !== undefined ? originOrder[suggestion.origin] : 0);
 		kept.push({ suggestion, rank, index: kept.length });
 	}
 	kept.sort((left, right) => left.rank - right.rank || left.index - right.index);
@@ -56,10 +69,6 @@ export function finish(syntax: SyntaxCompletion, suggestions: readonly Suggestio
 
 function keywordSuggestions(syntax: SyntaxCompletion): Suggestion[] {
 	return syntax.keywords.map((keyword) => ({ kind: 'keyword', label: keyword }));
-}
-
-export function syntaxSuggestions(syntax: SyntaxCompletion): SuggestionList {
-	return finish(syntax, keywordSuggestions(syntax));
 }
 
 function labelOf(relation: ScopeRelation): string | undefined {
@@ -85,123 +94,209 @@ function has(positions: readonly NamePosition[], position: NamePosition): boolea
 	return positions.includes(position);
 }
 
-export function scopeSuggestions(scope: ScopeCompletion): SuggestionList {
-	const result: Suggestion[] = [];
-	if (scope.qualifier.length > 0) {
-		const relation = has(scope.positions, 'column') ? relationByQualifier(scope, scope.qualifier) : undefined;
-		for (const column of relation?.columns ?? []) result.push(nameSuggestion('column', column, labelOf(relation as ScopeRelation)));
-		return finish(scope, result);
-	}
-	if (has(scope.positions, 'column')) {
-		for (const relation of scope.relations) {
-			const label = labelOf(relation);
-			for (const column of relation.columns ?? []) result.push(nameSuggestion('column', column, label));
-		}
-		for (const relation of scope.relations) {
-			const label = labelOf(relation);
-			if (label !== undefined) result.push(nameSuggestion(relationLabelKind(relation), label));
-		}
-	}
-	if (has(scope.positions, 'relation')) {
-		for (const expression of scope.commonTableExpressions) result.push(nameSuggestion('cte', expression.name as string));
-	}
-	result.push(...keywordSuggestions(scope));
-	return finish(scope, result);
-}
-
 function sameName(left: string, right: string): boolean {
 	return left === right || left.toLowerCase() === right.toLowerCase();
 }
 
-function findSchema(description: SchemaDescription, name: string): SchemaNamespace | undefined {
-	return description.schemas.find((schema) => schema.name === name) ?? description.schemas.find((schema) => sameName(schema.name, name));
+/** A named object of the text: a relation, a function or a type. */
+interface TextObject {
+	readonly name: string;
+	readonly schema?: string;
 }
 
-function searchPathOf(description: SchemaDescription): SchemaNamespace[] {
-	const result: SchemaNamespace[] = [];
-	for (const name of description.searchPath ?? ['public']) {
-		const schema = findSchema(description, name);
-		if (schema !== undefined) result.push(schema);
+/** The schema description and the document knowledge, read together. */
+class Catalog {
+	readonly description: SchemaDescription;
+	readonly knowledge: DocumentKnowledge;
+	readonly searchPath: readonly string[];
+
+	constructor(knowledge: DocumentKnowledge, description?: SchemaDescription) {
+		this.knowledge = knowledge;
+		this.description = description ?? { schemas: [] };
+		this.searchPath = this.description.searchPath ?? ['public'];
 	}
-	return result;
-}
 
-function findRelation(description: SchemaDescription, schemaName: string | undefined, name: string): SchemaRelation | undefined {
-	const schemas = schemaName !== undefined ? [findSchema(description, schemaName)].filter((schema) => schema !== undefined) : searchPathOf(description);
-	for (const schema of schemas) {
-		const relation = schema.relations.find((candidate) => candidate.name === name) ?? schema.relations.find((candidate) => sameName(candidate.name, name));
-		if (relation !== undefined) return relation;
+	findSchema(name: string): SchemaNamespace | undefined {
+		const schemas = this.description.schemas;
+		return schemas.find((schema) => schema.name === name) ?? schemas.find((schema) => sameName(schema.name, name));
 	}
-	return undefined;
+
+	/** The schemas of the search path, as the description has them. */
+	searchPathSchemas(): SchemaNamespace[] {
+		const result: SchemaNamespace[] = [];
+		for (const name of this.searchPath) {
+			const schema = this.findSchema(name);
+			if (schema !== undefined) result.push(schema);
+		}
+		return result;
+	}
+
+	/** The schema namespaces in which an unqualified or a qualified name is looked up. */
+	lookupSchemas(schemaName: string | undefined): SchemaNamespace[] {
+		if (schemaName === undefined) return this.searchPathSchemas();
+		const schema = this.findSchema(schemaName);
+		return schema !== undefined ? [schema] : [];
+	}
+
+	/** True when a text object is visible under the schema name: the same schema, or for no schema name, no schema or a schema of the search path. */
+	isVisible(object: TextObject, schemaName: string | undefined): boolean {
+		if (schemaName !== undefined) return object.schema !== undefined && sameName(object.schema, schemaName);
+		return object.schema === undefined || this.searchPath.includes(object.schema);
+	}
+
+	findSchemaRelation(schemaName: string | undefined, name: string): SchemaRelation | undefined {
+		for (const schema of this.lookupSchemas(schemaName)) {
+			const relation = schema.relations.find((candidate) => candidate.name === name) ?? schema.relations.find((candidate) => sameName(candidate.name, name));
+			if (relation !== undefined) return relation;
+		}
+		return undefined;
+	}
+
+	/**
+	 * The relations of the text that a name stands for. A name without a schema in one place and with a schema
+	 * of the search path in another place can be the same relation, so both count.
+	 */
+	findTextRelations(schemaName: string | undefined, name: string): DocumentKnowledge['relations'][number][] {
+		return this.knowledge.relations.filter(
+			(relation) =>
+				relation.name === name &&
+				(relation.schema === schemaName ||
+					(schemaName === undefined ? relation.schema !== undefined && this.searchPath.includes(relation.schema) : relation.schema === undefined && this.searchPath.includes(schemaName))),
+		);
+	}
+
+	/** The columns of a relation: the schema columns first, then the columns that only the text shows. */
+	columnsOf(schemaName: string | undefined, name: string, label?: string): Suggestion[] {
+		const result: Suggestion[] = [];
+		const seen = new Set<string>();
+		for (const column of this.findSchemaRelation(schemaName, name)?.columns ?? []) {
+			seen.add(column.name);
+			result.push(nameSuggestion('column', column.name, 'schema', column.type ?? label));
+		}
+		for (const column of this.findTextRelations(schemaName, name).flatMap((relation) => relation.columns)) {
+			if (seen.has(column.name)) continue;
+			seen.add(column.name);
+			result.push(nameSuggestion('column', column.name, column.origin, textDetail(column.origin, column.type)));
+		}
+		return result;
+	}
+
+	/** The columns of a scope relation: its own list from the query text, or the columns of the relation that it names. */
+	scopeColumnsOf(relation: ScopeRelation): Suggestion[] {
+		const label = labelOf(relation);
+		if (relation.columns !== undefined) return relation.columns.map((column) => nameSuggestion('column', column, 'statement', label));
+		if (relation.kind !== 'table' || relation.name === undefined) return [];
+		return this.columnsOf(relation.schema, relation.name, label);
+	}
+
+	relations(schemaName: string | undefined): Suggestion[] {
+		const result: Suggestion[] = [];
+		const seen = new Set<string>();
+		for (const schema of this.lookupSchemas(schemaName)) {
+			for (const relation of schema.relations) {
+				if (seen.has(relation.name)) continue;
+				seen.add(relation.name);
+				result.push(nameSuggestion('relation', relation.name, 'schema', `${relation.kind} in ${schema.name}`));
+			}
+		}
+		for (const relation of this.knowledge.relations) {
+			if (seen.has(relation.name) || !this.isVisible(relation, schemaName)) continue;
+			seen.add(relation.name);
+			result.push(nameSuggestion('relation', relation.name, relation.origin, textDetail(relation.origin, relation.origin === 'definition' ? relation.kind : undefined)));
+		}
+		return result;
+	}
+
+	functions(schemaName: string | undefined): Suggestion[] {
+		const result: Suggestion[] = [];
+		const seen = new Set<string>();
+		for (const schema of this.lookupSchemas(schemaName)) {
+			for (const fn of schema.functions ?? []) {
+				if (seen.has(fn.name)) continue;
+				seen.add(fn.name);
+				result.push(nameSuggestion('function', fn.name, 'schema', fn.signature));
+			}
+		}
+		for (const fn of this.knowledge.functions) {
+			if (seen.has(fn.name) || !this.isVisible(fn, schemaName)) continue;
+			seen.add(fn.name);
+			result.push(nameSuggestion('function', fn.name, fn.origin, textDetail(fn.origin, fn.signature)));
+		}
+		return result;
+	}
+
+	types(schemaName: string | undefined): Suggestion[] {
+		const result: Suggestion[] = [];
+		const seen = new Set<string>();
+		for (const schema of this.lookupSchemas(schemaName)) {
+			for (const type of schema.types ?? []) {
+				if (seen.has(type)) continue;
+				seen.add(type);
+				result.push(nameSuggestion('type', type, 'schema', schema.name));
+			}
+		}
+		for (const type of this.knowledge.types) {
+			if (seen.has(type.name) || !this.isVisible(type, schemaName)) continue;
+			seen.add(type.name);
+			result.push(nameSuggestion('type', type.name, type.origin, textDetail(type.origin)));
+		}
+		return result;
+	}
+
+	schemas(): Suggestion[] {
+		const result: Suggestion[] = [];
+		const seen = new Set<string>();
+		for (const schema of this.description.schemas) {
+			seen.add(schema.name);
+			result.push(nameSuggestion('schema', schema.name, 'schema'));
+		}
+		for (const schema of this.knowledge.schemas) {
+			if (seen.has(schema.name)) continue;
+			seen.add(schema.name);
+			result.push(nameSuggestion('schema', schema.name, schema.origin, textDetail(schema.origin)));
+		}
+		return result;
+	}
 }
 
-/** The columns of a scope relation: its own list from the query text, or the columns of the schema relation. */
-function columnsOf(description: SchemaDescription, relation: ScopeRelation): Suggestion[] {
-	const label = labelOf(relation);
-	if (relation.columns !== undefined) return relation.columns.map((column) => nameSuggestion('column', column, label));
-	if (relation.kind !== 'table' || relation.name === undefined) return [];
-	const found = findRelation(description, relation.schema, relation.name);
-	return (found?.columns ?? []).map((column) => nameSuggestion('column', column.name, column.type ?? label));
-}
-
-function relationsOfSchema(schema: SchemaNamespace): Suggestion[] {
-	return schema.relations.map((relation) => nameSuggestion('relation', relation.name, `${relation.kind} in ${schema.name}`));
-}
-
-function functionsOfSchema(schema: SchemaNamespace): Suggestion[] {
-	return (schema.functions ?? []).map((fn) => nameSuggestion('function', fn.name, fn.signature));
-}
-
-function typesOfSchema(schema: SchemaNamespace): Suggestion[] {
-	return (schema.types ?? []).map((type) => nameSuggestion('type', type, schema.name));
-}
-
-export function schemaSuggestions(scope: ScopeCompletion, description: SchemaDescription): SuggestionList {
+/**
+ * The suggestion list from the scope at the cursor, the knowledge of the whole text and an optional schema description.
+ * For a relation that both know, the schema gives the columns first, and a column that only the text shows follows.
+ */
+export function buildSuggestions(scope: ScopeCompletion, knowledge: DocumentKnowledge, description?: SchemaDescription): SuggestionList {
+	const catalog = new Catalog(knowledge, description);
 	const positions = scope.positions;
 	const result: Suggestion[] = [];
-	const searchPath = searchPathOf(description);
 	const qualifier = scope.qualifier;
 
 	if (qualifier.length > 0) {
-		const qualifiedSchema = findSchema(description, qualifier[qualifier.length - 1]);
+		const last = qualifier[qualifier.length - 1];
 		if (has(positions, 'column')) {
 			const relation = relationByQualifier(scope, qualifier);
-			if (relation !== undefined) {
-				result.push(...columnsOf(description, relation));
-			} else if (qualifier.length >= 2) {
-				const found = findRelation(description, qualifier[qualifier.length - 2], qualifier[qualifier.length - 1]);
-				for (const column of found?.columns ?? []) result.push(nameSuggestion('column', column.name, column.type));
-			}
-			if (relation === undefined && qualifiedSchema !== undefined) result.push(...relationsOfSchema(qualifiedSchema));
+			if (relation !== undefined) result.push(...catalog.scopeColumnsOf(relation));
+			else result.push(...catalog.columnsOf(qualifier.length >= 2 ? qualifier[qualifier.length - 2] : undefined, last));
+			if (relation === undefined) result.push(...catalog.relations(last));
 		}
-		if (qualifiedSchema !== undefined) {
-			if (has(positions, 'relation')) result.push(...relationsOfSchema(qualifiedSchema));
-			if (has(positions, 'function')) result.push(...functionsOfSchema(qualifiedSchema));
-			if (has(positions, 'type')) result.push(...typesOfSchema(qualifiedSchema));
-		}
+		if (has(positions, 'relation')) result.push(...catalog.relations(last));
+		if (has(positions, 'function')) result.push(...catalog.functions(last));
+		if (has(positions, 'type')) result.push(...catalog.types(last));
 		return finish(scope, result);
 	}
 
 	if (has(positions, 'relation')) {
-		for (const expression of scope.commonTableExpressions) result.push(nameSuggestion('cte', expression.name as string));
-		for (const schema of searchPath) result.push(...relationsOfSchema(schema));
+		for (const expression of scope.commonTableExpressions) result.push(nameSuggestion('cte', expression.name as string, 'statement'));
+		result.push(...catalog.relations(undefined));
 	}
 	if (has(positions, 'column')) {
-		for (const relation of scope.relations) result.push(...columnsOf(description, relation));
+		for (const relation of scope.relations) result.push(...catalog.scopeColumnsOf(relation));
 		for (const relation of scope.relations) {
 			const label = labelOf(relation);
-			if (label !== undefined) result.push(nameSuggestion(relationLabelKind(relation), label));
+			if (label !== undefined) result.push(nameSuggestion(relationLabelKind(relation), label, 'statement'));
 		}
 	}
-	if (has(positions, 'relation') || has(positions, 'schema')) {
-		for (const schema of description.schemas) result.push(nameSuggestion('schema', schema.name));
-	}
-	if (has(positions, 'function') || has(positions, 'column')) {
-		for (const schema of searchPath) result.push(...functionsOfSchema(schema));
-	}
-	if (has(positions, 'type')) {
-		for (const schema of searchPath) result.push(...typesOfSchema(schema));
-	}
+	if (has(positions, 'relation') || has(positions, 'schema')) result.push(...catalog.schemas());
+	if (has(positions, 'function') || has(positions, 'column')) result.push(...catalog.functions(undefined));
+	if (has(positions, 'type')) result.push(...catalog.types(undefined));
 	result.push(...keywordSuggestions(scope));
 	return finish(scope, result);
 }

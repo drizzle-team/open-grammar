@@ -1,4 +1,5 @@
 import type { CstElement, CstNode, CstToken } from '../../core/types.ts';
+import { keywords } from '../generated/keywords.ts';
 import { tokenValue } from '../lexer.ts';
 import type { ScopeRelation } from './types.ts';
 
@@ -320,4 +321,93 @@ export function scopeAt(source: string, root: CstNode, placeholder: CstToken): S
 		}
 	}
 	return { relations, commonTableExpressions };
+}
+
+/** What a statement CST shows about the database, for a statement that has no AST. */
+export interface StatementNames {
+	/** The real tables that the statement names. CTEs, subqueries and functions are not in the list. */
+	readonly relations: readonly ScopeRelation[];
+	/** The columns that the statement ties to one of its relations. */
+	readonly columns: readonly { readonly relation: ScopeRelation; readonly name: string }[];
+	/** The table and its columns, for CREATE TABLE. */
+	readonly created?: { readonly relation: ScopeRelation; readonly columns: readonly { readonly name: string; readonly type?: string }[] };
+}
+
+/** A reserved keyword is never a relation name without quotes, so a broken statement that gives one has read a keyword. */
+const reservedWords: ReadonlySet<string> = new Set(keywords.filter((keyword) => keyword.category === 'reserved').map((keyword) => keyword.name));
+
+/** The node kinds whose FROM clause or target `ScopeReader.queryRelations` reads. */
+const relationNodeKinds: ReadonlySet<string> = new Set(['simple_select', 'UpdateStmt', 'DeleteStmt', 'MergeStmt', 'InsertStmt', 'error']);
+
+function descendantsOfKind(element: CstElement, kind: string, into: CstNode[] = []): CstNode[] {
+	if (element.type === 'token') return into;
+	if (element.kind === kind) into.push(element);
+	for (const child of element.children) descendantsOfKind(child, kind, into);
+	return into;
+}
+
+/** Reads the relations and the qualified column references of a whole statement, without a cursor. */
+export function readStatementNames(source: string, root: CstNode): StatementNames {
+	// A token that is not in the tree, so that no name counts as the cursor.
+	const absent: CstToken = { type: 'token', kind: 'IDENT', tokenClass: 'identifier', start: -1, end: -1, leading: [], isMissing: true };
+	const reader = new ScopeReader(source, absent, new Set());
+	const found: ScopeRelation[] = [];
+	const commonTableExpressionNames = new Set<string>();
+	const targets: { node: CstNode; relations: ScopeRelation[] }[] = [];
+	const visit = (element: CstElement): void => {
+		if (element.type === 'token') return;
+		if (relationNodeKinds.has(element.kind)) {
+			const relations: ScopeRelation[] = [];
+			reader.queryRelations(element, true, relations);
+			found.push(...relations);
+			if (element.kind !== 'simple_select') targets.push({ node: element, relations });
+		}
+		if (element.kind === 'common_table_expr') {
+			const name = reader.nameIn(childOfKind(element, 'name'));
+			if (name !== undefined) commonTableExpressionNames.add(name);
+		}
+		for (const child of element.children) visit(child);
+	};
+	visit(root);
+
+	const isReal = (relation: ScopeRelation): boolean =>
+		relation.kind === 'table' && !reservedWords.has(relation.name as string) && !(relation.schema === undefined && commonTableExpressionNames.has(relation.name as string));
+	const relations = found.filter(isReal);
+	const columns: { relation: ScopeRelation; name: string }[] = [];
+	for (const reference of descendantsOfKind(root, 'columnref')) {
+		const names = reader.dottedNames(reference);
+		if (names === undefined || names.length < 2 || names.length > 3) continue;
+		const qualifier = names[names.length - 2];
+		const schema = names.length === 3 ? names[0] : undefined;
+		const relation = relations.find((candidate) =>
+			candidate.alias !== undefined ? schema === undefined && candidate.alias === qualifier : candidate.name === qualifier && (schema === undefined || candidate.schema === schema),
+		);
+		if (relation !== undefined) columns.push({ relation, name: names[names.length - 1] });
+	}
+	// The column list of INSERT and the SET targets of UPDATE belong to the target, the first relation of the statement.
+	for (const { node, relations: own } of targets) {
+		const target = own.find(isReal);
+		if (target === undefined) continue;
+		for (const kind of ['insert_column_item', 'set_target']) {
+			for (const item of descendantsOfKind(node, kind)) {
+				const name = reader.nameIn(childOfKind(item, 'ColId'));
+				if (name !== undefined) columns.push({ relation: target, name });
+			}
+		}
+	}
+
+	const create = descendantsOfKind(root, 'CreateStmt')[0];
+	const createdName = create !== undefined ? reader.table(childOfKind(create, 'qualified_name'), undefined) : undefined;
+	if (create === undefined || createdName === undefined) return { relations, columns };
+	const createdColumns: { name: string; type?: string }[] = [];
+	const elements = childOfKind(create, 'OptTableElementList');
+	for (const definition of elements !== undefined ? descendantsOfKind(elements, 'columnDef') : []) {
+		const name = reader.nameIn(childOfKind(definition, 'ColId'));
+		if (name === undefined) continue;
+		const typeNode = childOfKind(definition, 'Typename');
+		const typeTokens = typeNode !== undefined ? tokensOf(typeNode) : [];
+		const type = typeTokens.length > 0 ? source.slice(typeTokens[0].start, typeTokens[typeTokens.length - 1].end).replace(/\s+/g, ' ') : undefined;
+		createdColumns.push(type !== undefined ? { name, type } : { name });
+	}
+	return { relations, columns, created: { relation: createdName, columns: createdColumns } };
 }

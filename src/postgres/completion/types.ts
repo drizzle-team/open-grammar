@@ -1,6 +1,7 @@
 /**
- * The types of the three completion modes.
- * Each mode is a separate function, and a higher mode calls the lower one.
+ * The types of the completion. `completeSyntax` reads the grammar at the cursor, `completeScope` adds the names
+ * of the statement at the cursor, `readDocument` reads what the whole text shows about the database,
+ * and `suggest` merges all of it with an optional schema description.
  */
 
 /** What kind of name the grammar accepts at the cursor. */
@@ -17,7 +18,7 @@ export interface TextRange {
 	readonly end: number;
 }
 
-/** Mode "syntax": what the grammar accepts at the cursor. It needs no knowledge of the statement around the cursor. */
+/** What the grammar accepts at the cursor. It needs no knowledge of the statement around the cursor. */
 export interface SyntaxCompletion {
 	/** The word that the cursor touches. A completion replaces this range. It is empty when the cursor touches no word. */
 	readonly replace: TextRange;
@@ -45,7 +46,7 @@ export interface ScopeRelation {
 	readonly columns?: readonly string[];
 }
 
-/** Mode "scope": mode "syntax" plus the names that the statement text makes visible at the cursor. */
+/** The grammar result plus the names that the statement text makes visible at the cursor. */
 export interface ScopeCompletion extends SyntaxCompletion {
 	/** The relations of the FROM clauses of the query at the cursor and of its enclosing queries, innermost first. */
 	readonly relations: readonly ScopeRelation[];
@@ -76,7 +77,7 @@ export interface SchemaNamespace {
 	readonly types?: readonly string[];
 }
 
-/** The input of mode "schema". A consumer reads it from the database catalog. */
+/** A description of the database. A consumer reads it from the database catalog. */
 export interface SchemaDescription {
 	readonly schemas: readonly SchemaNamespace[];
 	/** The schemas whose objects need no qualifier. The default is ["public"]. */
@@ -93,14 +94,22 @@ export type SuggestionKind =
 	| 'alias'
 	| 'cte';
 
+/**
+ * Where the fact of a suggestion comes from: the schema description, a definition in the text, a use in the text,
+ * or the statement at the cursor (an alias, a CTE, a relation in scope, or a column that the statement fixes).
+ */
+export type SuggestionOrigin = 'schema' | 'definition' | 'usage' | 'statement';
+
 export interface Suggestion {
 	readonly kind: SuggestionKind;
 	/** The text to show. */
 	readonly label: string;
 	/** The text to insert, when it differs from the label, for example a quoted identifier. */
 	readonly insertText?: string;
-	/** Extra text to show, for example the type of a column or the relation of a column. */
+	/** Extra text to show, for example the type of a column, or where the fact comes from when it is not from the schema. */
 	readonly detail?: string;
+	/** Absent for a keyword. */
+	readonly origin?: SuggestionOrigin;
 }
 
 export interface SuggestionList {
@@ -109,4 +118,55 @@ export interface SuggestionList {
 	readonly suggestions: readonly Suggestion[];
 }
 
-export type CompletionMode = 'syntax' | 'scope' | 'schema';
+/** `definition`: the text creates or changes the object. `usage`: the text uses the object without a definition. */
+export type KnowledgeOrigin = 'definition' | 'usage';
+
+export interface KnownColumn {
+	readonly name: string;
+	/** The type as the text writes it, when the text defines the column. */
+	readonly type?: string;
+	readonly origin: KnowledgeOrigin;
+}
+
+/** A relation that the text defines or uses. Each name is the identifier as Postgres sees it. */
+export interface KnownRelation {
+	readonly name: string;
+	/** Absent when the text names the relation without a schema. */
+	readonly schema?: string;
+	/** Absent for a relation that the text only uses. */
+	readonly kind?: SchemaRelation['kind'];
+	readonly origin: KnowledgeOrigin;
+	readonly columns: readonly KnownColumn[];
+	/**
+	 * True when the text holds all columns of the definition. It is false for a relation that the text only uses,
+	 * and for a definition that takes columns from an object that the text does not define, for example LIKE or INHERITS.
+	 */
+	readonly isComplete: boolean;
+}
+
+export interface KnownFunction {
+	readonly name: string;
+	readonly schema?: string;
+	/** A short signature of a definition, for example `(id int) returns text`. */
+	readonly signature?: string;
+	readonly origin: KnowledgeOrigin;
+}
+
+export interface KnownType {
+	readonly name: string;
+	readonly schema?: string;
+	readonly origin: KnowledgeOrigin;
+}
+
+export interface KnownSchema {
+	readonly name: string;
+	readonly origin: KnowledgeOrigin;
+}
+
+/** What all statements of a text show about the database, in text order. */
+export interface DocumentKnowledge {
+	readonly relations: readonly KnownRelation[];
+	readonly functions: readonly KnownFunction[];
+	readonly types: readonly KnownType[];
+	readonly schemas: readonly KnownSchema[];
+}

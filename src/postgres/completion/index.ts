@@ -2,14 +2,13 @@ import { parseWith } from '../../core/parse.ts';
 import type { CstElement, CstToken } from '../../core/types.ts';
 import { postgresDialect } from '../dialect.ts';
 import { analyzeSyntax, type SyntaxAnalysis } from './engine.ts';
+import { placeholder, readDocument } from './document.ts';
 import { scopeAt } from './scope.ts';
-import { schemaSuggestions, scopeSuggestions, syntaxSuggestions } from './suggestions.ts';
-import type { CompletionMode, SchemaDescription, ScopeCompletion, SuggestionList, SyntaxCompletion, TextRange } from './types.ts';
+import { buildSuggestions } from './suggestions.ts';
+import type { SchemaDescription, ScopeCompletion, SuggestionList, SyntaxCompletion, TextRange } from './types.ts';
 
+export { readDocument } from './document.ts';
 export * from './types.ts';
-
-/** An identifier that stands for the word at the cursor while the statement is parsed for its scope. */
-const placeholder = 'completion_cursor_placeholder';
 
 function syntaxOf(analysis: SyntaxAnalysis): SyntaxCompletion {
 	return { replace: analysis.replace, prefix: analysis.prefix, qualifier: analysis.qualifier, keywords: analysis.keywords, positions: analysis.positions };
@@ -37,31 +36,25 @@ function scopeOf(source: string, replace: TextRange, statement: TextRange): Pick
 	return { relations: [], commonTableExpressions: [] };
 }
 
-/** Mode "syntax": the keywords and the kinds of name that the grammar accepts at the offset. */
+/** The keywords and the kinds of name that the grammar accepts at the offset. */
 export function completeSyntax(source: string, offset: number): SyntaxCompletion {
 	return syntaxOf(analyzeSyntax(source, offset));
 }
 
-/** Mode "scope": mode "syntax" plus the relations and CTEs that the statement makes visible at the offset. */
+/** The grammar result plus the relations and CTEs that the statement makes visible at the offset. */
 export function completeScope(source: string, offset: number): ScopeCompletion {
 	const analysis = analyzeSyntax(source, offset);
 	return { ...syntaxOf(analysis), ...scopeOf(source, analysis.replace, analysis.cursor.statement) };
 }
 
-/** Mode "schema": the suggestion list from the scope and the objects of the schema description. */
-export function completeSchema(source: string, offset: number, schema: SchemaDescription): SuggestionList {
-	return schemaSuggestions(completeScope(source, offset), schema);
-}
-
-/** One call for an editor: the suggestion list of a mode. Mode "schema" needs the schema argument. */
-export function suggest(source: string, offset: number, mode: CompletionMode, schema?: SchemaDescription): SuggestionList {
-	switch (mode) {
-		case 'syntax':
-			return syntaxSuggestions(completeSyntax(source, offset));
-		case 'scope':
-			return scopeSuggestions(completeScope(source, offset));
-		case 'schema':
-			if (schema === undefined) throw new TypeError('Mode "schema" needs a schema description. Pass it as the fourth argument.');
-			return completeSchema(source, offset, schema);
-	}
+/**
+ * One call for an editor: the suggestion list at the offset. It uses the grammar, the statement at the cursor
+ * and what all statements of the text show about the database. With a schema description, it uses the schema too.
+ */
+export function suggest(source: string, offset: number, schema?: SchemaDescription): SuggestionList {
+	const analysis = analyzeSyntax(source, offset);
+	const scope: ScopeCompletion = { ...syntaxOf(analysis), ...scopeOf(source, analysis.replace, analysis.cursor.statement) };
+	// A value without a list of schemas counts as no schema.
+	const description = typeof schema === 'object' && schema !== null && Array.isArray(schema.schemas) ? schema : undefined;
+	return buildSuggestions(scope, readDocument(source, analysis.replace), description);
 }

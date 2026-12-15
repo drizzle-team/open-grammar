@@ -1,0 +1,56 @@
+# Completion
+
+`src/postgres/completion/index.ts` exports the completion. An editor calls one function:
+
+```ts
+suggest(source: string, offset: number, schema?: SchemaDescription): SuggestionList
+```
+
+The result depends only on whether a schema description is given. Without a schema, the completion uses what the text shows. With a schema, it uses the schema and what the text shows.
+
+## What the completion uses
+
+1. The grammar at the cursor: the keywords and the kinds of name (`completeSyntax`).
+2. The statement at the cursor: its aliases, CTEs, relations in scope, and the columns that the statement itself fixes, such as a column alias list or the output names of a CTE (`completeScope`).
+3. All statements of the text: the relations with their columns, the functions, the types and the schemas (`readDocument`).
+4. The schema description, if it is given.
+
+The word at the cursor is never read as a fact, so the word being typed does not suggest itself.
+
+## Definition and usage
+
+Each fact of the text has an origin.
+
+- `definition`: the text creates or changes the object. This covers CREATE TABLE (also LIKE, INHERITS, PARTITION OF and OF type, as far as the text holds the parent), CREATE TABLE AS, SELECT INTO, views, foreign tables, sequences, schemas with their elements, types, domains, functions, procedures and aggregates.
+- `usage`: the text uses the object without a definition. A relation in FROM, JOIN, INSERT, UPDATE, DELETE, MERGE, TRUNCATE, COPY, LOCK, CREATE INDEX or REFERENCES exists.
+
+The changes apply in text order: ALTER TABLE ADD, DROP, RENAME and ALTER COLUMN TYPE, RENAME TO, SET SCHEMA, and DROP of a table, view, type, function or schema. A use after a DROP brings the relation back as used.
+
+A column is used when the text ties it to one relation:
+
+- the column list of INSERT, the SET targets of UPDATE and MERGE, and ON CONFLICT;
+- the columns of CREATE INDEX, REFERENCES, COMMENT ON COLUMN and ALTER TABLE;
+- `alias.column` or `table.column`, where the qualifier stands for a real relation, not for a CTE, a subquery or a function;
+- an unqualified column in a query whose FROM holds exactly one item, a real relation.
+
+An unqualified column is not used when it is an alias of the select list, a CTE column, or a name in a function body, because there it can be a parameter. EXCLUDED, OLD and NEW are not relations.
+
+A definition wins. A relation with a definition has the defined columns only. When the definition takes columns from an object that the text does not hold, for example LIKE of an unknown table, the used columns are added.
+
+A schema-qualified function call is a used function. An unqualified call is not, because most of these calls are built-in functions.
+
+Names are identifiers as Postgres sees them: downcased unless quoted. A relation without a schema in the text has no schema in the knowledge. The completion looks it up through the search path of the schema description, which is `public` by default.
+
+## Merge with a schema
+
+For a relation that both know, the schema gives the columns first. A column that only the text shows follows, because the text can be ahead of the database. A relation, function, type or schema that only the text knows is listed after the schema objects.
+
+Each suggestion has an `origin`: `schema`, `definition`, `usage`, or `statement` for a name of the statement at the cursor. A keyword has none. The `detail` of a fact from the text says where it comes from, for example `text, defined in this text` or `used in this text`.
+
+## Order
+
+At a column position: the columns of the relations in scope first (schema and statement, then definition, then usage), then the aliases and relation names, then the functions, then the keywords. A match of the prefix with the same case comes before a match with another case.
+
+## Broken statements
+
+A statement with errors still gives its relations, its qualified columns, the column list of INSERT, the SET targets of UPDATE and the columns of CREATE TABLE. The reader reads them from the CST. A statement that gives nothing is skipped.

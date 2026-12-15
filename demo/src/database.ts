@@ -78,7 +78,7 @@ insert into reviews (product_id, user_id, rating, body) values
 	(1, 1, 5, 'Clear and short.'), (3, 2, 4, null), (4, 3, 5, 'Good wood.');
 `;
 
-// Built-in functions and types that a mode "schema" completion offers from `pg_catalog`.
+// The built-in functions and types of `pg_catalog` that the completion offers with the schema.
 const COMMON_FUNCTIONS = [
 	'abs', 'array_agg', 'avg', 'concat', 'count', 'date_trunc', 'jsonb_build_object', 'length', 'lower',
 	'max', 'min', 'now', 'round', 'string_agg', 'sum', 'to_char', 'upper',

@@ -10,12 +10,7 @@
 	<body>
 		<header class="page-header">
 			<h1>pg-parser</h1>
-			<p>
-				A Postgres SQL parser in TypeScript. It runs in this page, without a server.
-				The grammar is from Postgres <span id="grammar-version"></span>.
-				The database for the schema and for running statements is PGlite:
-				<span id="database-status" class="is-loading" role="status">the database is starting.</span>
-			</p>
+			<p id="database-status" class="is-loading" role="status">PGlite is starting</p>
 		</header>
 
 		<main class="layout">
@@ -27,6 +22,12 @@
 						<button type="button" id="run-all" disabled title="Ctrl+Shift+Enter">Run all</button>
 					</div>
 				</div>
+				<fieldset class="segmented completion-switch" aria-label="Completion">
+					<input type="radio" name="completion-schema" id="schema-without" value="without" />
+					<label for="schema-without">Without schema</label>
+					<input type="radio" name="completion-schema" id="schema-with" value="with" checked />
+					<label for="schema-with">With schema</label>
+				</fieldset>
 				<div id="editor" class="editor"></div>
 				<p id="stats" class="stats"></p>
 				<p class="hint">Option+Escape (Alt+Escape) opens the completion. Ctrl+Enter runs the statement at the cursor.</p>
@@ -36,19 +37,19 @@
 				<div class="panel-bar">
 					<h2 id="tree-title">Tree</h2>
 					<div id="tree-tabs" class="tabs" role="tablist" aria-label="Tree kind">
-						<button type="button" role="tab" id="tab-cst" aria-selected="true" aria-controls="tree">CST</button>
-						<button type="button" role="tab" id="tab-ast" aria-selected="false" aria-controls="tree" tabindex="-1">AST</button>
+						<button type="button" role="tab" id="tab-ast" aria-selected="true" aria-controls="tree">AST</button>
+						<button type="button" role="tab" id="tab-cst" aria-selected="false" aria-controls="tree" tabindex="-1">CST</button>
 					</div>
 				</div>
 				<div class="tree-controls">
 					<label>Statement <select id="statement-picker"></select></label>
-					<label><input type="checkbox" id="show-trivia" /> Show trivia</label>
-					<label><input type="checkbox" id="show-empty" /> Show empty nodes</label>
+					<label id="show-trivia-label" hidden><input type="checkbox" id="show-trivia" /> Show trivia</label>
+					<label id="show-empty-label" hidden><input type="checkbox" id="show-empty" /> Show empty nodes</label>
 					<label><input type="checkbox" id="follow-cursor" checked /> Follow the cursor</label>
 					<button type="button" id="copy-json">Copy JSON</button>
 					<span id="copy-status" role="status"></span>
 				</div>
-				<div id="tree" class="tree" role="tabpanel" aria-labelledby="tab-cst"></div>
+				<div id="tree" class="tree" role="tabpanel" aria-labelledby="tab-ast"></div>
 			</section>
 
 			<section class="panel errors-panel" aria-labelledby="errors-title">
@@ -58,16 +59,6 @@
 
 			<section class="panel completion-panel" aria-labelledby="completion-title">
 				<h2 id="completion-title">Completion</h2>
-				<fieldset class="segmented">
-					<legend>Completion mode</legend>
-					<input type="radio" name="completion-mode" id="mode-syntax" value="syntax" />
-					<label for="mode-syntax">Syntax only</label>
-					<input type="radio" name="completion-mode" id="mode-scope" value="scope" />
-					<label for="mode-scope">Query context</label>
-					<input type="radio" name="completion-mode" id="mode-schema" value="schema" checked />
-					<label for="mode-schema">Full schema</label>
-				</fieldset>
-				<p id="mode-explanation" class="mode-explanation"></p>
 				<h3>Completion at cursor</h3>
 				<dl id="completion-at-cursor" class="facts"></dl>
 			</section>
