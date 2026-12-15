@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { readGrammar } from '../generator/grammar-reader.ts';
 import { buildTables } from '../generator/main.ts';
 import { advanceStates, expectedTerminals, grammarOf, Parser, terminalOf, type CstNode, type CstToken } from '../src/core/index.ts';
 
 // KEY falls back to ID. After SHOW, the optional name has a default reduction to empty, so a keyword that
 // tried its fallback only after an error would already have taken that reduction.
-const { tables } = buildTables(`
+const { tables } = buildTables(readGrammar(`
 %token ID KEY SHOW
 %fallback ID KEY
 %%
@@ -14,7 +15,7 @@ stmt: SHOW opt_name ';'
     | ID '=' ID ';'
     ;
 opt_name: ID | %empty ;
-`);
+`));
 const grammar = grammarOf(tables);
 
 function parseKinds(kinds: readonly string[]): CstNode | null {

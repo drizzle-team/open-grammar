@@ -4,7 +4,7 @@ import { AstBuildError, AstNotImplementedError, type CstElement, type ParsedStat
 
 export { cstText, lineColumnAt, rightSideOfRule } from '../../src/core/index.ts';
 export { createDocument, postgresDialect } from '../../src/postgres/index.ts';
-export { parseStatusOf, postgresEditor, sqlDocumentOf, updatePostgresOptions } from '../../src/codemirror/index.ts';
+export { nameDiagnosticsOf, parseStatusOf, postgresEditor, replacementSpec, sqlDocumentOf, updatePostgresOptions, type NameDiagnostic } from '../../src/codemirror/index.ts';
 export type {
 	ArrangeSuggestions,
 	CstElement,
@@ -13,6 +13,7 @@ export type {
 	DocumentKnowledge,
 	KeywordCase,
 	KnownRelation,
+	NameProblem,
 	ParsedStatement,
 	ParseError,
 	SchemaDescription,

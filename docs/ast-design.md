@@ -61,6 +61,14 @@ The AST keeps what changes meaning, also when it looks like spelling: `(a).b` (f
 - A node that the SQL implies but does not write (`createImpliedNode`) has zero width at the end of the CST element that implies it.
 - When parentheses are dropped, the inner node keeps its own range. A select with clauses outside its parentheses covers the whole `select_no_parens`.
 
+## Deep statements
+
+The parser builds the CST without recursion, so a long statement gives a deep CST. A builder that recurses once per level overflows the stack of the runtime at a few thousand levels.
+
+- A chain that the parser nests on one side is a loop with an explicit list: the rows of `VALUES` (`childrenOfKind`), a left-deep chain of joins, set operations, binary operators, `AND` and `OR`, casts and redundant parentheses. `expressionLocation` follows the first operand in a loop for the same reason. These chains work at 100,000 levels.
+- Nesting that the SQL writes, such as a subquery in a subquery, a function call in a function call or a right-deep join, recurses. In Node 24 with the default stack, the build fails at about 700 to 2,300 levels, depending on the construct.
+- `JSON.stringify` and `assert.deepStrictEqual` recurse too. They overflow on the AST of a chain of about 6,000 casts or joins, although the AST builds. This is a limit of the runtime. A consumer of such an AST needs a walk with an explicit stack.
+
 ## Adding a statement family
 
 Files of a family (here `tables` as an example):

@@ -3,10 +3,14 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { bisonPath, readReport, runBison, symbolNameOf } from '../generator/bison/bison.ts';
-import { buildTables, defaultSubsetModes, grammarPath } from '../generator/main.ts';
+import { bisonPath, runBison } from '../generator/bison/bison.ts';
+import { compareWithBisonReport } from '../generator/bison/compare.ts';
+import { grammarPath } from '../generator/bison/main.ts';
+import { compileGrammar } from '../generator/compile.ts';
+import { buildTables, defaultSubsetModes } from '../generator/main.ts';
+import { grammar as queryGrammar } from '../grammar/dialects/query.ts';
 import { grammarOf } from '../src/core/parser.ts';
-import { acceptAction, actionFor, defaultReductionOf, errorAction, gotoFor, nonterminalsWithGoto, rightSideOfRule, type Tables } from '../src/core/tables.ts';
+import { rightSideOfRule, type Tables } from '../src/core/tables.ts';
 import { queryChecks } from '../src/postgres/checks.ts';
 import { nestedListKinds } from '../src/postgres/cst-helpers.ts';
 import { tables as postgresTables } from '../src/postgres/generated/tables.ts';
@@ -97,8 +101,16 @@ test('the nested list kinds of the CST helpers are those of the Postgres tables 
 	assert.deepEqual(findNestedListKinds(queryTables), [...nestedListKinds].filter((kind) => queryRules.has(kind)).sort());
 });
 
-test('the committed query tables equal a fresh build of the subset', () => {
-	const { tables } = buildTables(readFileSync(grammarPath, 'utf8'), [], { statements, modes: defaultSubsetModes });
+const buildQuery = (): ReturnType<typeof buildTables> => buildTables(compileGrammar(queryGrammar).grammar);
+
+test('the query definition keeps the statements and the modes that the Bison comparison removes from gram.y', () => {
+	const kept = compileGrammar(queryGrammar).grammar.productions.filter((production) => production.ruleName === 'stmt' && production.symbols.length === 1).map((production) => production.symbols[0]);
+	assert.deepEqual(kept.sort(), [...statements].sort());
+	assert.deepEqual(queryGrammar.modes?.map((item) => item.name), defaultSubsetModes);
+});
+
+test('the committed query tables equal a fresh build of the query definition', () => {
+	const { tables } = buildQuery();
 	// The file stores an array in an Int16Array when its values fit, and the build gives Int32Array.
 	const plain = (value: unknown): unknown => (ArrayBuffer.isView(value) ? Array.from(value as Int32Array) : value);
 	for (const key of Object.keys(tables) as (keyof Tables)[]) {
@@ -116,85 +128,6 @@ test('the query tables give the same actions and gotos as Bison on the restricte
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
-	const report = readReport(xml);
-	const { automaton } = buildTables(readFileSync(grammarPath, 'utf8'), [], { statements, modes: defaultSubsetModes });
-	const tables = queryTables;
-	const mismatches: string[] = [];
-	const addMismatch = (text: string): void => {
-		if (mismatches.length < 20) mismatches.push(text);
-	};
-
-	// Bison lists its useless rules and nonterminals after the useful ones. Only the useful ones have a counterpart.
-	const usefulRules = new Set([...xml.matchAll(/<rule number="(\d+)" usefulness="useful"/g)].map((match) => Number(match[1]) + 1));
-	const bisonSymbolOf = new Map<string, number>();
-	report.symbolNames.forEach((name, symbol) => bisonSymbolOf.set(symbolNameOf(name), symbol));
-	const symbolMap = tables.symbolNames.map((name, symbol) => (symbol === 2 ? 2 : (bisonSymbolOf.get(name) ?? -1)));
-	symbolMap.forEach((bisonSymbol, symbol) => {
-		if (bisonSymbol < 0) addMismatch(`the symbol ${tables.symbolNames[symbol]} is missing in the Bison report`);
-	});
-	const bisonRuleText = (rule: number): string => {
-		const { leftSide, rightSide } = report.rules[rule];
-		return `${symbolNameOf(report.symbolNames[leftSide])}: ${rightSide.map((symbol) => symbolNameOf(report.symbolNames[symbol])).join(' ')}`;
-	};
-	const bisonRuleOf = new Map<string, number>();
-	for (const rule of usefulRules) bisonRuleOf.set(rule === 1 ? 'accept' : bisonRuleText(rule), rule);
-	const ruleMap = [0, 1];
-	for (let rule = 2; rule <= tables.ruleCount; rule++) ruleMap.push(bisonRuleOf.get(ruleText(tables, rule)) ?? -1);
-	assert.equal(usefulRules.size, tables.ruleCount, 'Bison keeps a different number of rules.');
-	assert.equal(new Set(ruleMap.slice(1)).size, tables.ruleCount, 'Every rule must have its own Bison rule with the same text.');
-	assert.ok(!ruleMap.includes(-1), 'Every rule must have a Bison rule with the same text.');
-
-	const kernelOf = (state: number): string =>
-		[...automaton.states[state].kernel]
-			.map((item) => {
-				const rule = automaton.itemRules[item];
-				return `${ruleMap[rule]}.${item - automaton.ruleItemStarts[rule]}`;
-			})
-			.sort()
-			.join(' ');
-	const bisonKernels = xml
-		.slice(xml.indexOf('<automaton>'))
-		.split('<state number="')
-		.slice(1)
-		.map((chunk) => {
-			const itemset = chunk.slice(chunk.indexOf('<itemset>'), chunk.indexOf('</itemset>'));
-			return [...itemset.matchAll(/<item rule-number="(\d+)" dot="(\d+)"/g)]
-				.filter((match) => match[2] !== '0' || match[1] === '0')
-				.map((match) => `${Number(match[1]) + 1}.${match[2]}`)
-				.sort()
-				.join(' ');
-		});
-	const bisonStateOf = new Map(bisonKernels.map((kernel, state) => [kernel, state]));
-	assert.equal(report.states.length, tables.stateCount, 'Bison builds a different number of states.');
-	const stateMap = automaton.states.map((_, state) => bisonStateOf.get(kernelOf(state)) ?? -1);
-	assert.ok(!stateMap.includes(-1), 'Every state must have a Bison state with the same kernel.');
-
-	let actionCount = 0;
-	for (let state = 0; state < tables.stateCount; state++) {
-		const expected = report.states[stateMap[state]];
-		if (state === tables.finalState) {
-			assert.ok(expected.isAccepting, 'The final state must accept in the Bison report.');
-			continue;
-		}
-		const actions = new Map<number, string>();
-		for (const [terminal, target] of expected.shifts) actions.set(terminal, `shift ${target}`);
-		for (const terminal of expected.errors) actions.set(terminal, 'error');
-		for (const [terminal, rule] of expected.reductions) actions.set(terminal, `reduce ${rule}`);
-		const defaultAction = expected.defaultReduction === 0 ? 'error' : `reduce ${expected.defaultReduction}`;
-		for (let terminal = 0; terminal < tables.terminalCount; terminal++) {
-			const action = actionFor(tables, state, terminal);
-			const text =
-				action === acceptAction ? `shift ${stateMap[tables.finalState]}` : action === errorAction ? 'error' : action > 0 ? `shift ${stateMap[action]}` : `reduce ${ruleMap[-action]}`;
-			const expectedText = actions.get(symbolMap[terminal]) ?? defaultAction;
-			if (text !== expectedText) addMismatch(`state ${state}, terminal ${tables.symbolNames[terminal]}: ${text} against ${expectedText}`);
-			actionCount++;
-		}
-		const defaultReduction = defaultReductionOf(tables, state);
-		if ((defaultReduction === 0 ? 0 : ruleMap[defaultReduction]) !== expected.defaultReduction) addMismatch(`state ${state}: the default reduction differs`);
-		const gotos = Array.from(nonterminalsWithGoto(tables, state), (nonterminal) => `${symbolMap[nonterminal]}:${stateMap[gotoFor(tables, state, nonterminal)]}`).sort();
-		const expectedGotos = expected.gotos.map(([nonterminal, target]) => `${nonterminal}:${target}`).sort();
-		if (gotos.join() !== expectedGotos.join()) addMismatch(`state ${state}: gotos ${gotos} against ${expectedGotos}`);
-	}
-	assert.deepEqual(mismatches, []);
-	assert.equal(actionCount, (tables.stateCount - 1) * tables.terminalCount);
+	const { automaton } = buildQuery();
+	assert.deepEqual(compareWithBisonReport(automaton, queryTables, xml), []);
 });

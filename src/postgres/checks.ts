@@ -516,11 +516,14 @@ export const queryChecks: readonly CheckedProduction[] = [
 ];
 
 /**
- * The grammar checks of the productions for the tables, keyed by rule name. The tables can be those of gram.y,
- * of gram.y with fragments, or of a subset of its statement kinds: all keep the alternative indexes of the rules of gram.y.
+ * The grammar checks of the productions for the tables, keyed by rule name.
+ * `reference` holds the productions of gram.y in their order: the Postgres tables, or a subset of them.
+ * A production of the tables gets the alternative index of the production with the same text in the reference,
+ * so a check and the helpers that it calls see the indexes of gram.y, also when a grammar change removes or replaces alternatives.
+ * A check whose production the tables do not have never runs. The default reference fits tables without grammar changes.
  */
-export function createChecks(tables: Tables, productions: readonly CheckedProduction[]): Record<string, GrammarCheck> {
-	const alternatives = readAlternativeIndexes(tables);
+export function createChecks(tables: Tables, productions: readonly CheckedProduction[], reference: Tables = tables): Record<string, GrammarCheck> {
+	const alternatives = readAlternativeIndexes(tables, reference);
 	const byRule = new Map<string, AlternativeCheck[]>();
 	for (const production of productions) {
 		let list = byRule.get(production.rule);

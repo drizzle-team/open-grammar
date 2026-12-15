@@ -582,11 +582,40 @@ function buildJsonTableColumns(ctx: BuildContext, list: CstNode): JsonTableColum
 	});
 }
 
-/** Builds a joined_table. Parentheses around it are dropped. */
-function buildJoin(ctx: BuildContext, node: CstNode, alias: Alias | null, cst: CstNode): Join {
+interface JoinLink {
+	readonly node: CstNode;
+	readonly alias: Alias | null;
+	readonly cst: CstNode;
+}
+
+/** The joined_table inside the parentheses around it, which add nothing. */
+function unwrapJoin(ctx: BuildContext, node: CstNode): CstNode {
 	let current = node;
 	while (productionOf(ctx, current) === '( joined_table )') current = childOf(current, 'joined_table');
-	const [left, right] = childrenOfKind(current, 'table_ref').map((item) => buildTableReference(ctx, item));
+	return current;
+}
+
+/**
+ * Builds a joined_table. Parentheses around it are dropped.
+ * The parser nests a chain such as `a JOIN b ON ... JOIN c ON ...` on the left, so the walk is a loop.
+ */
+function buildJoin(ctx: BuildContext, node: CstNode, alias: Alias | null, cst: CstNode): Join {
+	const chain: JoinLink[] = [{ node: unwrapJoin(ctx, node), alias, cst }];
+	for (;;) {
+		const left = nodeAt(chain[chain.length - 1].node, 0);
+		const production = productionOf(ctx, left);
+		if (production === 'joined_table') chain.push({ node: unwrapJoin(ctx, nodeAt(left, 0)), alias: null, cst: left });
+		else if (production === '( joined_table ) alias_clause') chain.push({ node: unwrapJoin(ctx, childOf(left, 'joined_table')), alias: buildAlias(ctx, childOf(left, 'alias_clause')), cst: left });
+		else break;
+	}
+	let result: FromItem = buildTableReference(ctx, nodeAt(chain[chain.length - 1].node, 0));
+	for (let index = chain.length - 1; index >= 0; index--) result = buildJoinLink(ctx, chain[index], result);
+	return result as Join;
+}
+
+function buildJoinLink(ctx: BuildContext, link: JoinLink, left: FromItem): Join {
+	const current = link.node;
+	const right = buildTableReference(ctx, childrenOfKind(current, 'table_ref')[1]);
 	const joinType = findChild(current, 'join_type');
 	const qualifier = findChild(current, 'join_qual');
 	const using = qualifier === null ? null : findChild(qualifier, 'name_list');
@@ -595,7 +624,7 @@ function buildJoin(ctx: BuildContext, node: CstNode, alias: Alias | null, cst: C
 	let type: Join['joinType'] = 'inner';
 	if (hasToken(current, 'CROSS')) type = 'cross';
 	else if (joinType !== null) type = hasToken(joinType, 'LEFT') ? 'left' : hasToken(joinType, 'RIGHT') ? 'right' : hasToken(joinType, 'FULL') ? 'full' : 'inner';
-	return createNode<Join>(cst, {
+	return createNode<Join>(link.cst, {
 		kind: 'join',
 		joinType: type,
 		isNatural: hasToken(current, 'NATURAL'),
@@ -604,6 +633,6 @@ function buildJoin(ctx: BuildContext, node: CstNode, alias: Alias | null, cst: C
 		on: qualifier === null || using !== null ? null : buildExpression(ctx, childOf(qualifier, 'a_expr')),
 		using: using === null ? [] : buildNameList(ctx, using),
 		usingAlias: usingAlias === null ? null : wordOf(ctx.source, usingAlias),
-		alias,
+		alias: link.alias,
 	});
 }

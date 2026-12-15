@@ -44,7 +44,7 @@ function createRecoveryCosts(keywordList: readonly Keyword[]): RecoveryCosts {
 }
 
 export interface PostgresDialectOptions {
-	/** The tables of gram.y with grammar fragments, as `node generator/main.ts --fragment` writes them. */
+	/** The tables of a grammar with grammar changes, as `node generator/main.ts --grammar <file>` writes them. */
 	readonly tables: Tables;
 	/** All keywords of the grammar, the Postgres keywords included. The default is the Postgres keyword list. */
 	readonly keywords?: readonly Keyword[];
@@ -60,7 +60,7 @@ export interface PostgresDialect extends Dialect {
 
 /**
  * A dialect with the lexer, the token filter, the splitter and the error messages of Postgres, and other tables.
- * The Postgres checks stay correct for the rules of gram.y, because fragments add alternatives after the alternatives of gram.y.
+ * The Postgres checks find their productions by text in the Postgres tables, so they stay correct when a grammar change removes or replaces alternatives.
  */
 export function createPostgresDialect(options: PostgresDialectOptions): PostgresDialect {
 	return {
@@ -69,7 +69,7 @@ export function createPostgresDialect(options: PostgresDialectOptions): Postgres
 		tokenize: options.keywords === undefined ? tokenize : createTokenizer(options.keywords),
 		splitStatements,
 		filterTokens: filterWithReadEnd,
-		checks: options.checks ?? createChecks(options.tables, checkedProductions),
+		checks: options.checks ?? createChecks(options.tables, checkedProductions, tables),
 		syntaxError: describeSyntaxError,
 		recovery: createRecoveryCosts(options.keywords ?? keywords),
 	};

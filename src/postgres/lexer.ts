@@ -822,7 +822,7 @@ export function tokenValue(source: string, token: LexToken): string {
 				if (keyword !== undefined) {
 					return keyword.name;
 				}
-				// A keyword of a grammar fragment is not in the map. Its text is ASCII letters, so the lower case is its name.
+				// A keyword of a grammar change is not in the map. Its text is ASCII letters, so the lower case is its name.
 				return source.slice(token.start, token.end).toLowerCase();
 			}
 			return source.slice(token.start, token.end);

@@ -11,6 +11,7 @@ import type { ArrangeSuggestions, DocumentKnowledge, KeywordCase, SchemaDescript
 import { postgresDialect, type PostgresDialect } from './dialect.ts';
 import { postgresGrammar } from './grammar.ts';
 import { highlightStatement, highlightTrailing, type HighlightToken } from './highlight.ts';
+import { definitionKeyOf, findStatementProblems, ProblemContext, type NameProblem, type StatementDefinitions, type StatementProblem } from './name-problems.ts';
 
 export interface DocumentOptions {
 	/** The description of the database for the completion. */
@@ -44,6 +45,11 @@ export interface SqlDocument {
 	readonly statements: readonly ParsedStatement[];
 	/** All lexical, syntax and check errors of all statements, in input order. */
 	readonly errors: readonly ParseError[];
+	/**
+	 * The names that Postgres rejects: unknown and ambiguous columns and relations, in input order. They are never in `errors`.
+	 * Only what the schema description and the text prove is a problem. A statement with errors gives none.
+	 */
+	nameProblems(): readonly NameProblem[];
 	/** Trivia after the last token of the text. */
 	readonly trailing: readonly Trivia[];
 	/** What all statements of the text show about the database. */
@@ -90,6 +96,11 @@ interface StatementRecord {
 	astBase: number;
 	highlight?: HighlightToken[];
 	highlightBase: number;
+	/** The part of the facts that the name problems of other statements depend on. */
+	definitionKey?: string;
+	/** The name problems with offsets relative to `base`, for the problem context of `problemsVersion`. */
+	problems?: readonly StatementProblem[];
+	problemsVersion: number;
 }
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
@@ -175,6 +186,9 @@ class DocumentInstance implements SqlDocument {
 	#knowledge: DocumentKnowledge | undefined;
 	#cursorKnowledge: { readonly index: number; readonly text: string; readonly knowledge: DocumentKnowledge } | undefined;
 	#highlight: readonly HighlightToken[] | undefined;
+	#problemContext: { readonly schema: SchemaDescription | undefined; readonly key: string; readonly context: ProblemContext; readonly version: number } | undefined;
+	#problemContextCount = 0;
+	#nameProblems: readonly NameProblem[] | undefined;
 
 	constructor(dialect: PostgresDialect, source: string, options: DocumentOptions) {
 		const grammar = dialect === postgresDialect ? postgresGrammar : grammarOf(dialect.tables);
@@ -230,6 +244,7 @@ class DocumentInstance implements SqlDocument {
 	setSchema(schema: SchemaDescription | undefined): void {
 		this.#schema = schema;
 		this.#schemaIndex = undefined;
+		this.#nameProblems = undefined;
 	}
 
 	#load(source: string): void {
@@ -269,6 +284,7 @@ class DocumentInstance implements SqlDocument {
 					textEnd: hasText ? tokens[range.end - 1].end - base : -1,
 					astBase: base,
 					highlightBase: base,
+					problemsVersion: -1,
 				};
 			} else {
 				const delta = base - record.base;
@@ -297,6 +313,7 @@ class DocumentInstance implements SqlDocument {
 		this.#knowledge = undefined;
 		this.#cursorKnowledge = undefined;
 		this.#highlight = undefined;
+		this.#nameProblems = undefined;
 	}
 
 	#recordOf(statement: ParsedStatement | number): StatementRecord {
@@ -380,6 +397,66 @@ class DocumentInstance implements SqlDocument {
 	get knowledge(): DocumentKnowledge {
 		this.#knowledge ??= foldKnowledge(this.#records.filter((record) => record.textStart >= 0).map((record) => this.#operationsOf(record)));
 		return this.#knowledge;
+	}
+
+	#definitionsOf(record: StatementRecord): StatementDefinitions {
+		const statement = record.statement;
+		return {
+			operations: this.#operationsOf(record),
+			isReliable: statement.errors.length === 0 && !statement.hasRepair,
+			text: this.#source.slice(record.base + record.textStart, record.base + record.textEnd),
+		};
+	}
+
+	nameProblems(): readonly NameProblem[] {
+		if (this.#nameProblems !== undefined) return this.#nameProblems;
+		const records = this.#records.filter((record) => record.textStart >= 0);
+		for (const record of records) record.definitionKey ??= definitionKeyOf(this.#definitionsOf(record));
+		const key = records.map((record) => record.definitionKey).join('\u0001');
+		let current = this.#problemContext;
+		if (current === undefined || current.schema !== this.#schema || current.key !== key) {
+			current = { schema: this.#schema, key, context: new ProblemContext(this.#schema, records.map((record) => this.#definitionsOf(record))), version: ++this.#problemContextCount };
+			this.#problemContext = current;
+		}
+		const output: NameProblem[] = [];
+		for (const record of records) {
+			if (record.problemsVersion !== current.version) {
+				record.problems = this.#findProblems(record, current.context);
+				record.problemsVersion = current.version;
+			}
+			const base = record.base;
+			const index = record.statement.index;
+			for (const problem of record.problems ?? []) {
+				output.push({
+					...problem,
+					start: problem.start + base,
+					end: problem.end + base,
+					statement: index,
+					replacements: problem.replacements.map((replacement) => ({ ...replacement, start: replacement.start + base, end: replacement.end + base })),
+				});
+			}
+		}
+		this.#nameProblems = output;
+		return output;
+	}
+
+	/** The problems of one statement, relative to its base. */
+	#findProblems(record: StatementRecord, context: ProblemContext): readonly StatementProblem[] {
+		const statement = record.statement;
+		if (statement.errors.length > 0 || statement.hasRepair) return [];
+		let ast: Statement;
+		try {
+			ast = this.ast(statement);
+		} catch {
+			return [];
+		}
+		const base = record.base;
+		return findStatementProblems(ast, context).map((problem) => ({
+			...problem,
+			start: problem.start - base,
+			end: problem.end - base,
+			replacements: problem.replacements.map((replacement) => ({ ...replacement, start: replacement.start - base, end: replacement.end - base })),
+		}));
 	}
 
 	/** The knowledge with the placeholder in place of the word at the cursor, so that the word does not suggest itself. */

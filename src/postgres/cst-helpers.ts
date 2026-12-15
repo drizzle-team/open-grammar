@@ -1,22 +1,32 @@
-import type { Tables } from '../core/tables.ts';
+import { rightSideOfRule, type Tables } from '../core/tables.ts';
 import type { CstElement, CstNode, CstToken, LexToken } from '../core/types.ts';
 import { tokenize, tokenValue } from './lexer.ts';
 import { filterTokens } from './token-filter.ts';
 
 /**
- * For each production number of the tables: its index among the alternatives of its rule, in the order of the grammar.
- * A rule keeps its indexes in a dialect with fragments, which add alternatives after the others, and in a subset, which removes whole rules.
+ * For each production number of the tables: its index among the alternatives of its rule in the reference tables,
+ * or -1 if the reference has no production with the same rule and right side.
+ * With the Postgres tables as the reference, the index is the one of gram.y, also for a rule whose alternatives a grammar change removes, replaces or reorders.
  */
-export function readAlternativeIndexes(tables: Tables): Int16Array {
-	const result = new Int16Array(tables.ruleCount + 1);
+export function readAlternativeIndexes(tables: Tables, reference: Tables = tables): Int16Array {
+	const indexes = new Int16Array(reference.ruleCount + 1);
 	const counts = new Map<number, number>();
-	for (let rule = 1; rule <= tables.ruleCount; rule++) {
-		const left = tables.r1[rule];
+	for (let rule = 1; rule <= reference.ruleCount; rule++) {
+		const left = reference.r1[rule];
 		const count = counts.get(left) ?? 0;
-		result[rule] = count;
+		indexes[rule] = count;
 		counts.set(left, count + 1);
 	}
+	if (reference === tables) return indexes;
+	const byText = new Map<string, number>();
+	for (let rule = 1; rule <= reference.ruleCount; rule++) byText.set(productionText(reference, rule), indexes[rule]);
+	const result = new Int16Array(tables.ruleCount + 1);
+	for (let rule = 1; rule <= tables.ruleCount; rule++) result[rule] = byText.get(productionText(tables, rule)) ?? -1;
 	return result;
+}
+
+function productionText(tables: Tables, rule: number): string {
+	return `${tables.symbolNames[tables.r1[rule]]}: ${Array.from(rightSideOfRule(tables, rule), (symbol) => tables.symbolNames[symbol]).join(' ')}`;
 }
 
 /** The alternative index of the production of a node, counted from 0 over the alternatives of its rule. Pass `readAlternativeIndexes` the tables of the node. */
@@ -73,15 +83,23 @@ export const nestedListKinds: ReadonlySet<string> = new Set(['opt_array_bounds',
  */
 export function childrenOfKind(node: CstNode, kind: string): CstNode[] {
 	const result: CstNode[] = [];
-	const isNestedList = nestedListKinds.has(node.kind);
-	const collect = (list: CstNode): void => {
-		for (const child of list.children) {
-			if (child.type !== 'node') continue;
-			if (child.kind === kind) result.push(child);
-			else if (isNestedList && child.kind === node.kind) collect(child);
+	if (!nestedListKinds.has(node.kind)) {
+		for (const child of node.children) {
+			if (child.type === 'node' && child.kind === kind) result.push(child);
 		}
-	};
-	collect(node);
+		return result;
+	}
+	// A nested list can have 100,000 levels, so the walk uses a stack. It holds the children in reverse order.
+	const pending: CstElement[] = [];
+	for (let index = node.children.length - 1; index >= 0; index--) pending.push(node.children[index]);
+	while (pending.length > 0) {
+		const child = pending.pop()!;
+		if (child.type !== 'node') continue;
+		if (child.kind === kind) result.push(child);
+		else if (child.kind === node.kind) {
+			for (let index = child.children.length - 1; index >= 0; index--) pending.push(child.children[index]);
+		}
+	}
 	return result;
 }
 
@@ -174,43 +192,56 @@ function rowLocation(alternatives: Int16Array, row: CstNode): number {
 /**
  * A port of exprLocation in nodeFuncs.c for the expressions of the raw parse tree, or -1 for none.
  * Parentheses have no node, so `(a)` has the location of `a`. Subscripts give an A_Indirection node, which has no location.
+ * A chain of operators, casts and parentheses can be 20,000 levels deep, so the walk follows the first operand in a loop.
+ * `leftmost` takes the minimum of the locations that it gets, so the loop keeps the leftmost operator location that it passed.
  */
 export function expressionLocation(alternatives: Int16Array, element: CstElement): number {
-	if (element.type === 'token') return element.start;
-	const first = element.children[0];
-	if (first === undefined) return -1;
-	if (element.kind === 'c_expr') {
-		switch (alternatives[element.production]) {
-			case 0:
-				return first.type === 'node' && first.children.length === 2 && hasSubscript(alternatives, first.children[1]) ? -1 : element.start;
-			case 2:
-				return hasTokens(element.children[1]) ? -1 : element.start;
-			case 3:
-				return hasTokens(element.children[3]) ? -1 : expressionLocation(alternatives, element.children[1]);
-			case 5: {
-				const inner = first.type === 'node' ? first.children[0] : undefined;
-				const isUnlocated = isNode(inner) && inner.kind === 'func_expr_common_subexpr' && unlocatedFunctionKeywords.has(firstToken(inner)?.kind ?? '');
-				return isUnlocated ? -1 : element.start;
+	let passed = -1;
+	let current = element;
+	for (;;) {
+		if (current.type === 'token') return leftmost(passed, current.start);
+		const first = current.children[0];
+		if (first === undefined) return passed;
+		if (current.kind === 'c_expr') {
+			switch (alternatives[current.production]) {
+				case 0:
+					return first.type === 'node' && first.children.length === 2 && hasSubscript(alternatives, first.children[1]) ? passed : leftmost(passed, current.start);
+				case 2:
+					return hasTokens(current.children[1]) ? passed : leftmost(passed, current.start);
+				case 3:
+					if (hasTokens(current.children[3])) return passed;
+					current = current.children[1];
+					continue;
+				case 5: {
+					const inner = first.type === 'node' ? first.children[0] : undefined;
+					const isUnlocated = isNode(inner) && inner.kind === 'func_expr_common_subexpr' && unlocatedFunctionKeywords.has(firstToken(inner)?.kind ?? '');
+					return isUnlocated ? passed : leftmost(passed, current.start);
+				}
+				case 7:
+					return passed;
+				default:
+					return leftmost(passed, current.start);
 			}
-			case 7:
-				return -1;
-			default:
-				return element.start;
 		}
+		if (!isExpression(current)) return leftmost(passed, locationOf(current));
+		if (current.children.length === 1) {
+			current = first;
+			continue;
+		}
+		const second = current.children[1];
+		if (first.type === 'node' && first.kind === 'row') return leftmost(passed, leftmost(second.start, rowLocation(alternatives, first)));
+		if (!isExpression(first)) return leftmost(passed, current.start);
+		if (second.type === 'token' && second.kind === 'AT') {
+			const third = current.children[2];
+			if (third.type !== 'token' || third.kind !== 'LOCAL') {
+				// The arguments of timezone() are the zone first, then the operand.
+				const zone = expressionLocation(alternatives, current.children[4]);
+				passed = leftmost(passed, second.start);
+				if (zone >= 0) return leftmost(passed, zone);
+			}
+		} else if (second.type !== 'token' || second.kind !== 'COLLATE') {
+			passed = leftmost(passed, second.start);
+		}
+		current = first;
 	}
-	if (!isExpression(element)) return locationOf(element);
-	if (element.children.length === 1) return expressionLocation(alternatives, first);
-	const second = element.children[1];
-	if (first.type === 'node' && first.kind === 'row') return leftmost(second.start, rowLocation(alternatives, first));
-	if (!isExpression(first)) return element.start;
-	const operand = expressionLocation(alternatives, first);
-	if (second.type === 'token' && second.kind === 'COLLATE') return operand;
-	if (second.type === 'token' && second.kind === 'AT') {
-		const third = element.children[2];
-		if (third.type === 'token' && third.kind === 'LOCAL') return operand;
-		// The arguments of timezone() are the zone first, then the operand.
-		const zone = expressionLocation(alternatives, element.children[4]);
-		return leftmost(second.start, zone >= 0 ? zone : operand);
-	}
-	return leftmost(second.start, operand);
 }

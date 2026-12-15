@@ -6,9 +6,11 @@ import { lineColumnAt } from '../core/index.ts';
 import type { ParseError } from '../postgres/index.ts';
 import { documentField, optionsFacet, reparseEffect, sqlDocumentOf, suggestionsOf, updateOptionsEffect, type PostgresEditorOptions } from './document.ts';
 import { acceptInlineSpec, hideInlineEffect, inlineHiddenField, inlineSuggestionAt, shownInlineOf, tabActionOf, type InlineSuggestion, type SuggestionCompletion } from './inline.ts';
+import { nameDiagnosticsOf, typedWordField, typingPausePlugin } from './names.ts';
 
 export { defaultSnippets, sqlDocumentOf, tokenClassNames, type PostgresEditorOptions } from './document.ts';
 export { inlineSuggestionAt, shownInlineOf, tabActionOf, type InlineSuggestion, type SuggestionCompletion, type TabAction } from './inline.ts';
+export { nameDiagnosticsOf, nameProblemClassName, replacementSpec, settleNameEffect, typingPauseMilliseconds, type NameDiagnostic } from './names.ts';
 
 export const inlineSuggestionClassName = 'cm-pg-inline-suggestion';
 
@@ -19,6 +21,8 @@ export interface PostgresEditor {
 	readonly highlighting: Extension;
 	/** The parse errors as lint diagnostics. */
 	readonly diagnostics: Extension;
+	/** The unknown and ambiguous names as lint warnings, with the closest name as an action. */
+	readonly nameDiagnostics: Extension;
 	/** `autocompletion()` with `completionSource` as the source of the language data. */
 	readonly completion: Extension;
 	/** The completion source, for an `autocompletion({ override: [...] })` call of the consumer. */
@@ -42,11 +46,11 @@ export function parseStatusOf(state: EditorState): { readonly parseMilliseconds:
 
 // Parse of a slow text in the next frame
 
-/** Runs a parse that waits for the next frame, and gives the diagnostics to the linter calls that wait for it. */
+/** Runs a parse that waits for the next frame, and then calls the linters that wait for it. */
 class ReparsePlugin {
 	readonly view: EditorView;
 	frame = 0;
-	waiters: ((diagnostics: Diagnostic[]) => void)[] = [];
+	waiters: (() => void)[] = [];
 
 	constructor(view: EditorView) {
 		this.view = view;
@@ -57,8 +61,7 @@ class ReparsePlugin {
 		this.frame = requestAnimationFrame(() => {
 			this.frame = 0;
 			this.view.dispatch({ effects: reparseEffect.of(null) });
-			const diagnostics = diagnosticsOf(this.view.state);
-			for (const resolve of this.waiters) resolve(diagnostics);
+			for (const resolve of this.waiters) resolve();
 			this.waiters = [];
 		});
 	}
@@ -114,16 +117,26 @@ export function diagnosticsOf(state: EditorState): Diagnostic[] {
 	}));
 }
 
-const diagnostics: Extension = [
+/** The diagnostics of the state, or of the state after a parse that waits for the next frame. */
+function afterParse(view: EditorView, read: (state: EditorState) => Diagnostic[]): Diagnostic[] | Promise<Diagnostic[]> {
+	const plugin = view.plugin(reparsePlugin);
+	if (plugin !== null && view.state.field(documentField).isStale) return new Promise((resolve) => plugin.waiters.push(() => resolve(read(view.state))));
+	return read(view.state);
+}
+
+const diagnostics: Extension = [core, linter((view) => afterParse(view, diagnosticsOf), { delay: 0 })];
+
+// Name problems
+
+const nameDiagnostics: Extension = [
 	core,
-	linter(
-		(view) => {
-			const plugin = view.plugin(reparsePlugin);
-			if (plugin !== null && view.state.field(documentField).isStale) return new Promise((resolve) => plugin.waiters.push(resolve));
-			return diagnosticsOf(view.state);
-		},
-		{ delay: 0 },
-	),
+	typedWordField,
+	typingPausePlugin,
+	linter((view) => afterParse(view, nameDiagnosticsOf), {
+		delay: 0,
+		needsRefresh: (update) =>
+			update.startState.field(typedWordField, false) !== update.state.field(typedWordField, false) || update.startState.field(documentField).options !== update.state.field(documentField).options,
+	}),
 ];
 
 // Completion
@@ -252,9 +265,10 @@ export function postgresEditor(options: PostgresEditorOptions = {}): PostgresEdi
 	const optionsExtension = optionsFacet.of(options);
 	const withOptions = (extension: Extension): Extension => [optionsExtension, extension];
 	return {
-		extension: [optionsExtension, highlighting, diagnostics, completion, inlineSuggestions, keys],
+		extension: [optionsExtension, highlighting, diagnostics, nameDiagnostics, completion, inlineSuggestions, keys],
 		highlighting: withOptions(highlighting),
 		diagnostics: withOptions(diagnostics),
+		nameDiagnostics: withOptions(nameDiagnostics),
 		completion: withOptions(completion),
 		completionSource,
 		inlineSuggestions: withOptions(inlineSuggestions),

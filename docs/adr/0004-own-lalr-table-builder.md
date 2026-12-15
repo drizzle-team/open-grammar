@@ -4,6 +4,8 @@ status: accepted
 
 # The generator has its own LALR(1) table builder, and Bison is only a check
 
+ADR 0005 changes the source of the build: the generator reads the TypeScript rules that an import writes from `gram.y`.
+
 The tables that the runtime runs must be built from `gram.y`. We decided that the generator is a TypeScript program with its own reader for Bison grammar files and its own LALR(1) table builder. It reads the unmodified `gram.y` and `kwlist.h` of one pinned Postgres release tag, which are copied into the repo. Bison is not needed to generate the tables. It runs only in CI, where every (state, symbol) action of our tables must equal the automaton in Bison's XML report.
 
 The reasons:

@@ -1,5 +1,6 @@
 import type { Associativity, Grammar, Production } from './grammar-reader.ts';
 import { bareLabelRule, keywordCategoryRules } from './keywords.ts';
+import type { Location } from './rules.ts';
 
 /**
  * The readable grammar reference: one Markdown file per dialect, with the rules that the generator compiled.
@@ -11,12 +12,14 @@ export interface ReferenceOptions {
 	readonly title: string;
 	/** The command that writes the file, for the header. */
 	readonly command: string;
-	/** The path of the grammar file as the header shows it, for example `upstream/postgres/REL_19_0/gram.y`. */
+	/** The grammar definition as the header shows it, for example `grammar/dialects/postgres.ts`. */
 	readonly sourceName: string;
 	/** The file name that a rule line refers to, for example `gram.y`. */
 	readonly sourceFileName: string;
 	/** The line of the definition of each rule in the grammar file. */
 	readonly ruleLines: ReadonlyMap<string, number>;
+	/** The rules of the grammar file that a change set changes, with the place of the change. */
+	readonly changedRules?: ReadonlyMap<string, Location>;
 	/** For each keyword token: the keyword in lower case, for example `NULL_P` to `null`. */
 	readonly keywordNames: ReadonlyMap<string, string>;
 }
@@ -232,7 +235,9 @@ export function renderReference(grammar: Grammar, options: ReferenceOptions): st
 		const users = usedBy.get(ruleName) ?? [];
 		const baseLine = options.ruleLines.get(ruleName);
 		const place = baseLine !== undefined ? `${options.sourceFileName} line ${baseLine}` : `${alternatives[0].fileName ?? options.sourceFileName} line ${alternatives[0].line}`;
-		const lines = [`<a id="rule-${ruleName}"></a>`, `### ${ruleName}`, '', `${place}. Used by: ${users.length === 0 ? 'none' : users.map((user) => `[${user}](#rule-${user})`).join(', ')}.`, ''];
+		const change = options.changedRules?.get(ruleName);
+		const changeNote = change === undefined ? '' : ` It differs from Postgres: ${change.file} line ${change.line} changes it.`;
+		const lines = [`<a id="rule-${ruleName}"></a>`, `### ${ruleName}`, '', `${place}.${changeNote} Used by: ${users.length === 0 ? 'none' : users.map((user) => `[${user}](#rule-${user})`).join(', ')}.`, ''];
 		if (keywordDescriptions[ruleName] !== undefined) lines.push(keywordDescriptions[ruleName], '');
 		const shape = shapeOf(ruleName, alternatives, isTerminal);
 		switch (shape.kind) {

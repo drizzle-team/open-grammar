@@ -5,8 +5,12 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { bisonPath, readParserArrays, readReport, runBison, symbolNameOf } from '../generator/bison/bison.ts';
 import { actionOf, type Automaton } from '../generator/lalr.ts';
+import { compileGrammar } from '../generator/compile.ts';
 import { readGrammar } from '../generator/grammar-reader.ts';
-import { buildTables, findLookupMismatches, grammarPath, productionHash } from '../generator/main.ts';
+import { productionHash } from '../generator/import.ts';
+import { buildTables, findLookupMismatches } from '../generator/main.ts';
+import { grammarPath } from '../generator/bison/main.ts';
+import { postgresGrammar } from '../grammar/postgres/index.ts';
 import { actionFor, defaultReductionOf, gotoFor, type Tables } from '../src/core/tables.ts';
 
 const skip = existsSync(bisonPath) ? false : `Bison is not installed at ${bisonPath}. Set BISON to the path of Bison 3.8.2.`;
@@ -145,8 +149,10 @@ function bisonTables(parserSource: string): Tables {
 	return arrays as unknown as Tables;
 }
 
-test('the automaton of gram.y equals the automaton in the Bison report', { skip }, () => {
-	const { automaton } = buildTables(readFileSync(grammarPath, 'utf8'));
+const postgres = (): ReturnType<typeof buildTables> => buildTables(compileGrammar(postgresGrammar).grammar);
+
+test('the automaton of the imported rules equals the automaton that Bison builds from gram.y', { skip }, () => {
+	const { automaton } = postgres();
 	const { mismatches, bisonStates } = compareWithReport(automaton, runBison(grammarPath).report);
 	assert.deepEqual(mismatches, []);
 	assert.equal(automaton.states.length, 6574);
@@ -154,8 +160,8 @@ test('the automaton of gram.y equals the automaton in the Bison report', { skip 
 	assert.equal(renumbered, 0, 'Every state must have the number of the Bison state with the same kernel.');
 });
 
-test('the packed tables of gram.y give the same lookups as the automaton', () => {
-	const { automaton, tables } = buildTables(readFileSync(grammarPath, 'utf8'));
+test('the packed tables of the imported rules give the same lookups as the automaton', () => {
+	const { automaton, tables } = postgres();
 	assert.deepEqual(findLookupMismatches(automaton, tables), []);
 	for (let state = 0; state < tables.stateCount; state++) {
 		assert.equal(defaultReductionOf(tables, state), automaton.states[state].defaultReduction);
@@ -217,7 +223,7 @@ for (const [name, source] of Object.entries(smallGrammars)) {
 		try {
 			const path = join(dir, 'grammar.y');
 			writeFileSync(path, source);
-			const { automaton, tables } = buildTables(source);
+			const { automaton, tables } = buildTables(readGrammar(source));
 			const output = runBison(path);
 			assert.deepEqual(compareWithReport(automaton, output.report).mismatches, []);
 			assert.deepEqual(findLookupMismatches(automaton, tables), []);
@@ -247,7 +253,7 @@ test('an unresolved conflict stops the build and names the rules', () => {
 %%
 stmt: IF OTHER THEN stmt | IF OTHER THEN stmt ELSE stmt | OTHER ;
 `;
-	assert.throws(() => buildTables(source), /1 shift\/reduce and 0 reduce\/reduce conflicts[\s\S]*shift\/reduce on ELSE: stmt: IF OTHER THEN stmt \(line 4\)/);
+	assert.throws(() => buildTables(readGrammar(source)), /1 shift\/reduce and 0 reduce\/reduce conflicts[\s\S]*shift\/reduce on ELSE: stmt: IF OTHER THEN stmt \(line 4\)/);
 });
 
 test('a production hash ignores whitespace and comments, but not code or string text', () => {

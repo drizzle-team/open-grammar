@@ -17,11 +17,19 @@ The tree of C node structs that the Postgres parser builds, as libpg_query print
 _Avoid_: raw parse tree, libpg_query tree
 
 **Generator**:
-The build-time program that reads the upstream snapshot and writes the tables. It is never part of the published package.
+The build-time programs in `generator/`. The import reads the upstream snapshot and writes the imported rules. The build reads the imported rules and the grammar changes and writes the tables. The generator is never part of the published package.
 _Avoid_: compiler, codegen, extractor
 
+**Imported rules**:
+The grammar rules in `grammar/postgres/` that `npm run grammar:import` writes from the upstream snapshot. Nobody edits them by hand, and a new Postgres version overwrites them.
+_Avoid_: base files, generated grammar
+
+**Grammar change**:
+A change set in its own TypeScript module that adds, replaces or removes rules, alternatives, keywords or precedence levels of the imported rules. A dialect combines the imported rules with its grammar changes.
+_Avoid_: fragment, patch, grammar extension
+
 **Tables**:
-The generated data that describes one grammar: the parse actions, the goto data, the rules and the symbol names. The runtime runs them.
+The generated data that describes one grammar: the parse actions, the goto data, the rules and the symbol names. The build writes them from the imported rules and the grammar changes, and the runtime runs them.
 _Avoid_: parse tables, automaton, grammar data
 
 **Token filter**:

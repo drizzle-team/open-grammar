@@ -1,61 +1,48 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { actionFor, gotoFor, type Tables } from '../src/core/tables.ts';
-import { findCalls, splitFunctions, type CFunction } from './c-text.ts';
-import { mergeFragments, type FragmentSource } from './fragments.ts';
-import { readGrammar, type Grammar, type KeywordDeclaration, type Production } from './grammar-reader.ts';
-import { findRuleLines, renderReference } from './grammar-reference.ts';
-import { readKeywords, renderDerivedKeywordsModule } from './keywords.ts';
+import { compileGrammar, type CompiledGrammar } from './compile.ts';
+import type { Grammar } from './grammar-reader.ts';
+import { renderReference } from './grammar-reference.ts';
+import { renderDerivedKeywordsModule, renderKeywordsModule } from './keywords.ts';
 import { actionOf, buildAutomaton, describeConflicts, numberGrammar, type Automaton } from './lalr.ts';
 import { packTables } from './pack.ts';
-import { restrictGrammar, type SubsetOptions, type SubsetReport } from './subset.ts';
-import { upstreamHash } from './upstream-hash.ts';
+import type { BaseGrammar, DerivedGrammar } from './rules.ts';
+import type { SubsetOptions } from './subset.ts';
 
 export const repositoryDir = join(dirname(fileURLToPath(import.meta.url)), '..');
-export const grammarPath = join(repositoryDir, 'upstream', 'postgres', 'REL_19_0', 'gram.y');
+/** The grammar of the Postgres dialect: the imported rules with our changes. */
+export const postgresDefinitionFile = 'grammar/dialects/postgres.ts';
 const tablesPath = join(repositoryDir, 'src', 'postgres', 'generated', 'tables.ts');
-const hashesPath = join(repositoryDir, 'src', 'postgres', 'generated', 'production-hashes.ts');
-const checksPath = join(repositoryDir, 'generator', 'reports', 'checks.md');
+const keywordsPath = join(repositoryDir, 'src', 'postgres', 'generated', 'keywords.ts');
 export const referencePath = join(repositoryDir, 'docs', 'grammar', 'postgres.md');
 
 export interface GrammarTables {
 	readonly grammar: Grammar;
 	readonly automaton: Automaton;
 	readonly tables: Tables;
-	/** What the subset removed. Undefined without a subset. */
-	readonly subsetReport?: SubsetReport;
 }
 
-/**
- * Builds the automaton and the tables of a Bison grammar, with the fragments added as `mergeFragments` describes.
- * With a subset, only the chosen statement kinds stay, as `restrictGrammar` describes.
- * It throws on conflicts that `%expect` does not allow.
- */
-export function buildTables(source: string, fragments: readonly FragmentSource[] = [], subset?: SubsetOptions): GrammarTables {
-	const { grammar, subsetReport } = compileGrammar(source, fragments, subset);
+/** Builds the automaton and the tables of a grammar. It throws on conflicts that `%expect` does not allow. */
+export function buildTables(grammar: Grammar): GrammarTables {
 	const automaton = buildAutomaton(numberGrammar(grammar));
 	const conflictMessage = describeConflicts(automaton, grammar);
 	if (conflictMessage !== undefined) {
 		throw new Error(conflictMessage);
 	}
-	return { grammar, automaton, tables: packTables(automaton), subsetReport };
+	return { grammar, automaton, tables: packTables(automaton) };
 }
 
-/** The grammar that `buildTables` compiles: gram.y with the fragments, then the subset. */
-export function compileGrammar(source: string, fragments: readonly FragmentSource[] = [], subset?: SubsetOptions): { grammar: Grammar; subsetReport?: SubsetReport } {
-	const merged = fragments.length === 0 ? readGrammar(source) : mergeFragments(readGrammar(source), fragments);
-	const restricted = subset === undefined ? undefined : restrictGrammar(merged, subset);
-	return { grammar: restricted?.grammar ?? merged, subsetReport: restricted?.report };
-}
-
-/** The fragments and the subset of a derived dialect, as the headers of its generated files name them. */
-export function describeSources(fragmentNames: readonly string[], subset: SubsetOptions | undefined): string {
-	return [
-		...(fragmentNames.length === 0 ? [] : [`the fragments ${[...fragmentNames].sort().join(', ')}`]),
-		...(subset === undefined ? [] : [`the statements ${subset.statements.join(', ')} and the modes ${subset.modes.join(', ') || 'none'}`]),
-	].join(' and ');
+/** Reads the grammar definition that a module exports, by default under the name `grammar`. */
+export async function loadDefinition(file: string, exportName = 'grammar'): Promise<BaseGrammar | DerivedGrammar> {
+	const module = (await import(pathToFileURL(resolve(repositoryDir, file)).href)) as Record<string, unknown>;
+	const definition = module[exportName] as BaseGrammar | DerivedGrammar | undefined;
+	if (definition === undefined || (definition.kind !== 'base' && definition.kind !== 'derived')) {
+		throw new Error(`The module ${file} does not export a grammar named ${exportName}. Export the result of defineGrammar under that name.`);
+	}
+	return definition;
 }
 
 /** A list of the lookups where the packed tables differ from the automaton. */
@@ -126,175 +113,55 @@ export function renderTables(tables: Tables, header: string, tablesModule = '../
 	].join('\n');
 }
 
-export function productionHash(production: Production): string {
-	return upstreamHash(`${production.text} ${production.actionText}`);
-}
-
-export function helperHash(helper: CFunction): string {
-	return upstreamHash(helper.text);
-}
-
-function propertyName(name: string): string {
-	return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name) ? name : JSON.stringify(name);
-}
-
-function renderHashes(grammar: Grammar, helpers: readonly CFunction[], header: string): string {
-	const productionHashes = new Map<string, string[]>();
-	for (const production of grammar.productions) {
-		const hashes = productionHashes.get(production.ruleName) ?? [];
-		hashes[production.alternativeIndex] = productionHash(production);
-		productionHashes.set(production.ruleName, hashes);
-	}
-	const lines = [
-		header,
-		'',
-		'/**',
-		' * The SHA-256 hash of each production, keyed by rule name and indexed by the alternative.',
-		' * A hash is `upstreamHash` of the rule text and the action text, so whitespace and C comments do not count.',
-		' */',
-		'export const productionHashes: Readonly<Record<string, readonly string[]>> = {',
-		...[...productionHashes].map(([ruleName, hashes]) => `\t${propertyName(ruleName)}: [${hashes.map((hash) => `'${hash}'`).join(', ')}],`),
-		'};',
-		'',
-		'/** The `upstreamHash` of each C helper function in the epilogue of the grammar. */',
-		'export const helperHashes: Readonly<Record<string, string>> = {',
-		...helpers.map((helper) => `\t${propertyName(helper.name)}: '${helperHash(helper)}',`),
-		'};',
-		'',
-	];
-	return lines.join('\n');
-}
-
-const checkCalls = ['ereport', 'parser_yyerror', 'strcmp', 'pg_strcasecmp'];
-const errorCalls = ['ereport', 'parser_yyerror'];
-
-/** The helpers that report an error themselves or call a helper that does. */
-export function findCheckingHelpers(helpers: readonly CFunction[]): Map<string, string[]> {
-	const callsOf = new Map(helpers.map((helper) => [helper.name, findCalls(helper.text)]));
-	const reasons = new Map<string, string[]>();
-	for (let isChanged = true; isChanged; ) {
-		isChanged = false;
-		for (const [name, calls] of callsOf) {
-			const triggers = [...calls].filter((call) => errorCalls.includes(call) || (call !== name && reasons.has(call))).sort();
-			if (triggers.length > (reasons.get(name)?.length ?? 0)) {
-				reasons.set(name, triggers);
-				isChanged = true;
-			}
-		}
-	}
-	return reasons;
-}
-
-function dedent(text: string): string {
-	const lines = text.split('\n');
-	const indents = lines.slice(1).filter((line) => line.trim() !== '').map((line) => /^[\t ]*/.exec(line)![0]);
-	const common = indents.reduce((shortest, indent) => (indent.length < shortest.length ? indent : shortest), indents[0] ?? '');
-	return lines.map((line, index) => (index > 0 && line.startsWith(common) ? line.slice(common.length) : line)).join('\n');
-}
-
-function renderChecks(grammar: Grammar, helpers: readonly CFunction[], sourceName: string): { text: string; count: number } {
-	const checkingHelpers = findCheckingHelpers(helpers);
-	const entries: string[] = [];
-	for (const production of grammar.productions) {
-		const calls = findCalls(production.actionText);
-		const triggers = [...calls].filter((call) => checkCalls.includes(call) || checkingHelpers.has(call)).sort();
-		if (triggers.length === 0) {
-			continue;
-		}
-		entries.push(
-			[
-				`### ${entries.length + 1}. \`${production.ruleName}\`, alternative ${production.alternativeIndex}, line ${production.line}`,
-				'',
-				`Checks: ${triggers.map((trigger) => `\`${trigger}\``).join(', ')}`,
-				'',
-				'```',
-				production.text,
-				'```',
-				'',
-				'```c',
-				dedent(production.actionText),
-				'```',
-				'',
-			].join('\n'),
-		);
-	}
-	const helperRows = helpers
-		.filter((helper) => checkingHelpers.has(helper.name))
-		.map((helper) => `| \`${helper.name}\` | ${grammar.epilogueLine + helper.line - 1} | ${checkingHelpers.get(helper.name)!.map((call) => `\`${call}\``).join(', ')} |`);
-	const text = [
-		'# Grammar checks in the actions of gram.y',
-		'',
-		`This file is generated by \`npm run generate\` from ${sourceName}. Do not edit it.`,
-		'',
-		`It lists the ${entries.length} productions whose action calls \`ereport\`, \`parser_yyerror\`, \`strcmp\` or \`pg_strcasecmp\`, ` +
-			'or a helper function of the epilogue that reports an error. A helper counts when it calls `ereport` or `parser_yyerror`, ' +
-			'or when it calls another helper that counts.',
-		'',
-		'The alternative index counts from 0 over all alternatives of the rule, in the order of the file.',
-		'',
-		'## Helper functions that report errors',
-		'',
-		'| Helper | Line | Calls |',
-		'| --- | --- | --- |',
-		...helperRows,
-		'',
-		'## Productions',
-		'',
-		...entries,
-	].join('\n');
-	return { text, count: entries.length };
-}
-
-/** For each keyword token of the grammar: the keyword in lower case, from kwlist.h and the `%keyword` lines of the fragments. */
+/** For each keyword token of the grammar: the keyword in lower case. */
 export function keywordNamesOf(grammar: Grammar): Map<string, string> {
-	const keywords = readKeywords(readFileSync(join(dirname(grammarPath), 'kwlist.h'), 'utf8'));
-	return new Map([...keywords, ...grammar.keywords].map((keyword) => [keyword.token, keyword.name]));
+	return new Map(grammar.keywords.map((keyword) => [keyword.token, keyword.name]));
 }
 
-/**
- * The Markdown grammar reference of a compiled grammar. `command` is the command that writes it,
- * and `sources` names the fragments and the subset, as the header of the tables does.
- */
-export function buildReference(grammar: Grammar, title: string, command: string, sources: readonly string[] = []): string {
-	return renderReference(grammar, {
+/** The Markdown grammar reference of a compiled grammar. `command` is the command that writes it, and `sourceName` names the definition. */
+export function buildReference(compiled: CompiledGrammar, title: string, command: string, sourceName: string): string {
+	return renderReference(compiled.grammar, {
 		title,
 		command,
-		sourceName: [relative(repositoryDir, grammarPath), ...sources].join(' with '),
-		sourceFileName: basename(grammarPath),
-		ruleLines: findRuleLines(readFileSync(grammarPath, 'utf8')),
-		keywordNames: keywordNamesOf(grammar),
+		sourceName,
+		sourceFileName: 'gram.y',
+		ruleLines: compiled.ruleLines,
+		changedRules: compiled.changedRules,
+		keywordNames: keywordNamesOf(compiled.grammar),
 	});
 }
 
-function generate(): void {
-	const startTime = performance.now();
-	const source = readFileSync(grammarPath, 'utf8');
-	const sourceName = relative(repositoryDir, grammarPath);
-	const { grammar, automaton, tables } = buildTables(source);
-	const buildTime = performance.now() - startTime;
+/** The definition file and the subset, as the headers of the generated files name them. */
+export function describeSource(definitionFile: string, subset: SubsetOptions | undefined): string {
+	return subset === undefined ? definitionFile : `${definitionFile} with the statements ${subset.statements.join(', ')} and the modes ${subset.modes.join(', ') || 'none'}`;
+}
 
+function buildChecked(definition: BaseGrammar | DerivedGrammar, subset?: SubsetOptions): { compiled: CompiledGrammar; tables: Tables; buildTime: number } {
+	const startTime = performance.now();
+	const compiled = compileGrammar(definition, subset);
+	const { automaton, tables } = buildTables(compiled.grammar);
+	const buildTime = performance.now() - startTime;
 	const mismatches = findLookupMismatches(automaton, tables);
 	if (mismatches.length > 0) {
 		throw new Error(`The packed tables differ from the automaton:\n${mismatches.join('\n')}`);
 	}
+	return { compiled, tables, buildTime };
+}
 
-	const helpers = splitFunctions(grammar.epilogue);
-	const duplicate = helpers.find((helper, index) => helpers.findIndex((other) => other.name === helper.name) !== index);
-	if (duplicate) {
-		throw new Error(`The epilogue defines the function ${duplicate.name} twice.`);
-	}
-	const header = `// This file is generated by \`npm run generate\` from ${sourceName}. Do not edit it.`;
-	const checks = renderChecks(grammar, helpers, sourceName);
-
+async function generate(): Promise<void> {
+	const { compiled, tables, buildTime } = buildChecked(await loadDefinition(postgresDefinitionFile));
+	const header = `// This file is generated by \`npm run generate\` from ${postgresDefinitionFile}. Do not edit it.`;
 	writeAtomically(tablesPath, renderTables(tables, header));
-	writeAtomically(hashesPath, renderHashes(grammar, helpers, header));
-	writeAtomically(checksPath, checks.text);
-	writeAtomically(referencePath, buildReference(grammar, 'postgres', 'npm run generate'));
+	writeAtomically(keywordsPath, renderKeywordsModule(compiled.grammar.keywords, header));
+	writeAtomically(referencePath, buildReference(compiled, 'postgres', 'npm run generate', postgresDefinitionFile));
 	console.log(`Built ${tables.stateCount} states and ${tables.ruleCount} rules in ${Math.round(buildTime)} ms.`);
-	console.log(
-		`Wrote ${relative(repositoryDir, tablesPath)}, ${relative(repositoryDir, hashesPath)}, ${relative(repositoryDir, referencePath)} ` +
-			`and ${relative(repositoryDir, checksPath)} (${checks.count} productions with checks).`,
-	);
+	console.log(`Wrote ${[tablesPath, keywordsPath, referencePath].map((path) => relative(repositoryDir, path)).join(', ')}.`);
+}
+
+/** A path as a message shows it: relative inside the repository, absolute outside. */
+function shownPath(path: string): string {
+	const shown = relative(repositoryDir, path);
+	return shown.startsWith('..') ? path : shown;
 }
 
 function importPath(fromDir: string, file: string): string {
@@ -302,59 +169,40 @@ function importPath(fromDir: string, file: string): string {
 	return path.startsWith('.') ? path : `./${path}`;
 }
 
-/** The start modes that a subset keeps when the command names none. The type name mode costs two states. */
+/** The start modes that a subset of the command line keeps when it names none. The type name mode costs two states. */
 export const defaultSubsetModes: readonly string[] = ['MODE_TYPE_NAME'];
 
 /**
- * Writes the tables of the Postgres grammar with fragments, a subset of its statement kinds, or both, into the output directory.
- * With fragments it also writes the keyword list. Without fragments the dialect uses the Postgres keyword list.
+ * Writes the tables of a grammar definition into the output directory. When the change sets add keywords,
+ * it also writes the keyword list. Otherwise the dialect uses the Postgres keyword list.
  */
-function generateDerived(fragmentPaths: readonly string[], subset: SubsetOptions | undefined, outputDir: string, referenceFile: string | undefined): void {
-	const startTime = performance.now();
-	const fragments = fragmentPaths.map((path) => ({ name: basename(path), source: readFileSync(path, 'utf8') }));
-	const { grammar, automaton, tables, subsetReport } = buildTables(readFileSync(grammarPath, 'utf8'), fragments, subset);
-	const buildTime = performance.now() - startTime;
-	const mismatches = findLookupMismatches(automaton, tables);
-	if (mismatches.length > 0) {
-		throw new Error(`The packed tables differ from the automaton:\n${mismatches.join('\n')}`);
-	}
-
-	const sources = describeSources(
-		fragments.map((fragment) => fragment.name),
-		subset,
-	);
-	const header = `// This file is generated by \`node generator/main.ts\` from gram.y with ${sources}. Do not edit it.`;
-	const tablesPath = join(outputDir, 'tables.ts');
-	writeAtomically(tablesPath, renderTables(tables, header, importPath(outputDir, join(repositoryDir, 'src', 'core', 'tables.ts'))));
-	const written = [tablesPath];
-	if (fragments.length > 0) {
-		const keywords: KeywordDeclaration[] = readKeywords(readFileSync(join(dirname(grammarPath), 'kwlist.h'), 'utf8'));
-		for (const keyword of grammar.keywords) {
-			const clash = keywords.find((other) => other.name === keyword.name || other.token === keyword.token);
-			if (clash !== undefined) {
-				throw new Error(`The fragment keyword ${keyword.name} (${keyword.token}) clashes with the Postgres keyword ${clash.name} (${clash.token}).`);
-			}
-			keywords.push({ name: keyword.name, token: keyword.token, category: keyword.category, isBareLabel: keyword.isBareLabel });
-		}
-		keywords.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
-		const keywordsPath = join(outputDir, 'keywords.ts');
-		const keywordsModule = importPath(outputDir, join(repositoryDir, 'src', 'postgres', 'generated', 'keywords.ts'));
-		writeAtomically(keywordsPath, renderDerivedKeywordsModule(keywords, header, keywordsModule));
-		written.push(keywordsPath);
+async function generateDerived(definitionFile: string, exportName: string | undefined, subset: SubsetOptions | undefined, outputDir: string, referenceFile: string | undefined): Promise<void> {
+	const definition = await loadDefinition(resolve(definitionFile), exportName);
+	const { compiled, tables, buildTime } = buildChecked(definition, subset);
+	const postgresKeywords = compileGrammar(definition.kind === 'base' ? definition : definition.base).grammar.keywords;
+	const relativeFile = relative(repositoryDir, resolve(definitionFile)).split('\\').join('/');
+	const source = describeSource(exportName === undefined ? relativeFile : `${relativeFile} (${exportName})`, subset);
+	const header = `// This file is generated by \`node generator/main.ts\` from ${source}. Do not edit it.`;
+	const written = [join(outputDir, 'tables.ts')];
+	writeAtomically(written[0], renderTables(tables, header, importPath(outputDir, join(repositoryDir, 'src', 'core', 'tables.ts'))));
+	if (compiled.grammar.keywords.length !== postgresKeywords.length) {
+		const path = join(outputDir, 'keywords.ts');
+		writeAtomically(path, renderDerivedKeywordsModule(compiled.grammar.keywords, header, importPath(outputDir, keywordsPath)));
+		written.push(path);
 	}
 	if (referenceFile !== undefined) {
-		const title = basename(referenceFile).replace(/\.md$/, '');
-		writeAtomically(referenceFile, buildReference(grammar, title, 'node generator/main.ts', [sources]));
+		writeAtomically(referenceFile, buildReference(compiled, basename(referenceFile).replace(/\.md$/, ''), 'node generator/main.ts', source));
 		written.push(referenceFile);
 	}
 	console.log(`Built ${tables.stateCount} states and ${tables.ruleCount} rules in ${Math.round(buildTime)} ms.`);
-	if (subsetReport !== undefined) {
+	if (compiled.subsetReport !== undefined) {
+		const report = compiled.subsetReport;
 		console.log(
-			`The subset removed ${subsetReport.removedRuleCount} rules with ${subsetReport.removedProductionCount} productions. ` +
-				`${subsetReport.unusedTerminals.length} tokens stay declared, but only the keyword category rules use them now.`,
+			`The subset removed ${report.removedRuleCount} rules with ${report.removedProductionCount} productions. ` +
+				`${report.unusedTerminals.length} tokens stay declared, but only the keyword category rules use them now.`,
 		);
 	}
-	console.log(`Wrote ${written.map((path) => relative(repositoryDir, path)).join(' and ')}.`);
+	console.log(`Wrote ${written.map(shownPath).join(' and ')}.`);
 }
 
 function listOption(value: string | undefined): string[] | undefined {
@@ -363,30 +211,34 @@ function listOption(value: string | undefined): string[] | undefined {
 }
 
 if (import.meta.main) {
-	const { values, positionals } = parseArgs({
-		options: { fragment: { type: 'string', multiple: true }, statements: { type: 'string' }, modes: { type: 'string' }, output: { type: 'string' }, reference: { type: 'string' } },
-		allowPositionals: true,
+	const { values } = parseArgs({
+		options: {
+			grammar: { type: 'string' },
+			export: { type: 'string' },
+			statements: { type: 'string' },
+			modes: { type: 'string' },
+			output: { type: 'string' },
+			reference: { type: 'string' },
+		},
 	});
-	const fragmentPaths = [...(values.fragment ?? []), ...positionals].map((path) => resolve(path));
 	const statements = listOption(values.statements);
 	const modes = listOption(values.modes);
-	const isDerived = fragmentPaths.length > 0 || statements !== undefined;
-	if (!isDerived && values.output === undefined && modes === undefined && values.reference === undefined) {
-		generate();
-	} else if (!isDerived || values.output === undefined) {
-		console.error('A derived dialect needs fragments or statement kinds, and an output directory:');
-		console.error('node generator/main.ts [--fragment <file>]... [--statements <kind>,... [--modes <token>,...|none]] --output <dir> [--reference <file.md>]');
-		process.exitCode = 2;
-	} else if (modes !== undefined && statements === undefined) {
-		console.error('The option --modes needs --statements.');
-		process.exitCode = 2;
-	} else {
-		try {
+	try {
+		if (Object.values(values).every((value) => value === undefined)) {
+			await generate();
+		} else if (values.output === undefined) {
+			console.error('A derived dialect needs an output directory:');
+			console.error('node generator/main.ts [--grammar <file.ts> [--export <name>]] [--statements <kind>,... [--modes <token>,...|none]] --output <dir> [--reference <file.md>]');
+			process.exitCode = 2;
+		} else if (modes !== undefined && statements === undefined) {
+			console.error('The option --modes needs --statements.');
+			process.exitCode = 2;
+		} else {
 			const subset = statements === undefined ? undefined : { statements, modes: modes ?? defaultSubsetModes };
-			generateDerived(fragmentPaths, subset, resolve(values.output), values.reference === undefined ? undefined : resolve(values.reference));
-		} catch (error) {
-			console.error((error as Error).message);
-			process.exitCode = 1;
+			await generateDerived(values.grammar ?? postgresDefinitionFile, values.export, subset, resolve(values.output), values.reference === undefined ? undefined : resolve(values.reference));
 		}
+	} catch (error) {
+		console.error((error as Error).message);
+		process.exitCode = 1;
 	}
 }

@@ -10,6 +10,7 @@ document.update('select id, e from users;');
 
 document.statements; // one ParsedStatement per statement, with its CST
 document.errors; // all parse errors, in input order
+document.nameProblems(); // unknown and ambiguous names, apart from the errors
 document.highlight(); // one HighlightToken per token and piece of trivia
 document.ast(0); // the AST of the first statement
 document.suggest(12).suggestions; // the suggestions for the word "e"
@@ -29,6 +30,7 @@ document.setSchema(undefined); // the completion now uses only the text
 - `highlight()`: the tokens and the trivia with a class for each.
 - `statementAt(offset)`: the last statement that starts at or before the offset.
 - `ast(statement)`: the AST of a statement, by object or by index. It throws `AstBuildError` for a statement with errors or a repair, and `AstNotImplementedError` for a statement kind without a builder.
+- `nameProblems()`: the names that Postgres rejects. See [Name problems](#name-problems).
 - `knowledge`: what all statements show about the database and the session: relations, functions, types, schemas, and the names of prepared statements, cursors, savepoints and notification channels. `knowledgeAt(offset)` is the same without the word at the offset, as the completion sees it.
 - `suggest(offset)`: the suggestion list. Its `syntax` holds the grammar result at the offset, as `syntaxAt` gives it. `syntaxAt(offset)` and `scopeAt(offset)` give the lower-level results, and `expectedAt(offset)` gives the expected set.
 
@@ -50,12 +52,64 @@ The objects that the document returns stay valid until the next `update`. An upd
 | `knowledge` | `update` (the facts of kept statements stay) |
 | the AST of a statement | an update that changes the key of the statement |
 | the schema lookup maps | `setSchema` |
+| the name problems of a statement | an update that changes the key of the statement, `setSchema`, or a change of the definitions of the text |
 
 No cached result depends on `keywordCase` or `arrangeSuggestions`, so `setKeywordCase` and `setArrangeSuggestions` apply to the next `suggest` call.
 
 `suggest` lexes and parses nothing of the whole text. It parses the statement at the cursor up to the cursor, parses that statement once more with a placeholder for the word at the cursor, and reads the facts of that one statement again without the word. The facts of all other statements come from the cache.
 
 Two documents share nothing that changes.
+
+## Name problems
+
+`nameProblems()` gives the unknown and ambiguous names of all statements, in input order. They are never in `errors`, because `errors` holds exactly what the parser of Postgres reports. A migration linter can use the same call without an editor.
+
+```ts
+const document = createDocument('select emial from users', { schema });
+document.nameProblems();
+// [{ kind: 'unknownColumn', code: '42703', message: 'column "emial" does not exist',
+//    hint: 'Perhaps you meant to reference the column "users.email".', start: 7, end: 12, statement: 0,
+//    replacements: [{ start: 7, end: 12, text: 'email', label: 'users.email' }] }]
+```
+
+Each problem has these fields:
+
+- `kind`: `unknownColumn`, `unknownRelation`, `ambiguousColumn` or `ambiguousRelation`.
+- `message` and `code`: the message and the SQLSTATE of Postgres. The messages are `column "x" does not exist`, `column t.x does not exist`, `column "x" of relation "t" does not exist`, `relation "x" does not exist`, `table "x" does not exist` (and `view`, `sequence` and the other kinds of DROP), `missing FROM-clause entry for table "x"`, `invalid reference to FROM-clause entry for table "x"`, `column reference "x" is ambiguous`, `ORDER BY "x" is ambiguous` (and `GROUP BY`, `DISTINCT ON`) and `table reference "x" is ambiguous`. The codes are 42703, 42P01, 42702 and 42P09.
+- `start` and `end`: the range of the name. `start` is the position that Postgres reports.
+- `statement`: the index of the statement.
+- `hint`: the hint of Postgres, when there is one.
+- `replacements`: the closest existing names, none, one or two. Each has the range to replace, the text to insert (with quotes where the name needs them) and a `label` as the hint writes it.
+
+The closest column follows `searchRangeTableForCol` of Postgres: the Levenshtein distance with cost 1 for an insertion, a deletion and a substitution, at most 3, and at most half the length of the written name in bytes. A qualifier adds its distance to the name of each relation. Two columns at the best distance give two hints, and three or more give none. An unknown relation gets a hint of the same rule, `Perhaps you meant the relation "users".`. Postgres gives no hint there, so this hint is the only text that is not from Postgres. A column of an INSERT or UPDATE list gets replacements without a hint, as in Postgres.
+
+### What counts as a problem
+
+A false alarm is worse than a missed problem. So a problem is reported only when the schema description and the text prove it. A name that the analysis gives as `unknown` is never a problem.
+
+- The text can be ahead of the database. A relation that any statement of the text creates counts, with every column that any statement defines, adds or renames to. A column that the text drops or renames stays. A relation that the text drops or renames stays too. The position in the text does not matter, because an editor often holds statements in any order. This rule misses a use before the `CREATE TABLE` in a script that runs from top to bottom.
+- A definition that does not list all its columns (LIKE of an unknown table, INHERITS, `CREATE TABLE AS` with `SELECT *` from an unknown source, a statement with errors) gives a relation with unknown columns.
+- A relation that more than one statement defines, or that the text changes, has columns in an unknown order. A column alias list on it gives unknown columns, and a statement that reads it gives no ambiguity.
+- Without a schema description, only the text proves a problem: a qualifier that no relation of the query has, a column of a CTE or a subquery, or an unqualified column of a table that the text defines completely.
+- A missing relation needs a schema description that holds every schema that the name searches. A description without `pg_catalog` gives no problem for `pg_` names, and `information_schema` names give none either.
+- `t.name` can call a function `name(t)`. Without a function list of the schema, such a name is no problem. A function that the text creates counts as a function of every schema.
+- `search_path` anywhere in the text, or `SET SCHEMA`, makes every unqualified name of the database uncertain. Then only the text proves a problem.
+- `DO`, `CALL`, `CREATE EXTENSION`, `ALTER EXTENSION`, `IMPORT FOREIGN SCHEMA` and `ALTER SCHEMA ... RENAME` can create relations that the text does not name. With one of them in the text, no relation is missing.
+- A statement with errors or a repair gives no problem. So do function bodies, rules, CHECK constraints and the elements of `CREATE SCHEMA`, and `CREATE TABLE AS` and `CREATE MATERIALIZED VIEW` with `IF NOT EXISTS`.
+- A sequence has the columns `last_value`, `log_cnt` and `is_called`, also when the description lists none.
+
+The statements outside queries that name a relation: TRUNCATE, LOCK, COPY, VACUUM, ANALYZE, REFRESH MATERIALIZED VIEW and DROP of a table, view, materialized view, foreign table or sequence without IF EXISTS. A schema that does not exist gives no problem there, because Postgres then reports the schema. These statements are not covered, because the AST holds their relation as a plain name without a position: ALTER TABLE, CREATE INDEX, COMMENT ON, GRANT, the target of a foreign key, and the columns of COPY. The names of `JOIN ... USING` are strings in the AST, so an unknown USING column is not covered either.
+
+### Cost
+
+The problems of a statement are computed on the first call and kept. A change of one statement analyzes only that statement, unless it changes the definitions of the text: a CREATE, ALTER, RENAME or DROP of a relation, a function definition, or one of the statements above that make names uncertain. Then all statements are analyzed again. The times with the schema of the regression tests (`node tools/names-corpus.ts --measure`):
+
+| Statements | First call | First call, ASTs built | After one character in a query | After a pasted `CREATE TABLE` | After `setSchema` |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 300 | 9.5 ms | 2.9 ms | 0.1 ms | 2.9 ms | 2.6 ms |
+| 5,000 | 90.8 ms | 34.5 ms | 1.1 ms | 29.4 ms | 24.1 ms |
+
+Against the regression scripts of Postgres (`node tools/names-corpus.ts`), each script run in PGlite: 43,153 statements that Postgres runs without an error give no problem, both with the schema of the database right before each statement and with the whole script in one document and the schema before the script.
 
 ## Entry points
 
@@ -89,7 +143,7 @@ The entry point has no completion, no knowledge, no highlighting, no schema and 
 
 | Entry point | Raw | gzip -9 | brotli -q 11 | Of it, the tables (brotli) |
 | --- | ---: | ---: | ---: | ---: |
-| `pg-parser/postgres` | 1,463,825 | 199,388 | 151,536 | 86,256 |
+| `pg-parser/postgres` | 1,516,660 | 215,153 | 164,728 | 86,249 |
 | `pg-parser/postgres/query` | 557,223 | 84,533 | 63,070 | 34,600 |
 
 The view statements cost 1,148 bytes brotli of the query entry point.

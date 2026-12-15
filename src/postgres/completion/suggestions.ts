@@ -22,7 +22,7 @@ import type {
 const quotedKeywords = new Set(keywords.filter((keyword) => keyword.category === 'reserved' || keyword.category === 'type_function_name').map((keyword) => keyword.name));
 
 /** A name that the lexer reads back as the same identifier without quotes. */
-function needsQuotes(name: string): boolean {
+export function needsQuotes(name: string): boolean {
 	return !/^[a-z_][a-z0-9_$]*$/.test(name) || quotedKeywords.has(name);
 }
 

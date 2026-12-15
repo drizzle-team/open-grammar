@@ -29,7 +29,7 @@ test('the entry points load through the package name in plain Node, and the one-
 		removedEntryPoints: 0,
 		isUtilsShared: true,
 		viewReads: ['t'],
-		codemirrorMembers: ['completion', 'completionSource', 'diagnostics', 'extension', 'highlighting', 'inlineSuggestions', 'keymap'],
+		codemirrorMembers: ['completion', 'completionSource', 'diagnostics', 'extension', 'highlighting', 'inlineSuggestions', 'keymap', 'nameDiagnostics'],
 	});
 });
 

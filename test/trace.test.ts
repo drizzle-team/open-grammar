@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { buildTables, grammarPath } from '../generator/main.ts';
+import { compileGrammar } from '../generator/compile.ts';
+import { buildTables, loadDefinition } from '../generator/main.ts';
 import { grammarOf } from '../src/core/parser.ts';
 import { ParseRunner } from '../src/core/dialect-parser.ts';
 import { deletedNode, placeDeletedNodes } from '../src/core/recovery.ts';
@@ -215,11 +216,11 @@ function pathsToStates(tables: Tables): (TraceStackEntry | undefined)[] {
 	return paths;
 }
 
-test('the rules in progress are the kernel items of the state, for every state of the full and the query grammar', () => {
-	const source = readFileSync(grammarPath, 'utf8');
+test('the rules in progress are the kernel items of the state, for every state of the full and the query grammar', async () => {
+	const automatonOf = async (file: string) => buildTables(compileGrammar(await loadDefinition(file)).grammar).automaton;
 	for (const [tables, automaton] of [
-		[postgresDialect.tables, buildTables(source).automaton],
-		[queryDialect.tables, buildTables(source, [], { statements: ['SelectStmt', 'ViewStmt', 'CreateMatViewStmt'], modes: ['MODE_TYPE_NAME'] }).automaton],
+		[postgresDialect.tables, await automatonOf('grammar/dialects/postgres.ts')],
+		[queryDialect.tables, await automatonOf('grammar/dialects/query.ts')],
 	] as const) {
 		const paths = pathsToStates(tables);
 		const cache = new Map<number, readonly string[]>();

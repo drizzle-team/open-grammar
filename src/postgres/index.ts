@@ -8,5 +8,6 @@ export type { Keyword, KeywordCategory } from './generated/keywords.ts';
 export type { HighlightClass, HighlightToken } from './highlight.ts';
 export { tokenValue } from './lexer.ts';
 export { tokenize } from './parse.ts';
+export type { NameProblem, NameProblemKind, NameReplacement } from './name-problems.ts';
 export { createDocument, createDocumentWith, type DocumentOptions, type SqlDocument } from './sql-document.ts';
 export * as utils from './utils/index.ts';

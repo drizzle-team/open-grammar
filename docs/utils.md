@@ -78,6 +78,10 @@ for (const reference of utils.ast.findAll(ast, 'columnReference')) {
 
 The rules follow Postgres, and a test compares them with Postgres itself: CTE visibility, a CTE that hides a table, LATERAL, FROM items to the left only, the namespace of `ON`, `JOIN ... USING` and join aliases, output names in ORDER BY and GROUP BY, RETURNING with OLD and NEW, `excluded`, UPDATE ... FROM, DELETE ... USING, MERGE, system columns, column alias lists, VALUES and set operations. `t.f` can call a function `f(t)`. So a missing column after a relation name is `unknown` when the schema has a function with that name. It is `unknown` too when a schema of the search path has no `functions` list, so give that list for this check.
 
+Two options describe a schema that is not exact. `partialRelations` holds relations of the description whose columns are not all listed: a name that such a relation does not list is `unknown`. `unorderedRelations` holds relations whose columns are all listed, but not in their order: a column alias list on such a relation gives `unknown` columns. The document uses both for the relations that its text defines.
+
+For the problems of a whole text, with the messages of Postgres, use `nameProblems()` of the document (see [api.md](api.md#name-problems)).
+
 The search path comes from `SchemaDescription.searchPath`, and the default is `public`. Postgres searches `pg_catalog` first. When the schema does not describe `pg_catalog`, a relation name that starts with `pg_` is `unknown`.
 
 ## Limits
@@ -89,4 +93,4 @@ The search path comes from `SchemaDescription.searchPath`, and the default is `p
 
 ## Bundle size
 
-The groups are namespace re-exports, so Rollup and Rolldown keep only the helpers that a consumer uses. esbuild keeps all of `utils` (about 8 kB brotli) when a consumer uses any part of it. A consumer that does not use `utils` gets none of it from any bundler.
+The groups are namespace re-exports, so Rollup and Rolldown keep only the helpers that a consumer uses. esbuild keeps all of `utils` (about 8 kB brotli) when a consumer uses any part of it. A consumer of `pg-parser/postgres/query` that does not use `utils` gets none of it from any bundler. `pg-parser/postgres` always holds `utils.names`, because `nameProblems()` of the document uses it.

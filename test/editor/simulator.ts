@@ -6,7 +6,20 @@
 import { CompletionContext, insertCompletionText, type Completion } from '@codemirror/autocomplete';
 import { history, undo } from '@codemirror/commands';
 import { EditorSelection, EditorState, type TransactionSpec } from '@codemirror/state';
-import { completionSource, diagnosticsOf, inlineSuggestionAt, parseStatusOf, postgresEditor, shownInlineOf, sqlDocumentOf, tabActionOf, type PostgresEditorOptions } from '../../src/codemirror/index.ts';
+import {
+	completionSource,
+	diagnosticsOf,
+	inlineSuggestionAt,
+	nameDiagnosticsOf,
+	parseStatusOf,
+	postgresEditor,
+	replacementSpec,
+	settleNameEffect,
+	shownInlineOf,
+	sqlDocumentOf,
+	tabActionOf,
+	type PostgresEditorOptions,
+} from '../../src/codemirror/index.ts';
 import { reparseEffect } from '../../src/codemirror/document.ts';
 import { acceptInlineSpec, hideInlineEffect } from '../../src/codemirror/inline.ts';
 import type { SchemaDescription, SqlDocument } from '../../src/postgres/index.ts';
@@ -17,6 +30,15 @@ export interface ErrorRange {
 	readonly from: number;
 	readonly to: number;
 	readonly message: string;
+}
+
+export interface Warning {
+	/** The underlined text. */
+	readonly text: string;
+	readonly message: string;
+	readonly hint?: string;
+	/** The names of the actions. */
+	readonly actions: readonly string[];
 }
 
 export class Editor {
@@ -90,6 +112,30 @@ export class Editor {
 
 	errors(): ErrorRange[] {
 		return diagnosticsOf(this.state).map(({ from, to, message }) => ({ from, to, message }));
+	}
+
+	/** The name warnings that the editor underlines now. */
+	warnings(): Warning[] {
+		return nameDiagnosticsOf(this.state).map(({ from, to, problem, actions }) => ({
+			text: this.state.sliceDoc(from, to),
+			message: problem.message,
+			...(problem.hint !== undefined ? { hint: problem.hint } : {}),
+			actions: (actions ?? []).map((action) => action.name),
+		}));
+	}
+
+	/** The pause after typing: the view sends the same effect after `typingPauseMilliseconds`. */
+	pause(): this {
+		this.#dispatch({ effects: settleNameEffect.of(null) });
+		return this;
+	}
+
+	/** Runs an action of a warning, as a click in the tooltip does. */
+	applyWarning(warning: number, action = 0): this {
+		const diagnostic = nameDiagnosticsOf(this.state)[warning];
+		this.#dispatch(replacementSpec(diagnostic.from, diagnostic.problem, diagnostic.problem.replacements[action]));
+		this.#closePopup();
+		return this;
 	}
 
 	type(text: string): this {

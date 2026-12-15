@@ -344,6 +344,76 @@ test('sql document: CREATE TABLE AS with 20,000 UNION items defines the table', 
 	assert.deepEqual(relation?.columns.map((column) => column.name), ['total']);
 });
 
+function problemsOf(text: string, documentSchema: SchemaDescription | null = schema): string[] {
+	return createDocument(text, { schema: documentSchema ?? undefined })
+		.nameProblems()
+		.map((problem) => `${problem.statement}:${text.slice(problem.start, problem.end)}: ${problem.message}`);
+}
+
+test('sql document: nameProblems gives the messages of Postgres and keeps them out of errors', () => {
+	const document = createDocument('select emial from users; select * from userz', { schema });
+	assert.deepEqual(document.errors, []);
+	const [column, relation] = document.nameProblems();
+	assert.deepEqual(
+		{ kind: column.kind, code: column.code, message: column.message, hint: column.hint, statement: column.statement, start: column.start, end: column.end },
+		{ kind: 'unknownColumn', code: '42703', message: 'column "emial" does not exist', hint: 'Perhaps you meant to reference the column "users.email".', statement: 0, start: 7, end: 12 },
+	);
+	assert.deepEqual(column.replacements, [{ start: 7, end: 12, text: 'email', label: 'users.email' }]);
+	assert.equal(relation.message, 'relation "userz" does not exist');
+	assert.equal(relation.code, '42P01');
+});
+
+test('sql document: a relation that the text defines, changes or renames counts with all its columns in every statement', () => {
+	assert.deepEqual(problemsOf('select b, c from t; create table t (a int); alter table t add column b int; alter table t rename column a to c; alter table t drop column b; select a, b, c, d from t'), ['5:d: column "d" does not exist']);
+	assert.deepEqual(problemsOf('select x from t2; create table t (x int); alter table t rename to t2; drop table t2; select y from t'), ['4:y: column "y" does not exist']);
+	assert.deepEqual(problemsOf('alter table users add column phone text; select phone, mobile from users'), ['1:mobile: column "mobile" does not exist']);
+	assert.deepEqual(problemsOf('create table t (like users); create view v as select * from users; select phone from t; select phone from v'), ['2:phone: column "phone" does not exist', '3:phone: column "phone" does not exist']);
+});
+
+test('sql document: without a schema, only what the text proves is a problem', () => {
+	assert.deepEqual(problemsOf('select nope from users; select x.id from users; with c as (select 1 as q) select r from c; create table t (a int); select b from t', null), [
+		'1:x.id: missing FROM-clause entry for table "x"',
+		'2:r: column "r" does not exist',
+		'4:b: column "b" does not exist',
+	]);
+});
+
+test('sql document: incomplete definitions, a search path change, hidden definitions and broken statements give no problem', () => {
+	assert.deepEqual(problemsOf('create table t as select * from generate_series(1, 2) g; select a from t'), []);
+	assert.deepEqual(problemsOf('create table t (a int, b; select c from t'), []);
+	assert.deepEqual(problemsOf('set search_path = other; select nope from users; select * from userz'), []);
+	assert.deepEqual(problemsOf('create extension x; select * from userz; select nope from users'), ['2:nope: column "nope" does not exist']);
+	assert.deepEqual(problemsOf('select emial from users where'), []);
+	assert.deepEqual(problemsOf('create table t (a int); select * from users', { schemas: [] }), []);
+	assert.deepEqual(problemsOf('select * from pg_class; select * from information_schema.tables; select ctid from users'), []);
+	assert.deepEqual(problemsOf('create function f() returns int language sql begin atomic select nope from users; end'), []);
+	assert.deepEqual(problemsOf('create schema s create table t (a int check (b > 0))'), []);
+});
+
+test('sql document: DROP without IF EXISTS, TRUNCATE and COPY name relations', () => {
+	assert.deepEqual(problemsOf('drop table nope; drop table if exists nope; drop view users; truncate userz; copy userz from stdin; drop table nope.x'), [
+		'0:nope: table "nope" does not exist',
+		'3:userz: relation "userz" does not exist',
+		'4:userz: relation "userz" does not exist',
+	]);
+});
+
+test('sql document: an update analyzes only the changed statement unless the definitions change', () => {
+	const text = Array.from({ length: 50 }, (_, index) => `select emial${index} from users`).join(';\n');
+	const document = createDocument(text, { schema });
+	const first = document.nameProblems();
+	assert.equal(first.length, 50);
+	assert.equal(document.nameProblems(), first);
+	document.update(`select 1;\n${text}`);
+	assert.deepEqual(document.nameProblems().map((problem) => problem.statement), Array.from({ length: 50 }, (_, index) => index + 1));
+	document.update(`create table users (emial3 int);\n${text}`);
+	assert.equal(document.nameProblems().length, 49);
+	document.setSchema(undefined);
+	assert.deepEqual(document.nameProblems(), createDocument(document.source).nameProblems());
+	document.update(text);
+	assert.deepEqual(document.nameProblems(), []);
+});
+
 // The property test: any sequence of edits gives the same results as a fresh instance for the final text.
 
 const statements = (corpus as { sql: string }[]).map((item) => item.sql);
@@ -447,6 +517,7 @@ function compare(random: () => number, document: SqlDocument, message: string): 
 		assert.deepStrictEqual(document.knowledge, fresh.knowledge, message);
 		if (random() < 0.3) assert.deepStrictEqual(fresh.knowledge, readDocument(source), message);
 	}
+	if (random() < 0.4) assert.deepStrictEqual(document.nameProblems(), fresh.nameProblems(), message);
 	if (random() < 0.3) {
 		assert.deepStrictEqual(astOutcomes(document), astOutcomes(fresh), message);
 		if (random() < 0.3) assert.deepStrictEqual(astOutcomes(fresh), pureAstOutcomes(source), message);

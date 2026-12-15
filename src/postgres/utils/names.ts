@@ -132,6 +132,10 @@ export interface RelationUsage {
 
 export interface AnalyzeOptions {
 	readonly schema?: SchemaDescription;
+	/** Relations of the schema description whose column lists are not complete. A name that such a relation does not list is `unknown`. */
+	readonly partialRelations?: ReadonlySet<SchemaRelation>;
+	/** Relations of the schema description whose columns are all known, but not in their order. A column alias list makes their columns `unknown`. */
+	readonly unorderedRelations?: ReadonlySet<SchemaRelation>;
 }
 
 export interface NameAnalysis {
@@ -239,7 +243,7 @@ interface Entry {
 interface ColumnList {
 	readonly entries: readonly Entry[];
 	readonly isComplete: boolean;
-	/** The number of leading entries whose positions are known. */
+	/** The number of leading entries whose positions are known. A complete list can have all names and not all positions. */
 	readonly prefix: number;
 }
 
@@ -354,7 +358,7 @@ function completeList(entries: readonly Entry[]): ColumnList {
 /** An alias column list renames the first columns. */
 function renameColumns(list: ColumnList, names: readonly string[], owner: RelationInstance): ColumnList {
 	if (names.length === 0) return list;
-	if (list.isComplete) return completeList(list.entries.map((entry, index) => (index < names.length ? { ...entry, name: names[index] } : entry)));
+	if (list.isComplete && list.prefix >= names.length) return { entries: list.entries.map((entry, index) => (index < names.length ? { ...entry, name: names[index] } : entry)), isComplete: true, prefix: list.prefix };
 	const renamed: Entry[] = [];
 	for (let index = 0; index < names.length; index++) {
 		const entry = index < list.prefix ? list.entries[index] : undefined;
@@ -379,6 +383,8 @@ function withoutPositions(key: string, value: unknown): unknown {
 class Analysis implements NameAnalysis {
 	readonly statement: AstNode;
 	readonly #schema: SchemaDescription | undefined;
+	readonly #partialRelations: ReadonlySet<SchemaRelation>;
+	readonly #unorderedRelations: ReadonlySet<SchemaRelation>;
 	readonly #namespaces = new Map<string, SchemaNamespace>();
 	readonly #searchPath: readonly string[];
 	readonly #parents = new Map<AstNode, ParentInfo>();
@@ -400,6 +406,8 @@ class Analysis implements NameAnalysis {
 	constructor(statement: AstNode, options: AnalyzeOptions) {
 		this.statement = statement;
 		this.#schema = options.schema;
+		this.#partialRelations = options.partialRelations ?? new Set();
+		this.#unorderedRelations = options.unorderedRelations ?? new Set();
 		for (const namespace of options.schema?.schemas ?? []) this.#namespaces.set(namespace.name, namespace);
 		const searchPath = options.schema?.searchPath ?? ['public'];
 		this.#searchPath = searchPath.includes('pg_catalog') ? searchPath : ['pg_catalog', ...searchPath];
@@ -692,7 +700,11 @@ class Analysis implements NameAnalysis {
 				return { ...target, entries: entriesOf(relation, target.entries.map((entry) => entry.name)) };
 			}
 			case 'table': {
-				const base = relation.schemaRelation === null ? unknownList : completeList(entriesOf(relation, relation.schemaRelation.columns.map((column) => column.name)));
+				const schemaRelation = relation.schemaRelation;
+				const names = schemaRelation === null ? [] : schemaRelation.columns.map((column) => column.name);
+				let base = schemaRelation === null ? unknownList : completeList(entriesOf(relation, names));
+				if (schemaRelation !== null && this.#partialRelations.has(schemaRelation)) base = { ...base, isComplete: false, prefix: 0 };
+				else if (schemaRelation !== null && this.#unorderedRelations.has(schemaRelation)) base = { ...base, prefix: 0 };
 				return node.kind === 'relation' ? renameColumns(base, node.alias?.columns ?? [], relation) : base;
 			}
 			case 'cte': {
@@ -759,7 +771,9 @@ class Analysis implements NameAnalysis {
 			});
 			const rest = [...left.entries.filter((entry) => !usingNames.has(entry.name)), ...right.entries.filter((entry) => !usingNames.has(entry.name))];
 			const isComplete = left.isComplete && right.isComplete;
-			list = { entries: [...merged, ...rest], isComplete, prefix: isComplete ? merged.length + rest.length : merged.length + (left.isComplete ? left.entries.length - usable.length : 0) };
+			const isLeftOrdered = left.isComplete && left.prefix === left.entries.length;
+			const isOrdered = isComplete && isLeftOrdered && right.prefix === right.entries.length;
+			list = { entries: [...merged, ...rest], isComplete, prefix: isOrdered ? merged.length + rest.length : merged.length + (isLeftOrdered ? left.entries.length - usable.length : 0) };
 		}
 		return renameColumns(list, join.alias?.columns ?? [], relation);
 	}
@@ -779,11 +793,11 @@ class Analysis implements NameAnalysis {
 		if (definition.cycle !== null) extra.push(definition.cycle.markColumn, definition.cycle.pathColumn);
 		if (extra.length === 0) return renamed;
 		const entries = [...renamed.entries, ...extra.map((name) => ({ name, relation: outputRelation, column: name, mergedWith: [], target: null }))];
-		return { entries, isComplete: renamed.isComplete, prefix: renamed.isComplete ? entries.length : renamed.prefix };
+		return { entries, isComplete: renamed.isComplete, prefix: renamed.isComplete && renamed.prefix === renamed.entries.length ? entries.length : renamed.prefix };
 	}
 
 	#renameOutputs(list: ColumnList, names: readonly string[]): ColumnList {
-		if (list.isComplete) return completeList(list.entries.map((entry, index) => (index < names.length ? { ...entry, name: names[index] } : entry)));
+		if (list.isComplete && list.prefix >= names.length) return completeList(list.entries.map((entry, index) => (index < names.length ? { ...entry, name: names[index] } : entry)));
 		const entries = names.map((name, index) => (index < list.prefix ? { ...list.entries[index], name } : { name, relation: outputRelation, column: name, mergedWith: [], target: null }));
 		for (let index = names.length; index < list.prefix; index++) entries.push(list.entries[index]);
 		return { entries, isComplete: false, prefix: entries.length };
@@ -827,8 +841,10 @@ class Analysis implements NameAnalysis {
 		const entries: Entry[] = [];
 		let isComplete = true;
 		let prefix = -1;
+		/** The first position whose column is not known, because a list of all names had no order. */
+		let orderedLength = -1;
 		const markIncomplete = (): void => {
-			if (isComplete) prefix = entries.length;
+			if (isComplete) prefix = orderedLength >= 0 ? orderedLength : entries.length;
 			isComplete = false;
 		};
 		for (const target of targets) {
@@ -842,6 +858,7 @@ class Analysis implements NameAnalysis {
 				for (const item of items) {
 					const list = this.columnListOf(item.relation);
 					if (!list.isComplete) markIncomplete();
+					else if (list.prefix < list.entries.length && orderedLength < 0) orderedLength = entries.length + list.prefix;
 					for (const entry of list.entries) entries.push({ ...entry, target: null });
 				}
 			} else if (expression.kind === 'indirection' && expression.path[expression.path.length - 1]?.kind === 'allFieldsSelection') {
@@ -850,7 +867,7 @@ class Analysis implements NameAnalysis {
 				entries.push({ name: target.alias ?? this.#outputName(expression), relation: outputRelation, column: '', mergedWith: [], target });
 			}
 		}
-		return { entries, isComplete, prefix: isComplete ? entries.length : prefix };
+		return { entries, isComplete, prefix: isComplete ? (orderedLength >= 0 ? orderedLength : entries.length) : prefix };
 	}
 
 	/** The items of `t.*`, or null when the name does not give one item. */

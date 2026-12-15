@@ -4,9 +4,9 @@ The parser runs generated tables, and the tables are only numbers. Two tools mak
 
 ## The grammar reference
 
-`docs/grammar/postgres.md` holds the full grammar, and `docs/grammar/query.md` holds the subset of the query entry point. `npm run generate` writes both, and `test/grammar-reference.test.ts` fails when a committed file differs from a new run.
+`docs/grammar/postgres.md` holds the final grammar of the Postgres dialect: the imported rules with our changes. `docs/grammar/query.md` holds the subset of the query entry point. `npm run generate` writes both, and `test/grammar-reference.test.ts` fails when a committed file differs from a new run.
 
-- Each rule has a heading, the line of the rule in `gram.y`, and links to the rules that use it.
+- Each rule has a heading, the line of the rule in `gram.y`, and links to the rules that use it. A rule that a grammar change changes says that it differs from Postgres, and a new rule names its file and line.
 - Each bullet is one alternative. A link is a rule, and a word in code style is a token.
 - The file starts with the notation, the precedence table and a table of contents. The statements come first, then the shared parts: names, types, expressions and queries. The keyword categories come last.
 - The node kind of a CST node is a rule name, so you can look up any node of a CST there.
@@ -57,17 +57,44 @@ $ node tools/trace.ts "select a from from t"
 
 ## Changing the grammar
 
-`upstream/postgres/REL_19_0/gram.y` is an unmodified copy of the Postgres grammar. Change it only for an experiment. A lasting change is a grammar fragment, as `docs/dialects.md` describes.
+The imported rules in `grammar/postgres/` are never edited by hand. A change is a change set in `grammar/changes/`, as `docs/dialects.md` describes. This example adds the statement `ARCHIVE TABLE a, b [CASCADE]` with the change set of `test/fixtures/changes/archive.ts`:
 
-To see the effect of a fragment:
+```ts
+export const ARCHIVE = keyword('archive', 'unreserved', 'bare label');
+
+export const ArchiveStmt = rule(() => sequence(ARCHIVE, TABLE, list(qualified_name, { separator: ',' }), optional(CASCADE)));
+
+export const archiveStatement = addAlternatives(stmt, ArchiveStmt);
+```
+
+`test/fixtures/changes/dialects.ts` defines the dialect `archiveOnly` with this change set. Build it, then trace a statement:
 
 ```
-node generator/main.ts --fragment test/fixtures/fragments/purge.y --output /tmp/purge --reference /tmp/purge/grammar.md
-node tools/trace.ts --dialect /tmp/purge "purge table t"
+$ node generator/main.ts --grammar test/fixtures/changes/dialects.ts --export archiveOnly --output /tmp/archive --reference /tmp/archive/grammar.md
+Built 6585 states and 3485 rules in 1418 ms.
+Wrote /tmp/archive/tables.ts and /tmp/archive/keywords.ts and /tmp/archive/grammar.md.
+
+$ node tools/trace.ts --dialect /tmp/archive "archive table a, b cascade"
+  read ARCHIVE "archive"                  in: ArchiveStmt: ARCHIVE • TABLE ArchiveStmt_qualified_name_list ArchiveStmt_optional_CASCADE
+    read TABLE "table"                    in: ArchiveStmt: ARCHIVE TABLE • ArchiveStmt_qualified_name_list ArchiveStmt_optional_CASCADE
+      read IDENT "a"                      in: ColId: IDENT •
+      built ColId from 1 part: IDENT  (alternative 1, text 14-15)
+      built qualified_name from 1 part: ColId  (alternative 1, text 14-15)
+      built ArchiveStmt_qualified_name_list from 1 part: qualified_name  (alternative 1, text 14-15)
+        read ',' ","                      in: ArchiveStmt_qualified_name_list: ArchiveStmt_qualified_name_list ',' • qualified_name
+          ...
+      built ArchiveStmt_qualified_name_list from 3 parts: ArchiveStmt_qualified_name_list ',' qualified_name  (alternative 2, text 14-18)
+        read CASCADE "cascade"            in: ArchiveStmt_optional_CASCADE: CASCADE •
+        built ArchiveStmt_optional_CASCADE from 1 part: CASCADE  (alternative 1, text 19-26)
+  built ArchiveStmt from 4 parts: ARCHIVE TABLE ArchiveStmt_qualified_name_list ArchiveStmt_optional_CASCADE  (alternative 1, text 0-26)
+  built stmt from 1 part: ArchiveStmt  (alternative 127, text 0-26)
 ```
 
-1. The generator stops with a message if the fragment adds an LALR conflict. The message names the state, the token and the productions.
-2. `/tmp/purge/grammar.md` shows the new alternatives with their fragment file and line, for example `` `PURGE` `TABLE` qualified_name (from purge.y line 5) ``.
-3. The trace of the new dialect shows how the parser reads the new statement.
+1. The inline `list` and `optional` became the helper rules `ArchiveStmt_qualified_name_list` and `ArchiveStmt_optional_CASCADE`. The trace shows them as rules in progress, and the CST has a node for each.
+2. `stmt` got the new alternative 127, after the 126 alternatives of Postgres. The grammar checks of Postgres keep their alternative indexes.
+3. `/tmp/archive/grammar.md` shows the new rules with their file and line, and `stmt` says that it differs from Postgres.
+4. The generator stops with a message if the change adds an LALR conflict. The message names the state, the token and the productions with their file and line.
 
-For an experiment in `gram.y` itself, run `npm run generate`, then `git diff docs/grammar` to see which rules changed. The Bison tests in `test/tables-bison.test.ts` compare the new tables with Bison, and `node tools/corpus/report.ts` shows the effect on the conformance corpus.
+To put the change into the Postgres dialect, copy the file to `grammar/changes/`, fix its import paths, add it to `grammar/changes/index.ts`, and run `npm run generate`. Then `git diff docs/grammar` shows which rules changed. The Bison tests in `test/tables-bison.test.ts` compare every rule that no change touches with `gram.y`, and `node tools/corpus/report.ts` shows the effect on the conformance corpus.
+
+For a new Postgres version, copy the new upstream files into `upstream/`, then run `npm run grammar:import` and `npm run generate`. A change set that quotes alternatives that no longer exist stops the build with the alternatives that the rule has now.

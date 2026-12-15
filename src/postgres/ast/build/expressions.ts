@@ -58,8 +58,52 @@ import { buildOperatorName, buildQualifiedName } from './names.ts';
 import { buildSelectStatement } from './queries.ts';
 import { buildConstantTypeName, buildInterval, buildTypeName, buildTypeNameFromParts } from './type-names.ts';
 
-/** Builds an expression from a_expr, b_expr, c_expr or one of the rules below them. */
+/**
+ * Builds an expression from a_expr, b_expr, c_expr or one of the rules below them.
+ * A chain of casts and parentheses such as `((a)::int)::text` can be 20,000 levels deep,
+ * so the walk goes down the chain in a loop and adds the casts and indirections on the way back.
+ */
 export function buildExpression(ctx: BuildContext, node: CstNode): Expression {
+	let current = node;
+	let wrappers: CstNode[] | undefined;
+	for (;;) {
+		if (current.kind === 'a_expr' || current.kind === 'b_expr') {
+			const production = productionOf(ctx, current);
+			if (production === 'c_expr') {
+				current = nodeAt(current, 0);
+				continue;
+			}
+			if (production !== 'a_expr TYPECAST Typename' && production !== 'b_expr TYPECAST Typename') break;
+		} else if (current.kind !== 'c_expr' || productionOf(ctx, current) !== '( a_expr ) opt_indirection') {
+			break;
+		}
+		(wrappers ??= []).push(current);
+		current = nodeAt(current, current.kind === 'c_expr' ? 1 : 0);
+	}
+	let result = buildUnwrappedExpression(ctx, current);
+	if (wrappers === undefined) return result;
+	for (let index = wrappers.length - 1; index >= 0; index--) {
+		const wrapper = wrappers[index];
+		result =
+			wrapper.kind === 'c_expr'
+				? withIndirection(ctx, wrapper, result, childOf(wrapper, 'opt_indirection'))
+				: createNode<CastExpression>(wrapper, { kind: 'cast', expression: result, type: buildTypeName(ctx, childOf(wrapper, 'Typename')) });
+	}
+	return result;
+}
+
+/** The expression inside parentheses that add nothing, as in `((a))`, or the node itself. */
+function skipParentheses(ctx: BuildContext, node: CstNode): CstNode {
+	let current = node;
+	for (;;) {
+		const primary = current.kind === 'c_expr' ? current : (current.kind === 'a_expr' || current.kind === 'b_expr') && current.children.length === 1 ? nodeAt(current, 0) : null;
+		if (primary === null || primary.kind !== 'c_expr' || productionOf(ctx, primary) !== '( a_expr ) opt_indirection' || nodeAt(primary, 3).children.length > 0) return current;
+		current = nodeAt(primary, 1);
+	}
+}
+
+/** Builds an expression that is no cast and no expression in parentheses. */
+function buildUnwrappedExpression(ctx: BuildContext, node: CstNode): Expression {
 	switch (node.kind) {
 		case 'a_expr':
 		case 'b_expr':
@@ -128,10 +172,6 @@ function buildOperatorExpression(ctx: BuildContext, node: CstNode): Expression {
 	const production = productionOf(ctx, node).replaceAll('b_expr', 'a_expr');
 	const operands = operandsOf(node);
 	switch (production) {
-		case 'c_expr':
-			return buildPrimaryExpression(ctx, nodeAt(node, 0));
-		case 'a_expr TYPECAST Typename':
-			return createNode<CastExpression>(node, { kind: 'cast', expression: buildExpression(ctx, operands[0]), type: buildTypeName(ctx, childOf(node, 'Typename')) });
 		case 'a_expr COLLATE any_name':
 			return createNode<CollateExpression>(node, {
 				kind: 'collate',
@@ -313,7 +353,7 @@ function buildBinaryChain(ctx: BuildContext, node: CstNode): Expression {
 	let current = node;
 	for (let operator = binaryOperatorOf(ctx, current); operator !== null; operator = binaryOperatorOf(ctx, current)) {
 		chain.push({ node: current, operator });
-		current = nodeAt(current, 0);
+		current = skipParentheses(ctx, nodeAt(current, 0));
 	}
 	let result = buildExpression(ctx, current);
 	for (let index = chain.length - 1; index >= 0; index--) {
@@ -333,7 +373,7 @@ function buildBooleanChain(ctx: BuildContext, node: CstNode, operator: 'AND' | '
 	let current = node;
 	while (productionOf(ctx, current) === production) {
 		rights.push(nodeAt(current, 2));
-		current = nodeAt(current, 0);
+		current = skipParentheses(ctx, nodeAt(current, 0));
 	}
 	const kind = operator === 'AND' ? 'and' : 'or';
 	const operands: Expression[] = [];
@@ -376,8 +416,6 @@ function buildPrimaryExpression(ctx: BuildContext, node: CstNode): Expression {
 			const parameter = createNode<Parameter>(token, { kind: 'parameter', number: Number(valueOf(ctx.source, token)) });
 			return withIndirection(ctx, node, parameter, childOf(node, 'opt_indirection'));
 		}
-		case '( a_expr ) opt_indirection':
-			return withIndirection(ctx, node, buildExpression(ctx, childOf(node, 'a_expr')), childOf(node, 'opt_indirection'));
 		case 'case_expr':
 		case 'func_expr':
 		case 'explicit_row':

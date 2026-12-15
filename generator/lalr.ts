@@ -648,7 +648,8 @@ export function describeConflicts(automaton: Automaton, grammar: Grammar): strin
 		const rules = conflict.rules.map((rule) => {
 			const production = automaton.grammar.productions[rule];
 			if (production === undefined) return `rule ${rule}`;
-			return `${production.text} (${production.fileName === undefined ? '' : `${production.fileName}, `}line ${production.line})`;
+			const file = production.fileName ?? grammar.sourceName;
+			return `${production.text} (${file === undefined ? '' : `${file}, `}line ${production.line})`;
 		});
 		lines.push(`State ${conflict.state}, ${conflict.kind} on ${names[conflict.terminal]}: ${rules.join('; ')}`);
 	}

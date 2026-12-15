@@ -22,7 +22,7 @@ export interface Production {
 	readonly line: number;
 	/** The rule in one line, for example `a_expr: a_expr '+' a_expr`. */
 	readonly text: string;
-	/** The name of the fragment file that adds the production. Absent for a production of the base grammar. */
+	/** The file of the grammar change that adds the production. Absent for a production of the base grammar. */
 	readonly fileName?: string;
 }
 
@@ -64,6 +64,8 @@ export interface Grammar {
 	readonly epilogue: string;
 	/** The source line of the first line of the epilogue. */
 	readonly epilogueLine: number;
+	/** The file that a message names for a production without `fileName`. */
+	readonly sourceName?: string;
 }
 
 type TokenKind = 'identifier' | 'character' | 'string' | 'directive' | 'tag' | 'code' | 'number' | 'punctuation' | 'separator' | 'end';

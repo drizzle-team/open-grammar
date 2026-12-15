@@ -8,6 +8,7 @@
 	--focus: #2456c7;
 	--problem: #c0262d;
 	--problem-background: #fdeced;
+	--warning: #8a5300;
 	--good: #1d7a3a;
 	--hover-range: #ffe58a;
 	--current-row: #e3ecff;
@@ -44,6 +45,7 @@
 		--focus: #84a8ff;
 		--problem: #ff7b7f;
 		--problem-background: #3b1f22;
+		--warning: #f0b45a;
 		--good: #6fd38e;
 		--hover-range: #5a4a10;
 		--current-row: #26324d;
@@ -636,6 +638,27 @@ a {
 
 .error-facts {
 	color: var(--muted);
+	font-size: 0.85rem;
+}
+
+.warning-entry {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+
+.warning-item {
+	display: grid;
+	width: 100%;
+	text-align: left;
+	border-left: 3px dashed var(--warning);
+}
+
+.warning-message {
+	color: var(--warning);
+}
+
+.warning-action {
 	font-size: 0.85rem;
 }
 

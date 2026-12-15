@@ -5,7 +5,7 @@ import { buildAst } from '../src/postgres/ast/index.ts';
 import type { Statement } from '../src/postgres/ast/types/statement.ts';
 import type { SchemaDescription } from '../src/postgres/completion/types.ts';
 import { parse } from '../src/postgres/parse.ts';
-import { utils, type AstNode } from '../src/postgres/index.ts';
+import { createDocument, utils, type AstNode, type NameProblem } from '../src/postgres/index.ts';
 
 const { analyze } = utils.names;
 const { findAll, walk } = utils.ast;
@@ -800,4 +800,114 @@ test('the relations of accepted views agree with pg_depend', async () => {
 	console.log(`Views: ${compared} accepted views compared with pg_depend, ${differences.length} differences`);
 	assert.ok(compared >= 100, `${compared} views`);
 	assert.deepEqual(differences, []);
+});
+
+// The name problems of a document against Postgres. Postgres reports one error per statement, so only that one can be compared.
+
+const problemStatements = [
+	...handWritten,
+	'select emial from t',
+	'select t.idd from t',
+	'select idd from t, u',
+	'select x.id from t',
+	'select t.id from t t1',
+	'select id from t, u',
+	'select s.x from (select 1 as x, 2 as x) s',
+	'select a from t join u using (id) join w using (id)',
+	'select * from userz',
+	'select * from other.tt',
+	'select ida from t order by a',
+	'insert into t (idd) values (1)',
+	'update t set aa = 1',
+	'insert into tt values (1)',
+	'select * from t where exists (select 1 from u where u.ad = t.a)',
+	'select * from t join u on u.idd = t.id',
+	'select * from t, lateral (select t.idd) s',
+	'select b as x, c as x from t order by x',
+	'select * from t t1, t t2 where t.id = 1',
+	'select t.* from t t1',
+	'merge into t using u on t.id = u.id when matched then update set aa = u.a',
+	'with c as (select 1 as q) select qq from c',
+	'delete from tt',
+	'select count(*) from items group by t_idd',
+];
+
+interface ProblemCounts {
+	accepted: number;
+	rejectedByName: number;
+	matched: number;
+	missed: number;
+	unverified: number;
+	hintsEqual: number;
+	hintsDifferent: string[];
+	failures: string[];
+}
+
+async function compareProblems(statements: readonly string[]): Promise<ProblemCounts> {
+	const counts: ProblemCounts = { accepted: 0, rejectedByName: 0, matched: 0, missed: 0, unverified: 0, hintsEqual: 0, hintsDifferent: [], failures: [] };
+	for (const sql of statements) {
+		const isDefinition = /^create /i.test(sql);
+		let error: { code: string; message: string; hint?: string; position: number | null } | null = null;
+		try {
+			if (isDefinition) await db.exec(`begin; ${sql}; rollback;`);
+			else {
+				await db.query(preparePrefix + sql);
+				await db.exec('deallocate oracle_statement');
+			}
+		} catch (caught) {
+			const failure = caught as { code: string; message: string; hint?: string; position?: string };
+			const prefixLength = isDefinition ? 'begin; '.length : preparePrefix.length;
+			error = { code: failure.code, message: failure.message, hint: failure.hint, position: failure.position === undefined ? null : Number(failure.position) - 1 - prefixLength };
+			if (isDefinition) await db.exec('rollback');
+		}
+		const problems: readonly NameProblem[] = createDocument(sql, { schema: description }).nameProblems();
+		if (error === null) {
+			counts.accepted++;
+			for (const problem of problems) counts.failures.push(`Postgres accepts ${sql}, but: ${problem.message}`);
+			continue;
+		}
+		const isNameError = ['42703', '42702', '42P01', '42P09'].includes(error.code);
+		if (!isNameError) {
+			counts.unverified += problems.length;
+			continue;
+		}
+		counts.rejectedByName++;
+		const same = problems.find((problem) => problem.start === error.position || (error.position === null && problem.message === error.message));
+		if (same === undefined) {
+			if (process.env.SHOW_MISSED) console.log(`missed: ${sql} | ${error.message}`);
+			counts.missed++;
+			counts.unverified += problems.length;
+			continue;
+		}
+		counts.unverified += problems.length - 1;
+		if (same.message !== error.message || same.code !== error.code) {
+			counts.failures.push(`${sql}: Postgres says ${error.code} ${error.message}, we say ${same.code} ${same.message}`);
+			continue;
+		}
+		counts.matched++;
+		if (same.kind === 'unknownRelation' && same.message.startsWith('relation ')) continue;
+		if ((same.hint ?? null) === (error.hint ?? null)) counts.hintsEqual++;
+		else counts.hintsDifferent.push(`${sql}: Postgres ${error.hint ?? 'none'}, we ${same.hint ?? 'none'}`);
+	}
+	return counts;
+}
+
+function problemSummary(counts: ProblemCounts, total: number): string {
+	return `${total} statements: ${counts.accepted} accepted with 0 problems expected, ${counts.rejectedByName} rejected for a name, ${counts.matched} of them with the same message, code and position, ${counts.missed} missed; ${counts.unverified} problems that Postgres does not reach; hints: ${counts.hintsEqual} equal, ${counts.hintsDifferent.length} different; ${counts.failures.length} failures`;
+}
+
+test('the name problems of the hand-written statements agree with Postgres', async () => {
+	const counts = await compareProblems(problemStatements);
+	console.log(`Problems, hand-written: ${problemSummary(counts, problemStatements.length)}`);
+	if (counts.hintsDifferent.length > 0) console.log(counts.hintsDifferent.join('\n'));
+	assert.deepEqual(counts.failures, []);
+});
+
+test('the name problems of a seeded generated set agree with Postgres', async () => {
+	const count = Number(process.env.NAMES_ORACLE_COUNT ?? 1500);
+	const statements = generateStatements(count, 13);
+	const counts = await compareProblems(statements);
+	console.log(`Problems, generated: ${problemSummary(counts, count)}`);
+	if (counts.hintsDifferent.length > 0) console.log(counts.hintsDifferent.slice(0, 20).join('\n'));
+	assert.deepEqual(counts.failures.slice(0, 20), []);
 });

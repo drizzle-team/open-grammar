@@ -33,7 +33,8 @@
 	"scripts": {
 		"build": "tsc -p tsconfig.build.json",
 		"generate": "node generator/main.ts && npm run generate:query",
-		"generate:query": "node generator/main.ts --statements SelectStmt,ViewStmt,CreateMatViewStmt --output src/postgres/query/generated --reference docs/grammar/query.md",
+		"generate:query": "node generator/main.ts --grammar grammar/dialects/query.ts --output src/postgres/query/generated --reference docs/grammar/query.md",
+		"grammar:import": "node generator/import.ts",
 		"generate:bison": "node generator/bison/main.ts",
 		"test": "node --test \"test/**/*.test.ts\"",
 		"typecheck": "tsc --noEmit"

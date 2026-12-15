@@ -3,19 +3,20 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { readReference, type ReferenceAlternative } from '../generator/grammar-reference.ts';
+import { compileGrammar } from '../generator/compile.ts';
 import type { Grammar } from '../generator/grammar-reader.ts';
-import { buildReference, compileGrammar, defaultSubsetModes, describeSources, grammarPath, keywordNamesOf, referencePath, repositoryDir } from '../generator/main.ts';
+import { buildReference, describeSource, keywordNamesOf, loadDefinition, postgresDefinitionFile, referencePath, repositoryDir } from '../generator/main.ts';
+import { purgeFirst } from './fixtures/changes/dialects.ts';
 
-const source = readFileSync(grammarPath, 'utf8');
 const packageJson = JSON.parse(readFileSync(join(repositoryDir, 'package.json'), 'utf8')) as { scripts: Record<string, string> };
 
-/** The statement kinds and the reference file of the query subset, as `npm run generate:query` names them. */
-function queryScriptOptions(): { statements: string[]; referenceFile: string } {
+/** The definition file and the reference file of the query grammar, as `npm run generate:query` names them. */
+function queryScriptOptions(): { definitionFile: string; referenceFile: string } {
 	const script = packageJson.scripts['generate:query'];
-	const statements = /--statements (\S+)/.exec(script);
+	const definition = /--grammar (\S+)/.exec(script);
 	const reference = /--reference (\S+)/.exec(script);
-	assert.ok(statements !== null && reference !== null, script);
-	return { statements: statements[1].split(','), referenceFile: join(repositoryDir, reference[1]) };
+	assert.ok(definition !== null && reference !== null, script);
+	return { definitionFile: definition[1], referenceFile: join(repositoryDir, reference[1]) };
 }
 
 function alternativesOf(grammar: Grammar): Map<string, ReferenceAlternative[]> {
@@ -37,31 +38,33 @@ function assertRoundTrip(grammar: Grammar, markdown: string): void {
 	}
 }
 
-test('the committed Postgres reference is the one that the generator writes, and it reads back to the compiled grammar', () => {
-	const { grammar } = compileGrammar(source);
-	const markdown = buildReference(grammar, 'postgres', 'npm run generate');
+test('the committed Postgres reference is the one that the generator writes, and it reads back to the compiled grammar', async () => {
+	const compiled = compileGrammar(await loadDefinition(postgresDefinitionFile));
+	const markdown = buildReference(compiled, 'postgres', 'npm run generate', postgresDefinitionFile);
 	assert.ok(readFileSync(referencePath, 'utf8') === markdown, 'docs/grammar/postgres.md is out of date. Run npm run generate.');
-	assertRoundTrip(grammar, markdown);
+	assertRoundTrip(compiled.grammar, markdown);
 });
 
-test('the committed query reference is the one that the generator writes, and it reads back to the subset', () => {
-	const { statements, referenceFile } = queryScriptOptions();
-	const subset = { statements, modes: defaultSubsetModes };
-	const { grammar } = compileGrammar(source, [], subset);
-	const markdown = buildReference(grammar, 'query', 'node generator/main.ts', [describeSources([], subset)]);
+test('the committed query reference is the one that the generator writes, and it reads back to the subset', async () => {
+	const { definitionFile, referenceFile } = queryScriptOptions();
+	const compiled = compileGrammar(await loadDefinition(definitionFile));
+	const markdown = buildReference(compiled, 'query', 'node generator/main.ts', describeSource(definitionFile, undefined));
 	assert.ok(readFileSync(referenceFile, 'utf8') === markdown, `${referenceFile} is out of date. Run npm run generate.`);
-	assertRoundTrip(grammar, markdown);
+	assertRoundTrip(compiled.grammar, markdown);
 	assert.ok(!markdown.includes('### CreateStmt\n'), 'The subset reference holds a removed statement.');
 });
 
-test('a reference with fragments names the fragment line of each added alternative and reads back', () => {
-	const fragmentsDir = join(repositoryDir, 'test', 'fixtures', 'fragments');
-	const fragments = ['purge.y', 'compressed.y'].map((name) => ({ name, source: readFileSync(join(fragmentsDir, name), 'utf8') }));
-	const { grammar } = compileGrammar(source, fragments);
-	const markdown = buildReference(grammar, 'purge', 'node generator/main.ts', [describeSources(['purge.y', 'compressed.y'], undefined)]);
-	assert.match(markdown, /### PurgeStmt\n\npurge\.y line 5\. Used by: \[stmt\]\(#rule-stmt\)\.\n\n- `PURGE` `TABLE` \[qualified_name\]\(#rule-qualified_name\) \(from purge\.y line 5\)/);
-	assert.match(markdown, /- `TABLESPACE` \[name\]\(#rule-name\) `COMPRESSED` \(from compressed\.y line 4\)/);
-	assertRoundTrip(grammar, markdown);
+test('a reference with change sets names the place of each added alternative, marks the changed rules, and reads back', () => {
+	const compiled = compileGrammar(purgeFirst);
+	const markdown = buildReference(compiled, 'purge', 'node generator/main.ts', 'test/fixtures/changes/dialects.ts');
+	assert.match(
+		markdown,
+		/### PurgeStmt\n\ntest\/fixtures\/changes\/purge\.ts line 9\. Used by: \[stmt\]\(#rule-stmt\)\.\n\n- `PURGE` `TABLE` \[qualified_name\]\(#rule-qualified_name\) \(from test\/fixtures\/changes\/purge\.ts line 9\)/,
+	);
+	assert.match(markdown, /- `TABLESPACE` \[name\]\(#rule-name\) `COMPRESSED` \(from test\/fixtures\/changes\/compressed\.ts line 9\)/);
+	assert.match(markdown, /### stmt\n\ngram\.y line 1000\. It differs from Postgres: test\/fixtures\/changes\/purge\.ts line 11 changes it\. Used by:/);
+	assert.match(markdown, /### where_clause\n\ngram\.y line \d+\. Used by:/);
+	assertRoundTrip(compiled.grammar, markdown);
 });
 
 test('the reference shows short forms only where they are exact', () => {

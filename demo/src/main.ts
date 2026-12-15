@@ -10,13 +10,17 @@ import {
 	astOf,
 	countCst,
 	lineColumnAt,
+	nameDiagnosticsOf,
 	parseStatusOf,
+	replacementSpec,
 	postgresEditor,
 	sqlDocumentOf,
 	updatePostgresOptions,
 	type DocumentKnowledge,
 	type KeywordCase,
 	type KnownRelation,
+	type NameDiagnostic,
+	type NameProblem,
 	type ParsedStatement,
 	type ParseError,
 	type SchemaDescription,
@@ -51,6 +55,9 @@ group by u.email;
 -- The table audit_log exists only in this text.
 create table audit_log (id bigint, actor text, action text, happened_at timestamptz);
 select a.actor, a.action from audit_log a where a.happened_at > now() - interval '1 day';
+
+-- A misspelled column. The editor marks "statu" and offers "status".
+with recent as (select id, status from orders) select statu from recent;
 
 -- This statement is broken.
 select name from products where price > ;
@@ -131,10 +138,11 @@ const editorUpdates = EditorView.updateListener.of((update) => {
 	const isParseChanged = !isStale && (update.docChanged || parseStatusOf(update.startState).isStale);
 	if (update.docChanged || isParseChanged) renderStats();
 	if (isParseChanged) {
-		renderErrors();
 		renderStatementPicker();
 		renderTree();
 	}
+	// The name warnings also change when the cursor leaves a typed word and after the pause.
+	if (!isStale) renderErrors();
 	if (isParseChanged || (update.selectionSet && !isStale)) {
 		syncTreeToCursor();
 		renderCompletionAtCursor();
@@ -157,6 +165,7 @@ function createEditor(): EditorView {
 			EditorView.contentAttributes.of({ 'aria-label': 'SQL editor' }),
 			sql.highlighting,
 			sql.diagnostics,
+			sql.nameDiagnostics,
 			sql.completion,
 			autocompletion({ icons: true, defaultKeymap: false }),
 			sql.inlineSuggestions,
@@ -207,12 +216,54 @@ function renderStats(): void {
 
 // Errors panel
 
+/** The key of the shown list, so that a cursor move that changes nothing keeps the buttons. */
+let shownProblems = '';
+
+function warningItem(source: string, diagnostic: NameDiagnostic): HTMLElement {
+	const problem = diagnostic.problem;
+	const item = document.createElement('li');
+	item.className = 'warning-entry';
+	const button = document.createElement('button');
+	button.type = 'button';
+	button.className = 'warning-item';
+	const message = document.createElement('span');
+	message.className = 'warning-message';
+	message.textContent = problem.message;
+	const facts = document.createElement('span');
+	facts.className = 'error-facts';
+	const { line, column } = lineColumnAt(source, problem.start);
+	facts.textContent = `Name warning, SQLSTATE ${problem.code}, line ${line}, column ${column}${problem.hint ? `. ${problem.hint}` : ''}`;
+	button.append(message, facts);
+	button.addEventListener('click', () => {
+		view.dispatch({ selection: EditorSelection.cursor(diagnostic.from), scrollIntoView: true });
+		view.focus();
+	});
+	item.append(button);
+	for (const replacement of problem.replacements) {
+		const action = document.createElement('button');
+		action.type = 'button';
+		action.className = 'warning-action';
+		action.textContent = `Use ${replacement.label}`;
+		action.addEventListener('click', () => {
+			view.dispatch(replacementSpec(diagnostic.from, problem, replacement));
+			view.focus();
+		});
+		item.append(action);
+	}
+	return item;
+}
+
 function renderErrors(): void {
 	const result = currentDocument();
 	const source = result.source;
+	const warnings = nameDiagnosticsOf(view.state);
+	const key = JSON.stringify([source, result.errors.length, warnings.map(({ from, to, problem }) => [from, to, problem.message, problem.hint])]);
+	if (key === shownProblems) return;
+	shownProblems = key;
 	const list = element('error-list');
-	element('error-count').textContent = String(result.errors.length);
-	if (result.errors.length === 0) {
+	const errorCount = result.errors.length;
+	element('error-count').textContent = `${errorCount} ${errorCount === 1 ? 'error' : 'errors'}, ${warnings.length} ${warnings.length === 1 ? 'name warning' : 'name warnings'}`;
+	if (errorCount === 0 && warnings.length === 0) {
 		list.replaceChildren(Object.assign(document.createElement('li'), { className: 'empty', textContent: 'No errors.' }));
 		return;
 	}
@@ -236,6 +287,7 @@ function renderErrors(): void {
 			item.append(button);
 			return item;
 		}),
+		...warnings.map((diagnostic) => warningItem(source, diagnostic)),
 	);
 }
 
@@ -536,6 +588,7 @@ function setupCompletionSwitch(): void {
 		view.dispatch({ effects: updatePostgresOptions({ schema: completionSchema() }) });
 		renderChoiceLabel();
 		renderCompletionAtCursor();
+		renderErrors();
 	};
 	for (const input of inputs) input.addEventListener('change', readCheckedChoice);
 	window.addEventListener('pageshow', readCheckedChoice);
@@ -567,6 +620,7 @@ async function refreshSchema(): Promise<void> {
 	view.dispatch({ effects: updatePostgresOptions({ schema: completionSchema() }) });
 	renderChoiceLabel();
 	renderCompletionAtCursor();
+	renderErrors();
 }
 
 interface DatabaseErrorLike {
@@ -608,6 +662,13 @@ function renderTable(rows: Record<string, unknown>[], fields: { name: string }[]
 	return wrapper;
 }
 
+/** The first name problem of a statement. Postgres reports the first one when a statement has more. */
+function nameProblemOf(statement: ParsedStatement): NameProblem | undefined {
+	return currentDocument()
+		.nameProblems()
+		.find((problem) => problem.statement === statement.index);
+}
+
 async function runOne(source: string, statement: ParsedStatement): Promise<HTMLElement> {
 	const block = document.createElement('section');
 	block.className = 'result-block';
@@ -631,7 +692,7 @@ async function runOne(source: string, statement: ParsedStatement): Promise<HTMLE
 		databaseLine.innerHTML = '<strong>Database:</strong> ';
 		databaseLine.append(`${error.message}${error.code ? ` (SQLSTATE ${error.code})` : ''}`);
 		block.append(databaseLine);
-		const parserError = statement.errors[0];
+		const parserError: ParseError | NameProblem | undefined = statement.errors[0] ?? nameProblemOf(statement);
 		if (error.code === '42601' || parserError) {
 			const parserLine = document.createElement('p');
 			parserLine.innerHTML = '<strong>Parser:</strong> ';

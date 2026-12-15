@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { buildKeywordsModule, keywordsOutputUrl } from '../generator/keywords.ts';
+import { readKeywords } from '../generator/keywords.ts';
 import { normalizeSource, readUpstreamFile, upstreamHash } from '../generator/upstream-hash.ts';
 import { upstreamFiles as lexerFiles } from '../src/postgres/lexer.ts';
 import { upstreamFiles as splitFiles } from '../src/postgres/split.ts';
 import { upstreamFiles as filterFiles } from '../src/postgres/token-filter.ts';
+import { keywords } from '../src/postgres/generated/keywords.ts';
 
 const ports: [string, Record<string, string>][] = [
 	['src/postgres/lexer.ts', lexerFiles],
@@ -33,5 +33,5 @@ test('normalizeSource removes whitespace and comments only', () => {
 });
 
 test('the generated keyword list matches kwlist.h', () => {
-	assert.equal(readFileSync(keywordsOutputUrl, 'utf8'), buildKeywordsModule(readUpstreamFile('kwlist.h')));
+	assert.deepEqual(keywords, readKeywords(readUpstreamFile('kwlist.h')));
 });

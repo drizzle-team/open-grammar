@@ -1,6 +1,6 @@
 # CodeMirror 6
 
-`pg-parser/codemirror` connects a `SqlDocument` to a CodeMirror 6 editor: highlighting, parse errors, completion and inline suggestions. It needs `@codemirror/state`, `@codemirror/view`, `@codemirror/autocomplete` and `@codemirror/lint`. They are optional peer dependencies, so the other entry points need none of them. Two copies of `@codemirror/state` in one page break the editor, so a bundler must resolve each package once (in Vite: `resolve.dedupe`).
+`pg-parser/codemirror` connects a `SqlDocument` to a CodeMirror 6 editor: highlighting, parse errors, name warnings, completion and inline suggestions. It needs `@codemirror/state`, `@codemirror/view`, `@codemirror/autocomplete` and `@codemirror/lint`. They are optional peer dependencies, so the other entry points need none of them. Two copies of `@codemirror/state` in one page break the editor, so a bundler must resolve each package once (in Vite: `resolve.dedupe`).
 
 ## Minimal setup
 
@@ -21,6 +21,7 @@ const view = new EditorView({
 
 - `highlighting`: a mark with a class of `tokenClassNames` on each token.
 - `diagnostics`: the parse errors as lint diagnostics. An empty error range, such as the end of the input, moves back to the last character before it. The tooltip shows the message, the SQLSTATE, the line and column, and the detail and the hint if the error has them.
+- `nameDiagnostics`: the name problems of the document (see [api.md](api.md#name-problems)) as lint warnings. See below.
 - `completion`: `autocompletion()` with `completionSource` as the source of the language data. The source has its own filter and order, and it replaces the whole word at the cursor.
 - `completionSource`: the source alone, for an `autocompletion({ override: [...] })` call of the consumer. Two `autocompletion` calls with different `override` lists throw a config merge error, so an editor with its own `override` adds this source to its list instead of using `completion`.
 - `inlineSuggestions`: the gray text after the cursor.
@@ -31,7 +32,7 @@ An editor for several SQL languages adds the Postgres parts only for Postgres, a
 ```ts
 const sql = postgresEditor({ schema, keywordCase: 'lower' });
 const extensions = [
-	dialect === 'postgresql' ? [sql.highlighting, sql.diagnostics, sql.inlineSuggestions, sql.keymap] : otherLanguage(dialect),
+	dialect === 'postgresql' ? [sql.highlighting, sql.diagnostics, sql.nameDiagnostics, sql.inlineSuggestions, sql.keymap] : otherLanguage(dialect),
 	autocompletion({ override: dialect === 'postgresql' ? [sql.completionSource, snippets] : [otherSource, snippets] }),
 	keymap.of([indentWithTab]),
 ];
@@ -51,6 +52,16 @@ view.dispatch({ effects: updatePostgresOptions({ schema: undefined, keywordCase:
 A full `StateEffect.reconfigure` with a new `postgresEditor(options)` also works. It keeps the document and takes the new options.
 
 Each editor state holds its own document in a state field, so two editors on one page share nothing. `sqlDocumentOf(view.state)` gives the document with the text and the options of that state. Read it again after each change. `parseStatusOf(state)` gives the time of the last parse and `isStale`. A parse that took more than 30 ms makes the next change wait for the next frame: the marks are mapped through the change until then, and the diagnostics wait for the parse. The completion and the inline suggestion always read the current text.
+
+## Name warnings
+
+`nameDiagnostics` shows each unknown or ambiguous name as a lint diagnostic with the severity `warning`. A consumer that does not want them leaves this extension out. The tooltip has the layout of the parse errors: the message, the SQLSTATE with the line and the column, and the hint. Each replacement of the problem is an action, for example `Use users.email`, that puts the closest name in place.
+
+While a person types a name, the name is unknown. So the word that the person types has no mark until the cursor leaves the word, the selection is not empty, or no key is pressed for `typingPauseMilliseconds` (600 ms). Typing and deleting start the wait. A paste, a completion and an action do not. A cursor that moves into a marked word without typing keeps the mark. Other words keep their marks while the person types.
+
+The warnings use the schema of the options, so a schema change through `updatePostgresOptions` updates them at once.
+
+The pure parts work without a view: `nameDiagnosticsOf(state)` gives the warnings of a state without the typed word, `replacementSpec(from, problem, replacement)` gives the change of an action, and `settleNameEffect` ends the wait as the pause does.
 
 ## Inline suggestions
 
@@ -74,4 +85,4 @@ The gray text has `aria-hidden`, so a screen reader does not read it as text.
 
 ## CSS classes
 
-`tokenClassNames` maps each highlight class to a CSS class: `cm-pg-keyword`, `cm-pg-identifier`, `cm-pg-quoted-identifier`, `cm-pg-string`, `cm-pg-number`, `cm-pg-operator`, `cm-pg-punctuation`, `cm-pg-parameter`, `cm-pg-comment`, `cm-pg-invalid`, `cm-pg-function` and `cm-pg-type`. The package ships no colors for them. The gray text has the class `inlineSuggestionClassName` (`cm-pg-inline-suggestion`), and a base theme gives it `opacity: 0.5`. A theme of the consumer replaces it.
+`tokenClassNames` maps each highlight class to a CSS class: `cm-pg-keyword`, `cm-pg-identifier`, `cm-pg-quoted-identifier`, `cm-pg-string`, `cm-pg-number`, `cm-pg-operator`, `cm-pg-punctuation`, `cm-pg-parameter`, `cm-pg-comment`, `cm-pg-invalid`, `cm-pg-function` and `cm-pg-type`. The package ships no colors for them. A name warning has the classes `cm-lintRange-warning` of the lint package and `nameProblemClassName` (`cm-pg-name-problem`), so a theme can style it apart from the other warnings. The gray text has the class `inlineSuggestionClassName` (`cm-pg-inline-suggestion`), and a base theme gives it `opacity: 0.5`. A theme of the consumer replaces it.
