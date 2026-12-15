@@ -1,9 +1,11 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
+import { grammarPage } from './grammar-page.ts';
 
 const repositoryRoot = fileURLToPath(new URL('..', import.meta.url));
 
 export default defineConfig({
+	plugins: [grammarPage()],
 	resolve: {
 		// The files of the package outside demo/ would get the CodeMirror packages of the root node_modules. Two copies of @codemirror/state break the editor.
 		dedupe: ['@codemirror/state', '@codemirror/view', '@codemirror/autocomplete', '@codemirror/lint', '@codemirror/commands', '@codemirror/language'],
@@ -23,7 +25,8 @@ export default defineConfig({
 			output: {
 				codeSplitting: {
 					groups: [
-						{ name: 'parser', test: /[\\/]pg-parser[\\/]src[\\/]/ },
+						// The trace loads when its tab opens, so its files stay out of the parser chunk.
+						{ name: 'parser', test: /[\\/]pg-parser[\\/]src[\\/](?!core[\\/]trace\.ts|postgres[\\/]trace[\\/])/ },
 						{ name: 'pglite', test: /[\\/]node_modules[\\/]@electric-sql[\\/]/ },
 						{ name: 'codemirror', priority: 1, test: /[\\/]node_modules[\\/](@codemirror|@lezer|@marijn|crelt|style-mod|w3c-keyname)[\\/]/ },
 					],

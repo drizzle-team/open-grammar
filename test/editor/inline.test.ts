@@ -221,6 +221,8 @@ test('inline: options change in a live editor', () => {
 	assert.equal(sql.inline(), 'users');
 	sql.type('\n;\nsel');
 	assert.equal(sql.inline(), 'ECT * FROM ');
+	// An open popup keeps the entries of the old options, so it closes first.
+	sql.moveTo(sql.offset);
 	sql.setOptions({ effects: updatePostgresOptions({ keywordCase: 'lower' }) });
 	assert.equal(sql.inline(), 'ect * from ');
 	sql.setOptions({ effects: updatePostgresOptions({ schema: undefined }) });
@@ -318,4 +320,15 @@ test('inline: a slow parse maps the marks, hides the inline suggestion, and the 
 	state = state.update({ effects: reparseEffect.of(null) }).state;
 	assert.equal(parseStatusOf(state).isStale, false);
 	assert.equal(diagnosticsOf(state).length, 1);
+});
+
+test('the gray text never differs from the entry that Tab accepts', () => {
+	const query = 'select ▏ from users u join orders o on o.user_id = u.id';
+	const ambiguous = editor(query, { schema }).type('i');
+	assert.equal(ambiguous.options()[0], 'id');
+	assert.equal(ambiguous.inline(), '');
+	assert.equal(ambiguous.tab().text(), 'select u.id▏ from users u join orders o on o.user_id = u.id');
+	const escaped = editor(query, { schema }).type('i').escape();
+	assert.equal(escaped.isPopupOpen(), false);
+	assert.equal(escaped.inline(), '');
 });

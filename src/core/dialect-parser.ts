@@ -21,7 +21,7 @@ export interface StatementRepairs {
 const noTrivia: readonly Trivia[] = Object.freeze([]);
 
 /** The most repairs in one statement. After that, the rest of the statement goes into the error root. */
-const maxRepairsPerStatement = 5;
+export const maxRepairsPerStatement = 5;
 
 /** The parse of one statement. When the parse stops at a syntax error, `parser` holds the stacks at the failing token. */
 interface StatementRun {

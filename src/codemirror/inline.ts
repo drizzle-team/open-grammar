@@ -160,3 +160,8 @@ export function tabActionOf(inline: InlineSuggestion | null, selected: Completio
 	}
 	return inline !== null ? { kind: 'inline', inline } : { kind: 'none' };
 }
+
+/** The inline suggestion that the editor shows. It is null when Tab accepts another entry of the popup, so the gray text never differs from the result of Tab. */
+export function shownInlineOf(inline: InlineSuggestion | null, selected: Completion | null): InlineSuggestion | null {
+	return tabActionOf(inline, selected).kind === 'inline' ? inline : null;
+}

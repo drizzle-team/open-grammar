@@ -15,17 +15,21 @@ export function syntaxOf(analysis: SyntaxAnalysis): SyntaxCompletion {
 	return { replace: analysis.replace, prefix: analysis.prefix, qualifier: analysis.qualifier, keywords: analysis.keywords, positions: analysis.positions };
 }
 
-function findPlaceholder(element: CstElement, start: number): CstToken | undefined {
-	if (element.type === 'token') return element.kind === 'IDENT' && !element.isMissing && element.start === start ? element : undefined;
-	for (const child of element.children) {
-		const found = findPlaceholder(child, start);
-		if (found !== undefined) return found;
+function findPlaceholder(root: CstElement, start: number): CstToken | undefined {
+	const pending: CstElement[] = [root];
+	while (pending.length > 0) {
+		const element = pending.pop() as CstElement;
+		if (element.type === 'token') {
+			if (element.kind === 'IDENT' && !element.isMissing && element.start === start) return element;
+		} else {
+			for (let index = element.children.length - 1; index >= 0; index--) pending.push(element.children[index]);
+		}
 	}
 	return undefined;
 }
 
 /** Parses the statement at the cursor with the placeholder in place of the word at the cursor, and reads its scope. */
-export function scopeOf(parser: DialectParser, source: string, replace: TextRange, statement: TextRange): Pick<ScopeCompletion, 'relations' | 'commonTableExpressions'> {
+export function scopeOf(parser: DialectParser, source: string, replace: TextRange, statement: TextRange): Pick<ScopeCompletion, 'relations' | 'commonTableExpressions' | 'selectAliases' | 'usingColumns'> {
 	// The spaces keep the placeholder apart from a number or a word next to it.
 	const text = `${source.slice(statement.start, replace.start)} ${placeholder} ${source.slice(replace.end, statement.end)}`;
 	const start = replace.start - statement.start + 1;
@@ -34,7 +38,7 @@ export function scopeOf(parser: DialectParser, source: string, replace: TextRang
 		const token = findPlaceholder(statement.cst, start);
 		if (token !== undefined) return scopeAt(text, statement.cst, token);
 	}
-	return { relations: [], commonTableExpressions: [] };
+	return { relations: [], commonTableExpressions: [], selectAliases: [], usingColumns: [] };
 }
 
 function postgresParser(): DialectParser {

@@ -75,8 +75,8 @@ for (const [initial, expected] of [
 	['select * from users where ▏', columns],
 	['select ▏ from users where id = 1', columns],
 	['select o.▏ from orders o', ['id', 'user_id', 'status', 'total']],
-	['select ▏ from users u join orders o on o.user_id = u.id', [...columns, 'user_id', 'status', 'total', 'u', 'o']],
-	['select * from users u join orders o on ▏', [...columns, 'user_id', 'status', 'total', 'u', 'o']],
+	['select ▏ from users u join orders o on o.user_id = u.id', [...columns, 'id', 'user_id', 'status', 'total', 'u', 'o']],
+	['select * from users u join orders o on ▏', [...columns, 'id', 'user_id', 'status', 'total', 'u', 'o']],
 	['with recent as (select id, name from users) select ▏ from recent', ['id', 'name']],
 	['select * from users; select ▏ from orders', ['id', 'user_id', 'status', 'total']],
 	['select from where;\nselect ▏ from users', columns],
@@ -118,6 +118,46 @@ for (const [keywordCase, typed, expected] of [
 		assert.equal(sql.tab().text(), `${expected}${keywordCase === 'upper' || expected === 'SELECT' ? ' * FROM ' : ' * from '}▏`);
 	});
 }
+
+test('popup: se gives SELECT first, and Tab completes it', () => {
+	const sql = withSchema('').type('se');
+	assert.deepEqual(sql.options(), ['SELECT', 'SET', 'SECURITY']);
+	assert.equal(sql.inline(), 'LECT * FROM ');
+	assert.equal(sql.tab().text(), 'SELECT * FROM ▏');
+	assert.equal(withSchema('').type('sel').tab().tab().text(), 'SELECT * FROM users▏');
+});
+
+test('popup: a select-list alias in ORDER BY', () => {
+	const sql = withSchema('select name as label from users order by ').type('la');
+	assert.deepEqual(sql.options(), ['label']);
+	assert.equal(sql.tab().text(), 'select name as label from users order by label▏');
+	assert.deepEqual(sql.errors(), []);
+});
+
+test('popup: an ambiguous column is inserted with its qualifier', () => {
+	const sql = withSchema('select ▏ from users u join orders o on o.user_id = u.id').type('i');
+	assert.deepEqual(sql.options().slice(0, 2), ['id', 'id']);
+	assert.equal(sql.tab().text(), 'select u.id▏ from users u join orders o on o.user_id = u.id');
+	assert.deepEqual(sql.errors(), []);
+	const plain = withSchema('select ▏ from users join orders using (id)').type('i');
+	assert.deepEqual(plain.options().filter((label) => label === 'id'), ['id']);
+	assert.equal(plain.tab().text(), 'select id▏ from users join orders using (id)');
+});
+
+test('popup: an unclosed quoted name is replaced from its quote and closed', () => {
+	const sql = withSchema('select * from ').type('"Ord');
+	assert.ok(sql.isPopupOpen());
+	assert.equal(sql.options()[0], 'Order Items');
+	assert.equal(sql.inline(), 'er Items"');
+	assert.equal(sql.tab().text(), 'select * from "Order Items"▏');
+	assert.deepEqual(sql.errors(), []);
+	const between = withSchema('select * from ▏"').type('"');
+	assert.equal(between.open().tab().text(), 'select * from "users"▏');
+	const column = withSchema('select * from "Order Items" where ').type('"Un');
+	assert.equal(column.options()[0], 'Unit Price');
+	assert.equal(column.pressTab(), true);
+	assert.equal(column.text(), 'select * from "Order Items" where "Unit Price"▏');
+});
 
 test('popup: keyword case typed follows the nearest keyword at an empty word', () => {
 	includes(withSchema('select * from users ▏', { keywordCase: 'typed' }).open(), 'where');

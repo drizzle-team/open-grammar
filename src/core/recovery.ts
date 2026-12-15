@@ -243,27 +243,46 @@ export function deletedNode(tokens: readonly CstToken[]): CstNode {
 
 type MutableRange = { start: number; end: number };
 
-/** The path from the element to its first token that starts at or after the offset, or null if it has none. */
-function pathToTokenAfter(element: CstElement, offset: number, path: CstElement[]): boolean {
-	path.push(element);
-	if (element.type === 'token') {
-		if (element.start >= offset) return true;
-	} else {
-		for (const child of element.children) {
-			if (pathToTokenAfter(child, offset, path)) return true;
+/** The path from the root to its first token that starts at or after the offset. Returns false if it has none. */
+function pathToTokenAfter(root: CstElement, offset: number, path: CstElement[]): boolean {
+	const positions: number[] = [0];
+	path.push(root);
+	while (path.length > 0) {
+		const element = path[path.length - 1];
+		if (element.type === 'token') {
+			if (element.start >= offset) return true;
+		} else {
+			const position = positions[positions.length - 1];
+			if (position < element.children.length) {
+				positions[positions.length - 1] = position + 1;
+				path.push(element.children[position]);
+				positions.push(0);
+				continue;
+			}
 		}
+		path.pop();
+		positions.pop();
 	}
-	path.pop();
 	return false;
 }
 
-function firstToken(element: CstElement): CstToken | null {
-	if (element.type === 'token') return element;
-	for (const child of element.children) {
-		const token = firstToken(child);
-		if (token !== null) return token;
+function hasToken(root: CstElement): boolean {
+	const pending: CstElement[] = [root];
+	while (pending.length > 0) {
+		const element = pending.pop() as CstElement;
+		if (element.type === 'token') return true;
+		for (const child of element.children) pending.push(child);
 	}
-	return null;
+	return false;
+}
+
+/** True when the first token of the parent is in the child, given that the child has a token. */
+function startsWith(parent: CstNode, child: CstElement): boolean {
+	for (const sibling of parent.children) {
+		if (sibling === child) return true;
+		if (hasToken(sibling)) return false;
+	}
+	return false;
 }
 
 /**
@@ -279,7 +298,7 @@ export function placeDeletedNodes(root: CstNode, nodes: readonly CstNode[]): voi
 		if (pathToTokenAfter(root, deleted.end, path)) {
 			const next = path[path.length - 1];
 			let level = path.length - 1;
-			while (level > 1 && firstToken(path[level - 1]) === next) level--;
+			while (level > 1 && startsWith(path[level - 1] as CstNode, path[level])) level--;
 			ancestors = path.slice(0, level);
 			index = (ancestors[level - 1] as CstNode).children.indexOf(path[level]);
 		}

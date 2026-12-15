@@ -13,10 +13,10 @@ import { parseArgs } from 'node:util';
 import type { Dialect } from '../src/core/dialect.ts';
 import type { Tables } from '../src/core/tables.ts';
 import { traceWith } from '../src/core/trace.ts';
-import { createPostgresDialect, postgresDialect } from '../src/postgres/dialect.ts';
+import { createPostgresDialect, postgresDialect, type PostgresDialect } from '../src/postgres/dialect.ts';
 import type { Keyword } from '../src/postgres/generated/keywords.ts';
 import { queryDialect } from '../src/postgres/query/dialect.ts';
-import { formatTrace } from '../src/postgres/trace/index.ts';
+import { formatTrace, terminalTexts } from '../src/postgres/trace/index.ts';
 
 async function loadDialect(dir: string): Promise<Dialect> {
 	const { tables } = (await import(pathToFileURL(join(dir, 'tables.ts')).href)) as { tables: Tables };
@@ -31,6 +31,7 @@ if (positionals.length !== 1) {
 	process.exitCode = 2;
 } else {
 	const dialect = values.dialect !== undefined ? await loadDialect(resolve(values.dialect)) : values.query === true ? queryDialect : postgresDialect;
+	const keywords = 'keywords' in dialect ? (dialect as PostgresDialect).keywords : postgresDialect.keywords;
 	const ruleLimit = values.rules === undefined ? undefined : Number(values.rules);
-	console.log(formatTrace(traceWith(dialect, positionals[0]), dialect.tables, ruleLimit));
+	console.log(formatTrace(traceWith(dialect, positionals[0]), dialect.tables, ruleLimit, terminalTexts(keywords)));
 }

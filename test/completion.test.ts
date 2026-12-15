@@ -618,7 +618,7 @@ test('document: with two relations in scope an unqualified column belongs to nei
 });
 
 test('document: an alias of the select list is no column, the column that it selects is one', () => {
-	assert.deepEqual(firstOf('SELECT id AS x FROM categories ORDER BY |;', 2), ['column:id', 'relation:categories']);
+	assert.deepEqual(firstOf('SELECT id AS x FROM categories ORDER BY |;', 2), ['column:x', 'column:id']);
 	assert.deepEqual(columnsOf('SELECT id AS x FROM categories ORDER BY x', 'categories'), ['id']);
 	assert.deepEqual(columnsOf('SELECT id AS x FROM categories GROUP BY x', 'categories'), ['id']);
 	assert.deepEqual(columnsOf('SELECT id AS id FROM categories WHERE id = 1', 'categories'), ['id']);
@@ -768,4 +768,95 @@ test('pg_catalog: a search path that names it keeps its order', () => {
 
 test('pg_catalog: without it in the description, nothing changes', () => {
 	assert.deepEqual(labels(suggestAt('select * from |', schema), 'relation'), ['users', 'orders', 'Order Items']);
+});
+
+// Keyword order, select-list aliases, ambiguous columns and quoted prefixes
+
+test('keywords: the common statement keywords come first at the start of a statement', () => {
+	assert.deepEqual(labels(suggestAt('se|')), ['SELECT', 'SET', 'SECURITY']);
+	assert.deepEqual(labels(suggestAt('|')).slice(0, 8), ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'WITH', 'CREATE', 'ALTER', 'DROP']);
+	// SECURITY LABEL is a statement of Postgres, so the grammar is right to take SECURITY here.
+	assert.ok(syntaxAt('|').keywords.includes('SECURITY'));
+});
+
+test('keywords: the common clause keywords come first inside a statement, the rest stay alphabetical', () => {
+	const keywords = labels(suggestAt('select * from users |', schema), 'keyword');
+	assert.deepEqual(keywords.slice(0, 4), ['WHERE', 'JOIN', 'LEFT', 'INNER']);
+	const rest = keywords.slice(keywords.indexOf('CROSS') + 1);
+	assert.deepEqual(rest, [...rest].sort());
+	assert.deepEqual(labels(suggestAt('select * from users where id = 1 o|', schema), 'keyword').slice(0, 3), ['OR', 'ORDER', 'OFFSET']);
+});
+
+test('aliases: a select-list alias is a column in ORDER BY and GROUP BY, with the origin statement', () => {
+	for (const text of [
+		'select name as n from users order by |',
+		'select name as n from users group by |',
+		'select name as n from users order by id, |',
+		'select name as n from users order by | limit 5',
+		'select name as n from users order by | for update',
+		'select name n from users union select id from orders order by |',
+	]) {
+		const alias = suggestAt(text, schema).suggestions.find((suggestion) => suggestion.label === 'n');
+		assert.deepEqual(alias && { kind: alias.kind, origin: alias.origin }, { kind: 'column', origin: 'statement' }, text);
+	}
+});
+
+test('aliases: a select-list alias is not offered outside a whole ORDER BY or GROUP BY item', () => {
+	for (const text of [
+		'select name as n from users where |',
+		'select name as n, | from users',
+		'select name as n from users order by n + |',
+		'select array_agg(name order by |) as n from users',
+		'select name as n from users group by rollup (|)',
+	]) {
+		assert.ok(!labels(suggestAt(text, schema)).includes('n'), text);
+	}
+});
+
+test('ambiguous columns: a name of two relations gives one qualified entry per relation', () => {
+	const list = suggestAt('select | from users u join orders o on o.user_id = u.id', schema);
+	const ids = list.suggestions.filter((suggestion) => suggestion.label === 'id');
+	assert.deepEqual(
+		ids.map((suggestion) => [suggestion.insertText, suggestion.detail, suggestion.relation?.name]),
+		[
+			['u.id', 'integer, in u', 'users'],
+			['o.id', 'in o', 'orders'],
+		],
+	);
+	assert.equal(list.suggestions.find((suggestion) => suggestion.label === 'name')?.insertText, undefined);
+	const unnamed = suggestAt('select | from users, "Order Items", orders', schema).suggestions.filter((suggestion) => suggestion.label === 'id');
+	assert.deepEqual(unnamed.map((suggestion) => suggestion.insertText), ['users.id', 'orders.id']);
+});
+
+test('ambiguous columns: a USING join on the name keeps one plain entry', () => {
+	const ids = suggestAt('select | from users join orders using (id)', schema).suggestions.filter((suggestion) => suggestion.label === 'id');
+	assert.equal(ids.length, 1);
+	assert.equal(ids[0].insertText, undefined);
+	assert.deepEqual(completeScope(...cursor('select | from users join orders using (id, name)')).usingColumns, ['id', 'name']);
+});
+
+test('quoted prefix: the replace range starts at the quote, and the names are inserted with quotes', () => {
+	const [source, offset] = cursor('select * from "Ord|');
+	const list = suggest(source, offset, schema);
+	assert.deepEqual(list.replace, { start: source.indexOf('"'), end: source.length });
+	assert.deepEqual(list.suggestions.map((suggestion) => [suggestion.label, suggestion.insertText]), [
+		['Order Items', '"Order Items"'],
+		['orders', '"orders"'],
+	]);
+	assert.deepEqual(labels(suggestAt('select * from users where "Em|', schema)), ['Email']);
+	assert.deepEqual(suggestAt('select "|').suggestions.filter((suggestion) => suggestion.kind === 'keyword'), []);
+	// An unclosed quote makes the lexer read on to the next quote. The range still ends at the end of the typed name.
+	for (const text of ['select * from "Ord| where id = 1;\nselect "x" from t', 'select * from "Ord|\nwhere id = 1', 'select * from "Ord|']) {
+		assert.deepEqual(suggestAt(text, schema).replace, { start: 14, end: 18 }, text);
+	}
+	assert.deepEqual(suggestAt('select * from "Or|d where id = 1', schema).replace, { start: 14, end: 18 });
+	// The lexer reads `"Na from "` as one closed name, but the unclosed quote at the end shows that the quotes are not in pairs.
+	assert.deepEqual(suggestAt('select "Na| from "Order Items"', schema).replace, { start: 7, end: 10 });
+	// Between the two quotes that an editor adds, the range holds both of them.
+	const empty = suggestAt('select * from "|"', schema);
+	assert.deepEqual(empty.replace, { start: 14, end: 16 });
+	assert.equal(empty.suggestions[0].insertText, '"users"');
+	// Inside a closed quoted name, the range is the whole name. After its closing quote, the name is complete.
+	assert.deepEqual(suggestAt('select * from "Ord|er Items"', schema).replace, { start: 14, end: 27 });
+	assert.deepEqual(suggestAt('select * from "Order Items"|', schema).replace, { start: 27, end: 27 });
 });

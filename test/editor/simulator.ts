@@ -6,7 +6,7 @@
 import { CompletionContext, insertCompletionText, type Completion } from '@codemirror/autocomplete';
 import { history, undo } from '@codemirror/commands';
 import { EditorSelection, EditorState, type TransactionSpec } from '@codemirror/state';
-import { completionSource, diagnosticsOf, inlineSuggestionAt, parseStatusOf, postgresEditor, sqlDocumentOf, tabActionOf, type PostgresEditorOptions } from '../../src/codemirror/index.ts';
+import { completionSource, diagnosticsOf, inlineSuggestionAt, parseStatusOf, postgresEditor, shownInlineOf, sqlDocumentOf, tabActionOf, type PostgresEditorOptions } from '../../src/codemirror/index.ts';
 import { reparseEffect } from '../../src/codemirror/document.ts';
 import { acceptInlineSpec, hideInlineEffect } from '../../src/codemirror/inline.ts';
 import type { SchemaDescription, SqlDocument } from '../../src/postgres/index.ts';
@@ -76,7 +76,7 @@ export class Editor {
 
 	/** The gray text after the cursor, or ''. */
 	inline(): string {
-		return inlineSuggestionAt(this.state)?.text ?? '';
+		return shownInlineOf(inlineSuggestionAt(this.state), this.#popup?.[0] ?? null)?.text ?? '';
 	}
 
 	/** The labels of the popup, or [] when it is closed. */

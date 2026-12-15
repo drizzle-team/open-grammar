@@ -119,19 +119,26 @@ class AstReader {
 	}
 
 	/** Also collects the output names of the CTEs and of the subqueries in FROM, because a correlated subquery can name them without a qualifier. */
-	collectCommonTableExpressions(value: unknown, isInSource = false): void {
-		if (Array.isArray(value)) {
-			for (const item of value) this.collectCommonTableExpressions(item, isInSource);
-			return;
+	collectCommonTableExpressions(root: unknown): void {
+		const pending: { value: unknown; isInSource: boolean }[] = [{ value: root, isInSource: false }];
+		while (pending.length > 0) {
+			const { value, isInSource } = pending.pop() as { value: unknown; isInSource: boolean };
+			if (Array.isArray(value)) {
+				for (const item of value) pending.push({ value: item, isInSource });
+				continue;
+			}
+			if (!isNode(value)) continue;
+			if (value.kind === 'commonTableExpression') {
+				this.commonTableExpressions.add(value.name as string);
+				for (const column of value.columns as string[]) this.commonTableExpressionColumns.add(column);
+			}
+			if (isInSource && value.kind === 'target' && typeof value.alias === 'string') this.commonTableExpressionColumns.add(value.alias);
+			const isSource = isInSource || value.kind === 'commonTableExpression' || value.kind === 'subquerySource';
+			for (const key in value) {
+				const field = value[key];
+				if (typeof field === 'object' && field !== null) pending.push({ value: field, isInSource: isSource });
+			}
 		}
-		if (!isNode(value)) return;
-		if (value.kind === 'commonTableExpression') {
-			this.commonTableExpressions.add(value.name as string);
-			for (const column of value.columns as string[]) this.commonTableExpressionColumns.add(column);
-		}
-		if (isInSource && value.kind === 'target' && typeof value.alias === 'string') this.commonTableExpressionColumns.add(value.alias);
-		const isSource = isInSource || value.kind === 'commonTableExpression' || value.kind === 'subquerySource';
-		for (const key in value) this.collectCommonTableExpressions(value[key], isSource);
 	}
 
 	statement(node: Statement, defaultSchema?: string): void {
@@ -382,22 +389,22 @@ class AstReader {
 	}
 
 	outputColumns(query: SelectStatement): { columns: ColumnSource[]; isComplete: boolean } {
-		if (query.kind === 'setOperation') return this.outputColumns(query.left);
+		while (query.kind === 'setOperation') query = query.left;
 		if (query.kind === 'values') return { columns: (query.rows[0] ?? []).map((_, index) => ({ name: `column${index + 1}` })), isComplete: true };
 		const columns: ColumnSource[] = [];
 		let isComplete = true;
 		const fromNames = new Map<string, Reference | null>();
-		const collect = (item: FromItem): void => {
+		const pending = query.from.slice().reverse();
+		while (pending.length > 0) {
+			const item = pending.pop() as FromItem;
 			if (item.kind === 'join') {
-				collect(item.left);
-				collect(item.right);
-				return;
+				pending.push(item.right, item.left);
+				continue;
 			}
 			const reference = item.kind === 'relation' && !this.isCommonTableExpression(item.name) ? (referenceOf(item.name) ?? null) : null;
 			const label = item.alias?.name ?? (item.kind === 'relation' ? item.name[item.name.length - 1] : undefined);
 			if (label !== undefined) fromNames.set(label, reference);
-		};
-		for (const item of query.from) collect(item);
+		}
 		for (const target of query.targets) {
 			if (target.alias !== null) {
 				columns.push({ name: target.alias });
@@ -454,29 +461,30 @@ class AstReader {
 	level(items: readonly FromItem[], outer: readonly Level[], outputNames: ReadonlySet<string> = emptyNames): { level: Level; joins: FromItem[] } {
 		const names = new Map<string, Reference | null>();
 		const joins: FromItem[] = [];
-		const collect = (item: FromItem): void => {
+		// A join comes out of the stack a second time, after its two sides, to keep the inner joins first.
+		const pending: { item: FromItem; isDone: boolean }[] = items.map((item) => ({ item, isDone: false })).reverse();
+		while (pending.length > 0) {
+			const { item, isDone } = pending.pop() as { item: FromItem; isDone: boolean };
 			switch (item.kind) {
 				case 'join':
-					collect(item.left);
-					collect(item.right);
-					joins.push(item);
-					return;
+					if (isDone) joins.push(item);
+					else pending.push({ item, isDone: true }, { item: item.right, isDone: false }, { item: item.left, isDone: false });
+					break;
 				case 'relation': {
 					const reference = this.isCommonTableExpression(item.name) ? undefined : referenceOf(item.name);
 					if (reference !== undefined) this.use(reference);
 					names.set(item.alias?.name ?? item.name[item.name.length - 1], reference ?? null);
-					return;
+					break;
 				}
 				case 'subquerySource':
 					this.walk(item.query, outer);
 					if (item.alias !== null) names.set(item.alias.name, null);
-					return;
+					break;
 				default:
 					this.walk(item, outer);
 					if (item.alias !== null) names.set(item.alias.name, null);
 			}
-		};
-		for (const item of items) collect(item);
+		}
 		const first = items[0];
 		const single = items.length === 1 && first.kind === 'relation' ? (names.get(first.alias?.name ?? first.name[first.name.length - 1]) ?? null) : null;
 		return { level: { names, single, outputNames }, joins };
@@ -490,12 +498,25 @@ class AstReader {
 		}
 	}
 
-	walk(value: unknown, levels: readonly Level[]): void {
-		if (Array.isArray(value)) {
-			for (const item of value) this.walk(item, levels);
-			return;
+	/**
+	 * Walks the fields of the value in source order. Expressions and set operations go on an explicit stack, because they can nest
+	 * once per item of a long list. A statement node calls `walk` for its parts, so the calls nest only as deep as the subqueries.
+	 */
+	walk(root: unknown, levels: readonly Level[]): void {
+		const pending: unknown[] = [root];
+		while (pending.length > 0) {
+			const value = pending.pop();
+			if (Array.isArray(value)) {
+				for (let index = value.length - 1; index >= 0; index--) pending.push(value[index]);
+				continue;
+			}
+			if (!isNode(value)) continue;
+			this.walkNode(value, levels, pending);
 		}
-		if (!isNode(value)) return;
+	}
+
+	/** Reads one node. The fields that the node does not read itself go on `pending`. */
+	walkNode(value: AnyNode, levels: readonly Level[], pending: unknown[]): void {
 		switch (value.kind) {
 			case 'typeName':
 				return;
@@ -538,11 +559,7 @@ class AstReader {
 				return;
 			}
 			case 'setOperation':
-				this.walk(value.with, levels);
-				this.walk(value.left, levels);
-				this.walk(value.right, levels);
-				this.walk(value.limit, levels);
-				this.walk(value.offset, levels);
+				pending.push(value.offset, value.limit, value.right, value.left, value.with);
 				return;
 			case 'insert': {
 				this.walk(value.with, levels);
@@ -596,10 +613,12 @@ class AstReader {
 				return;
 			}
 		}
+		const fields: unknown[] = [];
 		for (const key in value) {
 			const field = value[key];
-			if (typeof field === 'object' && field !== null) this.walk(field, levels);
+			if (typeof field === 'object' && field !== null) fields.push(field);
 		}
+		for (let index = fields.length - 1; index >= 0; index--) pending.push(fields[index]);
 	}
 
 	learnColumn(name: QualifiedName, levels: readonly Level[]): void {
@@ -635,17 +654,15 @@ class AstReader {
 
 /** The name that Postgres gives an output column without an alias, as far as the expression shows it. */
 function outputNameOf(expression: AnyNode): string | undefined {
-	switch (expression.kind) {
-		case 'columnReference':
-		case 'functionCall': {
-			const name = expression.name as QualifiedName;
-			return name[name.length - 1];
-		}
-		case 'cast':
-			return outputNameOf(expression.expression as AnyNode) ?? ((expression.type as TypeName).name.at(-1));
-		default:
-			return undefined;
+	// A cast takes the name of its operand, or else the name of its type. The innermost cast with a type name decides.
+	let typeName: string | undefined;
+	while (expression.kind === 'cast') {
+		typeName = (expression.type as TypeName).name.at(-1) ?? typeName;
+		expression = expression.expression as AnyNode;
 	}
+	if (expression.kind !== 'columnReference' && expression.kind !== 'functionCall') return typeName;
+	const name = expression.name as QualifiedName;
+	return name[name.length - 1];
 }
 
 /** Reads the facts of a statement that has no AST, from its CST. */

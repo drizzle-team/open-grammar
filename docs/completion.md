@@ -98,6 +98,14 @@ At these positions the names come before the keywords. The names of PREPARE, DEC
 
 At a column position: the columns of the relations in scope first (schema and statement, then definition, then usage), then the aliases and relation names, then the functions, then the keywords. A match of the prefix with the same case comes before a match with another case. The relations, functions and types of the schema description follow the order of the search path, so with `pg_catalog` named first on the search path the system relations come before the user relations.
 
+The keywords that people write most come before the other keywords: first the statement keywords (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `WITH`, `CREATE`, `ALTER`, `DROP` and some more), then the clause keywords (`FROM`, `WHERE`, `JOIN`, `LEFT`, `ON`, `AND`, `OR`, `AS`, `GROUP`, `ORDER`, `HAVING`, `LIMIT` and some more). The other keywords follow in alphabetical order. So `se` gives `SELECT`, `SET`, `SECURITY`. `SECURITY` is there because `SECURITY LABEL` is a statement.
+
+## Columns at the cursor
+
+- An alias of the select list is a column in ORDER BY and GROUP BY, with the origin `statement`. Postgres takes it there only as a whole item, so `order by x` offers it and `order by x + 1`, WHERE and the ORDER BY of an aggregate do not. For a set operation, ORDER BY offers the aliases of the first query.
+- A column name that two relations in scope give is ambiguous. It gets one entry per relation. The `detail` names the alias or the relation, and the insert text is qualified with it, for example `u.id`. A column of a USING join, such as `id` in `join orders using (id)`, keeps one plain entry. The check uses all relations in scope, also those of the enclosing queries.
+- After an opening quote, as in `"Ord`, the word starts at the quote, also when the quote is not closed. The prefix is the name after the quote, the list has no keywords, and each name is inserted with quotes, so the accepted text closes the quote. A closed name on one line is the whole word. For an unclosed quote, the lexer reads on to the next quote or to the end of the text, so the word ends after the letters, digits, `_` and `$` that follow the cursor. A closed name gets the same end when it spans a line break, or when the text ends in an unclosed quote, because its closing quote is then most likely the opening quote of a later name. A quote directly after those characters, as in `"|"`, is part of the word.
+
 ## Broken statements
 
 A statement with errors still gives its relations, its qualified columns, the unqualified columns of a query level with a single real relation, the column list of INSERT, the SET targets of UPDATE and the columns of CREATE TABLE. The statement at the cursor is often such a statement, for example `select id from categories where |`. The reader reads them from the CST. A statement that gives nothing is skipped.

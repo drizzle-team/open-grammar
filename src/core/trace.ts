@@ -1,4 +1,5 @@
 import type { Dialect } from './dialect.ts';
+import { maxRepairsPerStatement } from './dialect-parser.ts';
 import { expectedTerminals } from './expected.ts';
 import { advanceStates, grammarOf, resolveFallback, terminalOf, type Grammar } from './parser.ts';
 import { createRepairs } from './recovery.ts';
@@ -8,10 +9,10 @@ import type { LexToken } from './types.ts';
 /**
  * A step-by-step record of a parse, for debugging. It runs its own loop over the same tables and helpers
  * as the normal parse, so the normal parse pays nothing for it, and it gives the same trees.
+ * The loop repeats `StatementParser.run` of dialect-parser.ts. A shared loop needs calls to an observer in the normal parse,
+ * and these calls make its bundle larger, so a change of one loop needs the same change in the other.
  */
 
-/** The same limit as the normal parse: after this many repairs in one statement, the rest goes into an error node. */
-const maxRepairsPerStatement = 5;
 const spliceFirst = 1;
 const spliceLast = 2;
 
@@ -327,15 +328,29 @@ export function stackSymbols(stack: TraceStackEntry): string[] {
 	return symbols.reverse();
 }
 
-function symbolText(name: string): string {
-	return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name) ? name : `'${name}'`;
+/**
+ * The text of each terminal as a person writes it, by terminal name, for example `ABORT` for `ABORT_P`.
+ * A terminal that the map does not hold shows its name, and a terminal that is not a plain name shows in quotes.
+ */
+export type TerminalTexts = ReadonlyMap<string, string>;
+
+function symbolText(name: string, texts: TerminalTexts | undefined): string {
+	return texts?.get(name) ?? (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name) ? name : `'${name}'`);
 }
 
 /** A production in one line, for example `target_el: a_expr AS ColLabel`. With a dot position, it puts `•` there. */
-export function productionText(tables: Tables, rule: number, dot?: number): string {
-	const right = Array.from(rightSideOfRule(tables, rule), (symbol) => symbolText(tables.symbolNames[symbol]));
+export function productionText(tables: Tables, rule: number, dot?: number, texts?: TerminalTexts): string {
+	const right = Array.from(rightSideOfRule(tables, rule), (symbol) => symbolText(tables.symbolNames[symbol], texts));
 	if (dot !== undefined) right.splice(dot, 0, '•');
 	return `${tables.symbolNames[tables.r1[rule]]}:${right.length === 0 ? '' : ' '}${right.join(' ')}`;
+}
+
+/** One rule in progress: an alternative and how far the parser is in it. */
+export interface RuleInProgress {
+	/** The production number in the tables, as the CST node has it. */
+	readonly production: number;
+	/** The number of symbols of the alternative that are on the stack. The dot stands after them. */
+	readonly dot: number;
 }
 
 /**
@@ -344,15 +359,12 @@ export function productionText(tables: Tables, rule: number, dot?: number): stri
  *
  * The tables do not hold the items, so they are computed from the rules and the stack. An item `A: x y • z` is in the top state
  * exactly when the top two entries of the stack are `x` and `y`, and the state below them has a goto on `A`.
- * The items depend only on the top state, so a caller can keep the result per state in `cache`.
  */
-export function rulesInProgress(tables: Tables, stack: TraceStackEntry, cache?: Map<number, readonly string[]>): readonly string[] {
-	const cached = cache?.get(stack.state);
-	if (cached !== undefined) return cached;
+export function itemsInProgress(tables: Tables, stack: TraceStackEntry): RuleInProgress[] {
 	const entries: TraceStackEntry[] = [];
 	for (let entry: TraceStackEntry | null = stack; entry !== null; entry = entry.below) entries.push(entry);
-	const items: string[] = [];
-	if (entries.length === 1) items.push(productionText(tables, 1, 0));
+	const items: RuleInProgress[] = [];
+	if (entries.length === 1) items.push({ production: 1, dot: 0 });
 	for (let rule = 1; rule <= tables.ruleCount; rule++) {
 		const right = rightSideOfRule(tables, rule);
 		const limit = Math.min(right.length, entries.length - 1);
@@ -362,26 +374,66 @@ export function rulesInProgress(tables: Tables, stack: TraceStackEntry, cache?: 
 			if (!isMatch) continue;
 			const below = entries[dot];
 			const isStart = rule === 1 ? below.below === null : nonterminalsWithGoto(tables, below.state).includes(tables.r1[rule]);
-			if (isStart) items.push(productionText(tables, rule, dot));
+			if (isStart) items.push({ production: rule, dot });
 		}
 	}
+	return items;
+}
+
+/** The rules in progress as text, see `itemsInProgress`. The items depend only on the top state, so a caller can keep the result per state in `cache`. */
+export function rulesInProgress(tables: Tables, stack: TraceStackEntry, cache?: Map<number, readonly string[]>, texts?: TerminalTexts): readonly string[] {
+	const cached = cache?.get(stack.state);
+	if (cached !== undefined) return cached;
+	const items = itemsInProgress(tables, stack).map((item) => productionText(tables, item.production, item.dot, texts));
 	cache?.set(stack.state, items);
 	return items;
 }
 
-function tokenText(token: TraceToken): string {
-	return token.isMissing ? `${symbolText(token.kind)} (inserted)` : `${symbolText(token.kind)} ${JSON.stringify(token.text)}`;
+function tokenText(token: TraceToken, texts: TerminalTexts | undefined): string {
+	return token.isMissing ? `${symbolText(token.kind, texts)} (inserted)` : `${symbolText(token.kind, texts)} ${JSON.stringify(token.text)}`;
 }
 
-function stackDepth(stack: TraceStackEntry): number {
+/** The number of entries on the stack, without the empty bottom entry. */
+export function stackDepth(stack: TraceStackEntry): number {
 	let depth = 0;
 	for (let entry = stack.below; entry !== null; entry = entry.below) depth++;
 	return depth;
 }
 
-function listText(names: readonly string[], limit: number): string {
-	const shown = names.slice(0, limit).map((name) => (name === '$end' ? 'the end' : symbolText(name)));
+/** The names of a list of terminals, at most `limit` of them. `$end` is "the end". */
+export function terminalListText(names: readonly string[], limit: number, texts?: TerminalTexts): string {
+	const shown = names.slice(0, limit).map((name) => (name === '$end' ? 'the end' : symbolText(name, texts)));
 	return names.length > limit ? `${shown.join(', ')} and ${names.length - limit} more` : shown.join(', ');
+}
+
+/**
+ * One step in one line, for example `read SELECT "select"` or `built target_el from 1 part`.
+ * With the tables, a built line also shows the alternative.
+ */
+export function stepText(step: TraceStep, tables?: Tables, texts?: TerminalTexts): string {
+	switch (step.kind) {
+		case 'shift':
+			return `read ${tokenText(step.token, texts)}${step.terminal === step.token.kind ? '' : ` as ${symbolText(step.terminal, texts)}`}`;
+		case 'reduce': {
+			const parts = step.childCount === 0 ? 'from nothing' : `from ${step.childCount} ${step.childCount === 1 ? 'part' : 'parts'}`;
+			const body = tables === undefined || step.childCount === 0 ? '' : `: ${productionText(tables, step.production, undefined, texts).slice(step.rule.length + 2)}`;
+			const place = step.start === step.end ? `at ${step.start}` : `text ${step.start}-${step.end}`;
+			return `built ${step.rule} ${parts}${body}  (alternative ${step.alternative + 1}, ${place})`;
+		}
+		case 'error':
+			return `error at ${step.token === null ? 'the end' : tokenText(step.token, texts)}: the grammar expects ${terminalListText(step.expected, 8, texts)}`;
+		case 'repair': {
+			const actions = [
+				...(step.deleted.length > 0 ? [`delete ${step.deleted.map((token) => tokenText(token, texts)).join(', ')}`] : []),
+				...(step.inserted.length > 0 ? [`insert ${terminalListText(step.inserted, 8, texts)}`] : []),
+			];
+			return `repair: ${actions.join(', then ')}`;
+		}
+		case 'stop':
+			return `stop: no repair, so the stack and ${step.skipped.length} more ${step.skipped.length === 1 ? 'token go' : 'tokens go'} into an error node`;
+		case 'accept':
+			return 'accept: the statement is complete';
+	}
 }
 
 export const traceIntroduction: readonly string[] = [
@@ -397,8 +449,9 @@ const progressColumn = 40;
 /**
  * The steps as text for a terminal, one line per step, after a short explanation.
  * With the tables, each read line also shows the rules in progress, at most `ruleLimit` of them.
+ * `texts` gives the text of a terminal, for example `ABORT` for `ABORT_P`.
  */
-export function formatTrace(steps: readonly TraceStep[], tables?: Tables, ruleLimit = 2): string {
+export function formatTrace(steps: readonly TraceStep[], tables?: Tables, ruleLimit = 2, texts?: TerminalTexts): string {
 	const lines = [...traceIntroduction];
 	const cache = new Map<number, readonly string[]>();
 	let statement = -1;
@@ -407,41 +460,13 @@ export function formatTrace(steps: readonly TraceStep[], tables?: Tables, ruleLi
 			statement = step.statement;
 			lines.push('', `statement ${statement + 1}`);
 		}
-		const indent = '  '.repeat(Math.max(stackDepth(step.stack), 1));
-		let text: string;
-		switch (step.kind) {
-			case 'shift':
-				text = `read ${tokenText(step.token)}${step.terminal === step.token.kind ? '' : ` as ${symbolText(step.terminal)}`}`;
-				break;
-			case 'reduce': {
-				const parts = step.childCount === 0 ? 'from nothing' : `from ${step.childCount} ${step.childCount === 1 ? 'part' : 'parts'}`;
-				const body = tables === undefined || step.childCount === 0 ? '' : `: ${productionText(tables, step.production).slice(step.rule.length + 2)}`;
-				const place = step.start === step.end ? `at ${step.start}` : `text ${step.start}-${step.end}`;
-				text = `built ${step.rule} ${parts}${body}  (alternative ${step.alternative + 1}, ${place})`;
-				break;
-			}
-			case 'error':
-				text = `error at ${step.token === null ? 'the end' : tokenText(step.token)}: the grammar expects ${listText(step.expected, 8)}`;
-				break;
-			case 'repair': {
-				const actions = [...(step.deleted.length > 0 ? [`delete ${step.deleted.map(tokenText).join(', ')}`] : []), ...(step.inserted.length > 0 ? [`insert ${listText(step.inserted, 8)}`] : [])];
-				text = `repair: ${actions.join(', then ')}`;
-				break;
-			}
-			case 'stop':
-				text = `stop: no repair, so the stack and ${step.skipped.length} more ${step.skipped.length === 1 ? 'token go' : 'tokens go'} into an error node`;
-				break;
-			case 'accept':
-				text = 'accept: the statement is complete';
-				break;
-		}
+		const line = '  '.repeat(Math.max(stackDepth(step.stack), 1)) + stepText(step, tables, texts);
 		if (tables !== undefined && step.kind === 'shift') {
-			const items = rulesInProgress(tables, step.stack, cache);
+			const items = rulesInProgress(tables, step.stack, cache, texts);
 			const shown = items.slice(0, ruleLimit).join('  |  ');
-			text = `${(indent + text).padEnd(progressColumn)}  in: ${shown}${items.length > ruleLimit ? `  (and ${items.length - ruleLimit} more)` : ''}`;
-			lines.push(text);
+			lines.push(`${line.padEnd(progressColumn)}  in: ${shown}${items.length > ruleLimit ? `  (and ${items.length - ruleLimit} more)` : ''}`);
 		} else {
-			lines.push(indent + text);
+			lines.push(line);
 		}
 	}
 	return lines.join('\n');

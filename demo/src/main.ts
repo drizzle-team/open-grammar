@@ -22,6 +22,7 @@ import {
 	type SchemaDescription,
 	type SqlDocument,
 } from './library.ts';
+import type { TextRange, TraceView } from './trace-view.ts';
 import { deepestRowAt, renderAst, renderCst, showRow, type CollapsedPaths, type TreeRow } from './tree.ts';
 import './style.css';
 
@@ -72,6 +73,11 @@ function describeError(source: string, error: ParseError): string {
 
 const setHoverRange = StateEffect.define<{ from: number; to: number } | null>();
 const hoverMark = Decoration.mark({ class: 'tree-hover' });
+
+// A tree render inside an editor update can move the focus, so the hover change waits for the update to end.
+function setHover(range: TextRange | null): void {
+	queueMicrotask(() => view.dispatch({ effects: setHoverRange.of(range) }));
+}
 
 const hoverField = StateField.define<DecorationSet>({
 	create: () => Decoration.none,
@@ -235,12 +241,15 @@ function renderErrors(): void {
 
 // Tree viewer
 
-type TreeTab = 'cst' | 'ast';
+const treeTabs = ['ast', 'cst', 'trace'] as const;
+type TreeTab = (typeof treeTabs)[number];
 let treeTab: TreeTab = 'ast';
 let selectedStatement = 0;
 let treeRows: TreeRow[] = [];
-let treeJson: () => unknown = () => null;
-const collapsedPaths: Record<TreeTab, CollapsedPaths> = { cst: new Set(), ast: new Set() };
+let treeJson: () => { readonly value: unknown; readonly isPartial: boolean } | null = () => null;
+const collapsedPaths: Record<'cst' | 'ast', CollapsedPaths> = { cst: new Set(), ast: new Set() };
+let traceView: TraceView | undefined;
+let traceLoad: Promise<void> | undefined;
 
 function statementLabel(source: string, statement: ParsedStatement): string {
 	const text = source.slice(statement.start, statement.end).replace(/\s+/g, ' ').trim();
@@ -258,6 +267,39 @@ function renderStatementPicker(): void {
 	picker.disabled = result.statements.length < 2;
 }
 
+function message(className: string, text: string): HTMLElement {
+	return Object.assign(document.createElement('p'), { className, textContent: text });
+}
+
+/** The trace code loads on the first use of the tab. */
+function renderTrace(container: HTMLElement, source: string, statement: ParsedStatement): void {
+	treeRows = [];
+	if (traceView !== undefined) {
+		traceView.render(source, statement);
+		const loaded = traceView;
+		treeJson = () => loaded.json();
+		return;
+	}
+	treeJson = () => null;
+	container.replaceChildren(message('tree-message', 'The trace code is loading.'));
+	traceLoad ??= import('./trace-view.ts')
+		.then(async (module) => {
+			traceView = await module.createTraceView(container, setHover, () => {
+				if (treeTab !== 'trace') return;
+				renderTree();
+				syncTreeToCursor();
+			});
+			if (treeTab === 'trace') {
+				renderTree();
+				syncTreeToCursor();
+			}
+		})
+		.catch((error: unknown) => {
+			traceLoad = undefined;
+			container.replaceChildren(message('tree-message', `The trace code did not load: ${error instanceof Error ? error.message : String(error)}`));
+		});
+}
+
 function renderTree(): void {
 	const result = currentDocument();
 	const container = element('tree');
@@ -265,10 +307,15 @@ function renderTree(): void {
 	const isCst = treeTab === 'cst';
 	element('show-trivia-label').hidden = !isCst;
 	element('show-empty-label').hidden = !isCst;
+	container.classList.toggle('is-trace', treeTab === 'trace');
 	if (!statement) {
 		container.replaceChildren(Object.assign(document.createElement('p'), { className: 'empty', textContent: 'There is no statement.' }));
 		treeRows = [];
 		treeJson = () => null;
+		return;
+	}
+	if (treeTab === 'trace') {
+		renderTrace(container, result.source, statement);
 		return;
 	}
 	if (isCst) {
@@ -283,7 +330,7 @@ function renderTree(): void {
 			},
 			collapsedPaths.cst,
 		);
-		treeJson = () => ({ cst: statement.cst, terminator: statement.terminator ?? null });
+		treeJson = () => ({ value: { cst: statement.cst, terminator: statement.terminator ?? null }, isPartial: false });
 		return;
 	}
 	const outcome = astOf(result, statement);
@@ -294,7 +341,7 @@ function renderTree(): void {
 		return;
 	}
 	treeRows = renderAst(container, outcome.tree, collapsedPaths.ast);
-	treeJson = () => outcome.tree;
+	treeJson = () => ({ value: outcome.tree, isPartial: false });
 }
 
 function syncTreeToCursor(): void {
@@ -307,6 +354,10 @@ function syncTreeToCursor(): void {
 		element<HTMLSelectElement>('statement-picker').value = String(index);
 		renderTree();
 	}
+	if (treeTab === 'trace') {
+		traceView?.selectAt(offset);
+		return;
+	}
 	for (const row of element('tree').querySelectorAll('.is-current')) row.classList.remove('is-current');
 	const row = deepestRowAt(treeRows, offset);
 	if (!row) return;
@@ -315,7 +366,7 @@ function syncTreeToCursor(): void {
 }
 
 function setupTreeViewer(): void {
-	const tabs = { cst: element('tab-cst'), ast: element('tab-ast') };
+	const tabs: Record<TreeTab, HTMLElement> = { ast: element('tab-ast'), cst: element('tab-cst'), trace: element('tab-trace') };
 	const selectTab = (tab: TreeTab) => {
 		treeTab = tab;
 		for (const [name, button] of Object.entries(tabs)) {
@@ -327,11 +378,11 @@ function setupTreeViewer(): void {
 		renderTree();
 		syncTreeToCursor();
 	};
-	tabs.cst.addEventListener('click', () => selectTab('cst'));
-	tabs.ast.addEventListener('click', () => selectTab('ast'));
+	for (const tab of treeTabs) tabs[tab].addEventListener('click', () => selectTab(tab));
 	element('tree-tabs').addEventListener('keydown', (event) => {
 		if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-		const next: TreeTab = treeTab === 'cst' ? 'ast' : 'cst';
+		const step = event.key === 'ArrowRight' ? 1 : treeTabs.length - 1;
+		const next = treeTabs[(treeTabs.indexOf(treeTab) + step) % treeTabs.length];
 		selectTab(next);
 		tabs[next].focus();
 		event.preventDefault();
@@ -349,16 +400,13 @@ function setupTreeViewer(): void {
 		(event) => {
 			const details = event.target as HTMLDetailsElement;
 			const path = details.dataset.path;
-			if (!path) return;
+			if (!path || treeTab === 'trace') return;
 			if (details.open) collapsedPaths[treeTab].delete(path);
 			else collapsedPaths[treeTab].add(path);
 		},
 		true,
 	);
 	const hoverRowOf = (target: EventTarget | null) => (target as HTMLElement | null)?.closest<HTMLElement>('[data-start]');
-	// A tree render inside an editor update can move the focus, so the hover change waits for the update to end.
-	const setHover = (range: { from: number; to: number } | null) =>
-		queueMicrotask(() => view.dispatch({ effects: setHoverRange.of(range) }));
 	const showHover = (event: Event) => {
 		const row = hoverRowOf(event.target);
 		setHover(row ? { from: Number(row.dataset.start), to: Number(row.dataset.end) } : null);
@@ -371,14 +419,15 @@ function setupTreeViewer(): void {
 
 	element('copy-json').addEventListener('click', async () => {
 		const status = element('copy-status');
-		const value = treeJson();
-		if (value === null) {
-			status.textContent = 'There is no tree to copy.';
+		const copied = treeJson();
+		if (copied === null) {
+			status.textContent = treeTab === 'trace' ? 'There is no trace to copy.' : 'There is no tree to copy.';
 			return;
 		}
 		try {
-			await navigator.clipboard.writeText(JSON.stringify(value, null, '\t'));
-			status.textContent = `The ${treeTab.toUpperCase()} JSON is copied.`;
+			await navigator.clipboard.writeText(JSON.stringify(copied.value, null, '\t'));
+			const name = treeTab === 'trace' ? 'trace' : treeTab.toUpperCase();
+			status.textContent = copied.isPartial ? `The JSON of the shown ${name} steps is copied.` : `The ${name} JSON is copied.`;
 		} catch {
 			status.textContent = 'The browser did not allow access to the clipboard.';
 		}

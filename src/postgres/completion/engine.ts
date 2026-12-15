@@ -77,16 +77,46 @@ function tokenIndexAt(tokens: readonly LexToken[], offset: number): number {
 	return low;
 }
 
-/** The word that the offset touches, or an empty range at the offset. */
-export function wordRangeAt(tokens: readonly LexToken[], offset: number): TextRange {
+/** True when the text ends in an unclosed quote. Then the quotes before it are not in pairs either. */
+function hasUnclosedQuote(source: string, tokens: readonly LexToken[]): boolean {
+	for (let index = tokens.length - 1; index >= 0; index--) {
+		const token = tokens[index];
+		if (!token.isTrivia) return token.tokenClass === 'invalid' && source[token.start] === '"';
+	}
+	return false;
+}
+
+/**
+ * The range of a quoted name that the offset is in, from its opening quote. A closed name on one line is the whole token.
+ * An unclosed quote makes the lexer read to the end of the text or to the next quote, so its range ends
+ * after the name characters that follow the offset, and after a closing quote directly behind them.
+ * A closed name gets the same end when it spans a line break, or when the text ends in an unclosed quote,
+ * because then its closing quote is most likely the opening quote of a later name.
+ */
+function quotedNameRange(source: string, tokens: readonly LexToken[], token: LexToken, offset: number): TextRange | undefined {
+	if (source[token.start] !== '"') return undefined;
+	if (token.tokenClass === 'quoted_identifier') {
+		if (offset >= token.end) return undefined;
+		if (!/[\r\n]/.test(source.slice(token.start, token.end)) && !hasUnclosedQuote(source, tokens)) return { start: token.start, end: token.end };
+	} else if (token.tokenClass !== 'invalid') {
+		return undefined;
+	}
+	let end = offset + (/^[\p{L}\p{N}_$]*/u.exec(source.slice(offset, token.end)) as RegExpExecArray)[0].length;
+	if (end === token.end - 1 && source[end] === '"') end++;
+	return { start: token.start, end };
+}
+
+/** The word that the offset touches, or an empty range at the offset. A quoted name is a word from its opening quote. */
+export function wordRangeAt(source: string, tokens: readonly LexToken[], offset: number): TextRange {
 	// Only the token that ends last before the offset can touch it, and that is the token just before the first token at the offset.
 	const touching = tokens[tokenIndexAt(tokens, offset) - 1];
-	if (touching !== undefined && touching.end >= offset && isWordToken(touching)) return { start: touching.start, end: touching.end };
-	return { start: offset, end: offset };
+	if (touching === undefined || touching.end < offset) return { start: offset, end: offset };
+	if (isWordToken(touching)) return { start: touching.start, end: touching.end };
+	return quotedNameRange(source, tokens, touching, offset) ?? { start: offset, end: offset };
 }
 
 function cursorAt(source: string, text: TokenizedText, offset: number): Cursor {
-	const replace = wordRangeAt(text.tokens, offset);
+	const replace = wordRangeAt(source, text.tokens, offset);
 	const statement = statementTokensAt(text, replace.start);
 	const before = statement.tokens.filter((token) => token.end <= replace.start);
 	const first = statement.tokens[0];

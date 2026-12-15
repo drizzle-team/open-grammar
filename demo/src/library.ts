@@ -2,8 +2,8 @@
 
 import { AstBuildError, AstNotImplementedError, type CstElement, type ParsedStatement, type SqlDocument } from '../../src/postgres/index.ts';
 
-export { cstText, lineColumnAt } from '../../src/core/index.ts';
-export { createDocument } from '../../src/postgres/index.ts';
+export { cstText, lineColumnAt, rightSideOfRule } from '../../src/core/index.ts';
+export { createDocument, postgresDialect } from '../../src/postgres/index.ts';
 export { parseStatusOf, postgresEditor, sqlDocumentOf, updatePostgresOptions } from '../../src/codemirror/index.ts';
 export type {
 	ArrangeSuggestions,
@@ -22,6 +22,11 @@ export type {
 	Suggestion,
 	SuggestionContext,
 } from '../../src/postgres/index.ts';
+
+/** The trace code. It is a separate chunk, which loads when the Trace tab opens. */
+export const loadTrace = () => import('../../src/postgres/trace/index.ts');
+export type TraceModule = Awaited<ReturnType<typeof loadTrace>>;
+export type { TraceStep } from '../../src/postgres/trace/index.ts';
 
 export interface CstCounts {
 	readonly tokens: number;

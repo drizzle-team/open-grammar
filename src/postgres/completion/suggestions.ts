@@ -67,24 +67,52 @@ const sessionNames: Readonly<Record<SessionNameKind, { readonly list: 'preparedS
 };
 
 /**
+ * The keywords that people write most, in this order: the statement keywords, then the clause keywords.
+ * They come before the other keywords, which stay in alphabetical order.
+ */
+const commonKeywords: readonly string[] = [
+	'SELECT', 'INSERT', 'UPDATE', 'DELETE', 'WITH', 'CREATE', 'ALTER', 'DROP', 'VALUES', 'TRUNCATE', 'MERGE', 'EXPLAIN',
+	'BEGIN', 'COMMIT', 'ROLLBACK', 'GRANT', 'REVOKE', 'SET', 'SHOW', 'COPY', 'VACUUM', 'ANALYZE',
+	'FROM', 'WHERE', 'JOIN', 'LEFT', 'INNER', 'ON', 'AND', 'OR', 'NOT', 'AS', 'GROUP', 'ORDER', 'BY', 'HAVING', 'LIMIT', 'OFFSET',
+	'UNION', 'DISTINCT', 'INTO', 'IN', 'IS', 'NULL', 'LIKE', 'BETWEEN', 'CASE', 'WHEN', 'THEN', 'ELSE', 'END', 'ASC', 'DESC',
+	'RETURNING', 'TABLE', 'USING', 'RIGHT', 'FULL', 'CROSS',
+];
+const commonKeywordRanks: ReadonlyMap<string, number> = new Map(commonKeywords.map((keyword, index) => [keyword, index]));
+
+function keywordRank(suggestion: Suggestion): number {
+	return suggestion.kind === 'keyword' ? (commonKeywordRanks.get(suggestion.label.toUpperCase()) ?? commonKeywords.length) : 0;
+}
+
+function quoted(name: string): string {
+	return `"${name.replaceAll('"', '""')}"`;
+}
+
+/**
  * Filters the suggestions by the prefix, case-insensitive, removes repeats, and sorts them:
- * a match of the prefix with the same case first, then by kind for the name positions at the cursor.
+ * a match of the prefix with the same case first, then by kind for the name positions at the cursor,
+ * and the common keywords before the other keywords.
+ * After an opening quote, the prefix is the name after it, no keyword fits, and each name is inserted with quotes.
  */
 export function finish(syntax: SyntaxCompletion, suggestions: readonly Suggestion[]): SuggestionList {
 	const prefix = syntax.prefix;
-	const lowerPrefix = prefix.toLowerCase();
+	const isQuoted = prefix.startsWith('"');
+	const namePrefix = isQuoted ? prefix.slice(1).replaceAll('""', '"') : prefix;
+	const lowerPrefix = namePrefix.toLowerCase();
 	const order = syntax.positions.includes('column') ? columnOrder : syntax.positions.includes('relation') ? relationOrder : otherOrder;
 	const seen = new Set<string>();
 	const kept: { suggestion: Suggestion; rank: number; index: number }[] = [];
 	for (const suggestion of suggestions) {
-		if (!suggestion.label.toLowerCase().startsWith(lowerPrefix)) continue;
+		if (!suggestion.label.toLowerCase().startsWith(lowerPrefix) || (isQuoted && suggestion.kind === 'keyword')) continue;
 		const key = `${suggestion.kind}\u0000${suggestion.label}\u0000${suggestion.detail ?? ''}`;
 		if (seen.has(key)) continue;
 		seen.add(key);
-		const rank = (suggestion.label.startsWith(prefix) ? 0 : 100) + order[suggestion.kind] * 10 + (suggestion.origin !== undefined ? originOrder[suggestion.origin] : 0);
-		kept.push({ suggestion, rank, index: kept.length });
+		const rank = (suggestion.label.startsWith(namePrefix) ? 0 : 100) + order[suggestion.kind] * 10 + (suggestion.origin !== undefined ? originOrder[suggestion.origin] : 0);
+		const insertText = suggestion.insertText ?? suggestion.label;
+		// A qualified insert text, as for an ambiguous column, keeps its form.
+		const entry = isQuoted && (insertText === suggestion.label || insertText === quoted(suggestion.label)) ? { ...suggestion, insertText: quoted(suggestion.label) } : suggestion;
+		kept.push({ suggestion: entry, rank, index: kept.length });
 	}
-	kept.sort((left, right) => left.rank - right.rank || left.index - right.index);
+	kept.sort((left, right) => left.rank - right.rank || keywordRank(left.suggestion) - keywordRank(right.suggestion) || left.index - right.index);
 	const { replace, qualifier, keywords, positions } = syntax;
 	return { replace, suggestions: kept.map((entry) => entry.suggestion), syntax: { replace, prefix, qualifier, keywords, positions } };
 }
@@ -342,6 +370,36 @@ class Catalog {
 }
 
 /**
+ * The columns of the relations in scope. A name that two relations give, and that no USING join merges, is ambiguous,
+ * so it gets one entry per relation: the relation in the detail, and the insert text qualified with its alias or name.
+ */
+function qualifyAmbiguous(scope: ScopeCompletion, columnLists: readonly Suggestion[][]): Suggestion[] {
+	const counts = new Map<string, number>();
+	for (const list of columnLists) for (const name of new Set(list.map((column) => column.label))) counts.set(name, (counts.get(name) ?? 0) + 1);
+	const merged = new Set(scope.usingColumns);
+	const mergedSeen = new Set<string>();
+	const result: Suggestion[] = [];
+	for (let index = 0; index < columnLists.length; index++) {
+		const qualifier = labelOf(scope.relations[index]);
+		for (const column of columnLists[index]) {
+			if (merged.has(column.label)) {
+				if (!mergedSeen.has(column.label)) result.push(column);
+				mergedSeen.add(column.label);
+				continue;
+			}
+			if ((counts.get(column.label) ?? 0) < 2 || qualifier === undefined) {
+				result.push(column);
+				continue;
+			}
+			const name = column.insertText ?? column.label;
+			const detail = column.detail !== undefined && column.detail !== qualifier ? `${column.detail}, in ${qualifier}` : `in ${qualifier}`;
+			result.push({ ...column, insertText: `${needsQuotes(qualifier) ? quoted(qualifier) : qualifier}.${name}`, detail });
+		}
+	}
+	return result;
+}
+
+/**
  * The suggestion list from the scope at the cursor, the knowledge of the whole text and an optional schema description.
  * For a relation that both know, the schema gives the columns first, and a column that only the text shows follows.
  */
@@ -374,7 +432,12 @@ export function buildSuggestions(scope: ScopeCompletion, knowledge: DocumentKnow
 		result.push(...catalog.relations(undefined));
 	}
 	if (has(positions, 'column')) {
-		for (const relation of scope.relations) result.push(...catalog.scopeColumnsOf(relation));
+		const columnLists = scope.relations.map((relation) => catalog.scopeColumnsOf(relation));
+		result.push(...qualifyAmbiguous(scope, columnLists));
+		const columnNames = new Set(result.map((suggestion) => suggestion.label));
+		for (const alias of scope.selectAliases) {
+			if (!columnNames.has(alias)) result.push(nameSuggestion('column', alias, 'statement', 'alias in the select list'));
+		}
 		for (const relation of scope.relations) {
 			const label = labelOf(relation);
 			if (label !== undefined) result.push(nameSuggestion(relationLabelKind(relation), label, 'statement'));

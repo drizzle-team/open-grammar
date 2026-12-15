@@ -292,6 +292,58 @@ test('sql document: two instances do not affect each other', () => {
 	assert.deepEqual(left.knowledge, createDocument(left.source).knowledge);
 });
 
+/** The offsets of every AST node and CST element, collected with an explicit stack, because `deepEqual` recurses. */
+function offsetsOf(root: unknown): number[] {
+	const offsets: number[] = [];
+	const pending: unknown[] = [root];
+	while (pending.length > 0) {
+		const value = pending.pop();
+		if (typeof value !== 'object' || value === null) continue;
+		const node = value as Record<string, unknown>;
+		if (typeof node.start === 'number' && typeof node.end === 'number') offsets.push(node.start, node.end);
+		for (const key in node) pending.push(node[key]);
+	}
+	return offsets;
+}
+
+for (const [name, separator, select] of [
+	['UNION', ' union ', (index: number) => `select a, ${index} from t`],
+	['||', ' || ', (index: number) => `'item ${index}'`],
+] as const) {
+	test(`sql document: a statement with 20,000 ${name} items works for every call`, () => {
+		const items = Array.from({ length: 20_000 }, (_, index) => select(index));
+		const text = `${name === 'UNION' ? items.join(separator) : `select ${items.join(separator)} from t where a > 0 and a < 9`};`;
+		// The last name `a` of the text. The other uses of `a` teach the column, because the word at the cursor is not a fact.
+		const last = text.lastIndexOf(' a') + 1;
+		const document = createDocument(text);
+		assert.equal(document.errors.length, 0);
+		assert.ok(['select', 'setOperation'].includes(document.ast(0).kind));
+		assert.equal(document.highlight().length, createDocument(text).highlight().length);
+		assert.deepEqual(document.knowledge.relations.map((relation) => [relation.name, relation.columns.map((column) => column.name)]), [['t', ['a']]]);
+		assert.ok(labels(document, last).includes('a'));
+		const offset = text.indexOf(name === 'UNION' ? 'select a, 10000' : "'item 10000'") + (name === 'UNION' ? 7 : 0);
+		assert.ok(labels(document, offset).includes('a'));
+
+		// The update moves the statement, which keeps its record, so its offsets move in place.
+		const moved = `select 1;\n${text}`;
+		document.update(moved);
+		const fresh = createDocument(moved);
+		assert.equal(document.statements[1].start, fresh.statements[1].start);
+		assert.deepEqual(offsetsOf(document.statements[1].cst), offsetsOf(fresh.statements[1].cst));
+		assert.deepEqual(offsetsOf(document.ast(1)), offsetsOf(fresh.ast(1)));
+		assert.deepEqual(document.highlight(), fresh.highlight());
+		assert.equal(document.knowledge.relations.length, 1);
+		assert.ok(labels(document, last + 10).includes('a'));
+	});
+}
+
+test('sql document: CREATE TABLE AS with 20,000 UNION items defines the table', () => {
+	const text = `create table wide as ${Array.from({ length: 20_000 }, (_, index) => `select ${index} as total`).join(' union ')}`;
+	const relation = createDocument(text).knowledge.relations.find((candidate) => candidate.name === 'wide');
+	assert.equal(relation?.origin, 'definition');
+	assert.deepEqual(relation?.columns.map((column) => column.name), ['total']);
+});
+
 // The property test: any sequence of edits gives the same results as a fresh instance for the final text.
 
 const statements = (corpus as { sql: string }[]).map((item) => item.sql);

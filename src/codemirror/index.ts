@@ -5,10 +5,10 @@ import { Decoration, EditorView, keymap, ViewPlugin, WidgetType, type Command, t
 import { lineColumnAt } from '../core/index.ts';
 import type { ParseError } from '../postgres/index.ts';
 import { documentField, optionsFacet, reparseEffect, sqlDocumentOf, suggestionsOf, updateOptionsEffect, type PostgresEditorOptions } from './document.ts';
-import { acceptInlineSpec, hideInlineEffect, inlineHiddenField, inlineSuggestionAt, tabActionOf, type InlineSuggestion, type SuggestionCompletion } from './inline.ts';
+import { acceptInlineSpec, hideInlineEffect, inlineHiddenField, inlineSuggestionAt, shownInlineOf, tabActionOf, type InlineSuggestion, type SuggestionCompletion } from './inline.ts';
 
 export { defaultSnippets, sqlDocumentOf, tokenClassNames, type PostgresEditorOptions } from './document.ts';
-export { inlineSuggestionAt, tabActionOf, type InlineSuggestion, type SuggestionCompletion, type TabAction } from './inline.ts';
+export { inlineSuggestionAt, shownInlineOf, tabActionOf, type InlineSuggestion, type SuggestionCompletion, type TabAction } from './inline.ts';
 
 export const inlineSuggestionClassName = 'cm-pg-inline-suggestion';
 
@@ -179,13 +179,13 @@ class InlineWidget extends WidgetType {
 	}
 }
 
-/** The inline suggestion that the view shows: none without focus. */
-function visibleInline(view: EditorView): InlineSuggestion | null {
+/** The inline suggestion that Tab can accept: none without focus. */
+function availableInline(view: EditorView): InlineSuggestion | null {
 	return view.hasFocus && view.plugin(inlinePlugin) !== null ? inlineSuggestionAt(view.state) : null;
 }
 
 function inlineDecorations(view: EditorView): DecorationSet {
-	const inline = visibleInline(view);
+	const inline = shownInlineOf(view.hasFocus ? inlineSuggestionAt(view.state) : null, selectedCompletion(view.state));
 	if (inline === null) return Decoration.none;
 	const offset = view.state.selection.main.head;
 	const widget = new InlineWidget(inline.text);
@@ -214,7 +214,7 @@ const inlineSuggestions: Extension = [
 // Keys
 
 const acceptWithTab: Command = (view) => {
-	const action = tabActionOf(visibleInline(view), selectedCompletion(view.state));
+	const action = tabActionOf(availableInline(view), selectedCompletion(view.state));
 	if (action.kind === 'inline') {
 		view.dispatch(acceptInlineSpec(action.inline));
 		return true;
@@ -232,7 +232,7 @@ const acceptWithTab: Command = (view) => {
 };
 
 const hideInline: Command = (view) => {
-	if (visibleInline(view) !== null) view.dispatch({ effects: hideInlineEffect.of(null) });
+	if (availableInline(view) !== null) view.dispatch({ effects: hideInlineEffect.of(null) });
 	return false;
 };
 

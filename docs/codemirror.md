@@ -60,7 +60,8 @@ The popup and the inline suggestion use one suggestion list, which `suggest` bui
 2. At an empty word: the first entry, only when all of these hold. The grammar takes a relation or a session name there and no column. The place does not often take a new name: it is not in a CREATE statement, and the grammar does not also take `IF` (as in `alter table |`) or `TEMPORARY` (as in `select 1 into |`). There is no qualifier. The token before the cursor is a keyword. No name follows the cursor. The first entry is a name. So `from |`, `join |`, `into |`, `update |` and `execute |` get a name, and a comma, an operator, `(` or a dot get none.
 3. There is none inside a word, with a selection or several cursors, without focus, in a read-only editor, while a slow parse waits for the next frame, or when the word already equals the entry.
 4. Accepting replaces the word with the entry and its snippet. A text that ends in a space takes the spaces after the cursor. An empty-word fill takes the spaces before `;`, `,`, `)` or the end of the line. So `sel`, Tab, Tab gives `SELECT * FROM users`. Undo after an accept gives back the text before the accept.
-5. Escape hides the inline suggestion until the next change of the text, and goes on to the next binding, for example the one that closes the popup.
+5. While the popup is open, the gray text appears only when its entry is the selected one. So the gray text always shows what Tab inserts.
+6. Escape hides the inline suggestion until the next change of the text, and goes on to the next binding, for example the one that closes the popup.
 
 Tab does this, in order:
 

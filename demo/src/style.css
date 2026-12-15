@@ -466,6 +466,142 @@ summary.tree-row > * {
 	background: var(--problem-background);
 }
 
+/* Trace */
+
+a {
+	color: var(--accent);
+}
+
+.tree.is-trace {
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+	padding: 0;
+}
+
+.trace {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	flex: 1;
+}
+
+.trace-introduction,
+.trace-bar,
+.trace-note,
+.trace-details h3 {
+	font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.trace-introduction {
+	margin: 0;
+	padding: 6px 8px;
+	font-size: 0.85rem;
+	color: var(--muted);
+}
+
+.trace-bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 8px;
+	padding: 0 8px 6px;
+	font-size: 0.85rem;
+	border-bottom: 1px solid var(--border);
+}
+
+.trace-position {
+	color: var(--muted);
+	font-variant-numeric: tabular-nums;
+}
+
+.trace-note {
+	margin: 0;
+	padding: 4px 8px;
+	font-size: 0.8rem;
+	color: var(--muted);
+}
+
+.trace-list {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: auto;
+	list-style: none;
+	margin: 0;
+	padding: 4px;
+}
+
+.trace-row {
+	padding-right: 4px;
+	border-radius: 3px;
+	white-space: pre;
+	cursor: pointer;
+}
+
+.trace-row:hover {
+	background: var(--hover-range);
+}
+
+.trace-row[aria-selected="true"] {
+	background: var(--current-row);
+	outline: 1px solid var(--accent);
+}
+
+.trace-row.is-shift {
+	color: var(--token-keyword);
+}
+
+.trace-row.is-error,
+.trace-row.is-repair,
+.trace-row.is-stop {
+	color: var(--problem);
+	background: var(--problem-background);
+}
+
+.trace-row.is-accept {
+	color: var(--good);
+}
+
+.trace-depth {
+	color: var(--muted);
+	font-size: 11px;
+}
+
+.trace-details {
+	flex: 0 0 auto;
+	max-height: 180px;
+	overflow: auto;
+	border-top: 1px solid var(--border);
+	padding: 2px 8px 8px;
+}
+
+.trace-details h3 {
+	margin-top: 6px;
+	font-size: 0.8rem;
+	color: var(--muted);
+}
+
+.trace-rules {
+	margin: 2px 0 0;
+	padding-left: 1.2em;
+}
+
+.trace-stack,
+.trace-expected,
+.trace-details .empty {
+	margin: 2px 0 0;
+	overflow-wrap: anywhere;
+}
+
+.trace-terminal {
+	color: var(--token-keyword);
+}
+
+.trace-dot {
+	color: var(--problem);
+	font-weight: 700;
+}
+
 .tree-message,
 .empty {
 	color: var(--muted);

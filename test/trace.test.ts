@@ -10,12 +10,12 @@ import { grammarOf } from '../src/core/parser.ts';
 import { ParseRunner } from '../src/core/dialect-parser.ts';
 import { deletedNode, placeDeletedNodes } from '../src/core/recovery.ts';
 import { acceptAction, actionFor, gotoFor, nonterminalsWithGoto, type Tables } from '../src/core/tables.ts';
-import { productionText, rulesInProgress, stackSymbols, traceWith, type TraceStackEntry, type TraceStep, type TraceToken } from '../src/core/trace.ts';
+import { itemsInProgress, productionText, rulesInProgress, stackSymbols, stepText, traceWith, type TraceStackEntry, type TraceStep, type TraceToken } from '../src/core/trace.ts';
 import type { CstElement, CstNode, CstToken } from '../src/core/types.ts';
 import { postgresDialect } from '../src/postgres/dialect.ts';
 import { parse } from '../src/postgres/parse.ts';
 import { queryDialect } from '../src/postgres/query/dialect.ts';
-import { formatTrace, trace } from '../src/postgres/trace/index.ts';
+import { formatTrace, terminalTexts, trace } from '../src/postgres/trace/index.ts';
 import { buildMutants, createRandom } from '../tools/corpus/mutate.ts';
 import { corpusPath, readJson, type CorpusEntry } from '../tools/corpus/report.ts';
 
@@ -164,6 +164,33 @@ test('the text form explains the actions and shows the rules in progress', () =>
 	assert.match(text, /read WHERE "where" +in: where_clause: WHERE • a_expr\n/);
 	assert.match(text, /\n {2}accept: the statement is complete$/);
 	assert.match(formatTrace(trace('select 1 from')), /error at the end: the grammar expects /);
+});
+
+test('the text form shows a keyword as a person writes it, and the step data keeps the terminal name', () => {
+	const steps = trace('abort; select a from from t');
+	const text = formatTrace(steps);
+	assert.match(text, /read ABORT "abort"/);
+	assert.match(text, /error at FROM "from": the grammar expects IDENT, ABORT, ABSENT, ABSOLUTE, /);
+	assert.doesNotMatch(text, /ABORT_P|ABSOLUTE_P/);
+	const error = steps.find((step) => step.kind === 'error');
+	assert.ok(error?.kind === 'error' && error.expected.includes('ABORT_P'));
+	const shift = steps.find((step) => step.kind === 'shift');
+	assert.equal(shift?.kind === 'shift' && shift.token.kind, 'ABORT_P');
+	assert.equal(stepText(shift as TraceStep, postgresDialect.tables, terminalTexts()), 'read ABORT "abort"');
+});
+
+test('itemsInProgress gives the rules in progress as data, and rulesInProgress gives the same as text', () => {
+	const tables = postgresDialect.tables;
+	const steps = trace('select a from t where b > 1');
+	for (const step of steps) {
+		const items = itemsInProgress(tables, step.stack);
+		assert.deepEqual(rulesInProgress(tables, step.stack), items.map((item) => productionText(tables, item.production, item.dot)));
+	}
+	const where = steps.find((step) => step.kind === 'shift' && step.token.kind === 'WHERE') as TraceStep;
+	assert.deepEqual(
+		itemsInProgress(tables, where.stack).map((item) => productionText(tables, item.production, item.dot)),
+		['where_clause: WHERE • a_expr'],
+	);
 });
 
 /** A stack that reaches each state, from a walk over the shifts and gotos of the tables. */

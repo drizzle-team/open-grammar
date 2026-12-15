@@ -21,7 +21,18 @@ node tools/trace.ts --query "select 1"
 
 The parser does two actions. It reads a token and puts it on a stack, or it takes the top items of the stack and builds one node from them by an alternative of a rule. The output has one line per step. A deeper indentation means a higher stack. After `in:`, a read line shows the rules in progress, with a dot where the parser is in each rule.
 
-In code, `trace(source)` from `pg-parser/trace` returns the steps as plain data, and `traceWith(dialect, source)` does the same for any dialect. A step is `shift`, `reduce`, `error`, `repair`, `stop` or `accept`. Each step points at the top of the stack after it. `stackSymbols(step.stack)` gives the stack, and `rulesInProgress(tables, step.stack)` gives the rules in progress. `formatTrace(steps)` gives the text form. The trace runs its own loop, so the normal parse does not get slower, and no other entry point contains the trace.
+The text form writes a keyword as a person writes it, as the grammar reference does: `ABORT` for the terminal `ABORT_P`. The step data keeps the terminal names of the tables.
+
+In code, `trace(source)` from `pg-parser/trace` returns the steps as plain data, and `traceWith(dialect, source)` does the same for any dialect. A step is `shift`, `reduce`, `error`, `repair`, `stop` or `accept`. Each step points at the top of the stack after it.
+
+- `stackSymbols(step.stack)` gives the stack, and `stackDepth(step.stack)` its height.
+- `itemsInProgress(tables, step.stack)` gives the rules in progress as data: a production and the position of the dot. `rulesInProgress(tables, step.stack)` gives them as text.
+- `stepText(step, tables, texts)` gives one step in one line, and `formatTrace(steps)` gives the whole text form.
+- `terminalTexts()` gives the map from a keyword terminal to its text. The text functions take it as their last argument.
+
+The trace runs its own loop, so the normal parse does not get slower, and no other entry point contains the trace. The loop repeats the loop of the normal parse. A shared loop would put calls to an observer into the normal parse and make its bundle larger.
+
+The demo page has a Trace tab with the same steps for the selected statement. It shows the rules in progress and the stack of the selected step, and each rule name links to the grammar reference.
 
 ## A worked example
 
@@ -35,7 +46,7 @@ $ node tools/trace.ts "select a from from t"
       built ColId from 1 part: IDENT  (alternative 1, text 7-8)
       ...
           read FROM "from"                in: from_clause: FROM • from_list
-          error at FROM "from": the grammar expects IDENT, ABORT_P, ABSENT, ABSOLUTE_P, ... and 429 more
+          error at FROM "from": the grammar expects IDENT, ABORT, ABSENT, ABSOLUTE, ... and 429 more
           repair: delete FROM "from"
             read IDENT "t"                in: ColId: IDENT •  |  type_function_name: IDENT •
 ```

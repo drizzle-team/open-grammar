@@ -56,6 +56,13 @@ export interface ScopeCompletion extends SyntaxCompletion {
 	readonly relations: readonly ScopeRelation[];
 	/** The names of the CTEs that are visible at the cursor. */
 	readonly commonTableExpressions: readonly ScopeRelation[];
+	/**
+	 * The aliases of the select list that the word at the cursor can name. Postgres takes them only as a whole item
+	 * of ORDER BY or GROUP BY, so the list is empty everywhere else.
+	 */
+	readonly selectAliases: readonly string[];
+	/** The column names of the USING joins in scope. Each one is a single column of its join, so the name alone is not ambiguous. */
+	readonly usingColumns: readonly string[];
 }
 
 export interface SchemaColumn {

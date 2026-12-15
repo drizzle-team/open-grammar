@@ -113,18 +113,22 @@ function shiftElement(root: CstElement, delta: number): void {
 }
 
 /** Adds `delta` to the offsets of every AST node in place. The link to the CST is not enumerable, so the walk skips it. */
-function shiftAst(value: unknown, delta: number): void {
-	if (typeof value !== 'object' || value === null) return;
-	if (Array.isArray(value)) {
-		for (const item of value) shiftAst(item, delta);
-		return;
+function shiftAst(root: unknown, delta: number): void {
+	const pending: unknown[] = [root];
+	while (pending.length > 0) {
+		const value = pending.pop();
+		if (typeof value !== 'object' || value === null) continue;
+		if (Array.isArray(value)) {
+			for (const item of value) pending.push(item);
+			continue;
+		}
+		const node = value as Record<string, unknown>;
+		if (typeof node.start === 'number' && typeof node.end === 'number') {
+			node.start += delta;
+			node.end += delta;
+		}
+		for (const key in node) pending.push(node[key]);
 	}
-	const node = value as Record<string, unknown>;
-	if (typeof node.start === 'number' && typeof node.end === 'number') {
-		node.start += delta;
-		node.end += delta;
-	}
-	for (const key in node) shiftAst(node[key], delta);
 }
 
 /**
@@ -136,13 +140,17 @@ function copyString(text: string): string {
 }
 
 /** Replaces each string in the plain data of a record by a copy, in place. The link of an AST node to the CST is not enumerable, so the walk skips it. */
-function detachStrings(value: unknown): void {
-	if (typeof value !== 'object' || value === null) return;
-	const container = value as Record<string, unknown>;
-	for (const key in container) {
-		const field = container[key];
-		if (typeof field === 'string') container[key] = copyString(field);
-		else detachStrings(field);
+function detachStrings(root: unknown): void {
+	const pending: unknown[] = [root];
+	while (pending.length > 0) {
+		const value = pending.pop();
+		if (typeof value !== 'object' || value === null) continue;
+		const container = value as Record<string, unknown>;
+		for (const key in container) {
+			const field = container[key];
+			if (typeof field === 'string') container[key] = copyString(field);
+			else if (typeof field === 'object' && field !== null) pending.push(field);
+		}
 	}
 }
 
@@ -393,7 +401,7 @@ class DocumentInstance implements SqlDocument {
 	}
 
 	knowledgeAt(offset: number): DocumentKnowledge {
-		return this.#knowledgeWithout(wordRangeAt(this.#text.tokens, offset));
+		return this.#knowledgeWithout(wordRangeAt(this.#source, this.#text.tokens, offset));
 	}
 
 	expectedAt(offset: number): string[] {

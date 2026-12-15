@@ -30,11 +30,15 @@ function triviaClass(trivia: Trivia): HighlightClass {
 	return trivia.kind === 'whitespace' ? 'whitespace' : 'comment';
 }
 
-function lastToken(element: CstElement): CstToken | null {
-	if (element.type === 'token') return element.isMissing ? null : element;
-	for (let index = element.children.length - 1; index >= 0; index--) {
-		const token = lastToken(element.children[index]);
-		if (token !== null) return token;
+function lastToken(root: CstElement): CstToken | null {
+	const pending: CstElement[] = [root];
+	while (pending.length > 0) {
+		const element = pending.pop() as CstElement;
+		if (element.type === 'token') {
+			if (!element.isMissing) return element;
+		} else {
+			for (const child of element.children) pending.push(child);
+		}
 	}
 	return null;
 }
