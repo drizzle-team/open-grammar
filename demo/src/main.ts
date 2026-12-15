@@ -1,4 +1,4 @@
-import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
+import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, startCompletion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { linter, lintKeymap, type Diagnostic } from '@codemirror/lint';
 import { EditorSelection, Prec, StateEffect, StateField, type Range } from '@codemirror/state';
@@ -288,7 +288,7 @@ function createEditor(): EditorView {
 			deferredParse,
 			hoverField,
 			parseLinter,
-			autocompletion({ override: [completionSource], activateOnTyping: true, icons: true }),
+			autocompletion({ override: [completionSource], activateOnTyping: true, icons: true, defaultKeymap: false }),
 			Prec.highest(
 				keymap.of([
 					{ key: 'Ctrl-Enter', run: () => (runStatements('cursor'), true) },
@@ -297,7 +297,14 @@ function createEditor(): EditorView {
 					{ key: 'Shift-Mod-Enter', run: () => (runStatements('all'), true) },
 				]),
 			),
-			keymap.of([...closeBracketsKeymap, ...completionKeymap, ...lintKeymap, ...historyKeymap, ...defaultKeymap]),
+			keymap.of([
+				{ key: 'Alt-Escape', run: startCompletion },
+				...closeBracketsKeymap,
+				...completionKeymap.filter((binding) => binding.run !== startCompletion),
+				...lintKeymap,
+				...historyKeymap,
+				...defaultKeymap,
+			]),
 			editorUpdates,
 		],
 	});
