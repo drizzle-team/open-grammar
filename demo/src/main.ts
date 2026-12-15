@@ -213,7 +213,7 @@ const hoverField = StateField.define<DecorationSet>({
 
 // Completion
 
-let completionMode: CompletionMode = 'syntax';
+let completionMode: CompletionMode = 'schema';
 // Mode "schema" uses an empty description until the database is ready.
 let schema: SchemaDescription = { schemas: [] };
 let isSchemaLoaded = false;
@@ -522,7 +522,15 @@ const MODE_EXPLANATIONS: Record<CompletionMode, string> = {
 	schema: 'Knows the grammar, the statement and the database: the keywords, the names that are visible at the cursor, and the schemas, tables, columns, functions and types from the PGlite catalog.',
 };
 
+const MODE_POPUP_LABELS: Record<CompletionMode, string> = {
+	syntax: 'Syntax only: grammar keywords',
+	scope: 'Query context: names in this statement',
+	schema: 'Full schema: names from the database',
+};
+
 function renderModeExplanation(): void {
+	// The style sheet shows this value as the first line of the completion popup.
+	document.documentElement.style.setProperty('--completion-mode-label', JSON.stringify(MODE_POPUP_LABELS[completionMode]));
 	let text = MODE_EXPLANATIONS[completionMode];
 	if (completionMode === 'schema' && !isSchemaLoaded) text += ' The database is still starting, so the schema is empty for now.';
 	element('mode-explanation').textContent = text;
