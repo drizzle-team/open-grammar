@@ -1,14 +1,23 @@
 import type { CheckError, Dialect, GrammarToken, StatementRange } from './dialect.ts';
 import { grammarOf, Parser, terminalOf, type Grammar, type NodeCallback } from './parser.ts';
+import { deletedNode, findRepair, missingToken, placeDeletedNodes, repairCostsOf, type RepairCosts } from './recovery.ts';
 import type { CstElement, CstNode, CstToken, LexToken, ParseError, ParsedStatement, ParseResult, Trivia, TriviaKind } from './types.ts';
 
 const noTrivia: readonly Trivia[] = Object.freeze([]);
 
-/** The parse of one statement. After a syntax error, `parser` holds the stacks before the failing token. */
+/** The most repairs in one statement. After that, the rest of the statement goes into the error root. */
+const maxRepairsPerStatement = 5;
+
+/** The parse of one statement. When the parse stops at a syntax error, `parser` holds the stacks at the failing token. */
 interface StatementRun {
 	readonly parser: Parser;
 	/** The index of the first token without an action, the token count if the end has no action, or -1 if the statement is accepted. */
 	readonly failedIndex: number;
+	/** The index of the token where the parse stopped without a repair, or -1 if the parse reached the end. */
+	readonly stoppedIndex: number;
+	readonly hasRepair: boolean;
+	/** The nodes of deleted tokens, in input order. */
+	readonly deletedNodes: readonly CstNode[];
 	readonly checkError: CheckError | null;
 	/** The time of the check error on the scale of the error order. */
 	readonly checkTime: number;
@@ -20,6 +29,8 @@ interface CheckState {
 	index: number;
 	error: CheckError | null;
 	errorTime: number;
+	/** True after the first syntax error. The checks then stop, because the nodes after it can contain a repair. */
+	isStopped: boolean;
 }
 
 /**
@@ -36,10 +47,12 @@ const syntaxErrorOffset = 0.5;
 class StatementParser {
 	readonly grammar: Grammar;
 	readonly parser: Parser;
-	readonly checkState: CheckState = { source: '', index: 0, error: null, errorTime: 0 };
+	readonly checkState: CheckState = { source: '', index: 0, error: null, errorTime: 0, isStopped: false };
+	readonly costs: RepairCosts | null;
 
 	constructor(dialect: Dialect) {
 		this.grammar = grammarOf(dialect.tables);
+		this.costs = dialect.recovery !== undefined ? repairCostsOf(dialect.tables, dialect.recovery) : null;
 		let callbacks: (NodeCallback | undefined)[] | null = null;
 		const checks = dialect.checks;
 		if (checks !== undefined) {
@@ -50,7 +63,7 @@ class StatementParser {
 				const check = Object.hasOwn(checks, tables.symbolNames[symbol]) ? checks[tables.symbolNames[symbol]] : undefined;
 				if (check === undefined) continue;
 				callbacks[symbol] = (node: CstNode): void => {
-					if (state.error !== null) return;
+					if (state.error !== null || state.isStopped) return;
 					const error = check(node, state.source);
 					if (error !== undefined) {
 						state.error = error;
@@ -64,23 +77,73 @@ class StatementParser {
 
 	run(source: string, grammarTokens: readonly GrammarToken[], tokens: readonly CstToken[], endOffset: number): StatementRun {
 		const parser = this.parser;
+		const tables = this.grammar.tables;
 		const state = this.checkState;
 		state.source = source;
 		state.error = null;
+		state.isStopped = false;
 		parser.reset();
+		const terminals = new Int32Array(grammarTokens.length);
+		for (let index = 0; index < grammarTokens.length; index++) terminals[index] = terminalOf(this.grammar, grammarTokens[index].kind);
+		const deletedNodes: CstNode[] = [];
+		/** The tokens that the parser got after the first syntax error, real and inserted. */
+		const pushedAfterError: { terminal: number; token: CstToken }[] = [];
 		let failedIndex = -1;
-		for (let index = 0; index < grammarTokens.length; index++) {
-			state.index = index;
-			if (!parser.push(terminalOf(this.grammar, grammarTokens[index].kind), tokens[index])) {
+		let stoppedIndex = -1;
+		let repairCount = 0;
+		let previousEnd = -1;
+		let index = 0;
+		for (;;) {
+			if (index < grammarTokens.length) {
+				state.index = index;
+				if (parser.push(terminals[index], tokens[index])) {
+					if (failedIndex >= 0) pushedAfterError.push({ terminal: terminals[index], token: tokens[index] });
+					previousEnd = tokens[index].end;
+					index++;
+					continue;
+				}
+			} else {
+				state.index = grammarTokens.length;
+				if (parser.pushEnd(endOffset)) break;
+			}
+			if (failedIndex < 0) {
 				failedIndex = index;
+				state.isStopped = true;
+			}
+			if (this.costs === null || repairCount >= maxRepairsPerStatement) {
+				stoppedIndex = index;
 				break;
 			}
+			// The failed push ran the default reductions of the token. The repair starts from the stack before
+			// them, so the parse replays the tokens up to here. This costs nothing in a statement without errors.
+			parser.reset();
+			for (let replayed = 0; replayed < failedIndex; replayed++) parser.push(terminals[replayed], tokens[replayed]);
+			for (const entry of pushedAfterError) parser.push(entry.terminal, entry.token);
+			const repair = findRepair(tables, parser.states, parser.depth, terminals, index, this.costs, false);
+			if (repair === null) {
+				// The failing token runs its reductions once more, so that the error root holds the same trees as without recovery.
+				if (index < grammarTokens.length) parser.push(terminals[index], tokens[index]);
+				else parser.pushEnd(endOffset);
+				stoppedIndex = index;
+				break;
+			}
+			repairCount++;
+			if (repair.deleteCount > 0) {
+				deletedNodes.push(deletedNode(tokens.slice(index, index + repair.deleteCount)));
+				index += repair.deleteCount;
+				previousEnd = tokens[index - 1].end;
+			}
+			if (previousEnd < 0) {
+				const next = index < tokens.length ? tokens[index] : null;
+				previousEnd = next === null ? endOffset : next.leading.length > 0 ? next.leading[0].start : next.start;
+			}
+			for (const terminal of repair.insertions) {
+				const token = missingToken(tables.symbolNames[terminal], previousEnd, this.costs);
+				parser.push(terminal, token);
+				pushedAfterError.push({ terminal, token });
+			}
 		}
-		if (failedIndex < 0) {
-			state.index = grammarTokens.length;
-			if (!parser.pushEnd(endOffset)) failedIndex = grammarTokens.length;
-		}
-		return { parser, failedIndex, checkError: state.error, checkTime: state.errorTime };
+		return { parser, failedIndex, stoppedIndex, hasRepair: repairCount > 0, deletedNodes, checkError: state.error, checkTime: state.errorTime };
 	}
 }
 
@@ -229,15 +292,18 @@ export function parseWith(dialect: Dialect, source: string): ParseResult {
 		if (run.checkError !== null) consider(run.checkError, run.checkTime);
 
 		let cst: CstNode;
-		if (run.failedIndex < 0) {
+		if (run.stoppedIndex < 0) {
 			cst = run.parser.root as CstNode;
 		} else {
 			const parser = run.parser;
 			const children: CstElement[] = parser.elements.slice(1, parser.depth);
-			for (let index = run.failedIndex; index < cstTokens.length; index++) children.push(cstTokens[index]);
+			for (let index = run.stoppedIndex; index < cstTokens.length; index++) children.push(cstTokens[index]);
 			const errorRange = rangeOf(children, endOffset);
 			cst = { type: 'node', kind: 'error', production: -1, start: errorRange.start, end: errorRange.end, children };
+		}
+		if (run.deletedNodes.length > 0) placeDeletedNodes(cst, run.deletedNodes);
 
+		if (run.failedIndex >= 0) {
 			let failedToken: GrammarToken | null = null;
 			if (run.failedIndex < grammarTokens.length) {
 				failedToken = grammarTokens[run.failedIndex];
@@ -253,7 +319,7 @@ export function parseWith(dialect: Dialect, source: string): ParseResult {
 		const statementErrors: ParseError[] = firstError !== undefined ? [firstError] : [];
 		if (firstError !== undefined) errors.push(firstError);
 
-		statements.push({ index: statementIndex, start, end, cst, terminator, errors: statementErrors, hasRepair: false });
+		statements.push({ index: statementIndex, start, end, cst, terminator, errors: statementErrors, hasRepair: run.hasRepair });
 	}
 
 	const trailing: Trivia[] = [];

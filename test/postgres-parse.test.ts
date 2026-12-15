@@ -118,9 +118,9 @@ test('several statements give one CST each', () => {
 	assert.equal(result.statements[2].terminator, undefined);
 });
 
-test('a syntax error gives an error root with the stack and the rest of the tokens', () => {
+test('without recovery, a syntax error gives an error root with the stack and the rest of the tokens', () => {
 	const source = 'SELECT 1 + FROM t; SELECT 2';
-	const result = parseChecked(source);
+	const result = parseWith({ ...postgresDialect, recovery: undefined }, source);
 	const [broken, next] = result.statements;
 	assert.equal(broken.cst.kind, 'error');
 	assert.equal(broken.cst.production, -1);
@@ -200,6 +200,7 @@ test('a grammar check runs when its node is built, and its error comes before a 
 	const seen: string[] = [];
 	const dialect: Dialect = {
 		...postgresDialect,
+		recovery: undefined,
 		checks: {
 			opt_sort_clause: () => undefined,
 			target_el(node, source) {

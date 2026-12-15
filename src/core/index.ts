@@ -1,9 +1,11 @@
 import type { CstElement } from './types.ts';
 
 export type * from './types.ts';
-export type { CheckError, Dialect, FilterResult, GrammarCheck, GrammarToken, StatementRange } from './dialect.ts';
+export type { CheckError, Dialect, FilterResult, GrammarCheck, GrammarToken, RecoveryCosts, StatementRange } from './dialect.ts';
+export { expectedShifts, expectedTerminals, reduceBeforeShift } from './expected.ts';
 export { parseWith } from './parse.ts';
 export { advanceStates, grammarOf, Parser, terminalOf, wouldShift, type Grammar, type NodeCallback, type ParserSnapshot } from './parser.ts';
+export { advanceWithRepairs, findRepair, repairCostsOf, type Repair, type RepairCosts } from './recovery.ts';
 export * from './tables.ts';
 
 /** The line and the column of an offset, both from 1. A line ends at `\n`, `\r\n` or `\r`. The column counts UTF-16 code units. */

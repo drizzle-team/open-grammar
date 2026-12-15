@@ -1,5 +1,5 @@
 import type { Tables } from './tables.ts';
-import type { CstNode, LexResult, LexToken, ParseError } from './types.ts';
+import type { CstNode, LexResult, LexToken, ParseError, TokenClass } from './types.ts';
 
 /** A token as the grammar sees it, after the token filter. */
 export interface GrammarToken {
@@ -40,6 +40,16 @@ export type CheckError = Omit<ParseError, 'statement'>;
 /** A grammar check. It runs when the parser builds a node of its rule. */
 export type GrammarCheck = (node: CstNode, source: string) => CheckError | undefined;
 
+/** What the recovery may change in the token stream, and at which cost. A lower total cost wins. */
+export interface RecoveryCosts {
+	/** The cost to insert a terminal, or Infinity for a terminal that the recovery must never insert. */
+	insertion(kind: string): number;
+	/** The cost to delete a token of this terminal. */
+	deletion(kind: string): number;
+	/** The token class of an inserted token. */
+	tokenClass(kind: string): TokenClass;
+}
+
 export interface Dialect {
 	readonly tables: Tables;
 	tokenize(source: string): LexResult;
@@ -51,4 +61,6 @@ export interface Dialect {
 	readonly checks?: Readonly<Record<string, GrammarCheck>>;
 	/** The syntax error for a token that has no action. The token is null at the end of the input. */
 	syntaxError(source: string, token: GrammarToken | null): { readonly message: string; readonly code?: string };
+	/** The parse repairs a statement after a syntax error only when the dialect gives these costs. */
+	readonly recovery?: RecoveryCosts;
 }

@@ -4,6 +4,8 @@ import { postgresDialect } from './dialect.ts';
 import { tokenize as tokenizePostgres } from './lexer.ts';
 
 export { postgresDialect } from './dialect.ts';
+export { expectedAt } from './completion/engine.ts';
+export { highlightTokens, type HighlightClass, type HighlightToken } from './highlight.ts';
 
 /** Parses Postgres SQL into one CST per statement, with the errors that Postgres would report. */
 export function parse(source: string): ParseResult {

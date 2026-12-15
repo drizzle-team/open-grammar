@@ -50,7 +50,7 @@ function isDatabaseError(error: unknown): error is DatabaseErrorLike {
 
 // The server reports a position in characters from 1 into the whole query
 // string. The result is a UTF-16 offset from 0 into the statement.
-function toStatementOffset(sql: string, serverPosition: string | undefined): number | null {
+export function toStatementOffset(sql: string, serverPosition: string | undefined): number | null {
 	if (serverPosition === undefined) return null;
 	const characterIndex = Number(serverPosition) - 1 - prefixLength;
 	if (!Number.isInteger(characterIndex) || characterIndex < 0) return null;
@@ -64,7 +64,7 @@ function toStatementOffset(sql: string, serverPosition: string | undefined): num
 	return offset;
 }
 
-class Oracle {
+export class Oracle {
 	db: PGlite | null = null;
 
 	async start() {

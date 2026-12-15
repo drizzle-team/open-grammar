@@ -8,3 +8,4 @@
 node_modules/
 dist/
 .claude/
+test/conformance/mutation-disagreements.json

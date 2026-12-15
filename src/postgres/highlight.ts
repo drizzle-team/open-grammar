@@ -1,0 +1,92 @@
+import type { CstElement, CstToken, ParseResult, TokenClass, Trivia } from '../core/types.ts';
+
+export type HighlightClass = TokenClass | 'function' | 'type';
+
+/** One token or one piece of trivia, with its class for highlighting. */
+export interface HighlightToken {
+	readonly start: number;
+	readonly end: number;
+	readonly class: HighlightClass;
+}
+
+/** The rules under which a keyword token is a name. */
+const nameRules: ReadonlySet<string> = new Set([
+	'ColId',
+	'ColLabel',
+	'BareColLabel',
+	'type_function_name',
+	'NonReservedWord',
+	'unreserved_keyword',
+	'col_name_keyword',
+	'type_func_name_keyword',
+	'reserved_keyword',
+	'bare_label_keyword',
+]);
+const typeRules: ReadonlySet<string> = new Set(['Typename', 'SimpleTypename', 'GenericType', 'ConstTypename']);
+/** Rules inside a type name that hold no part of the name, such as the modifiers in varchar(10). */
+const typeArgumentRules: ReadonlySet<string> = new Set(['opt_type_modifiers', 'expr_list', 'a_expr', 'opt_array_bounds']);
+
+function triviaClass(trivia: Trivia): HighlightClass {
+	return trivia.kind === 'whitespace' ? 'whitespace' : 'comment';
+}
+
+function lastToken(element: CstElement): CstToken | null {
+	if (element.type === 'token') return element.isMissing ? null : element;
+	for (let index = element.children.length - 1; index >= 0; index--) {
+		const token = lastToken(element.children[index]);
+		if (token !== null) return token;
+	}
+	return null;
+}
+
+function isNameClass(tokenClass: TokenClass): boolean {
+	return tokenClass === 'identifier' || tokenClass === 'quoted_identifier' || tokenClass === 'keyword';
+}
+
+interface Frame {
+	readonly element: CstElement;
+	readonly parentKind: string;
+	readonly isInType: boolean;
+}
+
+/**
+ * The tokens and the trivia of the parse result in input order, with a class for each.
+ * The class starts from the lexer class. A keyword that the CST uses as a name gets the class
+ * "identifier", the name of a called function gets "function", and the words of a type name get "type".
+ */
+export function highlightTokens(result: ParseResult): HighlightToken[] {
+	const output: HighlightToken[] = [];
+	const functionNames = new Set<CstToken>();
+	const emit = (token: CstToken, tokenClass: HighlightClass): void => {
+		for (const trivia of token.leading) output.push({ start: trivia.start, end: trivia.end, class: triviaClass(trivia) });
+		if (!token.isMissing) output.push({ start: token.start, end: token.end, class: tokenClass });
+	};
+	for (const statement of result.statements) {
+		// The walk uses its own stack, because some rules nest once per list item.
+		const pending: Frame[] = [{ element: statement.cst, parentKind: '', isInType: false }];
+		while (pending.length > 0) {
+			const { element, parentKind, isInType } = pending.pop() as Frame;
+			if (element.type === 'token') {
+				let tokenClass: HighlightClass = element.tokenClass;
+				if (functionNames.has(element)) tokenClass = 'function';
+				else if (isInType && isNameClass(element.tokenClass)) tokenClass = 'type';
+				else if (element.tokenClass === 'keyword' && nameRules.has(parentKind)) tokenClass = 'identifier';
+				emit(element, tokenClass);
+				continue;
+			}
+			if (element.kind === 'func_name' && parentKind !== 'AexprConst') {
+				const token = lastToken(element);
+				if (token !== null) functionNames.add(token);
+			}
+			let isChildInType = isInType;
+			if (typeRules.has(element.kind) || (element.kind === 'func_name' && parentKind === 'AexprConst')) isChildInType = true;
+			else if (typeArgumentRules.has(element.kind)) isChildInType = false;
+			for (let index = element.children.length - 1; index >= 0; index--) {
+				pending.push({ element: element.children[index], parentKind: element.kind, isInType: isChildInType });
+			}
+		}
+		if (statement.terminator !== undefined) emit(statement.terminator, statement.terminator.tokenClass);
+	}
+	for (const trivia of result.trailing) output.push({ start: trivia.start, end: trivia.end, class: triviaClass(trivia) });
+	return output;
+}
