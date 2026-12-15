@@ -5,11 +5,11 @@ A dialect is a set of tables plus a lexer, a token filter, a splitter and gramma
 ## Where the rules live
 
 ```
-gram.y + kwlist.h  --npm run grammar:import-->  grammar/postgres/*.ts  --npm run generate-->  tables
-                                                grammar/changes/*.ts   --'
+gram.y + kwlist.h + scan.l  --npm run grammar:import-->  grammar/postgres.ts   --npm run generate-->  tables
+                                                         grammar/changes/*.ts  --'
 ```
 
-- `grammar/postgres/` holds the imported rules. `npm run grammar:import` writes them from `upstream/postgres/REL_19_0/gram.y` and `kwlist.h`. Nobody edits these files: `test/grammar-import.test.ts` fails when a file differs from a new import. A new Postgres version is a new import that overwrites them.
+- `grammar/postgres.ts` holds the imported rules. `npm run grammar:import` writes it from `upstream/postgres/REL_19_0/gram.y`, `kwlist.h` and `scan.l`. Nobody edits this file: `test/grammar-import.test.ts` fails when it differs from a new import. A new Postgres version is a new import that overwrites it.
 - `grammar/changes/` holds our grammar changes. `grammar/changes/index.ts` lists them. The list is empty today.
 - `grammar/dialects/postgres.ts` defines the grammar of the Postgres dialect: the imported rules with our changes. `grammar/dialects/query.ts` defines the query entry point.
 - `npm run generate` builds the tables from these files. It never reads `upstream/`.
@@ -38,12 +38,18 @@ The helpers come from `generator/rules.ts`:
 
 - `sequence(a, b)` matches `a`, then `b`. `choice(a, b)` matches `a` or `b`. `nothing` matches empty text. Both expand in place and never make a node.
 - `optional(x)` and `list(x)` make a node. As the whole body of a rule, they make the rule itself. `optional(x)` has the alternatives of `x`, then an empty alternative. `list(x, { separator: ',' })` has the alternatives `x` and `<the rule> ',' x`, so it matches one or more `x` with commas between them.
-- `bindsLike(UNARY_MINUS, sequence('-', a_expr))` gives the alternative the precedence of a token, as `%prec` does in Bison.
-- A keyword is its SQL word in upper case: `SELECT`, `NULL`, `IN`. The token name of the tables is data of the constant, for example `NULL_P`. Punctuation and operators are literals, for example `'('`, `','` and `'::'`. A literal that is not a token is a type error.
-- The value tokens have readable names: `IDENTIFIER` (`IDENT`), `STRING_LITERAL` (`SCONST`), `INTEGER_LITERAL` (`ICONST`) and `OPERATOR_SYMBOL` (`Op`). The tokens that the token filter makes say when they occur, for example `NOT_BEFORE_PREDICATE` (`NOT_LA`) and `WITH_BEFORE_TIME_OR_ORDINALITY` (`WITH_LA`). `grammar/postgres/tokens.ts` lists them all.
-- `grammar/postgres/precedence.ts` lists the precedence levels from the weakest to the strongest binding, with `left`, `right` and `nonAssociative`.
+- `bindsLike(UMINUS, sequence('-', a_expr))` gives the alternative the precedence of a token, as `%prec` does in Bison.
+- A keyword is its SQL word in upper case: `SELECT`, `NULL`, `IN`. The token name of the tables is data of the constant, for example `NULL_P`. Punctuation and operators are literals, for example `'('`, `','` and `'::'`. A literal of one character is its own token. A longer literal is the token that declares it as its text, for example `export const TYPECAST = token('TYPECAST', '::')`; the import reads the text from `scan.l`. A literal outside `punctuationWords` of `generator/rules.ts` is a type error.
+- The other tokens have the names of `gram.y`: `IDENT`, `SCONST`, `ICONST`, `Op`, `NOT_LA`, `WITH_LA`. `UMINUS` is a `precedenceName`: no text has it, and it only gives a precedence.
+- `precedence` lists the precedence levels from the weakest to the strongest binding, with `left`, `right` and `nonAssociative`.
 
 The import writes the short forms only where they expand to exactly the productions of `gram.y`, in the same order. Every other rule is a `choice` of its alternatives. The rule numbers, the CST kinds, the grammar checks and the AST builders depend on this, and the byte-equal tables prove it.
+
+### The layout of the imported file
+
+`grammar/postgres.ts` has the order of `gram.y`: the token declarations, the precedence levels, then the rules, and at the end `postgresGrammar`. The line of each declaration gives its number in the tables. The declared tokens are numbered in the order of their lines. Then come the tokens that first appear in the precedence levels (`'<'`, `UMINUS`) and then those that first appear in the rules (`';'`), as Bison numbers them. The rules are numbered in the order of their lines. The order in which modules load cannot change a number.
+
+The comments of `gram.y` outside the C actions stay at their place: section comments between rules, comments above a rule, comments in the token and precedence declarations, and comments next to an alternative of a `choice`. A rule in a short form, such as `optional(...)`, gets the comments of its alternatives above it. `test/grammar-import.test.ts` checks that every comment is in the file, in its order.
 
 ## A change set
 
@@ -52,9 +58,7 @@ A change set is a module. Its exported rules, keywords and changes are added to 
 ```ts
 // grammar/changes/archive.ts
 import { addAlternatives, keyword, list, optional, rule, sequence } from '../../generator/rules.ts';
-import { qualified_name } from '../postgres/names.ts';
-import { stmt } from '../postgres/start.ts';
-import { CASCADE, TABLE } from '../postgres/tokens.ts';
+import { CASCADE, qualified_name, stmt, TABLE } from '../postgres.ts';
 
 export const ARCHIVE = keyword('archive', 'unreserved', 'bare label');
 
@@ -106,13 +110,13 @@ The definition file exports a grammar named `grammar`, or the name that `--expor
 
 ```ts
 import { defineGrammar } from '../../generator/rules.ts';
-import { postgresGrammar } from '../postgres/index.ts';
+import { postgresGrammar } from '../postgres.ts';
 import * as archive from '../changes/archive.ts';
 
 export const grammar = defineGrammar({ base: postgresGrammar, changes: [archive] });
 ```
 
-The command writes `tables.ts` into the output directory. When the change sets add keywords, it also writes `keywords.ts`, which holds the Postgres keywords and the new ones. `--reference <file.md>` also writes the grammar reference of the dialect. Without arguments, `node generator/main.ts` writes the Postgres dialect.
+The command writes `tables.ts` into the output directory. When the change sets add keywords, it also writes `keywords.ts`, which holds the Postgres keywords and the new ones. Without arguments, `node generator/main.ts` writes the Postgres dialect.
 
 ## A subset of the statement kinds
 

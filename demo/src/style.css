@@ -595,6 +595,10 @@ a {
 	overflow-wrap: anywhere;
 }
 
+.trace-rule {
+	color: var(--accent);
+}
+
 .trace-terminal {
 	color: var(--token-keyword);
 }

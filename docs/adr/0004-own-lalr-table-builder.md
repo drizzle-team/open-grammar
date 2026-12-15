@@ -4,7 +4,7 @@ status: accepted
 
 # The generator has its own LALR(1) table builder, and Bison is only a check
 
-ADR 0005 changes the source of the build: the generator reads the TypeScript rules that an import writes from `gram.y`.
+ADR 0005 changes the source of the build: the generator reads the TypeScript file that an import writes from `gram.y`, `kwlist.h` and `scan.l`. The import is the only part that reads these files.
 
 The tables that the runtime runs must be built from `gram.y`. We decided that the generator is a TypeScript program with its own reader for Bison grammar files and its own LALR(1) table builder. It reads the unmodified `gram.y` and `kwlist.h` of one pinned Postgres release tag, which are copied into the repo. Bison is not needed to generate the tables. It runs only in CI, where every (state, symbol) action of our tables must equal the automaton in Bison's XML report.
 
@@ -23,7 +23,7 @@ The reasons:
 
 ## Consequences
 
-- The table builder is new code, estimated at about 2,000 lines. Its correctness rests on the CI check against Bison, which covers precedence, `%prec` and `%nonassoc` for every state.
+- The table builder is new code, estimated at about 2,000 lines. The builder and the packing in `generator/lalr.ts` and `generator/pack.ts` have about 900 lines. Its correctness rests on the CI check against Bison, which covers precedence, `%prec` and `%nonassoc` for every state.
 - The tables keep the layout of Bison's packed arrays with default reductions. The measured size (75 KB brotli) and the measured cost of trial parses hold only for this layout. Our own packing can give a different size, so CI checks the size.
 - The lexer, the token filter and the grammar checks are still hand ports (see ADR 0003 for where the grammar checks run). Each hand-ported part records the hash of the upstream text that it was ported from, and CI fails when the upstream text changes.
 - Bison stays a tool of CI, at one pinned version.

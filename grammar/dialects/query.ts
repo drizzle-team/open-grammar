@@ -1,7 +1,5 @@
 import { defineGrammar } from '../../generator/rules.ts';
-import { SelectStmt } from '../postgres/queries.ts';
-import { CreateMatViewStmt, ViewStmt } from '../postgres/statements-create-objects.ts';
-import { MODE_TYPE_NAME } from '../postgres/tokens.ts';
+import { CreateMatViewStmt, MODE_TYPE_NAME, SelectStmt, ViewStmt } from '../postgres.ts';
 import { grammar as postgres } from './postgres.ts';
 
 /**

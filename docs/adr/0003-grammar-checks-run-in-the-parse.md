@@ -4,7 +4,7 @@ status: accepted
 
 # The parse runs the grammar checks and reports their errors
 
-About 68 actions in `gram.y` raise an error in C for SQL that fits the grammar, for example an option that is given twice or a form that is not supported. We decided that the parse runs these grammar checks on the CST, at the moment when the node of the rule is built, and puts their errors into the same list as the lexical errors and the syntax errors. A statement with a check error has a complete CST without an error node, and it gets no AST. The rule for the AST is therefore "the statement has no parse error", which is wider than "the CST has no error node".
+Many actions in `gram.y` raise an error in C (the import lists 91 productions with such a call in Postgres 19.0, and 85 of them are ported, because the other 6 raise no error) for SQL that fits the grammar, for example an option that is given twice or a form that is not supported. We decided that the parse runs these grammar checks on the CST, at the moment when the node of the rule is built, and puts their errors into the same list as the lexical errors and the syntax errors. A statement with a check error has a complete CST without an error node, and it gets no AST. The rule for the AST is therefore "the statement has no parse error", which is wider than "the CST has no error node".
 
 ## Considered Options
 

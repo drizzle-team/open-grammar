@@ -4,7 +4,6 @@ import {
 	isChange,
 	isRule,
 	isToken,
-	punctuationTokens,
 	punctuationWords,
 	type BaseGrammar,
 	type Change,
@@ -21,8 +20,6 @@ import { restrictGrammar, type SubsetOptions, type SubsetReport } from './subset
 
 export interface CompiledGrammar {
 	readonly grammar: Grammar;
-	/** The line in gram.y of each rule of the base. */
-	readonly ruleLines: ReadonlyMap<string, number>;
 	/** The rules of the base that a change set changes, with the place of the first change. */
 	readonly changedRules: ReadonlyMap<string, Location>;
 	/** The rules that the change sets add, helper rules included. */
@@ -59,6 +56,7 @@ class Names {
 	readonly ruleNames = new Map<Rule, string>();
 	readonly rulesByName = new Map<string, Rule>();
 	readonly tokensByName = new Map<string, Token>();
+	readonly tokensByLiteral = new Map<string, Token>();
 
 	addModule(module: GrammarModule): void {
 		for (const [key, value] of Object.entries(module)) {
@@ -86,6 +84,19 @@ class Names {
 			throw new Error(`The keyword token ${token.name} is declared twice: ${where(other.location)} and ${where(token.location)}.`);
 		}
 		if (other === undefined) this.tokensByName.set(token.name, token);
+		if (token.literal !== undefined) {
+			const owner = this.tokensByLiteral.get(token.literal);
+			if (owner !== undefined && owner.name !== token.name) throw new Error(`The tokens ${owner.name} and ${token.name} both have the text '${token.literal}'.`);
+			this.tokensByLiteral.set(token.literal, token);
+		}
+	}
+
+	/** The token name of a literal: a character in quotes, or the token that declares the text. */
+	literalName(literal: Punctuation): string {
+		if (literal.length === 1) return `'${literal}'`;
+		const owner = this.tokensByLiteral.get(literal);
+		if (owner === undefined) throw new Error(`No token declares the text '${literal}'. Declare it with token(name, '${literal}').`);
+		return owner.name;
 	}
 
 	ruleName(rule: Rule): string {
@@ -110,7 +121,7 @@ class Expander {
 	}
 
 	symbolOf(element: Rule | Token | Punctuation): string {
-		if (isPunctuation(element)) return punctuationTokens[element];
+		if (isPunctuation(element)) return this.names.literalName(element);
 		if (element.kind === 'token') {
 			this.usedTokens.add(element.name);
 			this.names.addToken(element);
@@ -228,48 +239,67 @@ function precedenceSymbols(level: PrecedenceLevel, expander: Expander): string[]
 interface BaseResult {
 	readonly grammar: Grammar;
 	readonly names: Names;
-	readonly ruleLines: Map<string, number>;
 	readonly alternativesOf: Map<string, Alternative[]>;
 }
 
+function compareLocations(left: Location, right: Location): number {
+	return compareText(left.file, right.file) || left.line - right.line;
+}
+
+/**
+ * Numbers the symbols as Bison does for gram.y: first the declared tokens in the order of their places,
+ * then the symbols in the order of their first use, in the precedence levels and then in the rules.
+ * The places do not depend on the order in which modules load.
+ */
 function compileBase(base: BaseGrammar): BaseResult {
 	const names = new Names();
 	for (const module of base.modules) names.addModule(module);
 	const usedTokens = new Set<string>();
 	const expander = new Expander(names, usedTokens);
+	const declarations = [...names.rulesByName.values(), ...names.tokensByName.values()].sort((left, right) => compareLocations(left.location, right.location));
+	declarations.forEach((item, index) => {
+		const previous = declarations[index - 1];
+		if (previous !== undefined && compareLocations(previous.location, item.location) === 0) {
+			throw new Error(`Two declarations of the grammar stand on ${where(item.location)}. Put each on its own line, because the line gives its number.`);
+		}
+	});
 
-	const terminals = [...base.tokenOrder];
-	const terminalSet = new Set(terminals);
-	for (const name of names.tokensByName.keys()) {
-		if (!terminalSet.has(name)) throw new Error(`The token ${name} is exported by a module of the grammar, but the token order does not list it.`);
-	}
-	const ruleLines = new Map(Object.entries(base.ruleLines));
-	for (const name of names.rulesByName.keys()) {
-		if (!ruleLines.has(name)) throw new Error(`The rule ${name} is exported by a module of the grammar, but the rule lines do not list it.`);
-	}
+	const terminals: string[] = [];
+	const terminalSet = new Set<string>();
+	const addTerminal = (name: string): void => {
+		if (!terminalSet.has(name)) {
+			terminalSet.add(name);
+			terminals.push(name);
+		}
+	};
+	for (const item of declarations) if (isToken(item) && !item.isPrecedenceName) addTerminal(item.name);
+	const precedences = new Map<string, Precedence>();
+	base.precedence.forEach((level, index) => {
+		for (const symbol of precedenceSymbols(level, expander)) {
+			precedences.set(symbol, { level: index + 1, associativity: level.associativity });
+			addTerminal(symbol);
+		}
+	});
 
 	const productions: Production[] = [];
 	const alternativesOf = new Map<string, Alternative[]>();
-	for (const [name, line] of ruleLines) {
-		const rule = names.rulesByName.get(name);
-		if (rule === undefined) throw new Error(`The rule lines list ${name}, but no module of the grammar exports it.`);
+	const nonterminals = declarations.filter(isRule).map((rule) => names.ruleName(rule));
+	const isNonterminal = (symbol: string): boolean => names.rulesByName.has(symbol) || expander.helpers.has(symbol);
+	for (const name of nonterminals) {
+		const rule = names.rulesByName.get(name)!;
 		const alternatives = expander.expandBody(name, rule.body(), rule.location);
 		alternativesOf.set(name, alternatives);
-		for (const alternative of alternatives) productions.push(production(name, alternative, line, undefined));
+		for (const alternative of alternatives) {
+			for (const symbol of [...alternative.symbols, ...(alternative.precedenceSymbol === undefined ? [] : [alternative.precedenceSymbol])]) {
+				if (!isNonterminal(symbol)) addTerminal(symbol);
+			}
+			productions.push(production(name, alternative, rule.location.line, undefined));
+		}
 	}
-	const nonterminals = [...ruleLines.keys()];
 	for (const [name, helper] of expander.helpers) {
 		nonterminals.push(name);
 		alternativesOf.set(name, [...helper.alternatives]);
 		for (const alternative of helper.alternatives) productions.push(production(name, alternative, helper.location.line, helper.location.file));
-	}
-
-	const precedences = new Map<string, Precedence>();
-	base.precedence.forEach((level, index) => {
-		for (const symbol of precedenceSymbols(level, expander)) precedences.set(symbol, { level: index + 1, associativity: level.associativity });
-	});
-	for (const name of usedTokens) {
-		if (!terminalSet.has(name)) throw new Error(`The token ${name} is used by a rule, but the token order does not list it.`);
 	}
 
 	const keywords: KeywordDeclaration[] = [...names.tokensByName.values()]
@@ -293,9 +323,9 @@ function compileBase(base: BaseGrammar): BaseResult {
 		prologue: '',
 		epilogue: '',
 		epilogueLine: 0,
-		sourceName: 'gram.y',
+		sourceName: base.start.location.file,
 	};
-	return { grammar, names, ruleLines, alternativesOf };
+	return { grammar, names, alternativesOf };
 }
 
 interface NamedChange {
@@ -339,7 +369,7 @@ function applyChanges(baseResult: BaseResult, changeModules: readonly GrammarMod
 			if (isRule(value)) {
 				const baseRule = baseRules.get(key);
 				if (baseRule !== undefined && baseRule !== value) {
-					throw new Error(`The change set exports the rule ${key} of ${where(value.location)}, but the base grammar has a rule ${key} (gram.y line ${baseResult.ruleLines.get(key)}). Use replaceRule to change it.`);
+					throw new Error(`The change set exports the rule ${key} of ${where(value.location)}, but the base grammar has a rule ${key} (${where(baseRule.location)}). Use replaceRule to change it.`);
 				}
 				names.addRule(key, value);
 			} else if (isToken(value)) {
@@ -535,7 +565,6 @@ function applyChanges(baseResult: BaseResult, changeModules: readonly GrammarMod
 	const unreachable = changed.nonterminals.filter((name) => !reachable.nonterminals.includes(name) && baseRuleNames.has(name));
 	return {
 		grammar: reachable,
-		ruleLines: baseResult.ruleLines,
 		changedRules,
 		addedRules: new Set([...newRules.map(([name]) => name), ...helperNames]),
 		removedRules: [...new Set([...removedRules, ...unreachable])].sort(compareText),
@@ -575,7 +604,7 @@ export function compileGrammar(definition: BaseGrammar | DerivedGrammar, subset?
 	const changed =
 		definition.kind === 'derived' && definition.changes.length > 0
 			? applyChanges(base, definition.changes)
-			: { grammar: base.grammar, ruleLines: base.ruleLines, changedRules: new Map<string, Location>(), addedRules: new Set<string>(), removedRules: [] };
+			: { grammar: base.grammar, changedRules: new Map<string, Location>(), addedRules: new Set<string>(), removedRules: [] };
 	const statements =
 		subset ??
 		(definition.kind === 'derived' && definition.statements !== undefined

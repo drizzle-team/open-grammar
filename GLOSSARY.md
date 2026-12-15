@@ -21,7 +21,7 @@ The build-time programs in `generator/`. The import reads the upstream snapshot 
 _Avoid_: compiler, codegen, extractor
 
 **Imported rules**:
-The grammar rules in `grammar/postgres/` that `npm run grammar:import` writes from the upstream snapshot. Nobody edits them by hand, and a new Postgres version overwrites them.
+The grammar rules in `grammar/postgres.ts` that `npm run grammar:import` writes from the upstream snapshot, in the order of `gram.y` and with its comments. Nobody edits them by hand, and a new Postgres version overwrites them.
 _Avoid_: base files, generated grammar
 
 **Grammar change**:

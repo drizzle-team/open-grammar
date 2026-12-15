@@ -1,7 +1,7 @@
 /** Helpers that scan C source text: strings, character literals and comments are skipped correctly. */
 
 /** The index after the string or character literal that starts at `start` with `"` or `'`. */
-function skipQuoted(text: string, start: number): number {
+export function skipQuoted(text: string, start: number): number {
 	const quote = text[start];
 	let index = start + 1;
 	while (index < text.length && text[index] !== quote) {

@@ -31,7 +31,7 @@ export function trace(source: string): TraceStep[] {
 	return traceWith(postgresDialect, source);
 }
 
-/** The text of each keyword terminal as a person writes it, for example `ABORT` for `ABORT_P`, as in the grammar reference. */
+/** The text of each keyword terminal as a person writes it, for example `ABORT` for `ABORT_P`. */
 export function terminalTexts(keywords: readonly Keyword[] = postgresDialect.keywords): TerminalTexts {
 	return new Map(keywords.map((keyword) => [keyword.token, keyword.name.toUpperCase()]));
 }

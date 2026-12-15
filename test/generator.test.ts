@@ -10,7 +10,7 @@ import { readGrammar } from '../generator/grammar-reader.ts';
 import { productionHash } from '../generator/import.ts';
 import { buildTables, findLookupMismatches } from '../generator/main.ts';
 import { grammarPath } from '../generator/bison/main.ts';
-import { postgresGrammar } from '../grammar/postgres/index.ts';
+import { postgresGrammar } from '../grammar/postgres.ts';
 import { actionFor, defaultReductionOf, gotoFor, type Tables } from '../src/core/tables.ts';
 
 const skip = existsSync(bisonPath) ? false : `Bison is not installed at ${bisonPath}. Set BISON to the path of Bison 3.8.2.`;

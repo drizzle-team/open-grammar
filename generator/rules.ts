@@ -38,6 +38,13 @@ export interface Token {
 	/** The name of the token in the tables, for example `NULL_P`. */
 	readonly name: string;
 	readonly keyword: KeywordInfo | undefined;
+	/** The text that rules write for the token, for example `'::'` for `TYPECAST`. */
+	readonly literal: Punctuation | undefined;
+	/**
+	 * True for a token that only names a precedence, as `UMINUS` does. No token declaration of gram.y lists it,
+	 * so its number comes from its place in the precedence levels.
+	 */
+	readonly isPrecedenceName: boolean;
 	readonly location: Location;
 }
 
@@ -78,38 +85,8 @@ export interface BindsLike {
 	readonly content: Element;
 }
 
-/** The punctuation and operator tokens, written as they appear in SQL. */
-export const punctuationTokens = {
-	'<': "'<'",
-	'>': "'>'",
-	'=': "'='",
-	'+': "'+'",
-	'-': "'-'",
-	'*': "'*'",
-	'/': "'/'",
-	'%': "'%'",
-	'^': "'^'",
-	'[': "'['",
-	']': "']'",
-	'(': "'('",
-	')': "')'",
-	'.': "'.'",
-	';': "';'",
-	',': "','",
-	':': "':'",
-	'::': 'TYPECAST',
-	'..': 'DOT_DOT',
-	':=': 'COLON_EQUALS',
-	'=>': 'EQUALS_GREATER',
-	'<=': 'LESS_EQUALS',
-	'>=': 'GREATER_EQUALS',
-	'<>': 'NOT_EQUALS',
-} as const;
-
-export type Punctuation = keyof typeof punctuationTokens;
-
 /** The words that a generated rule name uses for punctuation. */
-export const punctuationWords: Readonly<Record<Punctuation, string>> = {
+export const punctuationWords = {
 	'<': 'less',
 	'>': 'greater',
 	'=': 'equals',
@@ -134,7 +111,13 @@ export const punctuationWords: Readonly<Record<Punctuation, string>> = {
 	'<=': 'less_equals',
 	'>=': 'greater_equals',
 	'<>': 'not_equals',
-};
+} as const;
+
+/**
+ * The punctuation and operator tokens, written as they appear in SQL. A token of one character is named by itself in quotes,
+ * for example `'('`. A longer one is named by the token that declares it as its text, for example `TYPECAST` for `'::'`.
+ */
+export type Punctuation = keyof typeof punctuationWords;
 
 export type Element = Rule | Token | Punctuation | Sequence | Choice | Optional | List | Nothing | BindsLike;
 
@@ -156,8 +139,14 @@ export function callerLocation(): Location {
 	return { file: 'unknown', line: 0 };
 }
 
-export function token(name: string): Token {
-	return { kind: 'token', name, keyword: undefined, location: callerLocation() };
+/** A token. `literal` is its text, when rules write the token as that text. */
+export function token(name: string, literal?: Punctuation): Token {
+	return { kind: 'token', name, keyword: undefined, literal, isPrecedenceName: false, location: callerLocation() };
+}
+
+/** A token that no text has. It only gives a precedence to the alternatives that bind like it. */
+export function precedenceName(name: string): Token {
+	return { kind: 'token', name, keyword: undefined, literal: undefined, isPrecedenceName: true, location: callerLocation() };
 }
 
 /**
@@ -165,7 +154,7 @@ export function token(name: string): Token {
  * for example `NULL_P` for `null`.
  */
 export function keyword(text: string, category: KeywordCategory, label: BareLabel, tokenName = text.toUpperCase()): Token {
-	return { kind: 'token', name: tokenName, keyword: { text, category, isBareLabel: label === 'bare label' }, location: callerLocation() };
+	return { kind: 'token', name: tokenName, keyword: { text, category, isBareLabel: label === 'bare label' }, literal: undefined, isPrecedenceName: false, location: callerLocation() };
 }
 
 /**
@@ -217,17 +206,16 @@ export type GrammarModule = Readonly<Record<string, unknown>>;
 /** The imported Postgres grammar. */
 export interface BaseGrammar {
 	readonly kind: 'base';
-	/** The modules of rules and tokens. A rule gets the name of its export. */
+	/**
+	 * The modules of rules and tokens. A rule gets the name of its export. The tokens and the rules are numbered
+	 * in the order of their places in the files, as Bison numbers them in the order of gram.y.
+	 */
 	readonly modules: readonly GrammarModule[];
 	readonly start: Rule;
 	/** The levels from the weakest to the strongest binding. */
 	readonly precedence: readonly PrecedenceLevel[];
 	/** The number of shift/reduce conflicts that the grammar has on purpose, as `%expect` gives it. */
 	readonly expectedConflicts: number;
-	/** The line of each rule in gram.y. The order of the keys gives the rule numbers. */
-	readonly ruleLines: Readonly<Record<string, number>>;
-	/** The token names in the order that gives their numbers. */
-	readonly tokenOrder: readonly string[];
 	/** For each token: the token to use when the parser cannot shift it, as the Lemon `%fallback` does. */
 	readonly fallbacks?: ReadonlyMap<Token, Token>;
 }

@@ -1,8 +1,6 @@
 // Adds the statement PURGE TABLE name, with the new unreserved keyword PURGE.
 import { addAlternatives, keyword, rule, sequence } from '../../../generator/rules.ts';
-import { qualified_name } from '../../../grammar/postgres/names.ts';
-import { stmt } from '../../../grammar/postgres/start.ts';
-import { TABLE } from '../../../grammar/postgres/tokens.ts';
+import { qualified_name, stmt, TABLE } from '../../../grammar/postgres.ts';
 
 export const PURGE = keyword('purge', 'unreserved', 'bare label');
 

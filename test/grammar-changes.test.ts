@@ -11,17 +11,7 @@ import { grammarPath } from '../generator/bison/main.ts';
 import { compileGrammar } from '../generator/compile.ts';
 import { buildTables } from '../generator/main.ts';
 import { addAlternatives, addPrecedence, bindsLike, choice, defineGrammar, keyword, left, nothing, optional, removeAlternatives, removeRule, replaceRule, rule, sequence, token } from '../generator/rules.ts';
-import { a_expr } from '../grammar/postgres/expressions.ts';
-import { Iconst } from '../grammar/postgres/names.ts';
-import { limit_clause, select_limit_value } from '../grammar/postgres/queries.ts';
-import { opt_float } from '../grammar/postgres/types.ts';
-import { where_clause } from '../grammar/postgres/from-clause.ts';
-import { postgresGrammar } from '../grammar/postgres/index.ts';
-import { stmt } from '../grammar/postgres/start.ts';
-import { CheckPointStmt } from '../grammar/postgres/statements-settings.ts';
-import { opt_utility_option_list } from '../grammar/postgres/start.ts';
-import { CHECKPOINT, CURRENT, IDENTIFIER, LIMIT, OF, TABLE, WHERE } from '../grammar/postgres/tokens.ts';
-import { cursor_name } from '../grammar/postgres/statements-cursors.ts';
+import { a_expr, CHECKPOINT, CheckPointStmt, CURRENT, cursor_name, Iconst, IDENT, LIMIT, limit_clause, OF, opt_float, opt_utility_option_list, postgresGrammar, select_limit_value, stmt, TABLE, WHERE, where_clause } from '../grammar/postgres.ts';
 import * as purge from './fixtures/changes/purge.ts';
 import { archiveOnly, purgeOnly } from './fixtures/changes/dialects.ts';
 import { parseWith, type CstElement, type CstNode, type Dialect, type ParseResult, type Tables } from '../src/core/index.ts';
@@ -292,7 +282,7 @@ test('two change sets that replace and extend the same rule stop the build and n
 
 test('the same keyword in two change sets stops the build', () => {
 	const again = { PURGE: keyword('purge', 'unreserved', 'bare label') };
-	assert.match(compileError(purge, again), /^The keyword token PURGE is declared twice: test\/fixtures\/changes\/purge\.ts line 7 and test\/grammar-changes\.test\.ts line \d+\.$/);
+	assert.match(compileError(purge, again), /^The keyword token PURGE is declared twice: test\/fixtures\/changes\/purge\.ts line 5 and test\/grammar-changes\.test\.ts line \d+\.$/);
 });
 
 test('a removed alternative in the middle of a rule removes the rule that only it used', () => {
@@ -340,7 +330,9 @@ test('a change set that removes a rule, adds a token with a precedence level and
 	}
 });
 
-test('a conflict with a rule of Postgres names gram.y and the line of that rule', () => {
-	const compiled = compileGrammar(defineGrammar({ base: postgresGrammar, changes: [{ identifierExpression: addAlternatives(a_expr, IDENTIFIER) }] }));
-	assert.throws(() => buildTables(compiled.grammar), /ColId: IDENT \(gram\.y, line 17930\); a_expr: IDENT \(test\/grammar-changes\.test\.ts, line \d+\)/);
+test('a conflict with a rule of Postgres names the line of that rule in grammar/postgres.ts', () => {
+	const compiled = compileGrammar(defineGrammar({ base: postgresGrammar, changes: [{ identifierExpression: addAlternatives(a_expr, IDENT) }] }));
+	const line = readFileSync(join(repositoryDir, 'grammar', 'postgres.ts'), 'utf8').split('\n').findIndex((text) => text.startsWith('export const ColId = ')) + 1;
+	assert.ok(line > 0);
+	assert.throws(() => buildTables(compiled.grammar), new RegExp(`ColId: IDENT \\(grammar/postgres\\.ts, line ${line}\\); a_expr: IDENT \\(test/grammar-changes\\.test\\.ts, line \\d+\\)`));
 });

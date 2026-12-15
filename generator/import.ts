@@ -1,134 +1,305 @@
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { findCalls, splitFunctions, type CFunction } from './c-text.ts';
+import { findCalls, skipBraces, skipComment, skipQuoted, splitFunctions, type CFunction } from './c-text.ts';
 import { readGrammar, type Grammar, type KeywordDeclaration, type Production } from './grammar-reader.ts';
-import { findRuleLines } from './grammar-reference.ts';
 import { readKeywords } from './keywords.ts';
-import { punctuationTokens } from './rules.ts';
+import { punctuationWords } from './rules.ts';
 import { upstreamHash } from './upstream-hash.ts';
 
 /**
- * The import writes the rules of gram.y and kwlist.h as TypeScript files in `grammar/postgres/`, the production hashes
+ * The import writes the rules of gram.y and kwlist.h as one TypeScript file in the order of gram.y, the production hashes
  * and the report of the grammar checks. It is the only part of the generator that reads the upstream snapshot.
  */
 
 export const repositoryDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const upstreamName = 'upstream/postgres/REL_19_0';
-export const importedDir = 'grammar/postgres';
+export const importedFile = 'grammar/postgres.ts';
 const hashesFile = 'src/postgres/generated/production-hashes.ts';
 const checksFile = 'generator/reports/checks.md';
 const command = 'npm run grammar:import';
-const fileHeader = `// This file is written by \`${command}\` from ${upstreamName}/gram.y and kwlist.h. Do not edit it.`;
-
-/**
- * The files of the rules. Each entry starts a part of gram.y at its rule, and the part ends where the next entry starts.
- * A file can hold several parts. A rule that a new Postgres version removes must be replaced here.
- */
-const fileParts: readonly (readonly [file: string, firstRule: string])[] = [
-	['start', 'parse_toplevel'],
-	['statements-roles', 'CallStmt'],
-	['statements-settings', 'VariableSetStmt'],
-	['statements-alter-table', 'AlterTableStmt'],
-	['statements-cursors', 'ClosePortalStmt'],
-	['statements-copy', 'CopyStmt'],
-	['statements-create-table', 'CreateStmt'],
-	['statements-create-objects', 'CreateStatsStmt'],
-	['statements-foreign-data', 'CreateFdwStmt'],
-	['statements-policies-triggers', 'CreatePolicyStmt'],
-	['statements-define', 'DefineStmt'],
-	['statements-drop', 'DropOwnedStmt'],
-	['statements-cursors', 'FetchStmt'],
-	['statements-privileges', 'GrantStmt'],
-	['statements-indexes', 'IndexStmt'],
-	['statements-functions', 'CreateFunctionStmt'],
-	['statements-maintenance', 'ReindexStmt'],
-	['statements-alter-objects', 'AlterTblSpcStmt'],
-	['statements-publications', 'CreatePublicationStmt'],
-	['statements-rules-notify', 'RuleStmt'],
-	['statements-transactions', 'TransactionStmt'],
-	['statements-create-objects', 'ViewStmt'],
-	['statements-maintenance', 'LoadStmt'],
-	['statements-databases', 'CreatedbStmt'],
-	['statements-define', 'AlterCollationStmt'],
-	['statements-settings', 'AlterSystemStmt'],
-	['statements-define', 'CreateDomainStmt'],
-	['statements-maintenance', 'RepackStmt'],
-	['statements-explain-prepare', 'ExplainStmt'],
-	['statements-modify', 'InsertStmt'],
-	['statements-cursors', 'DeclareCursorStmt'],
-	['queries', 'SelectStmt'],
-	['from-clause', 'from_clause'],
-	['types', 'Typename'],
-	['expressions', 'a_expr'],
-	['statements-maintenance', 'WaitStmt'],
-	['windows', 'within_group_clause'],
-	['expression-parts', 'row'],
-	['json', 'json_passing_clause_opt'],
-	['queries', 'opt_target_list'],
-	['names', 'qualified_name_list'],
-	['start', 'PLpgSQL_Expr'],
-	['names', 'ColId'],
-	['keyword-categories', 'unreserved_keyword'],
-];
-
-/** Readable names for the tokens whose gram.y names are short codes. The doc comment says what the token is. */
-const tokenNames: Readonly<Record<string, readonly [name: string, description: string]>> = {
-	IDENT: ['IDENTIFIER', 'A name, without quotes or in double quotes.'],
-	UIDENT: ['UNICODE_IDENTIFIER', 'A name in the form U&"...".'],
-	FCONST: ['DECIMAL_LITERAL', 'A number with a decimal point or an exponent.'],
-	SCONST: ['STRING_LITERAL', "A string in single quotes or in dollar quotes."],
-	USCONST: ['UNICODE_STRING_LITERAL', "A string in the form U&'...'."],
-	BCONST: ['BIT_STRING_LITERAL', "A bit string in the form B'...'."],
-	XCONST: ['HEX_STRING_LITERAL', "A hexadecimal bit string in the form X'...'."],
-	Op: ['OPERATOR_SYMBOL', 'An operator that has no token of its own, for example `||`.'],
-	ICONST: ['INTEGER_LITERAL', 'An integer.'],
-	PARAM: ['PARAMETER_REFERENCE', 'A parameter such as `$1`.'],
-	UMINUS: ['UNARY_MINUS', 'No text has this token. It names the precedence of a minus sign before a value.'],
-	FORMAT_LA: ['FORMAT_BEFORE_JSON', 'FORMAT when JSON follows it. The token filter makes it.'],
-	NOT_LA: ['NOT_BEFORE_PREDICATE', 'NOT when BETWEEN, IN, LIKE, ILIKE or SIMILAR follows it. The token filter makes it.'],
-	NULLS_LA: ['NULLS_BEFORE_FIRST_OR_LAST', 'NULLS when FIRST or LAST follows it. The token filter makes it.'],
-	WITH_LA: ['WITH_BEFORE_TIME_OR_ORDINALITY', 'WITH when TIME or ORDINALITY follows it. The token filter makes it.'],
-	WITHOUT_LA: ['WITHOUT_BEFORE_TIME', 'WITHOUT when TIME follows it. The token filter makes it.'],
-};
-
-const helperNames = ['rule', 'sequence', 'choice', 'optional', 'list', 'nothing', 'bindsLike', 'left', 'right', 'nonAssociative', 'keyword', 'token', 'baseGrammar'];
-
-const literalOf = new Map<string, string>(Object.entries(punctuationTokens).map(([literal, name]) => [name, literal]));
+const fileHeader = `// This file is written by \`${command}\` from ${upstreamName}/gram.y, kwlist.h and scan.l. Do not edit it.`;
+const namespaceName = 'postgres';
+const ownNames = ['precedence', 'postgresGrammar', namespaceName];
+const helperNames = ['rule', 'sequence', 'choice', 'optional', 'list', 'nothing', 'bindsLike', 'left', 'right', 'nonAssociative', 'keyword', 'token', 'precedenceName', 'baseGrammar', 'BaseGrammar'];
+const reservedWords = new Set(
+	'await break case catch class const continue debugger default delete do else enum export extends false finally for function if implements import in instanceof interface let new null package private protected public return static super switch this throw true try typeof var void while with yield'.split(' '),
+);
 
 function compareText(left: string, right: string): number {
 	return left < right ? -1 : left > right ? 1 : 0;
 }
 
-function camelCase(file: string): string {
-	return file.replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase());
+function quote(text: string): string {
+	return `'${text.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 }
 
-/** The exported name of each token that has a constant. Punctuation has none, because rules write it as a literal. */
-function tokenExportNames(grammar: Grammar, keywords: readonly KeywordDeclaration[]): Map<string, string> {
-	const keywordOf = new Map(keywords.map((keyword) => [keyword.token, keyword]));
-	const result = new Map<string, string>();
-	const owners = new Map<string, string>();
-	for (const terminal of grammar.terminals) {
-		if (literalOf.has(terminal)) continue;
-		const keyword = keywordOf.get(terminal);
-		const name = keyword !== undefined ? keyword.name.toUpperCase() : (tokenNames[terminal]?.[0] ?? terminal);
-		if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error(`The token ${terminal} has no name that can be a TypeScript constant. Add one to tokenNames.`);
-		const owner = owners.get(name);
-		if (owner !== undefined || grammar.nonterminals.includes(name) || helperNames.includes(name)) {
-			throw new Error(`The token ${terminal} gets the constant name ${name}, which ${owner === undefined ? 'a rule or a helper' : `the token ${owner}`} has too. Add another name to tokenNames.`);
+/**
+ * The text of each token that scan.l returns for one fixed string, for example `::` for TYPECAST.
+ * A token that several rules return gets the text of the first rule, so NOT_EQUALS gets `<>` and not `!=`.
+ */
+export function readOperatorTexts(scanText: string): Map<string, string> {
+	const patterns = new Map<string, string>();
+	for (const match of scanText.matchAll(/^([a-z_]+)\s+("[^"\\\n]+"|(?:\\[^\s\\])+)[ \t]*$/gm)) {
+		patterns.set(match[1], match[2].startsWith('"') ? match[2].slice(1, -1) : match[2].replace(/\\(.)/g, '$1'));
+	}
+	const texts = new Map<string, string>();
+	for (const match of scanText.matchAll(/^\{([a-z_]+)\}\s*\{(?:\s*\/\*(?:(?!\*\/)[^])*\*\/)?\s*SET_YYLLOC\(\);\s*return ([A-Z_]+);\s*\}/gm)) {
+		const text = patterns.get(match[1]);
+		if (text !== undefined && !texts.has(match[2])) texts.set(match[2], text);
+	}
+	return texts;
+}
+
+/** A comment of gram.y outside the C code. */
+interface SourceComment {
+	readonly text: string;
+	/** True when code stands before the comment on its first line. */
+	readonly isTrailing: boolean;
+	/** True when an empty line stands between the comment and the text before it. */
+	readonly hasBlankLineBefore: boolean;
+	/** The whitespace before a comment that starts its line. */
+	readonly indent: string;
+}
+
+interface ScanItem {
+	readonly kind: 'comment' | 'action' | 'quoted' | 'directive' | 'tag' | 'word' | 'number' | 'punctuation';
+	readonly text: string;
+	readonly start: number;
+	readonly hasBlankLineBefore: boolean;
+}
+
+const blankLine = /\n[ \t]*\n/;
+
+/** Splits a part of a Bison file into comments, C actions and grammar tokens. */
+function scanItems(source: string, start: number, end: number): ScanItem[] {
+	const items: ScanItem[] = [];
+	let offset = start;
+	let previousEnd = start;
+	while (offset < end) {
+		const character = source[offset];
+		if (/\s/.test(character)) {
+			offset++;
+			continue;
 		}
-		owners.set(name, terminal);
+		let kind: ScanItem['kind'];
+		let itemEnd: number;
+		if (source.startsWith('/*', offset)) {
+			kind = 'comment';
+			itemEnd = skipComment(source, offset);
+		} else if (character === '{') {
+			kind = 'action';
+			itemEnd = skipBraces(source, offset);
+		} else if (character === "'" || character === '"') {
+			kind = 'quoted';
+			itemEnd = skipQuoted(source, offset);
+		} else if (character === '%') {
+			kind = 'directive';
+			itemEnd = offset + /^%[A-Za-z][A-Za-z0-9_-]*/.exec(source.slice(offset, offset + 64))![0].length;
+		} else if (character === '<') {
+			kind = 'tag';
+			itemEnd = source.indexOf('>', offset) + 1;
+		} else if (/[A-Za-z_]/.test(character)) {
+			kind = 'word';
+			itemEnd = offset + /^[A-Za-z_.][A-Za-z0-9_.]*/.exec(source.slice(offset, offset + 256))![0].length;
+		} else if (/[0-9]/.test(character)) {
+			kind = 'number';
+			itemEnd = offset + /^[0-9]+/.exec(source.slice(offset, offset + 32))![0].length;
+		} else {
+			kind = 'punctuation';
+			itemEnd = offset + 1;
+		}
+		items.push({ kind, text: source.slice(offset, itemEnd), start: offset, hasBlankLineBefore: blankLine.test(source.slice(previousEnd, offset)) });
+		previousEnd = itemEnd;
+		offset = itemEnd;
+	}
+	return items;
+}
+
+function commentOf(source: string, item: ScanItem): SourceComment {
+	const before = source.slice(source.lastIndexOf('\n', item.start - 1) + 1, item.start);
+	const isTrailing = before.trim() !== '';
+	return { text: item.text, isTrailing, hasBlankLineBefore: item.hasBlankLineBefore, indent: isTrailing ? '' : before };
+}
+
+/** True for the comment that marks an empty alternative in gram.y. The words `optional` and `nothing` say the same. */
+export function isEmptyMarker(text: string): boolean {
+	return /^\/\*\s*empty\s*\*\/$/i.test(text);
+}
+
+/** The comment with the indentation `tabs` for its first line. The other lines keep their place relative to the first one. */
+function indentComment(comment: SourceComment, tabs: string): string {
+	return comment.text
+		.split('\n')
+		.map((line, index) => {
+			if (index === 0) return `${tabs}${line}`;
+			if (line.trim() === '') return '';
+			return !comment.isTrailing && line.startsWith(comment.indent) ? `${tabs}${line.slice(comment.indent.length)}` : `${tabs} ${line.trimStart()}`;
+		})
+		.join('\n');
+}
+
+/** Comments on their own lines, with the empty lines of the source between them. */
+function commentLines(comments: readonly SourceComment[], tabs: string, isFirstSpaced = false): string[] {
+	return comments.flatMap((comment, index) => [...((index > 0 || isFirstSpaced) && comment.hasBlankLineBefore ? [''] : []), indentComment(comment, tabs)]);
+}
+
+function trailingText(comments: readonly SourceComment[], tabs: string): string {
+	return comments.map((comment) => ` ${indentComment(comment, tabs).slice(tabs.length)}`).join('');
+}
+
+/**
+ * The start of the token part of gram.y: the comments directly above the first `%token` line belong to it.
+ * The part ends at the `%%` line, so it holds the token and the precedence declarations.
+ */
+export function tokenPartStart(source: string): number {
+	let start = source.search(/^%token\b/m);
+	for (;;) {
+		const before = source.slice(0, start).trimEnd();
+		if (!before.endsWith('*/')) return start;
+		start = before.lastIndexOf('/*');
+	}
+}
+
+interface DeclaredSymbol {
+	readonly name: string;
+	readonly leading: SourceComment[];
+	readonly trailing: SourceComment[];
+}
+
+interface Declaration {
+	readonly directive: string;
+	readonly symbols: DeclaredSymbol[];
+}
+
+/** The token and precedence declarations, with the comments next to each symbol, and the comments after the last one. */
+function readDeclarations(source: string): { declarations: Declaration[]; after: SourceComment[] } {
+	const start = tokenPartStart(source);
+	const end = source.indexOf('\n%%', start) + 1;
+	const declarations: Declaration[] = [];
+	let pending: SourceComment[] = [];
+	for (const item of scanItems(source, start, end)) {
+		const current = declarations.at(-1);
+		if (item.kind === 'comment') {
+			const comment = commentOf(source, item);
+			const last = current?.symbols.at(-1);
+			if (comment.isTrailing && last !== undefined) last.trailing.push(comment);
+			else pending.push(comment);
+		} else if (item.kind === 'directive') {
+			if (!['%token', '%left', '%right', '%nonassoc'].includes(item.text)) throw new Error(`The token part of gram.y has the declaration ${item.text}, which the import cannot write.`);
+			declarations.push({ directive: item.text, symbols: [] });
+		} else if (item.kind === 'word' || item.kind === 'quoted') {
+			if (current === undefined) throw new Error(`The token part of gram.y has the symbol ${item.text} before any declaration.`);
+			current.symbols.push({ name: item.text, leading: pending, trailing: [] });
+			pending = [];
+		} else if (item.kind !== 'tag' && item.kind !== 'number') {
+			throw new Error(`The token part of gram.y has the unexpected text ${item.text}.`);
+		}
+	}
+	return { declarations, after: pending };
+}
+
+interface AlternativeComments {
+	readonly leading: SourceComment[];
+	readonly trailing: SourceComment[];
+}
+
+interface RuleComments {
+	readonly above: SourceComment[];
+	/** True when an empty line stands between the comments above the rule and the rule. */
+	readonly hasBlankLineBefore: boolean;
+	readonly alternatives: AlternativeComments[];
+	/** The comments on their own lines after the last alternative. */
+	readonly after: SourceComment[];
+}
+
+/**
+ * The comments of the rules part of gram.y, outside the C actions. A comment between two rules belongs above the next rule.
+ * Inside a rule, a comment after code on its line belongs to the alternative of that code, and a comment on its own line
+ * belongs to the next alternative.
+ */
+function readRuleComments(source: string): { rules: Map<string, RuleComments>; after: SourceComment[] } {
+	const start = source.indexOf('\n%%\n') + 4;
+	const end = source.indexOf('\n%%', start) + 1;
+	const rules = new Map<string, RuleComments>();
+	let current: RuleComments | undefined;
+	let pending: SourceComment[] = [];
+	let hasContent = false;
+	const alternative = (): AlternativeComments => current!.alternatives.at(-1)!;
+	for (const item of scanItems(source, start, end)) {
+		if (item.kind === 'comment') {
+			const comment = commentOf(source, item);
+			if (isEmptyMarker(comment.text)) continue;
+			if (current === undefined || (!comment.isTrailing && hasContent)) pending.push(comment);
+			else if (comment.isTrailing) alternative().trailing.push(comment);
+			else alternative().leading.push(comment);
+		} else if (item.kind === 'word' && /^\s*:/.test(source.slice(item.start + item.text.length, item.start + item.text.length + 64))) {
+			if (rules.has(item.text)) throw new Error(`The rule ${item.text} of gram.y has two definitions.`);
+			current = { above: pending, hasBlankLineBefore: pending.length > 0 && item.hasBlankLineBefore, alternatives: [{ leading: [], trailing: [] }], after: [] };
+			rules.set(item.text, current);
+			pending = [];
+			hasContent = false;
+		} else if (current === undefined) {
+			continue;
+		} else if (item.kind === 'punctuation' && item.text === ':' && !hasContent) {
+			continue;
+		} else if (item.kind === 'punctuation' && item.text === '|') {
+			current.alternatives.push({ leading: pending, trailing: [] });
+			pending = [];
+			hasContent = false;
+		} else if (item.kind === 'punctuation' && item.text === ';') {
+			current.after.push(...pending);
+			pending = [];
+			current = undefined;
+		} else {
+			hasContent = true;
+		}
+	}
+	if (current !== undefined) current.after.push(...pending);
+	return { rules, after: current === undefined ? pending : [] };
+}
+
+/** The constant name of each token. A keyword is named by its text, a token without text by its gram.y name. */
+function tokenExportNames(grammar: Grammar, keywords: readonly KeywordDeclaration[], operatorTexts: ReadonlyMap<string, string>): Map<string, string> {
+	const keywordOf = new Map(keywords.map((keyword) => [keyword.token, keyword]));
+	const taken = new Set([...grammar.nonterminals, ...helperNames, ...ownNames]);
+	for (const name of grammar.nonterminals) {
+		if (reservedWords.has(name) || helperNames.includes(name) || ownNames.includes(name)) throw new Error(`The rule ${name} has a name that the file cannot export. Rename the import of the helper or the constant in generator/import.ts.`);
+	}
+	const result = new Map<string, string>();
+	for (const terminal of grammar.terminals) {
+		if (terminal.startsWith("'")) continue;
+		const keyword = keywordOf.get(terminal);
+		// A keyword whose text is taken falls back to its gram.y name, which is unique among the tokens.
+		const textName = keyword?.name.toUpperCase();
+		const name = textName !== undefined && !taken.has(textName) && !reservedWords.has(textName) ? textName : terminal;
+		if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || taken.has(name) || reservedWords.has(name)) {
+			throw new Error(`The token ${terminal} gets the constant name ${name}, which is not free. Rename the rule, the helper or the constant in generator/import.ts.`);
+		}
+		taken.add(name);
 		result.set(terminal, name);
 	}
 	for (const keyword of keywords) {
 		if (!result.has(keyword.token)) throw new Error(`The keyword ${keyword.name} of kwlist.h has the token ${keyword.token}, which gram.y does not declare.`);
 	}
+	for (const terminal of operatorTexts.keys()) {
+		if (grammar.terminals.includes(terminal) && keywordOf.has(terminal)) throw new Error(`The keyword token ${terminal} has a fixed text in scan.l.`);
+	}
 	return result;
 }
 
 /** A piece of TypeScript that the printer puts on one line or splits over several lines. */
-type Code = { readonly call: string; readonly args: readonly Code[]; readonly isFlat?: boolean } | string;
+type Code =
+	| {
+			readonly call: string;
+			readonly args: readonly Code[];
+			readonly isFlat?: boolean;
+			/** Several arguments per line, up to the line width. */
+			readonly isFilled?: boolean;
+			/** The comments of each argument. They put each argument on its own line. */
+			readonly comments?: readonly AlternativeComments[];
+	  }
+	| string;
 
 const lineWidth = 120;
 
@@ -136,15 +307,40 @@ function flatText(code: Code): string {
 	return typeof code === 'string' ? code : `${code.call}(${code.args.map(flatText).join(', ')})`;
 }
 
+function fillLines(items: readonly string[], tabs: string): string[] {
+	const lines: string[] = [];
+	let current = '';
+	for (const item of items) {
+		const next = current === '' ? `${item},` : `${current} ${item},`;
+		if (tabs.length * 4 + next.length > lineWidth && current !== '') {
+			lines.push(`${tabs}${current}`);
+			current = `${item},`;
+		} else {
+			current = next;
+		}
+	}
+	if (current !== '') lines.push(`${tabs}${current}`);
+	return lines;
+}
+
 /** Prints the code that starts after `prefix` on a line with `indent` tabs. */
 function printCode(code: Code, indent: number, prefixLength: number): string {
 	const flat = flatText(code);
-	if (typeof code === 'string' || code.isFlat === true || indent * 4 + prefixLength + flat.length <= lineWidth) return flat;
-	if (code.args.length === 1 && typeof code.args[0] !== 'string') {
+	if (typeof code === 'string' || code.isFlat === true) return flat;
+	if (code.comments === undefined && indent * 4 + prefixLength + flat.length <= lineWidth) return flat;
+	if (code.comments === undefined && code.args.length === 1 && typeof code.args[0] !== 'string') {
 		return `${code.call}(${printCode(code.args[0], indent, prefixLength + code.call.length + 1)})`;
 	}
 	const tabs = '\t'.repeat(indent + 1);
-	return `${code.call}(\n${code.args.map((arg) => `${tabs}${printCode(arg, indent + 1, 0)},`).join('\n')}\n${'\t'.repeat(indent)})`;
+	const lines =
+		code.isFilled === true
+			? fillLines(code.args.map(flatText), tabs)
+			: code.args.flatMap((arg, index) => {
+					const comments = code.comments?.[index];
+					const line = `${tabs}${printCode(arg, indent + 1, 0)},${trailingText(comments?.trailing ?? [], tabs)}`;
+					return [...commentLines(comments?.leading ?? [], tabs), line];
+				});
+	return `${code.call}(\n${lines.join('\n')}\n${'\t'.repeat(indent)})`;
 }
 
 function collectHelpers(code: Code, found: Set<string>): void {
@@ -162,8 +358,9 @@ interface Alternative {
 }
 
 /**
- * Writes the alternatives of a rule with the helpers. The forms are those of the grammar reference:
+ * Writes the alternatives of a rule with the helpers. The forms are
  * a list, an optional part with an empty last alternative, and a choice. Every form expands to the same alternatives in the same order.
+ * Only a choice has one argument per alternative.
  */
 function ruleBody(ruleName: string, alternatives: readonly Alternative[], symbol: (name: string) => string, isTerminal: (name: string) => boolean): Code {
 	const sequenceOf = (alternative: Alternative): Code => {
@@ -171,7 +368,11 @@ function ruleBody(ruleName: string, alternatives: readonly Alternative[], symbol
 		const plain: Code = items.length === 0 ? 'nothing' : items.length === 1 ? items[0] : { call: 'sequence', args: items, isFlat: true };
 		return alternative.precedenceSymbol === undefined ? plain : { call: 'bindsLike', args: [symbol(alternative.precedenceSymbol), plain] };
 	};
-	const choiceOf = (list: readonly Alternative[]): Code => (list.length === 1 ? sequenceOf(list[0]) : { call: 'choice', args: list.map(sequenceOf) });
+	const choiceOf = (list: readonly Alternative[]): Code => {
+		if (list.length === 1) return sequenceOf(list[0]);
+		const args = list.map(sequenceOf);
+		return { call: 'choice', args, isFilled: args.every((arg) => typeof arg === 'string' && arg !== 'nothing') };
+	};
 	const isPlain = alternatives.every((alternative) => alternative.precedenceSymbol === undefined);
 	if (isPlain && alternatives.length === 2) {
 		const [first, second] = alternatives;
@@ -188,204 +389,124 @@ function ruleBody(ruleName: string, alternatives: readonly Alternative[], symbol
 	return choiceOf(alternatives);
 }
 
-/** The block comment of gram.y that ends on the line above the rule, if there is one. */
-function commentAbove(lines: readonly string[], ruleLine: number): string | undefined {
-	let end = ruleLine - 2;
-	if (end < 0 || !lines[end].trimEnd().endsWith('*/')) return undefined;
-	let start = end;
-	while (start >= 0 && !lines[start].includes('/*')) start--;
-	if (start < 0 || !lines[start].trimStart().startsWith('/*')) return undefined;
-	return lines.slice(start, end + 1).join('\n');
-}
-
-function importList(names: Iterable<string>, from: string): string {
-	const sorted = [...new Set(names)].sort(compareText);
-	const single = `import { ${sorted.join(', ')} } from '${from}';`;
-	if (single.length <= lineWidth) return single;
-	const lines: string[] = [];
-	let current = '';
-	for (const name of sorted) {
-		const next = current === '' ? `\t${name},` : `${current} ${name},`;
-		if (next.length > lineWidth && current !== '') {
-			lines.push(current);
-			current = `\t${name},`;
-		} else {
-			current = next;
-		}
+/** Gives the comments of the alternatives to a choice. Any other form gets them above the rule. */
+function placeComments(code: Code, comments: RuleComments): { code: Code; above: SourceComment[] } {
+	const hasComments = comments.alternatives.some((item) => item.leading.length > 0 || item.trailing.length > 0);
+	if (!hasComments) return { code, above: [] };
+	if (typeof code !== 'string' && code.call === 'choice' && code.args.length === comments.alternatives.length) {
+		return { code: { ...code, isFilled: false, comments: comments.alternatives }, above: [] };
 	}
-	lines.push(current);
-	return `import {\n${lines.join('\n')}\n} from '${from}';`;
+	return { code, above: comments.alternatives.flatMap((item) => [...item.leading, ...item.trailing]) };
 }
 
-function quote(text: string): string {
-	return `'${text.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+interface FileParts {
+	readonly grammar: Grammar;
+	readonly source: string;
+	readonly keywords: readonly KeywordDeclaration[];
+	readonly operatorTexts: ReadonlyMap<string, string>;
 }
 
-function renderRuleFiles(grammar: Grammar, source: string, exportNames: ReadonlyMap<string, string>): Map<string, string> {
-	const ruleLines = findRuleLines(source);
-	const sourceLines = source.split('\n');
+function renderGrammarFile({ grammar, source, keywords, operatorTexts }: FileParts): string {
+	const exportNames = tokenExportNames(grammar, keywords, operatorTexts);
+	const keywordOf = new Map(keywords.map((keyword) => [keyword.token, keyword]));
 	const alternativesOf = new Map<string, Production[]>();
 	for (const production of grammar.productions) {
 		const list = alternativesOf.get(production.ruleName) ?? [];
 		list.push(production);
 		alternativesOf.set(production.ruleName, list);
 	}
-	const partStarts = new Map(fileParts.map(([file, rule]) => [rule, file]));
-	for (const [, rule] of fileParts) {
-		if (!alternativesOf.has(rule)) throw new Error(`The rule ${rule} starts a file part in generator/import.ts, but gram.y has no such rule. Choose another first rule.`);
-	}
-	if (grammar.nonterminals[0] !== fileParts[0][1]) throw new Error(`The first file part must start at the first rule of gram.y, ${grammar.nonterminals[0]}.`);
-
-	const fileOf = new Map<string, string>();
-	let currentFile = fileParts[0][0];
-	for (const name of grammar.nonterminals) {
-		currentFile = partStarts.get(name) ?? currentFile;
-		fileOf.set(name, currentFile);
-	}
 	const isTerminal = (name: string): boolean => !alternativesOf.has(name);
-	const files = new Map<string, string>();
-	for (const file of new Set(fileParts.map(([name]) => name))) {
-		const rules = grammar.nonterminals.filter((name) => fileOf.get(name) === file);
-		const usedTokens = new Set<string>();
-		const usedRules = new Map<string, Set<string>>();
-		const usedHelpers = new Set<string>(['rule']);
-		const symbol = (name: string): string => {
-			if (isTerminal(name)) {
-				const literal = literalOf.get(name);
-				if (literal !== undefined) return quote(literal);
-				usedTokens.add(exportNames.get(name)!);
-				return exportNames.get(name)!;
-			}
-			const owner = fileOf.get(name)!;
-			if (owner !== file) {
-				const set = usedRules.get(owner) ?? new Set<string>();
-				set.add(name);
-				usedRules.set(owner, set);
-			}
-			return name;
-		};
-		const body: string[] = [];
-		for (const name of rules) {
-			const code = ruleBody(name, alternativesOf.get(name)!, symbol, isTerminal);
-			collectHelpers(code, usedHelpers);
-			const line = ruleLines.get(name)!;
-			const comment = commentAbove(sourceLines, line);
-			const prefix = `export const ${name} = rule(() => `;
-			body.push('', ...(comment === undefined ? [] : [comment]), `// gram.y line ${line}`, `${prefix}${printCode(code, 0, prefix.length)});`);
+	const usedHelpers = new Set<string>(['rule', 'baseGrammar']);
+	const symbol = (name: string): string => {
+		if (!isTerminal(name)) return name;
+		const text = name.startsWith("'") ? name.slice(1, -1) : operatorTexts.get(name);
+		if (text !== undefined) {
+			if (!Object.hasOwn(punctuationWords, text)) throw new Error(`The token ${name} has the text ${text}, which punctuationWords in generator/rules.ts does not list. Add a word for it.`);
+			return quote(text);
 		}
-		const imports = [
-			importList(usedHelpers, '../../generator/rules.ts'),
-			...[...usedRules].sort((left, right) => compareText(left[0], right[0])).map(([owner, names]) => importList(names, `./${owner}.ts`)),
-			...(usedTokens.size === 0 ? [] : [importList(usedTokens, './tokens.ts')]),
-		];
-		files.set(`${importedDir}/${file}.ts`, [fileHeader, ...imports, ...body, ''].join('\n'));
-	}
-	return files;
-}
+		return exportNames.get(name)!;
+	};
 
-function renderTokens(grammar: Grammar, keywords: readonly KeywordDeclaration[], exportNames: ReadonlyMap<string, string>): string {
-	const keywordOf = new Map(keywords.map((keyword) => [keyword.token, keyword]));
-	const lines = [
-		fileHeader,
-		"import { keyword, token } from '../../generator/rules.ts';",
-		'',
-		'// Punctuation and operators have no constants. A rule writes them as literals, for example `\'(\'` or `\'::\'`.',
-		'',
-	];
-	for (const terminal of grammar.terminals) {
-		const name = exportNames.get(terminal);
-		if (name === undefined) continue;
-		const keyword = keywordOf.get(terminal);
-		if (keyword !== undefined) {
-			const label = keyword.isBareLabel ? 'bare label' : 'as label';
-			const tokenName = keyword.token === keyword.name.toUpperCase() ? '' : `, ${quote(keyword.token)}`;
-			lines.push(`export const ${name} = keyword(${quote(keyword.name)}, '${keyword.category}', '${label}'${tokenName});`);
-		} else {
-			const description = tokenNames[terminal]?.[1];
-			if (description !== undefined) lines.push(`/** ${description} */`);
-			lines.push(`export const ${name} = token(${quote(terminal)});`);
-		}
-	}
-	lines.push('');
-	return lines.join('\n');
-}
+	const { declarations, after: afterDeclarations } = readDeclarations(source);
+	const declared = new Set(declarations.filter((item) => item.directive === '%token').flatMap((item) => item.symbols.map((entry) => entry.name)));
+	const declaredOrder = grammar.terminals.filter((name) => declared.has(name));
+	const writtenOrder = declarations.filter((item) => item.directive === '%token').flatMap((item) => item.symbols.map((entry) => entry.name));
+	if (writtenOrder.join(' ') !== declaredOrder.join(' ')) throw new Error('The %token lines of gram.y declare a token twice or in an order that the import does not expect.');
 
-function renderPrecedence(grammar: Grammar, exportNames: ReadonlyMap<string, string>): string {
-	const levels = new Map<number, { associativity: string; symbols: string[] }>();
-	for (const [symbol, precedence] of grammar.precedences) {
-		const level = levels.get(precedence.level) ?? { associativity: precedence.associativity, symbols: [] };
-		level.symbols.push(literalOf.has(symbol) ? quote(literalOf.get(symbol)!) : exportNames.get(symbol)!);
-		levels.set(precedence.level, level);
-	}
-	const helpers: Record<string, string> = { left: 'left', right: 'right', nonassoc: 'nonAssociative' };
-	for (const level of levels.values()) {
-		if (helpers[level.associativity] === undefined) throw new Error(`gram.y declares a %${level.associativity} level, which the rule files cannot express yet.`);
-	}
-	const used = new Set([...levels.values()].map((level) => helpers[level.associativity]));
-	const tokens = [...levels.values()].flatMap((level) => level.symbols.filter((symbol) => !symbol.startsWith("'")));
-	return [
-		fileHeader,
-		importList(used, '../../generator/rules.ts'),
-		importList(tokens, './tokens.ts'),
-		'',
-		'/** The precedence levels, from the weakest to the strongest binding. */',
-		'export const precedence = [',
-		...[...levels].sort((left, right) => left[0] - right[0]).map(([, level]) => `\t${helpers[level.associativity]}(${level.symbols.join(', ')}),`),
-		'];',
-		'',
-	].join('\n');
-}
-
-function renderNumbering(grammar: Grammar, source: string): string {
-	const ruleLines = findRuleLines(source);
 	const tokenLines: string[] = [];
-	let current = '';
-	for (const terminal of grammar.terminals) {
-		const item = `${quote(terminal)},`;
-		if (current.length + item.length + 1 > lineWidth - 4) {
-			tokenLines.push(`\t${current}`);
-			current = item;
+	for (const entry of declarations.filter((item) => item.directive === '%token').flatMap((item) => item.symbols)) {
+		const name = exportNames.get(entry.name)!;
+		const keyword = keywordOf.get(entry.name);
+		let call: string;
+		if (keyword !== undefined) {
+			usedHelpers.add('keyword');
+			const tokenName = keyword.token === keyword.name.toUpperCase() ? '' : `, ${quote(keyword.token)}`;
+			call = `keyword(${quote(keyword.name)}, '${keyword.category}', '${keyword.isBareLabel ? 'bare label' : 'as label'}'${tokenName})`;
 		} else {
-			current = current === '' ? item : `${current} ${item}`;
+			usedHelpers.add('token');
+			const text = operatorTexts.get(entry.name);
+			call = `token(${quote(entry.name)}${text === undefined ? '' : `, ${quote(text)}`})`;
 		}
+		tokenLines.push(...commentLines(entry.leading, '', true), `export const ${name} = ${call};${trailingText(entry.trailing, '')}`);
 	}
-	tokenLines.push(`\t${current}`);
-	return [
-		fileHeader,
-		'',
-		'/** The line of each rule in gram.y. The order of the rules gives their numbers in the tables. */',
-		'export const ruleLines: Readonly<Record<string, number>> = {',
-		...grammar.nonterminals.map((name) => `\t${name}: ${ruleLines.get(name)},`),
-		'};',
-		'',
-		'/** The tokens in the order of gram.y. The order gives their numbers in the tables. */',
-		'export const tokenOrder: readonly string[] = [',
-		...tokenLines,
-		'];',
-		'',
-	].join('\n');
-}
 
-function renderIndex(grammar: Grammar): string {
-	const files = [...new Set(fileParts.map(([name]) => name))];
-	const startFile = fileParts.find(([, rule]) => rule === grammar.startSymbol)?.[0] ?? fileParts[0][0];
+	const levels = declarations.filter((item) => item.directive !== '%token');
+	const associativityHelpers: Record<string, string> = { '%left': 'left', '%right': 'right', '%nonassoc': 'nonAssociative' };
+	const precedenceNames = levels.flatMap((level) => level.symbols.map((entry) => entry.name)).filter((name) => !name.startsWith("'") && !declared.has(name) && !operatorTexts.has(name));
+	const levelLines: string[] = [];
+	levels.forEach((level, index) => {
+		const helper = associativityHelpers[level.directive];
+		usedHelpers.add(helper);
+		const [first, ...others] = level.symbols;
+		const trailing = [...level.symbols.flatMap((entry) => entry.trailing), ...others.flatMap((entry) => entry.leading)];
+		if (index > 0) levelLines.push(...commentLines(first.leading, '\t', true));
+		levelLines.push(`\t${helper}(${level.symbols.map((entry) => symbol(entry.name)).join(', ')}),${trailingText(trailing, '\t')}`);
+	});
+	if (precedenceNames.length > 0) usedHelpers.add('precedenceName');
+
+	const ruleLines = findRuleLines(source);
+	const { rules: ruleComments, after: afterRules } = readRuleComments(source);
+	const ruleBlocks: string[] = [];
+	for (const name of grammar.nonterminals) {
+		const comments = ruleComments.get(name);
+		if (comments === undefined) throw new Error(`The import found no definition of the rule ${name} in gram.y.`);
+		const placed = placeComments(ruleBody(name, alternativesOf.get(name)!, symbol, isTerminal), comments);
+		collectHelpers(placed.code, usedHelpers);
+		const prefix = `export const ${name} = rule(() => `;
+		ruleBlocks.push(
+			'',
+			...commentLines(comments.above, ''),
+			...(comments.hasBlankLineBefore ? [''] : []),
+			...commentLines(placed.above, ''),
+			`// gram.y line ${ruleLines.get(name)}`,
+			`${prefix}${printCode(placed.code, 0, prefix.length)});`,
+			...commentLines(comments.after, ''),
+		);
+	}
+
+	const imported = [...usedHelpers].filter((name) => helperNames.includes(name)).sort(compareText);
 	return [
 		fileHeader,
-		"import { baseGrammar } from '../../generator/rules.ts';",
-		`import { ruleLines, tokenOrder } from './numbering.ts';`,
-		`import { precedence } from './precedence.ts';`,
-		`import { ${grammar.startSymbol} } from './${startFile}.ts';`,
-		...files.map((file) => `import * as ${camelCase(file)} from './${file}.ts';`),
-		`import * as tokens from './tokens.ts';`,
+		`import { ${imported.join(', ')}, type BaseGrammar } from '../generator/rules.ts';`,
+		`import * as ${namespaceName} from './postgres.ts';`,
 		'',
-		'/** The Postgres grammar as gram.y defines it. */',
-		'export const postgresGrammar = baseGrammar({',
-		`\tmodules: [tokens, ${files.map(camelCase).join(', ')}],`,
+		...tokenLines,
+		'',
+		...precedenceNames.map((name) => `export const ${exportNames.get(name)} = precedenceName(${quote(name)});`),
+		...commentLines(levels[0]?.symbols[0]?.leading ?? [], '', true),
+		'export const precedence = [',
+		...levelLines,
+		'];',
+		...commentLines(afterDeclarations, '', true),
+		...ruleBlocks,
+		...(afterRules.length > 0 ? ['', ...commentLines(afterRules, '')] : []),
+		'',
+		'/** The Postgres grammar as gram.y defines it. The places of the declarations in this file give the numbers of the tokens and the rules. */',
+		`export const postgresGrammar: BaseGrammar = baseGrammar({`,
+		`\tmodules: [${namespaceName}],`,
 		`\tstart: ${grammar.startSymbol},`,
 		'\tprecedence,',
 		`\texpectedConflicts: ${grammar.expectedConflicts ?? 0},`,
-		'\truleLines,',
-		'\ttokenOrder,',
 		'});',
 		'',
 	].join('\n');
@@ -507,31 +628,39 @@ function renderChecks(grammar: Grammar, helpers: readonly CFunction[], sourceNam
 	].join('\n');
 }
 
-/** All files that the import writes, keyed by their path relative to the repository, from the text of gram.y and kwlist.h. */
-export function importGrammar(gramText: string, kwlistText: string): Map<string, string> {
+/** The line of the first definition of each rule, from the rules part of a Bison file. */
+function findRuleLines(source: string): Map<string, number> {
+	const lines = source.split('\n');
+	const result = new Map<string, number>();
+	const first = lines.indexOf('%%');
+	for (let index = first + 1; index < lines.length && lines[index] !== '%%'; index++) {
+		const match = /^([A-Za-z_][A-Za-z0-9_]*)\s*:/.exec(lines[index]);
+		if (match !== null && !result.has(match[1])) result.set(match[1], index + 1);
+	}
+	return result;
+}
+
+/** All files that the import writes, keyed by their path relative to the repository, from the text of gram.y, kwlist.h and scan.l. */
+export function importGrammar(gramText: string, kwlistText: string, scanText: string): Map<string, string> {
 	const grammar = readGrammar(gramText);
 	if (grammar.expectedReduceConflicts !== undefined || !grammar.usesDefaultPrecedence || grammar.fallbacks.size > 0 || grammar.keywords.length > 0) {
-		throw new Error('gram.y uses %expect-rr, %no-default-prec, %fallback or %keyword, which the rule files cannot express yet.');
+		throw new Error('gram.y uses %expect-rr, %no-default-prec, %fallback or %keyword, which the rule file cannot express yet.');
 	}
-	const keywords = readKeywords(kwlistText);
-	const exportNames = tokenExportNames(grammar, keywords);
 	const helpers = splitFunctions(grammar.epilogue);
 	const duplicate = helpers.find((helper, index) => helpers.findIndex((other) => other.name === helper.name) !== index);
 	if (duplicate) throw new Error(`The epilogue defines the function ${duplicate.name} twice.`);
 	const sourceName = `${upstreamName}/gram.y`;
-	const files = renderRuleFiles(grammar, gramText, exportNames);
-	files.set(`${importedDir}/tokens.ts`, renderTokens(grammar, keywords, exportNames));
-	files.set(`${importedDir}/precedence.ts`, renderPrecedence(grammar, exportNames));
-	files.set(`${importedDir}/numbering.ts`, renderNumbering(grammar, gramText));
-	files.set(`${importedDir}/index.ts`, renderIndex(grammar));
+	const files = new Map<string, string>();
+	files.set(importedFile, renderGrammarFile({ grammar, source: gramText, keywords: readKeywords(kwlistText), operatorTexts: readOperatorTexts(scanText) }));
 	files.set(hashesFile, renderHashes(grammar, helpers, `// This file is written by \`${command}\` from ${sourceName}. Do not edit it.`));
 	files.set(checksFile, renderChecks(grammar, helpers, sourceName));
 	return new Map([...files].sort((left, right) => compareText(left[0], right[0])));
 }
 
-export function readUpstream(): { readonly gramText: string; readonly kwlistText: string } {
+export function readUpstream(): { readonly gramText: string; readonly kwlistText: string; readonly scanText: string } {
 	const dir = join(repositoryDir, upstreamName);
-	return { gramText: readFileSync(join(dir, 'gram.y'), 'utf8'), kwlistText: readFileSync(join(dir, 'kwlist.h'), 'utf8') };
+	const read = (name: string): string => readFileSync(join(dir, name), 'utf8');
+	return { gramText: read('gram.y'), kwlistText: read('kwlist.h'), scanText: read('scan.l') };
 }
 
 function writeAtomically(path: string, text: string): void {
@@ -542,13 +671,8 @@ function writeAtomically(path: string, text: string): void {
 }
 
 if (import.meta.main) {
-	const { gramText, kwlistText } = readUpstream();
-	const files = importGrammar(gramText, kwlistText);
-	const dir = join(repositoryDir, importedDir);
-	mkdirSync(dir, { recursive: true });
-	for (const name of readdirSync(dir)) {
-		if (!files.has(`${importedDir}/${name}`)) rmSync(join(dir, name), { recursive: true, force: true });
-	}
+	const { gramText, kwlistText, scanText } = readUpstream();
+	const files = importGrammar(gramText, kwlistText, scanText);
 	for (const [path, text] of files) writeAtomically(join(repositoryDir, path), text);
-	console.log(`Wrote ${files.size} files: the rules in ${importedDir}/, ${hashesFile} and ${checksFile}.`);
+	console.log(`Wrote ${[...files.keys()].join(', ')}.`);
 }

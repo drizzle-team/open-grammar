@@ -42,15 +42,8 @@ function create<K extends keyof HTMLElementTagNameMap>(tag: K, className?: strin
 
 const numberFormat = new Intl.NumberFormat('en-US');
 
-function ruleLink(name: string): HTMLElement {
-	// The start rule of the tables has no section in the reference.
-	if (name.startsWith('$')) return create('span', 'trace-rule', name);
-	const link = create('a', 'trace-rule', name);
-	link.href = `grammar.html#rule-${encodeURIComponent(name)}`;
-	// A new tab keeps the SQL of the editor.
-	link.target = '_blank';
-	link.rel = 'noopener';
-	return link;
+function ruleName(name: string): HTMLElement {
+	return create('span', 'trace-rule', name);
 }
 
 /** The text range of each step in the source. A step without its own range gets an empty range at its place. */
@@ -176,12 +169,12 @@ export async function createTraceView(container: HTMLElement, showRange: (range:
 		const rules = create('ul', 'trace-rules');
 		for (const item of trace.itemsInProgress(tables, step.stack)) {
 			const line = create('li');
-			line.append(ruleLink(tables.symbolNames[tables.r1[item.production]]), ':');
+			line.append(ruleName(tables.symbolNames[tables.r1[item.production]]), ':');
 			const symbols = Array.from(rightSideOfRule(tables, item.production));
 			symbols.forEach((symbol, index) => {
 				if (index === item.dot) line.append(' ', create('span', 'trace-dot', '•'));
 				const name = tables.symbolNames[symbol];
-				line.append(' ', symbol >= tables.terminalCount ? ruleLink(name) : create('span', 'trace-terminal', terminalText(name)));
+				line.append(' ', symbol >= tables.terminalCount ? ruleName(name) : create('span', 'trace-terminal', terminalText(name)));
 			});
 			if (item.dot === symbols.length) line.append(' ', create('span', 'trace-dot', '•'));
 			rules.append(line);
@@ -194,7 +187,7 @@ export async function createTraceView(container: HTMLElement, showRange: (range:
 		if (shown.length < stack.length) stackLine.append(create('span', 'trace-note', `${numberFormat.format(stack.length - shown.length)} entries below `));
 		shown.forEach((name, index) => {
 			if (index > 0) stackLine.append(' ');
-			stackLine.append(ruleNames.has(name) ? ruleLink(name) : create('span', 'trace-terminal', terminalText(name)));
+			stackLine.append(ruleNames.has(name) ? ruleName(name) : create('span', 'trace-terminal', terminalText(name)));
 		});
 		parts.push(create('h3', undefined, `Stack, ${stack.length === 1 ? '1 entry' : `${numberFormat.format(stack.length)} entries`}, the top last`), stack.length > 0 ? stackLine : create('p', 'empty', 'empty'));
 
