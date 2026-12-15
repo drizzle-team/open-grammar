@@ -1,12 +1,13 @@
-import { rightSideOfRule } from '../core/tables.ts';
+import type { Tables } from '../core/tables.ts';
 import type { CstElement, CstNode, CstToken, LexToken } from '../core/types.ts';
-import { tables } from './generated/tables.ts';
-import { postgresGrammar } from './grammar.ts';
 import { tokenize, tokenValue } from './lexer.ts';
 import { filterTokens } from './token-filter.ts';
 
-/** For each production number: its index among the alternatives of its rule, in the order of gram.y. */
-const alternatives = ((): Int16Array => {
+/**
+ * For each production number of the tables: its index among the alternatives of its rule, in the order of the grammar.
+ * A rule keeps its indexes in a dialect with fragments, which add alternatives after the others, and in a subset, which removes whole rules.
+ */
+export function readAlternativeIndexes(tables: Tables): Int16Array {
 	const result = new Int16Array(tables.ruleCount + 1);
 	const counts = new Map<number, number>();
 	for (let rule = 1; rule <= tables.ruleCount; rule++) {
@@ -16,10 +17,10 @@ const alternatives = ((): Int16Array => {
 		counts.set(left, count + 1);
 	}
 	return result;
-})();
+}
 
-/** The alternative index of the production of a node, counted from 0 over the alternatives of its rule. */
-export function alternativeOf(node: CstNode): number {
+/** The alternative index of the production of a node, counted from 0 over the alternatives of its rule. Pass `readAlternativeIndexes` the tables of the node. */
+export function alternativeOf(alternatives: Int16Array, node: CstNode): number {
 	return alternatives[node.production];
 }
 
@@ -62,29 +63,9 @@ export function tokensOf(element: CstElement, into: CstToken[] = []): CstToken[]
  * The list rules that the parser does not flatten, so they nest once per item:
  * each recursive production has the rule once, always first or always last, but the production
  * has a nonterminal between the items or more than 3 symbols, as in `values_clause , ( expr_list )`.
+ * A test computes the set from the tables.
  */
-const nestedListKinds = ((): ReadonlySet<string> => {
-	const { splicePositions } = postgresGrammar;
-	const sides = new Map<number, number>();
-	for (let rule = 1; rule <= tables.ruleCount; rule++) {
-		const left = tables.r1[rule];
-		const right = rightSideOfRule(tables, rule);
-		let count = 0;
-		for (const symbol of right) {
-			if (symbol === left) count++;
-		}
-		if (count === 0) continue;
-		let side = -1;
-		if (splicePositions[rule] === 0 && count === 1) side = right[0] === left ? 0 : right[right.length - 1] === left ? 1 : -1;
-		const previous = sides.get(left);
-		sides.set(left, previous === undefined || previous === side ? side : -1);
-	}
-	const kinds = new Set<string>();
-	for (const [symbol, side] of sides) {
-		if (side >= 0) kinds.add(tables.symbolNames[symbol]);
-	}
-	return kinds;
-})();
+export const nestedListKinds: ReadonlySet<string> = new Set(['opt_array_bounds', 'pub_except_obj_list', 'routine_body_stmt_list', 'transform_type_list', 'values_clause']);
 
 /**
  * The child nodes of a node that have the given kind, for example the items of a list node.
@@ -169,7 +150,7 @@ function leftmost(first: number, second: number): number {
 /** The SQL/JSON functions whose parse nodes have no case in exprLocation, so they have no location. */
 const unlocatedFunctionKeywords = new Set(['JSON', 'JSON_EXISTS', 'JSON_QUERY', 'JSON_SCALAR', 'JSON_SERIALIZE', 'JSON_VALUE']);
 
-function hasSubscript(indirection: CstElement): boolean {
+function hasSubscript(alternatives: Int16Array, indirection: CstElement): boolean {
 	if (indirection.type === 'token') return false;
 	for (const element of indirection.children) {
 		if (isNode(element) && alternatives[element.production] >= 2) return true;
@@ -178,12 +159,12 @@ function hasSubscript(indirection: CstElement): boolean {
 }
 
 /** The location of the first expression of a `row`, or -1. Postgres passes the row items as one argument list. */
-function rowLocation(row: CstNode): number {
+function rowLocation(alternatives: Int16Array, row: CstNode): number {
 	for (const element of row.children) {
 		if (element.type !== 'node') continue;
 		const items = expressionKinds.has(element.kind) ? [element] : element.children.filter(isExpression);
 		for (const item of items) {
-			const location = expressionLocation(item);
+			const location = expressionLocation(alternatives, item);
 			if (location >= 0) return location;
 		}
 	}
@@ -194,18 +175,18 @@ function rowLocation(row: CstNode): number {
  * A port of exprLocation in nodeFuncs.c for the expressions of the raw parse tree, or -1 for none.
  * Parentheses have no node, so `(a)` has the location of `a`. Subscripts give an A_Indirection node, which has no location.
  */
-export function expressionLocation(element: CstElement): number {
+export function expressionLocation(alternatives: Int16Array, element: CstElement): number {
 	if (element.type === 'token') return element.start;
 	const first = element.children[0];
 	if (first === undefined) return -1;
 	if (element.kind === 'c_expr') {
 		switch (alternatives[element.production]) {
 			case 0:
-				return first.type === 'node' && first.children.length === 2 && hasSubscript(first.children[1]) ? -1 : element.start;
+				return first.type === 'node' && first.children.length === 2 && hasSubscript(alternatives, first.children[1]) ? -1 : element.start;
 			case 2:
 				return hasTokens(element.children[1]) ? -1 : element.start;
 			case 3:
-				return hasTokens(element.children[3]) ? -1 : expressionLocation(element.children[1]);
+				return hasTokens(element.children[3]) ? -1 : expressionLocation(alternatives, element.children[1]);
 			case 5: {
 				const inner = first.type === 'node' ? first.children[0] : undefined;
 				const isUnlocated = isNode(inner) && inner.kind === 'func_expr_common_subexpr' && unlocatedFunctionKeywords.has(firstToken(inner)?.kind ?? '');
@@ -218,17 +199,17 @@ export function expressionLocation(element: CstElement): number {
 		}
 	}
 	if (!isExpression(element)) return locationOf(element);
-	if (element.children.length === 1) return expressionLocation(first);
+	if (element.children.length === 1) return expressionLocation(alternatives, first);
 	const second = element.children[1];
-	if (first.type === 'node' && first.kind === 'row') return leftmost(second.start, rowLocation(first));
+	if (first.type === 'node' && first.kind === 'row') return leftmost(second.start, rowLocation(alternatives, first));
 	if (!isExpression(first)) return element.start;
-	const operand = expressionLocation(first);
+	const operand = expressionLocation(alternatives, first);
 	if (second.type === 'token' && second.kind === 'COLLATE') return operand;
 	if (second.type === 'token' && second.kind === 'AT') {
 		const third = element.children[2];
 		if (third.type === 'token' && third.kind === 'LOCAL') return operand;
 		// The arguments of timezone() are the zone first, then the operand.
-		const zone = expressionLocation(element.children[4]);
+		const zone = expressionLocation(alternatives, element.children[4]);
 		return leftmost(second.start, zone >= 0 ? zone : operand);
 	}
 	return leftmost(second.start, operand);

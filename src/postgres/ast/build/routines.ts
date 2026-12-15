@@ -1,7 +1,7 @@
 import type { CstNode } from '../../../core/types.ts';
 import { childrenOfKind, nodeAt, wordOf } from '../../cst-helpers.ts';
 import { type BuildContext, childOf, createNode, findChild, findFilledChild, hasToken, productionOf, unexpectedNode } from '../cst.ts';
-import { buildStatementNode } from '../registry.ts';
+import { buildStatementNode } from '../builder.ts';
 import type {
 	AlterFunction,
 	AtomicBlock,
@@ -37,7 +37,7 @@ import { buildFunctionType, buildTypeName } from './type-names.ts';
 
 /** Builds a CreateFunctionStmt: CREATE FUNCTION or CREATE PROCEDURE. */
 export function buildCreateFunction(ctx: BuildContext, node: CstNode): CreateFunction {
-	const production = productionOf(node);
+	const production = productionOf(ctx, node);
 	const tableColumns = findChild(node, 'table_func_column_list');
 	const returnType = findChild(node, 'func_return');
 	let returns: CreateFunction['returns'] = null;
@@ -63,7 +63,7 @@ export function buildCreateFunction(ctx: BuildContext, node: CstNode): CreateFun
 }
 
 function buildRoutineBody(ctx: BuildContext, node: CstNode): FunctionReturn | AtomicBlock | null {
-	switch (productionOf(node)) {
+	switch (productionOf(ctx, node)) {
 		case '':
 			return null;
 		case 'ReturnStmt':
@@ -93,7 +93,7 @@ export function buildWordOrString(ctx: BuildContext, node: CstNode): string {
 }
 
 function buildCreateOption(ctx: BuildContext, node: CstNode): FunctionCreateOption {
-	switch (productionOf(node)) {
+	switch (productionOf(ctx, node)) {
 		case 'AS func_as': {
 			const strings = childrenOfKind(childOf(node, 'func_as'), 'Sconst').map((item) => buildStringLiteral(ctx, item).value);
 			return createNode<FunctionDefinition>(node, { kind: 'functionDefinition', definition: strings[0], linkSymbol: strings[1] ?? null });
@@ -115,7 +115,7 @@ function buildCreateOption(ctx: BuildContext, node: CstNode): FunctionCreateOpti
 
 /** Builds a common_func_opt_item: an option of both CREATE FUNCTION and ALTER FUNCTION. */
 export function buildFunctionOption(ctx: BuildContext, node: CstNode): FunctionOption {
-	const production = productionOf(node);
+	const production = productionOf(ctx, node);
 	switch (production) {
 		case 'CALLED ON NULL_P INPUT_P':
 			return createNode<FunctionStrictness>(node, { kind: 'functionStrictness', isStrict: false });

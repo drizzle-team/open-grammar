@@ -134,7 +134,7 @@ const lockModes: Record<string, LockMode> = {
 /** Builds a LockStmt. */
 export function buildLock(ctx: BuildContext, node: CstNode): Lock {
 	const type = findChild(childOf(node, 'opt_lock'), 'lock_type');
-	const mode = type === null ? 'accessExclusive' : lockModes[productionOf(type)];
+	const mode = type === null ? 'accessExclusive' : lockModes[productionOf(ctx, type)];
 	if (mode === undefined) throw unexpectedNode(node);
 	return createNode<Lock>(node, { kind: 'lock', relations: buildRelationList(ctx, node), mode, waitPolicy: hasToken(childOf(node, 'opt_nowait'), 'NOWAIT') ? 'noWait' : 'wait' });
 }
@@ -150,8 +150,8 @@ export function buildRefreshMaterializedView(ctx: BuildContext, node: CstNode): 
 }
 
 /** Builds a DiscardStmt. */
-export function buildDiscard(_ctx: BuildContext, node: CstNode): Discard {
-	const production = productionOf(node);
+export function buildDiscard(ctx: BuildContext, node: CstNode): Discard {
+	const production = productionOf(ctx, node);
 	const targets: Record<string, Discard['target']> = { 'DISCARD ALL': 'all', 'DISCARD TEMP': 'temporary', 'DISCARD TEMPORARY': 'temporary', 'DISCARD PLANS': 'plans', 'DISCARD SEQUENCES': 'sequences' };
 	const target = targets[production];
 	if (target === undefined) throw unexpectedNode(node);

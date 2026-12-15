@@ -3,20 +3,13 @@ import { childrenOfKind, wordOf } from '../../cst-helpers.ts';
 import { type BuildContext, childOf, createNode, findChild, findFilledChild, hasToken, unexpectedNode } from '../cst.ts';
 import type { Expression } from '../types/expressions.ts';
 import type { QualifiedName } from '../types/node.ts';
-import type { DefinitionElement } from '../types/options.ts';
-import type { CreateTable, CreateTableAs, OnCommitAction, PartitionElement, PartitionSpecification, RelationPersistence } from '../types/tables.ts';
+import type { CreateTable, CreateTableAs, OnCommitAction, PartitionElement, PartitionSpecification } from '../types/tables.ts';
 import { buildPartitionBound, buildTableElementList } from './columns.ts';
 import { buildExpression } from './expressions.ts';
 import { buildFunctionExpression } from './functions.ts';
-import { buildNameList, buildQualifiedName, buildQualifiedNameList } from './names.ts';
-import { buildRelationOptions } from './options.ts';
+import { buildQualifiedName, buildQualifiedNameList } from './names.ts';
 import { buildRelationExpression, buildSelectStatement } from './queries.ts';
-
-/** Builds an OptTemp or OptNoLog. */
-export function buildPersistence(node: CstNode): RelationPersistence {
-	if (hasToken(node, 'TEMPORARY', 'TEMP')) return 'temporary';
-	return hasToken(node, 'UNLOGGED') ? 'unlogged' : 'permanent';
-}
+import { buildHasData, buildOptionalColumns, buildOptionalRelationOptions, buildPersistence, buildTableAccessMethod, buildTablespace } from './relations.ts';
 
 /** The name and the ONLY flag of a relation_expr. `name *` is `name`. */
 export function buildRelationName(ctx: BuildContext, node: CstNode): { name: QualifiedName; isOnly: boolean } {
@@ -24,34 +17,10 @@ export function buildRelationName(ctx: BuildContext, node: CstNode): { name: Qua
 	return { name: relation.name, isOnly: relation.isOnly };
 }
 
-/** The options of an opt_reloptions or OptWith. `WITHOUT OIDS` gives no options. */
-export function buildOptionalRelationOptions(ctx: BuildContext, node: CstNode): DefinitionElement[] {
-	const options = findChild(node, 'reloptions');
-	return options === null ? [] : buildRelationOptions(ctx, options);
-}
-
-/** The name of a table_access_method_clause, or null. */
-export function buildTableAccessMethod(ctx: BuildContext, node: CstNode): string | null {
-	const name = findChild(node, 'name');
-	return name === null ? null : wordOf(ctx.source, name);
-}
-
-/** The name of an OptTableSpace, or null. */
-export function buildTablespace(ctx: BuildContext, node: CstNode): string | null {
-	const name = findChild(node, 'name');
-	return name === null ? null : wordOf(ctx.source, name);
-}
-
 export function buildOnCommit(node: CstNode): OnCommitAction | null {
 	if (node.children.length === 0) return null;
 	if (hasToken(node, 'DROP')) return 'drop';
 	return hasToken(node, 'DELETE_P') ? 'deleteRows' : 'preserveRows';
-}
-
-/** The names of an opt_column_list, or an empty list. */
-export function buildOptionalColumns(ctx: BuildContext, node: CstNode): string[] {
-	const list = findChild(node, 'columnList');
-	return list === null ? [] : buildNameList(ctx, list);
 }
 
 function buildPartitionSpecification(ctx: BuildContext, node: CstNode): PartitionSpecification | null {
@@ -118,11 +87,6 @@ export function buildCreateTable(ctx: BuildContext, node: CstNode): CreateTable 
 		onCommit: buildOnCommit(childOf(node, 'OnCommitOption')),
 		tablespace: buildTablespace(ctx, childOf(node, 'OptTableSpace')),
 	});
-}
-
-/** True unless an opt_with_data says `WITH NO DATA`. */
-export function buildHasData(node: CstNode): boolean {
-	return !hasToken(node, 'NO');
 }
 
 /** Builds a CreateAsStmt: `CREATE TABLE name AS query`. */

@@ -52,7 +52,7 @@ function collectNameParts(ctx: BuildContext, element: CstElement, parts: string[
 			for (const child of element.children) collectNameParts(ctx, child, parts);
 			return;
 		case 'indirection_el':
-			if (productionOf(element) !== '. attr_name') throw unexpectedNode(element);
+			if (productionOf(ctx, element) !== '. attr_name') throw unexpectedNode(element);
 			collectNameParts(ctx, element.children[1], parts);
 			return;
 		default:
@@ -117,7 +117,7 @@ export function buildOperatorName(ctx: BuildContext, node: CstNode): QualifiedNa
 		case 'qual_Op':
 		case 'qual_all_Op':
 		case 'subquery_Op': {
-			switch (productionOf(node)) {
+			switch (productionOf(ctx, node)) {
 				case 'Op':
 				case 'all_Op':
 					return [operatorText(ctx, node.children[0])];

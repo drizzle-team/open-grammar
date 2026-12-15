@@ -23,6 +23,8 @@ test('the entry points load through the package name in plain Node, and the one-
 		firstSuggestion: 'FROM',
 		hasParseWith: true,
 		removedFunctions: [],
+		queryAstKind: 'createView',
+		queryError: 'syntax error at or near "table"',
 		removedEntryPoints: 0,
 	});
 });
@@ -40,4 +42,23 @@ test('the build holds no WebAssembly and imports neither Node modules nor PGlite
 		}
 	}
 	assert.deepEqual(badImports, []);
+});
+
+test('the query entry point imports no completion, highlight, recovery, expected-set, full-tables or statement-family file', () => {
+	const importPattern = /(?:\bfrom\s*|\bimport\s*)['"](\.[^'"]+)['"]/g;
+	const reached = new Set<string>();
+	const pending = [join(distDir, 'postgres', 'query', 'index.js')];
+	while (pending.length > 0) {
+		const file = pending.pop()!;
+		if (reached.has(file)) continue;
+		reached.add(file);
+		for (const match of readFileSync(file, 'utf8').matchAll(importPattern)) pending.push(join(dirname(file), match[1]));
+	}
+	const names = [...reached].map((file) => file.slice(distDir.length + 1)).sort();
+	assert.ok(names.includes('postgres/query/generated/tables.js') && names.includes('postgres/ast/build/views.js'), names.join(', '));
+	const forbidden = [/^postgres\/completion\//, /^postgres\/(highlight|sql-document)\.js$/, /^core\/(recovery|expected)\.js$/, /^postgres\/generated\/tables\.js$/, /^postgres\/ast\/statements\//, /^postgres\/statement-checks\.js$/];
+	assert.deepEqual(
+		names.filter((name) => forbidden.some((pattern) => pattern.test(name))),
+		[],
+	);
 });

@@ -339,6 +339,10 @@ const reservedWords: ReadonlySet<string> = new Set(keywords.filter((keyword) => 
 /** The node kinds whose FROM clause or target `ScopeReader.queryRelations` reads. */
 const relationNodeKinds: ReadonlySet<string> = new Set(['simple_select', 'UpdateStmt', 'DeleteStmt', 'MergeStmt', 'InsertStmt', 'error']);
 
+function hasMissingToken(element: CstElement): boolean {
+	return element.type === 'token' ? element.isMissing === true : element.children.some(hasMissingToken);
+}
+
 function descendantsOfKind(element: CstElement, kind: string, into: CstNode[] = []): CstNode[] {
 	if (element.type === 'token') return into;
 	if (element.kind === kind) into.push(element);
@@ -354,26 +358,61 @@ export function readStatementNames(source: string, root: CstNode): StatementName
 	const found: ScopeRelation[] = [];
 	const commonTableExpressionNames = new Set<string>();
 	const targets: { node: CstNode; relations: ScopeRelation[] }[] = [];
-	const visit = (element: CstElement): void => {
+	/** The unqualified column references, each with the relations of its own query level. */
+	const unqualified: { reference: CstNode; level: readonly ScopeRelation[] }[] = [];
+	/** The explicit output names and column alias lists. An unqualified column with one of these names can be one of them. */
+	const outputNames = new Set<string>();
+	const visit = (element: CstElement, level: readonly ScopeRelation[]): void => {
 		if (element.type === 'token') return;
+		let own = level;
 		if (relationNodeKinds.has(element.kind)) {
 			const relations: ScopeRelation[] = [];
 			reader.queryRelations(element, true, relations);
 			found.push(...relations);
 			if (element.kind !== 'simple_select') targets.push({ node: element, relations });
+			// The trees of the parse stack in an error node can come from different query levels.
+			own = element.kind === 'error' ? [] : relations;
 		}
+		// A name in a function body can be a parameter.
+		if (element.kind === 'CreateFunctionStmt') own = [];
 		if (element.kind === 'common_table_expr') {
 			const name = reader.nameIn(childOfKind(element, 'name'));
 			if (name !== undefined) commonTableExpressionNames.add(name);
+			for (const column of reader.nameList(childOfKind(childOfKind(element, 'opt_name_list') ?? element, 'name_list')) ?? []) outputNames.add(column);
 		}
-		for (const child of element.children) visit(child);
+		if (element.kind === 'target_el') {
+			const label = reader.nameIn(childOfKind(element, 'ColLabel') ?? childOfKind(element, 'BareColLabel'));
+			if (label !== undefined) outputNames.add(label);
+		}
+		if (element.kind === 'alias_clause') for (const column of reader.nameList(childOfKind(element, 'name_list')) ?? []) outputNames.add(column);
+		if (element.kind === 'columnref') unqualified.push({ reference: element, level: own });
+		if (element.kind === 'select_no_parens') {
+			// ORDER BY, LIMIT and FOR UPDATE follow the query that they apply to, so they belong to its level.
+			const select = childOfKind(element, 'select_clause');
+			const simple = select !== undefined && select.children.length === 1 ? childOfKind(select, 'simple_select') : undefined;
+			const ordered: ScopeRelation[] = [];
+			if (simple !== undefined) reader.queryRelations(simple, true, ordered);
+			for (const child of element.children) visit(child, child.type === 'node' && !querySideKinds.has(child.kind) ? ordered : own);
+			return;
+		}
+		for (const child of element.children) visit(child, own);
 	};
-	visit(root);
+	visit(root, []);
 
 	const isReal = (relation: ScopeRelation): boolean =>
 		relation.kind === 'table' && !reservedWords.has(relation.name as string) && !(relation.schema === undefined && commonTableExpressionNames.has(relation.name as string));
 	const relations = found.filter(isReal);
 	const columns: { relation: ScopeRelation; name: string }[] = [];
+	// An unqualified column belongs to the relation of its query level when the FROM list holds exactly that one real relation.
+	for (const { reference, level } of unqualified) {
+		if (level.length !== 1 || !isReal(level[0])) continue;
+		const tokens = tokensOf(reference);
+		// A repair inserts missing tokens, and the read of such a reference would take a keyword after them as the name.
+		if (tokens.length !== 1 || hasMissingToken(reference)) continue;
+		const name = reader.nameOf(tokens[0]);
+		if (reservedWords.has(name) || outputNames.has(name)) continue;
+		columns.push({ relation: level[0], name });
+	}
 	for (const reference of descendantsOfKind(root, 'columnref')) {
 		const names = reader.dottedNames(reference);
 		if (names === undefined || names.length < 2 || names.length > 3) continue;

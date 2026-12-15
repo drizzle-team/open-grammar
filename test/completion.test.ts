@@ -10,6 +10,7 @@ import {
 	type ScopeRelation,
 	type SuggestionList,
 } from '../src/postgres/completion/index.ts';
+import { createDocument } from '../src/postgres/sql-document.ts';
 
 /** Splits a text with one "|" into the source and the cursor offset. */
 function cursor(text: string): [string, number] {
@@ -552,4 +553,150 @@ test('document: names of the statement have the origin "statement", keywords hav
 test('document: readDocument shows the same facts that suggest uses', () => {
 	const knowledge: DocumentKnowledge = readDocument('create table t (a int); select t.b from t');
 	assert.deepEqual(knowledge.relations.map((relation) => relation.name), ['t']);
+});
+
+// An unqualified column of the single relation in scope
+
+/** The first suggestions as "kind:label", from the pure functions and from an instance, which must agree. */
+function firstOf(text: string, count: number): string[] {
+	const [source, offset] = cursor(text);
+	const pure = suggest(source, offset).suggestions.slice(0, count).map((suggestion) => `${suggestion.kind}:${suggestion.label}`);
+	const instance = createDocument(source).suggest(offset).suggestions.slice(0, count).map((suggestion) => `${suggestion.kind}:${suggestion.label}`);
+	assert.deepEqual(instance, pure);
+	return pure;
+}
+
+const others = '\nselect * from products;\ninsert into orders (total) values (1);';
+
+test('document: the statement at the cursor gives its unqualified column of the single relation', () => {
+	assert.deepEqual(firstOf(`SELECT id from categories where |;${others}`, 2), ['column:id', 'relation:categories']);
+	assert.deepEqual(firstOf('SELECT id from categories where |;', 2), ['column:id', 'relation:categories']);
+	assert.deepEqual(firstOf('SELECT id from categories where |', 2), ['column:id', 'relation:categories']);
+	assert.deepEqual(firstOf('SELECT id from categories where i|;', 1), ['column:id']);
+});
+
+test('document: an unqualified column of a complete statement is known in another statement', () => {
+	assert.deepEqual(firstOf('SELECT id FROM categories WHERE id = 1;\nselect * from categories where |;', 2), ['column:id', 'relation:categories']);
+});
+
+test('document: a qualified column with an alias is known at the cursor', () => {
+	assert.deepEqual(firstOf('SELECT c.id FROM categories c WHERE |;', 2), ['column:id', 'alias:c']);
+});
+
+test('document: with two relations in scope an unqualified column belongs to neither', () => {
+	assert.deepEqual(labels(suggestAt('SELECT id FROM categories, products WHERE |;'), 'column'), []);
+	assert.deepEqual(labels(suggestAt('SELECT id FROM categories c JOIN products p ON |;'), 'column'), []);
+});
+
+test('document: an alias of the select list is no column, the column that it selects is one', () => {
+	assert.deepEqual(firstOf('SELECT id AS x FROM categories ORDER BY |;', 2), ['column:id', 'relation:categories']);
+	assert.deepEqual(columnsOf('SELECT id AS x FROM categories ORDER BY x', 'categories'), ['id']);
+	assert.deepEqual(columnsOf('SELECT id AS x FROM categories GROUP BY x', 'categories'), ['id']);
+	assert.deepEqual(columnsOf('SELECT id AS id FROM categories WHERE id = 1', 'categories'), ['id']);
+});
+
+test('document: an alias of a nested query does not hide a column of the outer query', () => {
+	assert.deepEqual(columnsOf('SELECT id FROM categories WHERE id IN (SELECT x AS id FROM o)', 'categories'), ['id']);
+});
+
+test('document: a CTE column or a subquery output does not become a column of a real table', () => {
+	assert.deepEqual(columnsOf('WITH c AS (SELECT 1 AS y) SELECT (SELECT y FROM t) FROM c', 't'), []);
+	assert.deepEqual(columnsOf('SELECT (SELECT y FROM t) FROM (SELECT 1 AS y) s', 't'), []);
+});
+
+test('document: a broken statement gives the unqualified columns of its single relation', () => {
+	assert.deepEqual(columnsOf('SELECT id FROM categories WHERE id = SELECT', 'categories'), ['id']);
+	assert.deepEqual(columnsOf('SELECT id, FROM categories WHERE', 'categories'), ['id']);
+	assert.deepEqual(columnsOf('SELECT id FROM categories WHERE id IN (SELECT name FROM o WHERE', 'o'), ['name']);
+	assert.deepEqual(columnsOf('SELECT id FROM categories WHERE id IN (SELECT name FROM o WHERE', 'categories'), ['id']);
+	assert.deepEqual(columnsOf('SELECT id FROM categories, products WHERE', 'categories'), []);
+	assert.deepEqual(columnsOf('UPDATE categories SET name = 1 WHERE id =', 'categories'), ['id', 'name']);
+});
+
+function columnsOf(text: string, name: string): string[] | undefined {
+	return readDocument(text).relations.find((relation) => relation.name === name)?.columns.map((column) => column.name);
+}
+
+// Names of the session
+
+const prepared = 'prepare items_of_order (integer) as select * from order_items where order_id = $1;\n';
+
+test('session: DEALLOCATE offers the prepared statements first, then ALL and PREPARE', () => {
+	assert.deepEqual(firstOf(`${prepared}deallocate |`, 3), ['preparedStatement:items_of_order', 'keyword:ALL', 'keyword:PREPARE']);
+	assert.deepEqual(firstOf(`${prepared}deallocate prepare |`, 2), ['preparedStatement:items_of_order', 'keyword:ALL']);
+	assert.equal(suggestAt(`${prepared}deallocate |`).suggestions[0].detail, 'prepared in this text');
+});
+
+test('session: EXECUTE, EXPLAIN EXECUTE and CREATE TABLE AS EXECUTE offer the prepared statements', () => {
+	assert.deepEqual(firstOf(`${prepared}execute |`, 1), ['preparedStatement:items_of_order']);
+	assert.deepEqual(firstOf(`${prepared}explain execute |`, 1), ['preparedStatement:items_of_order']);
+	assert.deepEqual(firstOf(`${prepared}create table copy_of_items as execute |`, 1), ['preparedStatement:items_of_order']);
+	assert.deepEqual(firstOf(`${prepared}execute items|`, 1), ['preparedStatement:items_of_order']);
+});
+
+test('session: a PREPARE after the cursor counts too', () => {
+	assert.deepEqual(firstOf(`execute |;\n${prepared}`, 1), ['preparedStatement:items_of_order']);
+});
+
+test('session: DEALLOCATE removes a name for the later statements, and a new PREPARE brings it back', () => {
+	assert.deepEqual(labels(suggestAt(`${prepared}deallocate items_of_order;\nexecute |`), 'preparedStatement'), []);
+	assert.deepEqual(labels(suggestAt(`${prepared}deallocate all;\nexecute |`), 'preparedStatement'), []);
+	assert.deepEqual(labels(suggestAt(`execute |;\ndeallocate all;\n${prepared}`), 'preparedStatement'), ['items_of_order']);
+	assert.deepEqual(labels(suggestAt(`${prepared}deallocate items_of_order;\n${prepared}execute |`), 'preparedStatement'), ['items_of_order']);
+});
+
+const declared = 'declare recent_orders cursor for select * from orders;\n';
+
+test('session: FETCH, MOVE and CLOSE offer the cursors', () => {
+	assert.deepEqual(firstOf(`${declared}fetch next from |`, 1), ['cursor:recent_orders']);
+	assert.deepEqual(firstOf(`${declared}move in |`, 1), ['cursor:recent_orders']);
+	assert.deepEqual(firstOf(`${declared}fetch 5 from |`, 1), ['cursor:recent_orders']);
+	assert.deepEqual(firstOf(`${declared}close |`, 2), ['cursor:recent_orders', 'keyword:ALL']);
+});
+
+test('session: WHERE CURRENT OF offers the cursors', () => {
+	assert.deepEqual(firstOf(`${declared}update orders set status = 'seen' where current of |`, 1), ['cursor:recent_orders']);
+	assert.deepEqual(firstOf(`${declared}delete from orders where current of |`, 1), ['cursor:recent_orders']);
+});
+
+test('session: CLOSE removes a cursor and CLOSE ALL removes all', () => {
+	assert.deepEqual(labels(suggestAt(`${declared}close recent_orders;\nclose |`), 'cursor'), []);
+	assert.deepEqual(labels(suggestAt(`${declared}close all;\nfetch from |`), 'cursor'), []);
+});
+
+test('session: RELEASE and ROLLBACK TO offer the savepoints', () => {
+	const text = 'savepoint before_import;\n';
+	assert.deepEqual(firstOf(`${text}release |`, 2), ['savepoint:before_import', 'keyword:SAVEPOINT']);
+	assert.deepEqual(firstOf(`${text}release savepoint |`, 1), ['savepoint:before_import']);
+	assert.deepEqual(firstOf(`${text}rollback to |`, 2), ['savepoint:before_import', 'keyword:SAVEPOINT']);
+	assert.deepEqual(firstOf(`${text}rollback work to savepoint |`, 1), ['savepoint:before_import']);
+	assert.deepEqual(firstOf(`${text}rollback transaction to |`, 1), ['savepoint:before_import']);
+});
+
+test('session: LISTEN, NOTIFY and UNLISTEN offer the channels of LISTEN and NOTIFY', () => {
+	const text = "listen order_events;\nnotify stock_events, 'low';\n";
+	assert.deepEqual(firstOf(`${text}listen |`, 2), ['channel:order_events', 'channel:stock_events']);
+	assert.deepEqual(firstOf(`${text}notify |`, 2), ['channel:order_events', 'channel:stock_events']);
+	assert.deepEqual(firstOf(`${text}unlisten |`, 2), ['channel:order_events', 'channel:stock_events']);
+});
+
+test('session: a name that a statement defines is not offered at the definition, nor at a plain name position', () => {
+	const text = `${prepared}${declared}savepoint before_import;\nlisten order_events;\n`;
+	const sessionKinds = ['preparedStatement', 'cursor', 'savepoint', 'channel'];
+	for (const position of ['prepare |', 'declare |', 'savepoint |', 'alter table orders rename to |', 'create index | on orders (id)', 'select * from orders |']) {
+		const kinds = suggestAt(`${text}${position}`).suggestions.map((suggestion) => suggestion.kind);
+		includesNone(kinds, sessionKinds);
+	}
+});
+
+test('session: the knowledge lists the session names with their origins', () => {
+	const knowledge = readDocument(`${prepared}${declared}savepoint before_import;\nlisten order_events;`);
+	assert.deepEqual(knowledge.preparedStatements, [{ name: 'items_of_order', origin: 'definition' }]);
+	assert.deepEqual(knowledge.cursors, [{ name: 'recent_orders', origin: 'definition' }]);
+	assert.deepEqual(knowledge.savepoints, [{ name: 'before_import', origin: 'definition' }]);
+	assert.deepEqual(knowledge.channels, [{ name: 'order_events', origin: 'usage' }]);
+});
+
+test('session: the session names keep the relations of the prepared query', () => {
+	assert.deepEqual(readDocument(prepared).relations.map((relation) => `${relation.name}[${relation.columns.map((column) => column.name)}]`), ['order_items[order_id]']);
 });

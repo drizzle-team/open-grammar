@@ -1,4 +1,4 @@
-import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, startCompletion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
+import { acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, startCompletion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { linter, lintKeymap, type Diagnostic } from '@codemirror/lint';
 import { EditorSelection, Prec, StateEffect, StateField, type Range } from '@codemirror/state';
@@ -22,6 +22,8 @@ import {
 	createDocument,
 	lineColumnAt,
 	type CstCounts,
+	type DocumentKnowledge,
+	type KeywordCase,
 	type KnownRelation,
 	type ParsedStatement,
 	type ParseError,
@@ -323,6 +325,7 @@ function createEditor(): EditorView {
 			),
 			keymap.of([
 				{ key: 'Alt-Escape', run: startCompletion },
+				{ key: 'Tab', run: acceptCompletion },
 				...closeBracketsKeymap,
 				...completionKeymap.filter((binding) => binding.run !== startCompletion),
 				...lintKeymap,
@@ -588,6 +591,18 @@ function addKnownRelations(list: HTMLElement, relations: readonly KnownRelation[
 
 let isKnownListOpen = false;
 
+/** One short line for the session names of the text, or nothing when the text has none. */
+function addSessionNames(list: HTMLElement, knowledge: DocumentKnowledge): void {
+	const groups: [string, readonly { name: string }[]][] = [
+		['prepared', knowledge.preparedStatements],
+		['cursors', knowledge.cursors],
+		['savepoints', knowledge.savepoints],
+		['channels', knowledge.channels],
+	];
+	const parts = groups.filter(([, names]) => names.length > 0).map(([label, names]) => `${label}: ${names.map((name) => name.name).join(', ')}`);
+	if (parts.length > 0) addFact(list, 'Session names', parts.join('; '));
+}
+
 function renderCompletionAtCursor(): void {
 	const list = element('completion-at-cursor');
 	list.replaceChildren();
@@ -607,7 +622,9 @@ function renderCompletionAtCursor(): void {
 			return `${name}${alias}${kind}`;
 		});
 		addFact(list, 'Relations in scope', relations.join(', ') || 'none');
-		addKnownRelations(list, sqlDocument.knowledgeAt(offset).relations);
+		const knowledge = sqlDocument.knowledgeAt(offset);
+		addKnownRelations(list, knowledge.relations);
+		addSessionNames(list, knowledge);
 		const byKind = new Map<string, number>();
 		for (const suggestion of suggestions) byKind.set(suggestion.kind, (byKind.get(suggestion.kind) ?? 0) + 1);
 		const kinds = [...byKind].map(([kind, count]) => `${count} ${kind}`).join(', ');
@@ -626,6 +643,20 @@ function setupCompletionSwitch(): void {
 		}
 		sqlDocument.setSchema(completionSchema());
 		renderChoiceLabel();
+		renderCompletionAtCursor();
+	};
+	for (const input of inputs) input.addEventListener('change', readCheckedChoice);
+	window.addEventListener('pageshow', readCheckedChoice);
+	readCheckedChoice();
+}
+
+function setupKeywordCaseSwitch(): void {
+	const inputs = document.querySelectorAll<HTMLInputElement>('input[name="keyword-case"]');
+	// After a reload, the browser restores the last checked input without a change event.
+	const readCheckedChoice = (): void => {
+		for (const input of inputs) {
+			if (input.checked) sqlDocument.setKeywordCase(input.value as KeywordCase);
+		}
 		renderCompletionAtCursor();
 	};
 	for (const input of inputs) input.addEventListener('change', readCheckedChoice);
@@ -776,6 +807,7 @@ async function setupDatabase(): Promise<void> {
 setupTreeViewer();
 view = createEditor();
 setupCompletionSwitch();
+setupKeywordCaseSwitch();
 element('run-statement').addEventListener('click', () => runStatements('cursor'));
 element('run-all').addEventListener('click', () => runStatements('all'));
 renderStats();

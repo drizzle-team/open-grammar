@@ -26,7 +26,7 @@ import { buildNumericOnly } from './options.ts';
 
 /** Builds a set_rest, set_rest_more or generic_set. */
 export function buildSetRest(ctx: BuildContext, node: CstNode): SettingChange {
-	switch (productionOf(node)) {
+	switch (productionOf(ctx, node)) {
 		case 'set_rest_more':
 		case 'generic_set':
 			return buildSetRest(ctx, nodeAt(node, 0));
@@ -35,7 +35,7 @@ export function buildSetRest(ctx: BuildContext, node: CstNode): SettingChange {
 			return createNode<SetTransaction>(node, {
 				kind: 'setTransaction',
 				isSessionDefault: hasToken(node, 'SESSION'),
-				modes: buildTransactionModes(childOf(node, 'transaction_mode_list')),
+				modes: buildTransactionModes(ctx, childOf(node, 'transaction_mode_list')),
 			});
 		case 'var_name FROM CURRENT_P':
 			return createNode<SetFromCurrent>(node, { kind: 'setFromCurrent', name: buildQualifiedName(ctx, childOf(node, 'var_name')) });
@@ -95,7 +95,7 @@ export function buildBooleanOrString(ctx: BuildContext, node: CstNode): StringLi
 /** `TIME ZONE value`. `DEFAULT` and `LOCAL` set the default. */
 function buildTimeZone(ctx: BuildContext, node: CstNode, value: CstNode): SettingChange {
 	const name = ['timezone'];
-	switch (productionOf(value)) {
+	switch (productionOf(ctx, value)) {
 		case 'DEFAULT':
 		case 'LOCAL':
 			return setDefault(node, name);
@@ -122,7 +122,7 @@ function setDefault(node: CstNode, name: QualifiedName): SetDefault {
 
 /** Builds a reset_rest or generic_reset. */
 export function buildResetRest(ctx: BuildContext, node: CstNode): SettingReset {
-	switch (productionOf(node)) {
+	switch (productionOf(ctx, node)) {
 		case 'generic_reset':
 			return buildResetRest(ctx, nodeAt(node, 0));
 		case 'ALL':
@@ -158,14 +158,14 @@ const isolationLevels: Record<string, IsolationLevel> = {
 };
 
 /** Builds a transaction_mode_list or transaction_mode_list_or_empty. */
-export function buildTransactionModes(node: CstNode): TransactionMode[] {
+export function buildTransactionModes(ctx: BuildContext, node: CstNode): TransactionMode[] {
 	const list = node.kind === 'transaction_mode_list' ? node : findChild(node, 'transaction_mode_list');
 	if (list === null) return [];
 	return childrenOfKind(list, 'transaction_mode_item').map((item): TransactionMode => {
-		const production = productionOf(item);
+		const production = productionOf(ctx, item);
 		switch (production) {
 			case 'ISOLATION LEVEL iso_level': {
-				const level = isolationLevels[productionOf(childOf(item, 'iso_level'))];
+				const level = isolationLevels[productionOf(ctx, childOf(item, 'iso_level'))];
 				if (level === undefined) throw unexpectedNode(item);
 				return createNode<TransactionIsolationLevel>(item, { kind: 'transactionIsolationLevel', level });
 			}

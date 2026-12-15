@@ -24,7 +24,7 @@ export function buildTransaction(ctx: BuildContext, node: CstNode): TransactionS
 	switch (first.kind) {
 		case 'BEGIN_P':
 		case 'START':
-			return createNode<BeginTransaction>(node, { kind: 'beginTransaction', modes: buildTransactionModes(childOf(node, 'transaction_mode_list_or_empty')) });
+			return createNode<BeginTransaction>(node, { kind: 'beginTransaction', modes: buildTransactionModes(ctx, childOf(node, 'transaction_mode_list_or_empty')) });
 		case 'COMMIT':
 		case 'END_P':
 			if (transactionId !== null) return createNode<CommitPrepared>(node, { kind: 'commitPrepared', transactionId: wordOf(ctx.source, transactionId) });

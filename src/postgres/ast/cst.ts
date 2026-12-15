@@ -1,17 +1,15 @@
-import { rightSideOfRule } from '../../core/tables.ts';
 import type { CstElement, CstNode, CstToken } from '../../core/types.ts';
-import { tables } from '../generated/tables.ts';
+import type { BuildersByKind } from './builder.ts';
 import type { NodeBase } from './types/node.ts';
 
 /** The data that every builder needs. */
 export interface BuildContext {
 	readonly source: string;
+	/** The right side of each production of the tables that built the CST, as `readProductionTexts` gives it. */
+	readonly productionTexts: readonly string[];
+	/** The builders of the statement kinds, for a statement that holds another statement. */
+	readonly builders: BuildersByKind;
 }
-
-/** The right side of each production, built one time from the tables. */
-const productionTexts: readonly string[] = Array.from({ length: tables.ruleCount + 1 }, (_, production) =>
-	Array.from(rightSideOfRule(tables, production), (symbol) => tables.symbolNames[symbol]).join(' '),
-);
 
 /**
  * The right side of the production of the node as the grammar writes it, with one space between
@@ -19,13 +17,13 @@ const productionTexts: readonly string[] = Array.from({ length: tables.ruleCount
  * A list node takes the production of its last item, so use `childrenOfKind` of `cst-helpers.ts` for list nodes.
  * The other token and word helpers, such as `wordOf`, `valueOf`, `integerOf` and `nodeAt`, are in `cst-helpers.ts`.
  */
-export function productionOf(node: CstNode): string {
-	return productionTexts[node.production] ?? '';
+export function productionOf(ctx: BuildContext, node: CstNode): string {
+	return ctx.productionTexts[node.production] ?? '';
 }
 
-/** The error for a CST shape that a builder does not expect. It is a bug in the builder. */
+/** The error for a CST shape that a builder does not expect. It is a bug in the builder. The shape lists the kinds of the children. */
 export function unexpectedNode(node: CstElement): Error {
-	const shape = node.type === 'node' ? `${node.kind}: ${productionOf(node) || '<empty>'}` : `token ${node.kind}`;
+	const shape = node.type === 'node' ? `${node.kind}: ${node.children.map((child) => child.kind).join(' ') || '<empty>'}` : `token ${node.kind}`;
 	return new Error(`The AST builder does not expect the CST shape "${shape}".`);
 }
 

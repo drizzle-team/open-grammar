@@ -25,7 +25,7 @@ export function buildCreateExtension(ctx: BuildContext, node: CstNode): CreateEx
 		hasIfNotExists: hasToken(node, 'IF_P'),
 		name: wordOf(ctx.source, childOf(node, 'name')),
 		options: childrenOfKind(childOf(node, 'create_extension_opt_list'), 'create_extension_opt_item').map((item) => {
-			switch (productionOf(item)) {
+			switch (productionOf(ctx, item)) {
 				case 'SCHEMA name':
 					return createNode<ExtensionSchema>(item, { kind: 'extensionSchema', schema: wordOf(ctx.source, childOf(item, 'name')) });
 				case 'VERSION_P NonReservedWord_or_Sconst':
@@ -56,7 +56,7 @@ const routineObjectTypes: Record<string, ObjectType> = { FUNCTION: 'function', P
 /** Builds an AlterExtensionContentsStmt: `ALTER EXTENSION name ADD | DROP object`. */
 export function buildAlterExtensionMembers(ctx: BuildContext, node: CstNode): AlterExtensionMembers {
 	// The words after `ALTER EXTENSION name add_drop` name the object type and the object.
-	const tail = productionOf(node).slice('ALTER EXTENSION name add_drop '.length);
+	const tail = productionOf(ctx, node).slice('ALTER EXTENSION name add_drop '.length);
 	let objectType: ObjectType;
 	let member: ObjectReference;
 	switch (tail) {

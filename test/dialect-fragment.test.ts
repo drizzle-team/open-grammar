@@ -21,8 +21,8 @@ interface GeneratorRun {
 	readonly stderr: string;
 }
 
-function runGenerator(fragments: readonly string[], output: string): Promise<GeneratorRun> {
-	const args = [join(repositoryDir, 'generator', 'main.ts'), ...fragments.flatMap((name) => ['--fragment', join(fragmentsDir, name)]), '--output', output];
+function runGenerator(fragments: readonly string[], output: string, options: readonly string[] = []): Promise<GeneratorRun> {
+	const args = [join(repositoryDir, 'generator', 'main.ts'), ...fragments.flatMap((name) => ['--fragment', join(fragmentsDir, name)]), ...options, '--output', output];
 	return new Promise((resolve) => {
 		execFile(process.execPath, args, { encoding: 'utf8' }, (error, _stdout, stderr) => {
 			resolve({ exitCode: error === null ? 0 : typeof error.code === 'number' ? error.code : 1, stderr });
@@ -33,15 +33,17 @@ function runGenerator(fragments: readonly string[], output: string): Promise<Gen
 let firstOrder: GeneratorRun;
 let secondOrder: GeneratorRun;
 let conflict: GeneratorRun;
+let subset: GeneratorRun;
 let tables: Tables;
 let dialect: PostgresDialect;
 
-// Each build of gram.y takes about 1.5 seconds, so the three builds run in parallel processes.
+// Each build of gram.y takes about 1.5 seconds, so the builds run in parallel processes.
 before(async () => {
-	[firstOrder, secondOrder, conflict] = await Promise.all([
+	[firstOrder, secondOrder, conflict, subset] = await Promise.all([
 		runGenerator(['purge.y', 'compressed.y'], join(outputDir, 'first')),
 		runGenerator(['compressed.y', 'purge.y'], join(outputDir, 'second')),
 		runGenerator(['conflict.y'], join(outputDir, 'conflict')),
+		runGenerator(['purge.y'], join(outputDir, 'subset'), ['--statements', 'PurgeStmt,SelectStmt', '--modes', 'none']),
 	]);
 	assert.equal(firstOrder.exitCode, 0, firstOrder.stderr);
 	tables = ((await import(pathToFileURL(join(outputDir, 'first', 'tables.ts')).href)) as { tables: Tables }).tables;
@@ -154,4 +156,17 @@ test('a fragment that adds a conflict stops the generator with a message that na
 	assert.equal(conflict.exitCode, 1);
 	assert.match(conflict.stderr, /reduce\/reduce conflicts/);
 	assert.match(conflict.stderr, /reduce\/reduce on \S+: a_expr: TRANSIENT \(conflict\.y, line 4\); unreserved_keyword: TRANSIENT \(conflict\.y, line 2\)/);
+});
+
+test('a fragment combines with a subset of the statement kinds', async () => {
+	assert.equal(subset.exitCode, 0, subset.stderr);
+	const subsetTables = ((await import(pathToFileURL(join(outputDir, 'subset', 'tables.ts')).href)) as { tables: Tables }).tables;
+	const { keywords } = (await import(pathToFileURL(join(outputDir, 'subset', 'keywords.ts')).href)) as { keywords: readonly Keyword[] };
+	assert.ok(keywords.some((keyword) => keyword.token === 'PURGE'));
+	const subsetDialect = createPostgresDialect({ tables: subsetTables, keywords });
+	const result = parseWith(subsetDialect, 'PURGE TABLE events; select a from events; create table t (a int)');
+	assert.deepEqual(
+		result.statements.map((statement) => statement.errors[0]?.message ?? statementNode({ ...result, statements: [statement] }).kind),
+		['PurgeStmt', 'SelectStmt', 'syntax error at or near "create"'],
+	);
 });

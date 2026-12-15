@@ -17,7 +17,7 @@ import type {
 import { postgresDialect } from '../dialect.ts';
 import { postgresGrammar } from '../grammar.ts';
 import { readStatementNames } from './scope.ts';
-import type { DocumentKnowledge, KnowledgeOrigin, KnownColumn, KnownFunction, KnownRelation, KnownSchema, KnownType, SchemaRelation, TextRange } from './types.ts';
+import type { DocumentKnowledge, KnowledgeOrigin, KnownColumn, KnownFunction, KnownRelation, KnownSchema, KnownType, SchemaRelation, SessionNameKind, TextRange } from './types.ts';
 
 /** An identifier that stands for the word at the cursor. A fact with this name is never kept. */
 export const placeholder = 'completion_cursor_placeholder';
@@ -48,7 +48,10 @@ export type Operation =
 	| { readonly kind: 'drop'; readonly category: Category; readonly target: Reference }
 	| { readonly kind: 'defineSchema'; readonly name: string }
 	| { readonly kind: 'renameSchema'; readonly name: string; readonly newName: string }
-	| { readonly kind: 'dropSchema'; readonly name: string };
+	| { readonly kind: 'dropSchema'; readonly name: string }
+	| { readonly kind: 'addSessionName'; readonly category: SessionNameKind; readonly name: string; readonly origin: KnowledgeOrigin }
+	/** A null name removes all names of the category. */
+	| { readonly kind: 'removeSessionName'; readonly category: SessionNameKind; readonly name: string | null };
 
 function referenceOf(name: QualifiedName, defaultSchema?: string): Reference | undefined {
 	if (name.length === 0) return undefined;
@@ -115,9 +118,10 @@ class AstReader {
 		return name.length === 1 && this.commonTableExpressions.has(name[0]);
 	}
 
-	collectCommonTableExpressions(value: unknown): void {
+	/** Also collects the output names of the CTEs and of the subqueries in FROM, because a correlated subquery can name them without a qualifier. */
+	collectCommonTableExpressions(value: unknown, isInSource = false): void {
 		if (Array.isArray(value)) {
-			for (const item of value) this.collectCommonTableExpressions(item);
+			for (const item of value) this.collectCommonTableExpressions(item, isInSource);
 			return;
 		}
 		if (!isNode(value)) return;
@@ -125,8 +129,9 @@ class AstReader {
 			this.commonTableExpressions.add(value.name as string);
 			for (const column of value.columns as string[]) this.commonTableExpressionColumns.add(column);
 		}
-		if (value.kind === 'target' && typeof value.alias === 'string') this.commonTableExpressionColumns.add(value.alias);
-		for (const key in value) this.collectCommonTableExpressions(value[key]);
+		if (isInSource && value.kind === 'target' && typeof value.alias === 'string') this.commonTableExpressionColumns.add(value.alias);
+		const isSource = isInSource || value.kind === 'commonTableExpression' || value.kind === 'subquerySource';
+		for (const key in value) this.collectCommonTableExpressions(value[key], isSource);
 	}
 
 	statement(node: Statement, defaultSchema?: string): void {
@@ -236,6 +241,27 @@ class AstReader {
 				this.walk(node.where, [level]);
 				return;
 			}
+			case 'prepare':
+				this.operations.push({ kind: 'addSessionName', category: 'preparedStatement', name: node.name, origin: 'definition' });
+				this.walk(node.statement, []);
+				return;
+			case 'deallocate':
+				this.operations.push({ kind: 'removeSessionName', category: 'preparedStatement', name: node.name });
+				return;
+			case 'declareCursor':
+				this.operations.push({ kind: 'addSessionName', category: 'cursor', name: node.name, origin: 'definition' });
+				this.walk(node.query, []);
+				return;
+			case 'closeCursor':
+				this.operations.push({ kind: 'removeSessionName', category: 'cursor', name: node.name });
+				return;
+			case 'savepoint':
+				this.operations.push({ kind: 'addSessionName', category: 'savepoint', name: node.name, origin: 'definition' });
+				return;
+			case 'listen':
+			case 'notify':
+				this.operations.push({ kind: 'addSessionName', category: 'channel', name: node.channel, origin: 'usage' });
+				return;
 			case 'copy':
 				if (node.relation !== null) {
 					const target = referenceOf(node.relation.name);
@@ -497,12 +523,18 @@ class AstReader {
 			}
 			case 'select': {
 				this.walk(value.with, levels);
-				const targets = value.targets as readonly { alias: string | null }[];
-				const outputNames = new Set(targets.map((target) => target.alias).filter((alias) => alias !== null));
-				const { level, joins } = this.level(value.from as FromItem[], levels, outputNames);
+				const { level, joins } = this.level(value.from as FromItem[], levels);
 				const inner = [level, ...levels];
 				for (const join of joins) this.walk((join as Extract<FromItem, { kind: 'join' }>).on, inner);
-				for (const key of ['distinct', 'targets', 'where', 'groupBy', 'having', 'windows', 'orderBy', 'limit', 'offset']) this.walk(value[key], inner);
+				for (const key of ['distinct', 'targets', 'where', 'having', 'windows', 'limit', 'offset']) this.walk(value[key], inner);
+				// Only ORDER BY and GROUP BY can name an output column. An alias that repeats the name of the column it selects stays a column.
+				const outputNames = new Set<string>();
+				for (const target of value.targets as readonly { alias: string | null; expression: AnyNode }[]) {
+					if (target.alias !== null && !(target.expression.kind === 'columnReference' && outputNameOf(target.expression) === target.alias)) outputNames.add(target.alias);
+				}
+				const ordered = [{ ...level, outputNames }, ...levels];
+				this.walk(value.groupBy, ordered);
+				this.walk(value.orderBy, ordered);
 				return;
 			}
 			case 'setOperation':
@@ -708,6 +740,7 @@ class Knowledge {
 	readonly types = new Map<string, ObjectState>();
 	readonly functions = new Map<string, ObjectState>();
 	readonly schemas = new Map<string, KnowledgeOrigin>();
+	readonly sessionNames: Readonly<Record<SessionNameKind, Map<string, KnowledgeOrigin>>> = { preparedStatement: new Map(), cursor: new Map(), savepoint: new Map(), channel: new Map() };
 
 	relationOf(target: Reference): RelationState {
 		const key = keyOf(target);
@@ -863,6 +896,15 @@ class Knowledge {
 				}
 				return;
 			}
+			case 'addSessionName': {
+				const names = this.sessionNames[operation.category];
+				if (operation.name !== placeholder && names.get(operation.name) !== 'definition') names.set(operation.name, operation.origin);
+				return;
+			}
+			case 'removeSessionName':
+				if (operation.name === null) this.sessionNames[operation.category].clear();
+				else this.sessionNames[operation.category].delete(operation.name);
+				return;
 			case 'dropSchema':
 				this.schemas.delete(operation.name);
 				for (const objects of [this.relations, this.types, this.functions] as Map<string, ObjectState | RelationState>[]) {
@@ -896,7 +938,17 @@ class Knowledge {
 			if (object.schema !== undefined && !schemas.has(object.schema)) schemas.set(object.schema, 'usage');
 		}
 		const knownSchemas: KnownSchema[] = [...schemas].map(([name, origin]) => ({ name, origin }));
-		return { relations, functions, types, schemas: knownSchemas };
+		const sessionNamesOf = (category: SessionNameKind) => [...this.sessionNames[category]].map(([name, origin]) => ({ name, origin }));
+		return {
+			relations,
+			functions,
+			types,
+			schemas: knownSchemas,
+			preparedStatements: sessionNamesOf('preparedStatement'),
+			cursors: sessionNamesOf('cursor'),
+			savepoints: sessionNamesOf('savepoint'),
+			channels: sessionNamesOf('channel'),
+		};
 	}
 }
 

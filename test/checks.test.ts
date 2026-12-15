@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { parseWith, type Dialect, type GrammarCheck } from '../src/core/index.ts';
-import { checkedProductions } from '../src/postgres/checks.ts';
-import { alternativeOf } from '../src/postgres/cst-helpers.ts';
+import { checkedProductions } from '../src/postgres/statement-checks.ts';
+import { alternativeOf, readAlternativeIndexes } from '../src/postgres/cst-helpers.ts';
 import { helperHashes, productionHashes } from '../src/postgres/generated/production-hashes.ts';
 import { postgresDialect } from '../src/postgres/dialect.ts';
 import { parse } from '../src/postgres/parse.ts';
@@ -360,11 +360,12 @@ test('every check records the current hash of its production and of its helper f
 
 test('every check is triggered by a statement of the list', () => {
 	const triggered = new Set<string>();
+	const alternatives = readAlternativeIndexes(postgresDialect.tables);
 	const recordingChecks: Record<string, GrammarCheck> = {};
 	for (const [rule, check] of Object.entries(postgresDialect.checks ?? {})) {
 		recordingChecks[rule] = (node, source) => {
 			const error = check(node, source);
-			if (error !== undefined) triggered.add(`${rule}:${alternativeOf(node)}`);
+			if (error !== undefined) triggered.add(`${rule}:${alternativeOf(alternatives, node)}`);
 			return error;
 		};
 	}

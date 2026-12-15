@@ -93,7 +93,7 @@ function buildOperatorClassItems(ctx: BuildContext, node: CstNode): OperatorClas
 
 function buildOperatorClassItem(ctx: BuildContext, node: CstNode): OperatorClassItem {
 	const number = () => integerOf(ctx.source, childOf(node, 'Iconst'));
-	switch (productionOf(node)) {
+	switch (productionOf(ctx, node)) {
 		case 'OPERATOR Iconst any_operator opclass_purpose':
 			return createNode<OperatorClassOperator>(node, {
 				kind: 'operatorClassOperator',

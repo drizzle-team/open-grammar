@@ -12,7 +12,7 @@ const routineTypes: Record<string, ObjectType> = { FUNCTION: 'function', PROCEDU
 
 /** The object type and the object of a SecLabelStmt. */
 function buildLabeledObject(ctx: BuildContext, node: CstNode): { objectType: ObjectType; object: SecurityLabelObject } {
-	const production = productionOf(node);
+	const production = productionOf(ctx, node);
 	const keyword = production.split(' ')[4];
 	if (keyword === 'object_type_any_name') {
 		return { objectType: buildObjectTypeAnyName(ctx, childOf(node, 'object_type_any_name')), object: buildObjectName(ctx, childOf(node, 'any_name')) };

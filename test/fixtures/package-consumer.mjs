@@ -1,6 +1,7 @@
 // Imports the built package by its name, as a consumer does, and prints what the entry points give.
 import * as core from 'pg-parser/core';
 import * as postgres from 'pg-parser/postgres';
+import * as query from 'pg-parser/postgres/query';
 
 async function isExported(specifier) {
 	try {
@@ -15,6 +16,7 @@ async function isExported(specifier) {
 const document = postgres.createDocument('select a from t');
 const statement = document.statements[0];
 const completion = postgres.createDocument('select a fr');
+const view = query.createQueryDocument('create view v as select 1; create table t (a int)');
 console.log(
 	JSON.stringify({
 		errorCount: document.errors.length,
@@ -24,6 +26,8 @@ console.log(
 		firstSuggestion: completion.suggest(11).suggestions[0]?.label,
 		hasParseWith: typeof core.parseWith === 'function',
 		removedFunctions: ['parse', 'suggest', 'completeSyntax', 'completeScope', 'readDocument', 'highlightTokens', 'expectedAt', 'buildAst'].filter((name) => name in postgres || name in core),
+		queryAstKind: view.ast(0).kind,
+		queryError: view.errors[0]?.message,
 		removedEntryPoints: (await Promise.all(['pg-parser/postgres/completion', 'pg-parser/postgres/ast'].map(isExported))).filter(Boolean).length,
 	}),
 );

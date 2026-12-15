@@ -80,7 +80,7 @@ const schemaObjectTypes: Record<string, GrantAllInSchemas['objectType']> = {
 
 /** Builds a privilege_target. A target without an object type is `table`, as `TABLE` adds nothing. */
 export function buildGrantTarget(ctx: BuildContext, node: CstNode): GrantTarget {
-	const production = productionOf(node);
+	const production = productionOf(ctx, node);
 	const objectType = objectTypes[production];
 	if (objectType !== undefined) {
 		return createNode<GrantObjects>(node, { kind: 'grantObjects', objectType, names: buildTargetNames(ctx, node) });

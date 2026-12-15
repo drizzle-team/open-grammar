@@ -170,7 +170,7 @@ function buildConstraintAttribute(node: CstNode): ColumnConstraintAttribute {
 
 /** Builds a ColConstraintElem. A named constraint takes the range of its ColConstraint. */
 function buildColumnConstraintElement(ctx: BuildContext, cst: CstNode, node: CstNode, name: string | null): ColumnConstraintClause {
-	const production = productionOf(node);
+	const production = productionOf(ctx, node);
 	switch (production) {
 		case 'NOT NULL_P opt_no_inherit':
 			return createNode<ColumnNotNull>(cst, { kind: 'columnNotNull', name, isInheritable: !isNoInherit(node) });
@@ -338,7 +338,7 @@ export function buildTableConstraint(ctx: BuildContext, node: CstNode): TableCon
 	const name = nameNode === null ? null : wordOf(ctx.source, nameNode);
 	const element = childOf(node, 'ConstraintElem');
 	const attributes = buildConstraintAttributes(childOf(element, 'ConstraintAttributeSpec'));
-	const production = productionOf(element);
+	const production = productionOf(ctx, element);
 	switch (production) {
 		case 'CHECK ( a_expr ) ConstraintAttributeSpec':
 			return createNode<CheckConstraint>(node, {

@@ -8,7 +8,7 @@ import { postgresDialect, type PostgresDialect } from '../dialect.ts';
 import { postgresGrammar } from '../grammar.ts';
 import { tokenValue } from '../lexer.ts';
 import { lookaheadKind } from '../token-filter.ts';
-import { keywordCategoryRules, nameMarks, schemaKeywordTokens } from './marks.ts';
+import { keywordCategoryRules, nameMarks, schemaKeywordTokens, sessionNameKindAfter } from './marks.ts';
 import type { NamePosition, SyntaxCompletion, TextRange } from './types.ts';
 
 const maxRepairs = 5;
@@ -199,7 +199,7 @@ export class SyntaxEngine {
 	}
 
 	/** The name positions from the gotos of the state that an identifier would be shifted from. */
-	positionsAt(stack: Stack, previousKind: string | undefined): NamePosition[] {
+	positionsAt(stack: Stack, previousKind: string | undefined, beforePreviousKind: string | undefined): NamePosition[] {
 		const tables = this.tables;
 		const states = stack.states.slice(0, stack.depth);
 		const depth = reduceBeforeShift(tables, states, stack.depth, this.identifierTerminal);
@@ -211,6 +211,11 @@ export class SyntaxEngine {
 		}
 		if (found.size > 1) found.delete('name');
 		if (found.size === 1 && found.has('name') && previousKind !== undefined && schemaKeywordTokens.has(previousKind)) return ['schema'];
+		if (found.size === 1 && found.has('cursor') && previousKind === 'DECLARE') return ['name'];
+		if (found.size === 1 && found.has('name')) {
+			const session = sessionNameKindAfter(beforePreviousKind, previousKind);
+			if (session !== undefined) return [session];
+		}
 		return [...found];
 	}
 
@@ -225,15 +230,14 @@ export class SyntaxEngine {
 	analyze(source: string, text: TokenizedText, offset: number): SyntaxAnalysis {
 		const tables = this.tables;
 		const cursor = cursorAt(source, text, offset);
-		const last = cursor.before[cursor.before.length - 1];
 		const { stack, pendingKind } = this.feedBefore(source, cursor.before);
 		const qualifier = qualifierOf(cursor);
 
 		let positionStack: Stack | null = stack;
 		if (qualifier.names.length > 0) positionStack = this.feed(source, cursor.before.slice(0, qualifier.start));
 		else if (pendingKind !== null) positionStack = this.shift(stack, lookaheadKind(pendingKind, 'IDENT'));
-		const previous = qualifier.names.length > 0 ? cursor.before[qualifier.start - 1] : last;
-		const positions = positionStack === null ? [] : this.positionsAt(positionStack, previous?.kind);
+		const previousIndex = qualifier.names.length > 0 ? qualifier.start - 1 : cursor.before.length - 1;
+		const positions = positionStack === null ? [] : this.positionsAt(positionStack, cursor.before[previousIndex]?.kind, cursor.before[previousIndex - 1]?.kind);
 
 		const found = new Set<string>();
 		for (const expected of this.expectedAtCursor(stack, pendingKind)) {

@@ -108,7 +108,7 @@ function buildTail(ctx: BuildContext, node: CstNode): SelectTail {
 }
 
 function buildSimpleSelect(ctx: BuildContext, node: CstNode): SelectStatement {
-	const production = productionOf(node);
+	const production = productionOf(ctx, node);
 	switch (production) {
 		case 'values_clause':
 			return buildValues(ctx, nodeAt(node, 0));
@@ -292,7 +292,7 @@ function buildSelectLimit(ctx: BuildContext, node: CstNode): Pick<SelectTail, 'l
 	let limit: Expression | null = null;
 	let hasTies = false;
 	if (limitClause !== null) {
-		const production = productionOf(limitClause);
+		const production = productionOf(ctx, limitClause);
 		if (production === 'LIMIT select_limit_value') {
 			const value = childOf(limitClause, 'select_limit_value');
 			limit = hasToken(value, 'ALL') ? null : buildExpression(ctx, value);
@@ -383,7 +383,7 @@ function buildAlias(ctx: BuildContext, node: CstNode | null): Alias | null {
 
 /** Builds a table_ref. */
 export function buildTableReference(ctx: BuildContext, node: CstNode): FromItem {
-	if (productionOf(node) === '( joined_table ) alias_clause') {
+	if (productionOf(ctx, node) === '( joined_table ) alias_clause') {
 		return buildJoin(ctx, childOf(node, 'joined_table'), buildAlias(ctx, childOf(node, 'alias_clause')), node);
 	}
 	const isLateral = hasToken(node, 'LATERAL_P');
@@ -585,7 +585,7 @@ function buildJsonTableColumns(ctx: BuildContext, list: CstNode): JsonTableColum
 /** Builds a joined_table. Parentheses around it are dropped. */
 function buildJoin(ctx: BuildContext, node: CstNode, alias: Alias | null, cst: CstNode): Join {
 	let current = node;
-	while (productionOf(current) === '( joined_table )') current = childOf(current, 'joined_table');
+	while (productionOf(ctx, current) === '( joined_table )') current = childOf(current, 'joined_table');
 	const [left, right] = childrenOfKind(current, 'table_ref').map((item) => buildTableReference(ctx, item));
 	const joinType = findChild(current, 'join_type');
 	const qualifier = findChild(current, 'join_qual');

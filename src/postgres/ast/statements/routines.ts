@@ -29,39 +29,41 @@ import {
 	buildCreateDomain,
 	buildDefineStatement,
 } from '../build/type-definitions.ts';
-import { registerStatementBuilder } from '../registry.ts';
+import type { BuildersByKind } from '../builder.ts';
 
-registerStatementBuilder('CreateFunctionStmt', buildCreateFunction);
-registerStatementBuilder('AlterFunctionStmt', buildAlterFunction);
-registerStatementBuilder('RemoveFuncStmt', buildDropFunction);
-registerStatementBuilder('RemoveAggrStmt', buildDropAggregate);
-registerStatementBuilder('RemoveOperStmt', buildDropOperator);
-registerStatementBuilder('DefineStmt', buildDefineStatement);
-registerStatementBuilder('AlterCompositeTypeStmt', buildAlterCompositeType);
-registerStatementBuilder('AlterTypeStmt', buildAlterTypeOptions);
-registerStatementBuilder('AlterEnumStmt', buildAlterEnum);
-registerStatementBuilder('AlterCollationStmt', buildAlterCollation);
-registerStatementBuilder('CreateDomainStmt', buildCreateDomain);
-registerStatementBuilder('AlterDomainStmt', buildAlterDomain);
-registerStatementBuilder('AlterOperatorStmt', buildAlterOperator);
-registerStatementBuilder('CreateOpClassStmt', buildCreateOperatorClass);
-registerStatementBuilder('CreateOpFamilyStmt', buildCreateOperatorFamily);
-registerStatementBuilder('AlterOpFamilyStmt', buildAlterOperatorFamily);
-registerStatementBuilder('DropOpClassStmt', buildDropOperatorClass);
-registerStatementBuilder('DropOpFamilyStmt', buildDropOperatorClass);
-registerStatementBuilder('CreateCastStmt', buildCreateCast);
-registerStatementBuilder('DropCastStmt', buildDropCast);
-registerStatementBuilder('CreateTransformStmt', buildCreateTransform);
-registerStatementBuilder('DropTransformStmt', buildDropTransform);
-registerStatementBuilder('CreatePLangStmt', buildCreateLanguage);
-registerStatementBuilder('CreateConversionStmt', buildCreateConversion);
-registerStatementBuilder('CreateAmStmt', buildCreateAccessMethod);
-registerStatementBuilder('CreateExtensionStmt', buildCreateExtension);
-registerStatementBuilder('AlterExtensionStmt', buildAlterExtension);
-registerStatementBuilder('AlterExtensionContentsStmt', buildAlterExtensionMembers);
-registerStatementBuilder('AlterTSDictionaryStmt', buildAlterTextSearchDictionary);
-registerStatementBuilder('AlterTSConfigurationStmt', buildAlterTextSearchConfiguration);
-registerStatementBuilder('CreateTrigStmt', buildCreateTrigger);
-registerStatementBuilder('CreateEventTrigStmt', buildCreateEventTrigger);
-registerStatementBuilder('AlterEventTrigStmt', buildAlterEventTrigger);
-registerStatementBuilder('RuleStmt', buildCreateRule);
+export const routineBuilders: BuildersByKind = {
+	CreateFunctionStmt: buildCreateFunction,
+	AlterFunctionStmt: buildAlterFunction,
+	RemoveFuncStmt: buildDropFunction,
+	RemoveAggrStmt: buildDropAggregate,
+	RemoveOperStmt: buildDropOperator,
+	DefineStmt: buildDefineStatement,
+	AlterCompositeTypeStmt: buildAlterCompositeType,
+	AlterTypeStmt: buildAlterTypeOptions,
+	AlterEnumStmt: buildAlterEnum,
+	AlterCollationStmt: buildAlterCollation,
+	CreateDomainStmt: buildCreateDomain,
+	AlterDomainStmt: buildAlterDomain,
+	AlterOperatorStmt: buildAlterOperator,
+	CreateOpClassStmt: buildCreateOperatorClass,
+	CreateOpFamilyStmt: buildCreateOperatorFamily,
+	AlterOpFamilyStmt: buildAlterOperatorFamily,
+	DropOpClassStmt: buildDropOperatorClass,
+	DropOpFamilyStmt: buildDropOperatorClass,
+	CreateCastStmt: buildCreateCast,
+	DropCastStmt: buildDropCast,
+	CreateTransformStmt: buildCreateTransform,
+	DropTransformStmt: buildDropTransform,
+	CreatePLangStmt: buildCreateLanguage,
+	CreateConversionStmt: buildCreateConversion,
+	CreateAmStmt: buildCreateAccessMethod,
+	CreateExtensionStmt: buildCreateExtension,
+	AlterExtensionStmt: buildAlterExtension,
+	AlterExtensionContentsStmt: buildAlterExtensionMembers,
+	AlterTSDictionaryStmt: buildAlterTextSearchDictionary,
+	AlterTSConfigurationStmt: buildAlterTextSearchConfiguration,
+	CreateTrigStmt: buildCreateTrigger,
+	CreateEventTrigStmt: buildCreateEventTrigger,
+	AlterEventTrigStmt: buildAlterEventTrigger,
+	RuleStmt: buildCreateRule,
+};

@@ -1,9 +1,11 @@
 import { buildDelete, buildInsert, buildMerge, buildUpdate } from '../build/dml.ts';
 import { buildSelectStatement } from '../build/queries.ts';
-import { registerStatementBuilder } from '../registry.ts';
+import type { BuildersByKind } from '../builder.ts';
 
-registerStatementBuilder('SelectStmt', buildSelectStatement);
-registerStatementBuilder('InsertStmt', buildInsert);
-registerStatementBuilder('UpdateStmt', buildUpdate);
-registerStatementBuilder('DeleteStmt', buildDelete);
-registerStatementBuilder('MergeStmt', buildMerge);
+export const queryBuilders: BuildersByKind = {
+	SelectStmt: buildSelectStatement,
+	InsertStmt: buildInsert,
+	UpdateStmt: buildUpdate,
+	DeleteStmt: buildDelete,
+	MergeStmt: buildMerge,
+};

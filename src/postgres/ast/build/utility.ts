@@ -43,7 +43,7 @@ const shownNames: Record<string, string> = {
 /** Builds a VariableShowStmt. */
 export function buildShow(ctx: BuildContext, node: CstNode): Show {
 	const variable = findChild(node, 'var_name');
-	const special = shownNames[productionOf(node)];
+	const special = shownNames[productionOf(ctx, node)];
 	if (variable === null && special === undefined) throw unexpectedNode(node);
 	return createNode<Show>(node, { kind: 'show', name: variable === null ? [special] : buildQualifiedName(ctx, variable) });
 }

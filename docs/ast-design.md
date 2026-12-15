@@ -2,7 +2,7 @@
 
 The AST follows ADR 0001. This document makes its rules concrete. `src/postgres/ast/index.ts` exports `buildAst(source, statement)`, `AstBuildError`, `AstNotImplementedError`, `hasStatementBuilder` and all types.
 
-`buildAst` builds one statement of a parse result. It throws `AstBuildError` if the statement has errors, a repair or no content (the empty statement of `;;`). It throws `AstNotImplementedError` (with `cstKind`) if no builder is registered for the statement kind.
+`buildAst` builds one statement of a parse result. It throws `AstBuildError` if the statement has errors, a repair or no content (the empty statement of `;;`). It throws `AstNotImplementedError` (with `cstKind`) if no builder covers the statement kind.
 
 ## Nodes
 
@@ -66,20 +66,22 @@ The AST keeps what changes meaning, also when it looks like spelling: `(a).b` (f
 Files of a family (here `tables` as an example):
 
 - `src/postgres/ast/types/tables.ts`: the node interfaces and the union `TableStatement`. The union is part of `Statement` in `types/statement.ts`, and `types/index.ts` exports the file. Replace `never` with the union of the family.
-- `src/postgres/ast/statements/tables.ts`: the builders and their registration. `index.ts` imports this file, so the registration runs on load.
+- `src/postgres/ast/statements/tables.ts`: the builders of the statement kinds of the family, as the record `tableBuilders`. `index.ts` puts the records of all families into `postgresBuilders`. Nothing registers on load, so the package has no side effects, and an entry point imports only the families that it needs.
 - `test/ast/tables.test.ts`: the tests. A new helper of shared use goes into `src/postgres/ast/build/`.
 
-Register a builder for each statement kind, the child kind of `stmt`:
+Add a builder for each statement kind, keyed by the child kind of `stmt`:
 
 ```ts
-registerStatementBuilder('CreateStmt', (ctx, node) => buildCreateTable(ctx, node));
+export const tableBuilders: BuildersByKind = {
+	CreateStmt: buildCreateTable,
+};
 ```
 
-A builder is `(ctx: BuildContext, node: CstNode) => Statement`. Pass `ctx` down to every builder.
+A builder is `(ctx: BuildContext, node: CstNode) => Statement`. Pass `ctx` down to every builder. `createAstBuilder(tables, builders)` in `builder.ts` makes the AST build for the CSTs of one set of tables, with the builders of an entry point. The context holds the source, the production texts of these tables and the builders.
 
 CST helpers in `src/postgres/ast/cst.ts`:
 
-- `productionOf(node)` gives the right side of the production, such as `'a_expr IS NOT NULL_P'` or `''` for an empty one. Switch on it, and end every switch with `throw unexpectedNode(node)`.
+- `productionOf(ctx, node)` gives the right side of the production, such as `'a_expr IS NOT NULL_P'` or `''` for an empty one. Switch on it, and end every switch with `throw unexpectedNode(node)`.
 - `childOf(node, kind)` returns a child or throws. `findChild` returns a child or `null`. `findFilledChild` also gives `null` for an empty optional rule.
 - `hasToken(node, ...kinds)` tests the direct child tokens. Name the lookahead kinds too: `NOT_LA`, `WITH_LA`, `WITHOUT_LA`, `NULLS_LA`, `FORMAT_LA`.
 - `tokenAt(node, index)` and `sourceText(ctx, element)`.
@@ -91,7 +93,7 @@ CST helpers in `src/postgres/cst-helpers.ts`, which the grammar checks share:
 - `wordOf(ctx.source, node)` gives the value of a one-token rule (`ColId`, `ColLabel`, `name`, `Sconst`, ...). `valueOf(ctx.source, token)` gives the value of a token, also for `U&` tokens. `integerOf(ctx.source, node)` parses an `Iconst`.
 - `nodeAt(node, index)` takes a child node by index. Use `nodeAt` and `tokenAt` only where a kind lookup cannot tell two children apart.
 
-Shared builders: `buildQualifiedName`, `buildNameList`, `buildQualifiedNameList`, `buildOperatorName` (`build/names.ts`); `buildTypeName`, `buildFunctionType` (`build/type-names.ts`); `buildExpression`, `buildExpressionList`, `buildOptionalExpression`, `buildIndirectionSteps` (`build/expressions.ts`); `buildFunctionExpression`, `buildFunctionArgument`, `buildSortClause`, `buildSortList`, `buildNullsOrder` (`build/functions.ts`); `buildSelectStatement`, `buildPreparableStatement`, `buildFromList`, `buildRelationExpression`, `buildTargetList`, `buildWhere`, `buildOptionalWithClause`, `buildFunctionColumns`, `buildLockingStrength` (`build/queries.ts`); `buildIndexElement`, `buildSetClauses`, `buildReturning` (`build/dml.ts`); `buildDefinition`, `buildRelationOptions`, `buildDefinitionElement`, `buildDefinitionArgument`, `buildNumericOnly` (`build/options.ts`). A statement that holds another statement, such as `EXPLAIN` or `CREATE SCHEMA`, calls `buildPreparableStatement` or `buildStatementNode` from `registry.ts`.
+Shared builders: `buildQualifiedName`, `buildNameList`, `buildQualifiedNameList`, `buildOperatorName` (`build/names.ts`); `buildTypeName`, `buildFunctionType` (`build/type-names.ts`); `buildExpression`, `buildExpressionList`, `buildOptionalExpression`, `buildIndirectionSteps` (`build/expressions.ts`); `buildFunctionExpression`, `buildFunctionArgument`, `buildSortClause`, `buildSortList`, `buildNullsOrder` (`build/functions.ts`); `buildSelectStatement`, `buildPreparableStatement`, `buildFromList`, `buildRelationExpression`, `buildTargetList`, `buildWhere`, `buildOptionalWithClause`, `buildFunctionColumns`, `buildLockingStrength` (`build/queries.ts`); `buildIndexElement`, `buildSetClauses`, `buildReturning` (`build/dml.ts`); `buildDefinition`, `buildRelationOptions`, `buildDefinitionElement`, `buildDefinitionArgument`, `buildNumericOnly` (`build/options.ts`). A statement that holds another statement, such as `EXPLAIN` or `CREATE SCHEMA`, calls `buildPreparableStatement` or `buildStatementNode` from `builder.ts`.
 
 Rules that several families use have one owner. The owner writes the types into its family type file and the builder into its own file under `build/`, such as `build/roles.ts`. The other families import them. Type names must be unique across all type files, because `types/index.ts` exports them all.
 
@@ -114,7 +116,7 @@ Built: `DeleteStmt`, `InsertStmt`, `MergeStmt`, `SelectStmt`, `UpdateStmt`. The 
 
 **D. Utility** (38 kinds, 12928 statements): AlterObjectDependsStmt 4, AlterObjectSchemaStmt 64, AlterOwnerStmt 99, AlterSystemStmt 3, AnalyzeStmt 344, CallStmt 43, CheckPointStmt 10, ClosePortalStmt 39, CommentStmt 120, ConstraintsSetStmt 18, CopyStmt 394, CreateAssertionStmt 0, DeallocateStmt 48, DeclareCursorStmt 120, DiscardStmt 6, DoStmt 121, DropStmt 2876, ExecuteStmt 252, ExplainStmt 2383, FetchStmt 283, ListenStmt 3, LoadStmt 2, LockStmt 63, NotifyStmt 3, PrepareStmt 93, RefreshMatViewStmt 45, ReindexStmt 155, RenameStmt 217, RepackStmt 55, TransactionStmt 1121, TransactionStmtLegacy 770, TruncateStmt 192, UnlistenStmt 4, VacuumStmt 208, VariableResetStmt 745, VariableSetStmt 1889, VariableShowStmt 134, WaitStmt 2.
 
-`TransactionStmtLegacy` is the child of `toplevel_stmt` for `BEGIN ...` and `END ...`, and it is registered like a `stmt` child. `CreateAssertionStmt` has no valid input, because Postgres rejects it in the grammar.
+`TransactionStmtLegacy` is the child of `toplevel_stmt` for `BEGIN ...` and `END ...`, and it has a builder like a `stmt` child. `CreateAssertionStmt` has no valid input, because Postgres rejects it in the grammar.
 
 ## Tables
 

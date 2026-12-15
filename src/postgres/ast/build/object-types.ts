@@ -36,28 +36,28 @@ const objectTypes: Record<string, ObjectType> = {
 	TRIGGER: 'trigger',
 };
 
-function objectTypeOf(node: CstNode, kinds: readonly string[]): ObjectType {
+function objectTypeOf(ctx: BuildContext, node: CstNode, kinds: readonly string[]): ObjectType {
 	if (!kinds.includes(node.kind)) throw unexpectedNode(node);
-	const production = productionOf(node);
-	if (production === 'drop_type_name') return objectTypeOf(nodeAt(node, 0), ['drop_type_name']);
+	const production = productionOf(ctx, node);
+	if (production === 'drop_type_name') return objectTypeOf(ctx, nodeAt(node, 0), ['drop_type_name']);
 	const type = objectTypes[production];
 	if (type === undefined) throw unexpectedNode(node);
 	return type;
 }
 
 /** Builds an object_type_any_name, such as `TABLE` or `TEXT SEARCH PARSER`. */
-export function buildObjectTypeAnyName(_ctx: BuildContext, node: CstNode): ObjectType {
-	return objectTypeOf(node, ['object_type_any_name']);
+export function buildObjectTypeAnyName(ctx: BuildContext, node: CstNode): ObjectType {
+	return objectTypeOf(ctx, node, ['object_type_any_name']);
 }
 
 /** Builds an object_type_name or drop_type_name, such as `SCHEMA` or `FOREIGN DATA WRAPPER`. `PROCEDURAL LANGUAGE` is `language`. */
-export function buildObjectTypeName(_ctx: BuildContext, node: CstNode): ObjectType {
-	return objectTypeOf(node, ['object_type_name', 'drop_type_name']);
+export function buildObjectTypeName(ctx: BuildContext, node: CstNode): ObjectType {
+	return objectTypeOf(ctx, node, ['object_type_name', 'drop_type_name']);
 }
 
 /** Builds an object_type_name_on_any_name: `POLICY`, `RULE` or `TRIGGER`. */
-export function buildObjectTypeOnName(_ctx: BuildContext, node: CstNode): ObjectType {
-	return objectTypeOf(node, ['object_type_name_on_any_name']);
+export function buildObjectTypeOnName(ctx: BuildContext, node: CstNode): ObjectType {
+	return objectTypeOf(ctx, node, ['object_type_name_on_any_name']);
 }
 
 /** Builds an opt_drop_behavior. An empty clause is `restrict`, as in Postgres. */

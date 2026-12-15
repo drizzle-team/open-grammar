@@ -1,7 +1,7 @@
 import type { CstNode } from '../../../core/types.ts';
 import { childrenOfKind, nodeAt, wordOf } from '../../cst-helpers.ts';
 import { type BuildContext, childOf, createNode, findChild, findFilledChild, hasToken, unexpectedNode } from '../cst.ts';
-import { buildStatementNode } from '../registry.ts';
+import { buildStatementNode } from '../builder.ts';
 import type { CreateSchema, SchemaElement } from '../types/access.ts';
 import { buildRoleSpecification } from './roles.ts';
 

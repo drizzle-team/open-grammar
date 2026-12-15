@@ -3,7 +3,7 @@ import { type BuildContext, childOf, createNode, findChild, hasToken } from '../
 import type { CreateMaterializedView, CreateView } from '../types/tables.ts';
 import { buildQualifiedName } from './names.ts';
 import { buildSelectStatement } from './queries.ts';
-import { buildHasData, buildOptionalColumns, buildOptionalRelationOptions, buildPersistence, buildTableAccessMethod, buildTablespace } from './tables.ts';
+import { buildHasData, buildOptionalColumns, buildOptionalRelationOptions, buildPersistence, buildTableAccessMethod, buildTablespace } from './relations.ts';
 
 /** Builds a ViewStmt. */
 export function buildCreateView(ctx: BuildContext, node: CstNode): CreateView {

@@ -5,7 +5,8 @@ import type { CreateIndex } from '../types/tables.ts';
 import { buildAccessMethod, buildNullsDistinct } from './columns.ts';
 import { buildIndexElement } from './dml.ts';
 import { buildWhere } from './queries.ts';
-import { buildOptionalRelationOptions, buildRelationName, buildTablespace } from './tables.ts';
+import { buildOptionalRelationOptions, buildTablespace } from './relations.ts';
+import { buildRelationName } from './tables.ts';
 
 /** Builds an IndexStmt. */
 export function buildCreateIndex(ctx: BuildContext, node: CstNode): CreateIndex {

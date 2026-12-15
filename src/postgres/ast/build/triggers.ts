@@ -14,7 +14,7 @@ export function buildCreateTrigger(ctx: BuildContext, node: CstNode): CreateTrig
 	const events = new Set<TriggerEvent>();
 	const updateColumns: string[] = [];
 	for (const event of childrenOfKind(childOf(node, 'TriggerEvents'), 'TriggerOneEvent')) {
-		switch (productionOf(event)) {
+		switch (productionOf(ctx, event)) {
 			case 'INSERT':
 				events.add('insert');
 				break;
@@ -80,7 +80,7 @@ function buildTransitions(ctx: BuildContext, node: CstNode | null): TriggerTrans
 /** The trigger arguments as the strings that Postgres stores: an integer in decimal, a numeric constant as written. */
 function buildTriggerArguments(ctx: BuildContext, node: CstNode): string[] {
 	return childrenOfKind(node, 'TriggerFuncArg').map((item) => {
-		switch (productionOf(item)) {
+		switch (productionOf(ctx, item)) {
 			case 'Iconst':
 				return String(integerOf(ctx.source, item));
 			case 'FCONST':

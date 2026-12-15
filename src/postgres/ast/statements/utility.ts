@@ -21,42 +21,44 @@ import {
 	buildUnlisten,
 	buildWaitForLsn,
 } from '../build/utility.ts';
-import { registerStatementBuilder } from '../registry.ts';
+import type { BuildersByKind } from '../builder.ts';
 
-registerStatementBuilder('VariableSetStmt', buildSet);
-registerStatementBuilder('VariableResetStmt', buildReset);
-registerStatementBuilder('VariableShowStmt', buildShow);
-registerStatementBuilder('AlterSystemStmt', buildAlterSystem);
-registerStatementBuilder('ConstraintsSetStmt', buildSetConstraints);
-registerStatementBuilder('TransactionStmt', buildTransaction);
-registerStatementBuilder('TransactionStmtLegacy', buildTransaction);
-registerStatementBuilder('ExplainStmt', buildExplain);
-registerStatementBuilder('CopyStmt', buildCopy);
-registerStatementBuilder('VacuumStmt', buildVacuum);
-registerStatementBuilder('AnalyzeStmt', buildAnalyze);
-registerStatementBuilder('RepackStmt', buildRepack);
-registerStatementBuilder('ReindexStmt', buildReindex);
-registerStatementBuilder('CheckPointStmt', buildCheckpoint);
-registerStatementBuilder('TruncateStmt', buildTruncate);
-registerStatementBuilder('LockStmt', buildLock);
-registerStatementBuilder('RefreshMatViewStmt', buildRefreshMaterializedView);
-registerStatementBuilder('DiscardStmt', buildDiscard);
-registerStatementBuilder('DeclareCursorStmt', buildDeclareCursor);
-registerStatementBuilder('FetchStmt', buildFetch);
-registerStatementBuilder('ClosePortalStmt', buildCloseCursor);
-registerStatementBuilder('PrepareStmt', buildPrepare);
-registerStatementBuilder('ExecuteStmt', buildExecuteStatement);
-registerStatementBuilder('DeallocateStmt', buildDeallocate);
-registerStatementBuilder('DoStmt', buildDo);
-registerStatementBuilder('CallStmt', buildCall);
-registerStatementBuilder('ListenStmt', buildListen);
-registerStatementBuilder('UnlistenStmt', buildUnlisten);
-registerStatementBuilder('NotifyStmt', buildNotify);
-registerStatementBuilder('LoadStmt', buildLoad);
-registerStatementBuilder('WaitStmt', buildWaitForLsn);
-registerStatementBuilder('DropStmt', buildDrop);
-registerStatementBuilder('CommentStmt', buildComment);
-registerStatementBuilder('RenameStmt', buildRename);
-registerStatementBuilder('AlterObjectSchemaStmt', buildAlterObjectSchema);
-registerStatementBuilder('AlterOwnerStmt', buildAlterOwner);
-registerStatementBuilder('AlterObjectDependsStmt', buildAlterObjectDepends);
+export const utilityBuilders: BuildersByKind = {
+	VariableSetStmt: buildSet,
+	VariableResetStmt: buildReset,
+	VariableShowStmt: buildShow,
+	AlterSystemStmt: buildAlterSystem,
+	ConstraintsSetStmt: buildSetConstraints,
+	TransactionStmt: buildTransaction,
+	TransactionStmtLegacy: buildTransaction,
+	ExplainStmt: buildExplain,
+	CopyStmt: buildCopy,
+	VacuumStmt: buildVacuum,
+	AnalyzeStmt: buildAnalyze,
+	RepackStmt: buildRepack,
+	ReindexStmt: buildReindex,
+	CheckPointStmt: buildCheckpoint,
+	TruncateStmt: buildTruncate,
+	LockStmt: buildLock,
+	RefreshMatViewStmt: buildRefreshMaterializedView,
+	DiscardStmt: buildDiscard,
+	DeclareCursorStmt: buildDeclareCursor,
+	FetchStmt: buildFetch,
+	ClosePortalStmt: buildCloseCursor,
+	PrepareStmt: buildPrepare,
+	ExecuteStmt: buildExecuteStatement,
+	DeallocateStmt: buildDeallocate,
+	DoStmt: buildDo,
+	CallStmt: buildCall,
+	ListenStmt: buildListen,
+	UnlistenStmt: buildUnlisten,
+	NotifyStmt: buildNotify,
+	LoadStmt: buildLoad,
+	WaitStmt: buildWaitForLsn,
+	DropStmt: buildDrop,
+	CommentStmt: buildComment,
+	RenameStmt: buildRename,
+	AlterObjectSchemaStmt: buildAlterObjectSchema,
+	AlterOwnerStmt: buildAlterOwner,
+	AlterObjectDependsStmt: buildAlterObjectDepends,
+};

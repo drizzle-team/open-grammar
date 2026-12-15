@@ -46,7 +46,7 @@ function buildPublicationTable(ctx: BuildContext, node: CstNode, name: Pick<Publ
 export function buildPublicationObjects(ctx: BuildContext, list: CstNode): PublicationObject[] {
 	let isTableKind = true;
 	return childrenOfKind(list, 'PublicationObjSpec').map((item): PublicationObject => {
-		const production = productionOf(item);
+		const production = productionOf(ctx, item);
 		switch (production) {
 			case 'TABLE relation_expr opt_column_list OptWhereClause':
 				isTableKind = true;

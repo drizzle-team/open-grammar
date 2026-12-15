@@ -4,15 +4,17 @@ import { buildAlterStatistics, buildCreateStatistics } from '../build/statistics
 import { buildAlterTable } from '../build/table-alter.ts';
 import { buildCreateTable, buildCreateTableAs } from '../build/tables.ts';
 import { buildCreateMaterializedView, buildCreateView } from '../build/views.ts';
-import { registerStatementBuilder } from '../registry.ts';
+import type { BuildersByKind } from '../builder.ts';
 
-registerStatementBuilder('CreateStmt', buildCreateTable);
-registerStatementBuilder('CreateAsStmt', buildCreateTableAs);
-registerStatementBuilder('AlterTableStmt', buildAlterTable);
-registerStatementBuilder('IndexStmt', buildCreateIndex);
-registerStatementBuilder('ViewStmt', buildCreateView);
-registerStatementBuilder('CreateMatViewStmt', buildCreateMaterializedView);
-registerStatementBuilder('CreateSeqStmt', buildCreateSequence);
-registerStatementBuilder('AlterSeqStmt', buildAlterSequence);
-registerStatementBuilder('CreateStatsStmt', buildCreateStatistics);
-registerStatementBuilder('AlterStatsStmt', buildAlterStatistics);
+export const tableBuilders: BuildersByKind = {
+	CreateStmt: buildCreateTable,
+	CreateAsStmt: buildCreateTableAs,
+	AlterTableStmt: buildAlterTable,
+	IndexStmt: buildCreateIndex,
+	ViewStmt: buildCreateView,
+	CreateMatViewStmt: buildCreateMaterializedView,
+	CreateSeqStmt: buildCreateSequence,
+	AlterSeqStmt: buildAlterSequence,
+	CreateStatsStmt: buildCreateStatistics,
+	AlterStatsStmt: buildAlterStatistics,
+};

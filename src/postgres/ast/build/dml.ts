@@ -139,7 +139,7 @@ function buildOnConflict(ctx: BuildContext, node: CstNode): OnConflict | null {
 	if (node.children.length === 0) return null;
 	const targetNode = childOf(node, 'opt_conf_expr');
 	let target: ConflictTarget | ConflictConstraint | null = null;
-	switch (productionOf(targetNode)) {
+	switch (productionOf(ctx, targetNode)) {
 		case '( index_params ) where_clause':
 			target = createNode<ConflictTarget>(targetNode, {
 				kind: 'conflictTarget',

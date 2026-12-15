@@ -341,6 +341,18 @@ input:disabled + * {
 .cm-completionIcon-schema::after {
 	content: "schema" !important;
 }
+.cm-completionIcon-preparedStatement::after {
+	content: "prepared" !important;
+}
+.cm-completionIcon-cursor::after {
+	content: "cursor" !important;
+}
+.cm-completionIcon-savepoint::after {
+	content: "savepoint" !important;
+}
+.cm-completionIcon-channel::after {
+	content: "channel" !important;
+}
 
 /* Tree viewer */
 
@@ -536,8 +548,15 @@ summary.tree-row > * {
 	outline-offset: -2px;
 }
 
-.completion-switch {
+.completion-controls {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
 	margin: 0 0 8px;
+}
+
+.completion-controls .segmented {
+	margin: 0;
 }
 
 .known-relations summary {

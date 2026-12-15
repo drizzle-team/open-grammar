@@ -1,7 +1,7 @@
 import type { CstNode } from '../../../core/types.ts';
 import { childrenOfKind, nodeAt, wordOf } from '../../cst-helpers.ts';
 import { type BuildContext, childOf, createNode, findFilledChild, hasToken, productionOf, unexpectedNode } from '../cst.ts';
-import { buildStatementNode } from '../registry.ts';
+import { buildStatementNode } from '../builder.ts';
 import type { CreateRule, RuleAction } from '../types/routines.ts';
 import { buildQualifiedName } from './names.ts';
 import { buildWhere } from './queries.ts';
@@ -10,7 +10,7 @@ const ruleEvents: Record<string, CreateRule['event']> = { SELECT: 'select', INSE
 
 /** Builds a RuleStmt. `DO ALSO` and `DO` are one form, and `NOTHING` and `()` give no actions. */
 export function buildCreateRule(ctx: BuildContext, node: CstNode): CreateRule {
-	const event = ruleEvents[productionOf(childOf(node, 'event'))];
+	const event = ruleEvents[productionOf(ctx, childOf(node, 'event'))];
 	if (event === undefined) throw unexpectedNode(node);
 	return createNode<CreateRule>(node, {
 		kind: 'createRule',
@@ -25,7 +25,7 @@ export function buildCreateRule(ctx: BuildContext, node: CstNode): CreateRule {
 }
 
 function buildRuleActions(ctx: BuildContext, node: CstNode): RuleAction[] {
-	switch (productionOf(node)) {
+	switch (productionOf(ctx, node)) {
 		case 'NOTHING':
 			return [];
 		case 'RuleActionStmt':

@@ -8,6 +8,8 @@ export type {
 	CstElement,
 	CstNode,
 	CstToken,
+	DocumentKnowledge,
+	KeywordCase,
 	KnownRelation,
 	ParsedStatement,
 	ParseError,

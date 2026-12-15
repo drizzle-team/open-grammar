@@ -5,8 +5,8 @@ import { postgresGrammar } from '../grammar.ts';
 import { analyzeSyntax, type SyntaxAnalysis } from './engine.ts';
 import { placeholder, readDocument } from './document.ts';
 import { scopeAt } from './scope.ts';
-import { buildSuggestions, SchemaIndex } from './suggestions.ts';
-import type { SchemaDescription, ScopeCompletion, SuggestionList, SyntaxCompletion, TextRange } from './types.ts';
+import { buildSuggestions, keywordCaseAt, SchemaIndex } from './suggestions.ts';
+import type { KeywordCase, SchemaDescription, ScopeCompletion, SuggestionList, SyntaxCompletion, TextRange } from './types.ts';
 
 export { readDocument } from './document.ts';
 export * from './types.ts';
@@ -56,8 +56,9 @@ export function completeScope(source: string, offset: number): ScopeCompletion {
  * The suggestion list at the offset. It uses the grammar, the statement at the cursor
  * and what all statements of the text show about the database. With a schema description, it uses the schema too.
  */
-export function suggest(source: string, offset: number, schema?: SchemaDescription): SuggestionList {
+export function suggest(source: string, offset: number, schema?: SchemaDescription, keywordCase: KeywordCase = 'upper'): SuggestionList {
 	const analysis = analyzeSyntax(source, offset);
 	const scope: ScopeCompletion = { ...syntaxOf(analysis), ...scopeOf(postgresParser(), source, analysis.replace, analysis.cursor.statement) };
-	return buildSuggestions(scope, readDocument(source, analysis.replace), new SchemaIndex(schema));
+	const resolvedCase = keywordCaseAt(keywordCase, source, keywordCase === 'typed' ? postgresDialect.tokenize(source).tokens : [], scope);
+	return buildSuggestions(scope, readDocument(source, analysis.replace), new SchemaIndex(schema), resolvedCase);
 }

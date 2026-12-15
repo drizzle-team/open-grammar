@@ -73,6 +73,57 @@ test('sql document: setSchema replaces and removes the schema description', () =
 	assert.ok(!labels(document, 7).includes('total'));
 });
 
+test('sql document: keywordCase sets the case of the keyword suggestions only', () => {
+	const document = createDocument('create table Orders (Total int);\nselect | from orders');
+	const offset = document.source.indexOf('|');
+	document.update(document.source.replace('|', ''));
+	assert.equal(document.keywordCase, 'upper');
+	const upper = document.suggest(offset).suggestions;
+	assert.ok(upper.some((suggestion) => suggestion.kind === 'keyword' && suggestion.label === 'DISTINCT'));
+	document.setKeywordCase('lower');
+	assert.equal(document.keywordCase, 'lower');
+	const lower = document.suggest(offset).suggestions;
+	assert.deepEqual(
+		lower.map((suggestion) => suggestion.label),
+		upper.map((suggestion) => (suggestion.kind === 'keyword' ? suggestion.label.toLowerCase() : suggestion.label)),
+	);
+	assert.ok(lower.every((suggestion) => suggestion.kind !== 'keyword' || (suggestion.label === suggestion.label.toLowerCase() && suggestion.insertText === undefined)));
+	const typed = createDocument('select * from orders whe', { keywordCase: 'lower' });
+	assert.deepEqual(typed.suggest(typed.source.length).suggestions.filter((suggestion) => suggestion.kind === 'keyword').map((suggestion) => suggestion.label), ['where']);
+	const typedUpper = createDocument('select * from orders WHE', { keywordCase: 'lower' });
+	assert.ok(typedUpper.suggest(typedUpper.source.length).suggestions.some((suggestion) => suggestion.label === 'where'));
+	document.setKeywordCase('upper');
+	assert.deepEqual(document.suggest(offset), createDocument(document.source).suggest(offset));
+});
+
+/** The keyword labels at the end of the text, or at the "|" in it, for the typed keyword case. */
+function typedKeywords(text: string): string[] {
+	const offset = text.includes('|') ? text.indexOf('|') : text.length;
+	const source = text.replace('|', '');
+	const document = createDocument(source, { keywordCase: 'typed' });
+	const labels = document.suggest(offset).suggestions.filter((suggestion) => suggestion.kind === 'keyword').map((suggestion) => suggestion.label);
+	assert.deepEqual(labels, suggest(source, offset, undefined, 'typed').suggestions.filter((suggestion) => suggestion.kind === 'keyword').map((suggestion) => suggestion.label));
+	return labels;
+}
+
+test('sql document: the typed keyword case follows the letters of the prefix', () => {
+	assert.deepEqual(typedKeywords('SELECT * FROM orders whe'), ['where']);
+	assert.deepEqual(typedKeywords('select * from orders WHE'), ['WHERE']);
+	assert.deepEqual(typedKeywords('select * from orders Whe'), ['WHERE']);
+	assert.deepEqual(typedKeywords('select * from orders wHe'), ['WHERE']);
+});
+
+test('sql document: without a prefix the typed keyword case follows the nearest keyword before the cursor', () => {
+	assert.ok(typedKeywords('SELECT * from orders ').includes('where'));
+	assert.ok(typedKeywords('select * FROM orders ').includes('WHERE'));
+	assert.ok(typedKeywords('select 1; Select * from orders; ').every((label) => label === label.toLowerCase()));
+	assert.ok(typedKeywords('Select 1;\n').every((label) => label === label.toUpperCase()));
+	assert.ok(typedKeywords('select 1;\n').includes('select'));
+	assert.ok(typedKeywords('select 1; | INSERT INTO t VALUES (1)').includes('select'));
+	assert.ok(typedKeywords('').includes('SELECT'));
+	assert.ok(typedKeywords('orders | ').every((label) => label === label.toUpperCase()));
+});
+
 test('sql document: suggest without a schema uses what the text shows', () => {
 	const document = createDocument('create table audit_log (entry_id int, note text); select  from audit_log');
 	const offset = document.source.indexOf('select ') + 7;
@@ -229,7 +280,7 @@ function pureAstOutcomes(source: string): unknown[] {
 /** Compares the instance with a fresh instance and the fresh instance with the pure functions. Each part runs on some steps only, so that the caches cross updates both filled and empty. */
 function compare(random: () => number, document: SqlDocument, message: string): void {
 	const source = document.source;
-	const fresh = createDocument(source, { schema: document.schema });
+	const fresh = createDocument(source, { schema: document.schema, keywordCase: document.keywordCase });
 	assert.deepStrictEqual(document.statements, fresh.statements, message);
 	assert.deepStrictEqual(document.errors, fresh.errors, message);
 	assert.deepStrictEqual(document.trailing, fresh.trailing, message);
@@ -255,7 +306,7 @@ function compare(random: () => number, document: SqlDocument, message: string): 
 		const offset = Math.floor(random() * (source.length + 1));
 		assert.deepStrictEqual(document.suggest(offset), fresh.suggest(offset), `${message} at offset ${offset}`);
 		assert.deepStrictEqual(document.knowledgeAt(offset), fresh.knowledgeAt(offset), `${message} at offset ${offset}`);
-		if (random() < 0.3) assert.deepStrictEqual(fresh.suggest(offset), suggest(source, offset, document.schema), `${message} at offset ${offset}`);
+		if (random() < 0.3) assert.deepStrictEqual(fresh.suggest(offset), suggest(source, offset, document.schema, document.keywordCase), `${message} at offset ${offset}`);
 		if (random() < 0.3) assert.deepStrictEqual(document.expectedAt(offset), expectedAt(source, offset), `${message} at offset ${offset}`);
 	}
 }
@@ -272,6 +323,7 @@ test(`sql document: ${totalSteps} random edits give the same results as a fresh 
 		const document = createDocument(randomText(random), { schema: random() < 0.5 ? schema : undefined });
 		for (let step = 0; step < stepsPerSequence && steps < totalSteps; step++, steps++) {
 			if (random() < 0.05) document.setSchema(random() < 0.5 ? undefined : pick(random, [schema, otherSchema]));
+			if (random() < 0.05) document.setKeywordCase(pick(random, ['upper', 'lower', 'typed'] as const));
 			const edit = document.source.length > 1200 ? { text: randomText(random), name: 'replace the text' } : editText(random, document);
 			document.update(edit.text);
 			compare(random, document, `seed ${seed}, step ${step} (${edit.name})`);

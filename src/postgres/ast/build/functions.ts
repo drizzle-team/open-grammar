@@ -165,7 +165,7 @@ function buildWindowFrame(ctx: BuildContext, node: CstNode): WindowFrame {
 	const bounds = childrenOfKind(extent, 'frame_bound').map((bound) => buildFrameBound(ctx, bound));
 	const end = bounds[1] ?? createImpliedNode<FrameBound>(extent, { kind: 'frameBound', boundType: 'currentRow', offset: null });
 	const exclusion = childOf(node, 'opt_window_exclusion_clause');
-	const exclusionProduction = productionOf(exclusion);
+	const exclusionProduction = productionOf(ctx, exclusion);
 	return createNode<WindowFrame>(node, {
 		kind: 'windowFrame',
 		unit,
@@ -298,7 +298,7 @@ function buildSpecialFunction(ctx: BuildContext, node: CstNode): FunctionExpress
 			return buildSubstring(ctx, node);
 		case 'TRIM': {
 			const list = childOf(node, 'trim_list');
-			const listProduction = productionOf(list);
+			const listProduction = productionOf(ctx, list);
 			const side = hasToken(node, 'LEADING') ? 'leading' : hasToken(node, 'TRAILING') ? 'trailing' : 'both';
 			const characters = listProduction === 'a_expr FROM expr_list' ? buildExpression(ctx, childOf(list, 'a_expr')) : null;
 			return createNode<TrimExpression>(node, { kind: 'trim', side, characters, arguments: buildExpressionList(ctx, childOf(list, 'expr_list')) });
@@ -350,7 +350,7 @@ function buildSpecialFunction(ctx: BuildContext, node: CstNode): FunctionExpress
 			const version = childOf(node, 'xml_root_version');
 			const versionExpression = findChild(version, 'a_expr');
 			const standalone = childOf(node, 'opt_xml_root_standalone');
-			const standaloneProduction = productionOf(standalone);
+			const standaloneProduction = productionOf(ctx, standalone);
 			return createNode<XmlRoot>(node, {
 				kind: 'xmlRoot',
 				expression: buildExpression(ctx, expressions[0]),
@@ -372,7 +372,7 @@ function buildSpecialFunction(ctx: BuildContext, node: CstNode): FunctionExpress
 				isDocument: hasToken(childOf(node, 'document_or_content'), 'DOCUMENT_P'),
 				expression: buildExpression(ctx, expressions[0]),
 				type: buildSimpleTypeName(ctx, simple),
-				isIndented: productionOf(childOf(node, 'xml_indent_option')) === 'INDENT',
+				isIndented: productionOf(ctx, childOf(node, 'xml_indent_option')) === 'INDENT',
 			});
 		}
 		case 'JSON_OBJECT': {
@@ -403,7 +403,7 @@ function buildSpecialFunction(ctx: BuildContext, node: CstNode): FunctionExpress
 			return createNode<JsonArrayConstructor>(node, {
 				kind: 'jsonArray',
 				elements: elements === null ? [] : childrenOfKind(elements, 'json_value_expr').map((element) => buildJsonInput(ctx, element)),
-				isAbsentOnNull: nullClause === null || productionOf(nullClause) !== 'NULL_P ON NULL_P',
+				isAbsentOnNull: nullClause === null || productionOf(ctx, nullClause) !== 'NULL_P ON NULL_P',
 				returning: buildJsonReturning(ctx, childOf(node, 'json_returning_clause_opt')),
 			});
 		}
@@ -463,7 +463,7 @@ function buildSubstring(ctx: BuildContext, node: CstNode): SubstringExpression |
 	const list = findChild(node, 'substr_list');
 	if (list === null) return buildSystemFunctionCall(ctx, node, 'substring', argumentListOf(node));
 	const parts = childrenOfKind(list, 'a_expr').map((part) => buildExpression(ctx, part));
-	switch (productionOf(list)) {
+	switch (productionOf(ctx, list)) {
 		case 'a_expr FROM a_expr FOR a_expr':
 			return createNode<SubstringExpression>(node, { kind: 'substring', expression: parts[0], from: parts[1], for: parts[2] });
 		case 'a_expr FOR a_expr FROM a_expr':
@@ -571,7 +571,7 @@ function buildJsonBehavior(ctx: BuildContext, node: CstNode): JsonBehavior {
 		'EMPTY_P OBJECT_P': 'emptyObject',
 		'EMPTY_P': 'emptyArray',
 	};
-	const behavior = behaviors[productionOf(type)];
+	const behavior = behaviors[productionOf(ctx, type)];
 	if (behavior === undefined) throw unexpectedNode(type);
 	return createNode<JsonBehavior>(node, { kind: 'jsonBehavior', behavior, expression: null });
 }
@@ -579,7 +579,7 @@ function buildJsonBehavior(ctx: BuildContext, node: CstNode): JsonBehavior {
 /** Builds a json_behavior_clause_opt: `behavior ON EMPTY`, `behavior ON ERROR` or both. */
 export function buildJsonBehaviorClause(ctx: BuildContext, node: CstNode): { onEmpty: JsonBehavior | null; onError: JsonBehavior | null } {
 	const behaviors = childrenOfKind(node, 'json_behavior').map((behavior) => buildJsonBehavior(ctx, behavior));
-	switch (productionOf(node)) {
+	switch (productionOf(ctx, node)) {
 		case '':
 			return { onEmpty: null, onError: null };
 		case 'json_behavior ON EMPTY_P':
@@ -623,7 +623,7 @@ function buildJsonAggregate(
 		kind: 'jsonArrayAggregate',
 		element: buildJsonInput(ctx, childOf(node, 'json_value_expr')),
 		orderBy: order.children.length === 0 ? [] : buildSortList(ctx, childOf(order, 'sortby_list')),
-		isAbsentOnNull: productionOf(nullClause) !== 'NULL_P ON NULL_P',
+		isAbsentOnNull: productionOf(ctx, nullClause) !== 'NULL_P ON NULL_P',
 		returning,
 		filter,
 		over,

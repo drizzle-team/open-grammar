@@ -5,7 +5,8 @@ import type { CreateTableAsExecute, Deallocate, Execute, Prepare } from '../type
 import { buildExpressionList } from './expressions.ts';
 import { buildQualifiedName } from './names.ts';
 import { buildPreparableStatement } from './queries.ts';
-import { buildHasData, buildOnCommit, buildOptionalColumns, buildOptionalRelationOptions, buildPersistence, buildTableAccessMethod, buildTablespace } from './tables.ts';
+import { buildHasData, buildOptionalColumns, buildOptionalRelationOptions, buildPersistence, buildTableAccessMethod, buildTablespace } from './relations.ts';
+import { buildOnCommit } from './tables.ts';
 import { buildTypeName } from './type-names.ts';
 
 /** Builds a PrepareStmt. */

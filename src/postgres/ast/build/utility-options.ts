@@ -24,7 +24,7 @@ export function buildUtilityOptionList(ctx: BuildContext, list: CstNode): Utilit
 		const argument = childOf(item, 'utility_option_arg');
 		return createNode<UtilityOption>(item, {
 			kind: 'utilityOption',
-			name: productionOf(name) === 'NonReservedWord' ? wordOf(ctx.source, name) : productionOf(name) === 'analyze_keyword' ? 'analyze' : 'format',
+			name: productionOf(ctx, name) === 'NonReservedWord' ? wordOf(ctx.source, name) : productionOf(ctx, name) === 'analyze_keyword' ? 'analyze' : 'format',
 			value: argument.children.length === 0 ? null : buildOptionArgument(ctx, argument),
 		});
 	});
@@ -38,7 +38,7 @@ export function buildOptionalUtilityOptions(ctx: BuildContext, node: CstNode): U
 
 /** Builds a utility_option_arg or copy_generic_opt_arg that is not empty. */
 function buildOptionArgument(ctx: BuildContext, node: CstNode): UtilityOptionValue {
-	switch (productionOf(node)) {
+	switch (productionOf(ctx, node)) {
 		case 'opt_boolean_or_string':
 			return buildBooleanOrString(ctx, nodeAt(node, 0));
 		case 'NumericOnly':
@@ -71,7 +71,7 @@ export function buildCopyGenericOptions(ctx: BuildContext, list: CstNode): Utili
 
 /** Builds a copy_opt_item of the old COPY syntax as the option of the list syntax that means the same. */
 export function buildCopyOldOption(ctx: BuildContext, node: CstNode): UtilityOption {
-	const production = productionOf(node);
+	const production = productionOf(ctx, node);
 	const text = (name: string, value: string): UtilityOption => stringOption(node, name, createNode<StringLiteral>(node.children[0], { kind: 'stringLiteral', value }));
 	const withString = (name: string): UtilityOption => stringOption(node, name, buildStringLiteral(ctx, childOf(node, 'Sconst')));
 	const withColumns = (name: string): UtilityOption => {

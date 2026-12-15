@@ -34,7 +34,7 @@ A column is used when the text ties it to one relation:
 - `alias.column` or `table.column`, where the qualifier stands for a real relation, not for a CTE, a subquery or a function;
 - an unqualified column in a query whose FROM holds exactly one item, a real relation.
 
-An unqualified column is not used when it is an alias of the select list, a CTE column, or a name in a function body, because there it can be a parameter. EXCLUDED, OLD and NEW are not relations.
+An unqualified column is not used when it can mean something else: an alias of the select list in ORDER BY or GROUP BY of the same query, an output name of a CTE or of a subquery in FROM, or a name in a function body, where it can be a parameter. An alias that repeats the name of the column that it selects, as in `id AS id`, does not hide the column. EXCLUDED, OLD and NEW are not relations.
 
 A definition wins. A relation with a definition has the defined columns only. When the definition takes columns from an object that the text does not hold, for example LIKE of an unknown table, the used columns are added.
 
@@ -48,10 +48,23 @@ For a relation that both know, the schema gives the columns first. A column that
 
 Each suggestion has an `origin`: `schema`, `definition`, `usage`, or `statement` for a name of the statement at the cursor. A keyword has none. The `detail` of a fact from the text says where it comes from, for example `text, defined in this text` or `used in this text`.
 
+## Names of the session
+
+PREPARE, DECLARE CURSOR and SAVEPOINT define a name, and LISTEN and NOTIFY use a channel. DEALLOCATE and CLOSE remove a name, and DEALLOCATE ALL and CLOSE ALL remove all of them. These facts apply in text order, like the other facts, and a definition after the cursor counts too. A broken statement gives no session name.
+
+The completion offers these names where the grammar takes them:
+
+- prepared statements after EXECUTE (also in EXPLAIN and CREATE TABLE AS), DEALLOCATE and DEALLOCATE PREPARE;
+- cursors after FETCH and MOVE (with or without FROM or IN), CLOSE, and WHERE CURRENT OF;
+- savepoints after RELEASE [SAVEPOINT] and ROLLBACK [WORK | TRANSACTION] TO [SAVEPOINT];
+- channels after LISTEN, NOTIFY and UNLISTEN.
+
+At these positions the names come before the keywords. The names of PREPARE, DECLARE and SAVEPOINT themselves are new names, so they get no suggestion.
+
 ## Order
 
 At a column position: the columns of the relations in scope first (schema and statement, then definition, then usage), then the aliases and relation names, then the functions, then the keywords. A match of the prefix with the same case comes before a match with another case.
 
 ## Broken statements
 
-A statement with errors still gives its relations, its qualified columns, the column list of INSERT, the SET targets of UPDATE and the columns of CREATE TABLE. The reader reads them from the CST. A statement that gives nothing is skipped.
+A statement with errors still gives its relations, its qualified columns, the unqualified columns of a query level with a single real relation, the column list of INSERT, the SET targets of UPDATE and the columns of CREATE TABLE. The statement at the cursor is often such a statement, for example `select id from categories where |`. The reader reads them from the CST. A statement that gives nothing is skipped.

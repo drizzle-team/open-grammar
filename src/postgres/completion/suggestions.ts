@@ -1,12 +1,15 @@
+import type { LexToken } from '../../core/types.ts';
 import { keywords } from '../generated/keywords.ts';
 import type {
 	DocumentKnowledge,
+	KeywordCase,
 	KnowledgeOrigin,
 	NamePosition,
 	SchemaDescription,
 	SchemaNamespace,
 	SchemaRelation,
 	ScopeCompletion,
+	SessionNameKind,
 	ScopeRelation,
 	Suggestion,
 	SuggestionKind,
@@ -41,9 +44,18 @@ function textDetail(origin: KnowledgeOrigin, fact?: string): string {
 }
 
 /** The suggestions in the order of a column position, of a relation position, or of any other position. */
-const columnOrder: Readonly<Record<SuggestionKind, number>> = { column: 0, alias: 1, cte: 2, relation: 2, schema: 3, function: 4, type: 5, keyword: 6 };
-const relationOrder: Readonly<Record<SuggestionKind, number>> = { cte: 0, relation: 0, schema: 1, function: 2, type: 3, alias: 4, column: 4, keyword: 6 };
-const otherOrder: Readonly<Record<SuggestionKind, number>> = { schema: 0, function: 1, type: 1, relation: 2, cte: 2, alias: 3, column: 3, keyword: 6 };
+const sessionOrder = { preparedStatement: 0, cursor: 0, savepoint: 0, channel: 0 } as const;
+const columnOrder: Readonly<Record<SuggestionKind, number>> = { ...sessionOrder, column: 0, alias: 1, cte: 2, relation: 2, schema: 3, function: 4, type: 5, keyword: 6 };
+const relationOrder: Readonly<Record<SuggestionKind, number>> = { ...sessionOrder, cte: 0, relation: 0, schema: 1, function: 2, type: 3, alias: 4, column: 4, keyword: 6 };
+const otherOrder: Readonly<Record<SuggestionKind, number>> = { ...sessionOrder, schema: 0, function: 1, type: 1, relation: 2, cte: 2, alias: 3, column: 3, keyword: 6 };
+
+/** The knowledge list and the detail of each kind of session name. */
+const sessionNames: Readonly<Record<SessionNameKind, { readonly list: 'preparedStatements' | 'cursors' | 'savepoints' | 'channels'; readonly detail: string }>> = {
+	preparedStatement: { list: 'preparedStatements', detail: 'prepared in this text' },
+	cursor: { list: 'cursors', detail: 'declared in this text' },
+	savepoint: { list: 'savepoints', detail: 'set in this text' },
+	channel: { list: 'channels', detail: 'used in this text' },
+};
 
 /**
  * Filters the suggestions by the prefix, case-insensitive, removes repeats, and sorts them:
@@ -67,8 +79,23 @@ export function finish(syntax: SyntaxCompletion, suggestions: readonly Suggestio
 	return { replace: syntax.replace, suggestions: kept.map((entry) => entry.suggestion) };
 }
 
-function keywordSuggestions(syntax: SyntaxCompletion): Suggestion[] {
-	return syntax.keywords.map((keyword) => ({ kind: 'keyword', label: keyword }));
+/** The upper or lower case that a keyword case gives at the cursor. `tokens` are the tokens of the whole text. */
+export function keywordCaseAt(keywordCase: KeywordCase, source: string, tokens: readonly LexToken[], syntax: SyntaxCompletion): 'upper' | 'lower' {
+	if (keywordCase !== 'typed') return keywordCase;
+	const isLower = (letter: string): boolean => letter !== letter.toUpperCase();
+	const letters = syntax.prefix.replace(/[^\p{L}]/gu, '');
+	if (letters.length > 0) return letters === letters.toLowerCase() && isLower(letters) ? 'lower' : 'upper';
+	for (let index = tokens.length - 1; index >= 0; index--) {
+		const token = tokens[index];
+		if (token.end > syntax.replace.start || token.tokenClass !== 'keyword') continue;
+		const first = /\p{L}/u.exec(source.slice(token.start, token.end));
+		return first !== null && isLower(first[0]) ? 'lower' : 'upper';
+	}
+	return 'upper';
+}
+
+function keywordSuggestions(syntax: SyntaxCompletion, keywordCase: 'upper' | 'lower'): Suggestion[] {
+	return syntax.keywords.map((keyword) => ({ kind: 'keyword', label: keywordCase === 'lower' ? keyword.toLowerCase() : keyword }));
 }
 
 function labelOf(relation: ScopeRelation): string | undefined {
@@ -295,7 +322,7 @@ class Catalog {
  * The suggestion list from the scope at the cursor, the knowledge of the whole text and an optional schema description.
  * For a relation that both know, the schema gives the columns first, and a column that only the text shows follows.
  */
-export function buildSuggestions(scope: ScopeCompletion, knowledge: DocumentKnowledge, schema: SchemaIndex): SuggestionList {
+export function buildSuggestions(scope: ScopeCompletion, knowledge: DocumentKnowledge, schema: SchemaIndex, keywordCase: 'upper' | 'lower' = 'upper'): SuggestionList {
 	const catalog = new Catalog(knowledge, schema);
 	const positions = scope.positions;
 	const result: Suggestion[] = [];
@@ -315,6 +342,10 @@ export function buildSuggestions(scope: ScopeCompletion, knowledge: DocumentKnow
 		return finish(scope, result);
 	}
 
+	for (const kind of Object.keys(sessionNames) as SessionNameKind[]) {
+		if (!has(positions, kind)) continue;
+		for (const name of knowledge[sessionNames[kind].list]) result.push(nameSuggestion(kind, name.name, name.origin, sessionNames[kind].detail));
+	}
 	if (has(positions, 'relation')) {
 		for (const expression of scope.commonTableExpressions) result.push(nameSuggestion('cte', expression.name as string, 'statement'));
 		result.push(...catalog.relations(undefined));
@@ -329,6 +360,6 @@ export function buildSuggestions(scope: ScopeCompletion, knowledge: DocumentKnow
 	if (has(positions, 'relation') || has(positions, 'schema')) result.push(...catalog.schemas());
 	if (has(positions, 'function') || has(positions, 'column')) result.push(...catalog.functions(undefined));
 	if (has(positions, 'type')) result.push(...catalog.types(undefined));
-	result.push(...keywordSuggestions(scope));
+	result.push(...keywordSuggestions(scope, keywordCase));
 	return finish(scope, result);
 }

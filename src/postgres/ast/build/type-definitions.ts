@@ -48,7 +48,7 @@ import { buildTypeName } from './type-names.ts';
 
 /** Builds a DefineStmt. Each construct of the rule has its own node kind. */
 export function buildDefineStatement(ctx: BuildContext, node: CstNode): RoutineStatement {
-	const production = productionOf(node);
+	const production = productionOf(ctx, node);
 	const name = () => buildQualifiedName(ctx, childOf(node, 'any_name'));
 	const options = () => buildDefinition(ctx, childOf(node, 'definition'));
 	switch (production) {
@@ -142,7 +142,7 @@ export function buildAlterCompositeType(ctx: BuildContext, node: CstNode): Alter
 
 function buildCompositeTypeAction(ctx: BuildContext, node: CstNode): CompositeTypeAction {
 	const behavior = buildDropBehavior(ctx, childOf(node, 'opt_drop_behavior'));
-	switch (productionOf(node)) {
+	switch (productionOf(ctx, node)) {
 		case 'ADD_P ATTRIBUTE TableFuncElement opt_drop_behavior':
 			return createNode<AddAttribute>(node, { kind: 'addAttribute', attribute: buildFunctionColumns(ctx, node)[0], behavior });
 		case 'DROP ATTRIBUTE IF_P EXISTS ColId opt_drop_behavior':
@@ -180,7 +180,7 @@ export function buildAlterTypeOptions(ctx: BuildContext, node: CstNode): AlterTy
 export function buildAlterEnum(ctx: BuildContext, node: CstNode): AlterEnumAddValue | AlterEnumRenameValue {
 	const name = buildQualifiedName(ctx, childOf(node, 'any_name'));
 	const labels = childrenOfKind(node, 'Sconst').map((item) => buildStringLiteral(ctx, item).value);
-	const production = productionOf(node);
+	const production = productionOf(ctx, node);
 	switch (production) {
 		case 'ALTER TYPE_P any_name ADD_P VALUE_P opt_if_not_exists Sconst':
 		case 'ALTER TYPE_P any_name ADD_P VALUE_P opt_if_not_exists Sconst BEFORE Sconst':
@@ -229,7 +229,7 @@ function buildDomainAction(ctx: BuildContext, node: CstNode): DomainAction {
 	const constraintName = () => wordOf(ctx.source, childOf(node, 'name'));
 	// The action starts after the domain name.
 	const actionStart = node.children[3].start;
-	switch (productionOf(node)) {
+	switch (productionOf(ctx, node)) {
 		case 'ALTER DOMAIN_P any_name alter_column_default': {
 			const clause = childOf(node, 'alter_column_default');
 			const value = findChild(clause, 'a_expr');
@@ -267,7 +267,7 @@ function buildDomainConstraint(ctx: BuildContext, node: CstNode): CheckConstrain
 	const name = nameNode === null ? null : wordOf(ctx.source, nameNode);
 	const element = childOf(node, 'DomainConstraintElem');
 	const attributes = buildConstraintAttributes(childOf(element, 'ConstraintAttributeSpec'));
-	switch (productionOf(element)) {
+	switch (productionOf(ctx, element)) {
 		case 'CHECK ( a_expr ) ConstraintAttributeSpec':
 			return createNode<CheckConstraint>(node, {
 				kind: 'checkConstraint',

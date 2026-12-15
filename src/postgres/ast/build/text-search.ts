@@ -27,7 +27,7 @@ export function buildAlterTextSearchConfiguration(ctx: BuildContext, node: CstNo
 		replacedDictionary: null,
 		hasIfExists: hasToken(node, 'IF_P'),
 	};
-	const tail = productionOf(node).slice('ALTER TEXT_P SEARCH CONFIGURATION any_name '.length);
+	const tail = productionOf(ctx, node).slice('ALTER TEXT_P SEARCH CONFIGURATION any_name '.length);
 	switch (tail) {
 		case 'ADD_P MAPPING FOR name_list any_with any_name_list':
 			return createNode<AlterTextSearchConfiguration>(node, { ...fields, action: 'addMapping' });

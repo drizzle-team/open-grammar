@@ -1,3 +1,4 @@
+import type { StatementRepairs } from './dialect-parser.ts';
 import type { RecoveryCosts } from './dialect.ts';
 import { expectedShifts } from './expected.ts';
 import { advanceStates } from './parser.ts';
@@ -291,4 +292,15 @@ export function placeDeletedNodes(root: CstNode, nodes: readonly CstNode[]): voi
 			range.end = wasEmpty && ancestor === parent ? deleted.end : Math.max(range.end, deleted.end);
 		}
 	}
+}
+
+/** The repair step of the parse for the tables and the recovery costs of a dialect. */
+export function createRepairs(tables: Tables, recovery: RecoveryCosts): StatementRepairs {
+	const costs = repairCostsOf(tables, recovery);
+	return {
+		find: (states, depth, terminals, index) => findRepair(tables, states, depth, terminals, index, costs, false),
+		missingToken: (kind, offset) => missingToken(kind, offset, costs),
+		deletedNode,
+		placeDeletedNodes,
+	};
 }

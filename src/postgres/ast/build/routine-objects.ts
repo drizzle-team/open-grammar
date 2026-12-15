@@ -48,7 +48,7 @@ function buildHandlerName(ctx: BuildContext, node: CstNode): QualifiedName {
 
 /** Builds a CreateCastStmt. */
 export function buildCreateCast(ctx: BuildContext, node: CstNode): CreateCast {
-	const production = productionOf(node);
+	const production = productionOf(ctx, node);
 	const method = production.includes('WITHOUT FUNCTION') ? 'binary' : production.includes('INOUT') ? 'inOut' : 'function';
 	const signature = findChild(node, 'function_with_argtypes');
 	const context = childOf(node, 'cast_context');
@@ -77,7 +77,7 @@ export function buildCreateTransform(ctx: BuildContext, node: CstNode): CreateTr
 	const functions = childrenOfKind(elements, 'function_with_argtypes').map((item) => buildFunctionSignature(ctx, item));
 	let fromSql = null;
 	let toSql = null;
-	switch (productionOf(elements)) {
+	switch (productionOf(ctx, elements)) {
 		case 'FROM SQL_P WITH FUNCTION function_with_argtypes , TO SQL_P WITH FUNCTION function_with_argtypes':
 			[fromSql, toSql] = functions;
 			break;
@@ -119,7 +119,7 @@ export function buildDropTransform(ctx: BuildContext, node: CstNode): DropTransf
 export function buildCreateLanguage(ctx: BuildContext, node: CstNode): CreateLanguage | CreateExtension {
 	const hasOrReplace = findFilledChild(node, 'opt_or_replace') !== null;
 	const name = wordOf(ctx.source, childOf(node, 'name'));
-	switch (productionOf(node)) {
+	switch (productionOf(ctx, node)) {
 		case 'CREATE opt_or_replace opt_trusted opt_procedural LANGUAGE name':
 			return createNode<CreateExtension>(node, { kind: 'createExtension', hasIfNotExists: hasOrReplace, name, options: [] });
 		case 'CREATE opt_or_replace opt_trusted opt_procedural LANGUAGE name HANDLER handler_name opt_inline_handler opt_validator': {

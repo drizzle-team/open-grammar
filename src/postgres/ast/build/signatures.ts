@@ -44,7 +44,7 @@ export function buildAggregateSignatureList(ctx: BuildContext, node: CstNode): A
 /** Builds `aggr_args`: `(*)`, `(arguments)`, `(ORDER BY arguments)` or `(arguments ORDER BY arguments)`. */
 export function buildAggregateArguments(ctx: BuildContext, node: CstNode): { parameters: FunctionParameter[]; orderedParameters: FunctionParameter[] } {
 	const lists = childrenOfKind(node, 'aggr_args_list').map((list) => childrenOfKind(list, 'aggr_arg').map((item) => buildFunctionParameter(ctx, childOf(item, 'func_arg'))));
-	switch (productionOf(node)) {
+	switch (productionOf(ctx, node)) {
 		case '( * )':
 			return { parameters: [], orderedParameters: [] };
 		case '( aggr_args_list )':
@@ -75,7 +75,7 @@ export function buildOperatorSignatureList(ctx: BuildContext, node: CstNode): Op
 /** Builds `oper_argtypes`. */
 export function buildOperatorArgumentTypes(ctx: BuildContext, node: CstNode): { leftType: TypeName | null; rightType: TypeName | null } {
 	const types = childrenOfKind(node, 'Typename').map((item) => buildTypeName(ctx, item));
-	switch (productionOf(node)) {
+	switch (productionOf(ctx, node)) {
 		case '( Typename , Typename )':
 			return { leftType: types[0], rightType: types[1] };
 		case '( NONE , Typename )':

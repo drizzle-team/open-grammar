@@ -11,7 +11,11 @@ export type NamePosition =
 	| 'function'
 	| 'type'
 	| 'schema'
-	| 'name';
+	| 'name'
+	| SessionNameKind;
+
+/** A name that a statement creates for the session: a prepared statement, a cursor, a savepoint or a notification channel. */
+export type SessionNameKind = 'preparedStatement' | 'cursor' | 'savepoint' | 'channel';
 
 export interface TextRange {
 	readonly start: number;
@@ -84,6 +88,13 @@ export interface SchemaDescription {
 	readonly searchPath?: readonly string[];
 }
 
+/**
+ * The case of the keyword suggestions. `typed` follows the letters of the prefix: all lower case gives lower case,
+ * any other gives upper case. Without a letter in the prefix, it follows the nearest keyword before the cursor by its first letter,
+ * and upper case when the text before the cursor has no keyword. The prefix filter ignores the case.
+ */
+export type KeywordCase = 'upper' | 'lower' | 'typed';
+
 export type SuggestionKind =
 	| 'keyword'
 	| 'schema'
@@ -92,7 +103,8 @@ export type SuggestionKind =
 	| 'function'
 	| 'type'
 	| 'alias'
-	| 'cte';
+	| 'cte'
+	| SessionNameKind;
 
 /**
  * Where the fact of a suggestion comes from: the schema description, a definition in the text, a use in the text,
@@ -163,10 +175,20 @@ export interface KnownSchema {
 	readonly origin: KnowledgeOrigin;
 }
 
-/** What all statements of a text show about the database, in text order. */
+/** A name of the session. PREPARE, DECLARE and SAVEPOINT define one, LISTEN and NOTIFY use a channel. */
+export interface KnownSessionName {
+	readonly name: string;
+	readonly origin: KnowledgeOrigin;
+}
+
+/** What all statements of a text show about the database and the session, in text order. */
 export interface DocumentKnowledge {
 	readonly relations: readonly KnownRelation[];
 	readonly functions: readonly KnownFunction[];
 	readonly types: readonly KnownType[];
 	readonly schemas: readonly KnownSchema[];
+	readonly preparedStatements: readonly KnownSessionName[];
+	readonly cursors: readonly KnownSessionName[];
+	readonly savepoints: readonly KnownSessionName[];
+	readonly channels: readonly KnownSessionName[];
 }

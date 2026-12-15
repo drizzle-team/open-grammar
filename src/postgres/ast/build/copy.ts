@@ -41,7 +41,7 @@ export function buildCopy(ctx: BuildContext, node: CstNode): Copy {
 		query: query === null ? null : buildPreparableStatement(ctx, query),
 		isFrom: relation !== null && hasToken(childOf(node, 'copy_from'), 'FROM'),
 		isProgram: hasToken(childOf(node, 'opt_program'), 'PROGRAM'),
-		fileName: productionOf(file) === 'Sconst' ? wordOf(ctx.source, childOf(file, 'Sconst')) : null,
+		fileName: productionOf(ctx, file) === 'Sconst' ? wordOf(ctx.source, childOf(file, 'Sconst')) : null,
 		options,
 		where: where === null ? null : buildWhere(ctx, where),
 	});

@@ -1,31 +1,32 @@
 import type { ParsedStatement } from '../../core/types.ts';
-import { nodeAt } from '../cst-helpers.ts';
-import { childOf, findChild } from './cst.ts';
-import { AstBuildError } from './errors.ts';
-import { buildStatementNode } from './registry.ts';
-import './statements/access.ts';
-import './statements/queries.ts';
-import './statements/routines.ts';
-import './statements/tables.ts';
-import './statements/utility.ts';
+import { tables } from '../generated/tables.ts';
+import { createAstBuilder, type AstBuilder, type BuildersByKind } from './builder.ts';
+import { accessBuilders } from './statements/access.ts';
+import { queryBuilders } from './statements/queries.ts';
+import { routineBuilders } from './statements/routines.ts';
+import { tableBuilders } from './statements/tables.ts';
+import { utilityBuilders } from './statements/utility.ts';
 import type { Statement } from './types/statement.ts';
 
+export { createAstBuilder, type AstBuilder, type StatementBuilder, type BuildersByKind } from './builder.ts';
 export { AstBuildError, AstNotImplementedError } from './errors.ts';
-export { hasStatementBuilder } from './registry.ts';
 export type * from './types/index.ts';
 
+/** The builders of all statement families. */
+export const postgresBuilders: BuildersByKind = { ...accessBuilders, ...queryBuilders, ...routineBuilders, ...tableBuilders, ...utilityBuilders };
+
+/** The AST build for the CSTs of the Postgres tables. */
+export const postgresAstBuilder: AstBuilder = createAstBuilder(tables, postgresBuilders);
+
 /**
- * Builds the AST of one statement of a parse result.
+ * Builds the AST of one statement of a Postgres parse result.
  * Throws `AstBuildError` if the statement has errors, a repair or no content,
  * and `AstNotImplementedError` if no builder covers its statement kind.
  */
 export function buildAst(source: string, statement: ParsedStatement): Statement {
-	if (statement.errors.length > 0) throw new AstBuildError('The statement has parse errors, so it has no AST.');
-	if (statement.hasRepair) throw new AstBuildError('The parser repaired the statement, so it has no AST.');
-	const statementList = childOf(statement.cst, 'stmtmulti');
-	const topLevel = childOf(statementList, 'toplevel_stmt');
-	const statementRule = findChild(topLevel, 'stmt');
-	const node = statementRule === null ? nodeAt(topLevel, 0) : statementRule.children.length === 0 ? null : nodeAt(statementRule, 0);
-	if (node === null) throw new AstBuildError('The statement is empty, so it has no AST.');
-	return buildStatementNode({ source }, node);
+	return postgresAstBuilder.build(source, statement);
+}
+
+export function hasStatementBuilder(cstKind: string): boolean {
+	return postgresAstBuilder.hasBuilder(cstKind);
 }

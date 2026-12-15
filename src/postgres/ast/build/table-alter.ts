@@ -97,7 +97,7 @@ function firingOf(node: CstNode): TriggerFiring {
 }
 
 function buildAlterTableCommand(ctx: BuildContext, node: CstNode): AlterTableAction {
-	const production = productionOf(node);
+	const production = productionOf(ctx, node);
 	const nameNode = findChild(node, 'name');
 	const name = nameNode === null ? '' : wordOf(ctx.source, nameNode);
 	const columnNode = findChild(node, 'ColId');
@@ -256,7 +256,7 @@ function buildAlterTableCommand(ctx: BuildContext, node: CstNode): AlterTableAct
 
 /** Builds an alter_identity_column_option. `SET option` is the option. */
 function buildIdentityOption(ctx: BuildContext, node: CstNode): SequenceOption {
-	switch (productionOf(node)) {
+	switch (productionOf(ctx, node)) {
 		case 'RESTART':
 		case 'RESTART opt_with NumericOnly': {
 			const value = findChild(node, 'NumericOnly');

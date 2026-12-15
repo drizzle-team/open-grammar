@@ -12,18 +12,20 @@
 		"./postgres": {
 			"types": "./dist/postgres/index.d.ts",
 			"default": "./dist/postgres/index.js"
+		},
+		"./postgres/query": {
+			"types": "./dist/postgres/query/index.d.ts",
+			"default": "./dist/postgres/query/index.js"
 		}
 	},
 	"files": [
 		"dist"
 	],
-	"sideEffects": [
-		"./dist/postgres/ast/statements/*.js",
-		"./src/postgres/ast/statements/*.ts"
-	],
+	"sideEffects": false,
 	"scripts": {
 		"build": "tsc -p tsconfig.build.json",
-		"generate": "node generator/main.ts",
+		"generate": "node generator/main.ts && npm run generate:query",
+		"generate:query": "node generator/main.ts --statements SelectStmt,ViewStmt,CreateMatViewStmt --output src/postgres/query/generated",
 		"generate:bison": "node generator/bison/main.ts",
 		"test": "node --test \"test/**/*.test.ts\"",
 		"typecheck": "tsc --noEmit"

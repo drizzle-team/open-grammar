@@ -1,4 +1,4 @@
-import type { NamePosition } from './types.ts';
+import type { NamePosition, SessionNameKind } from './types.ts';
 
 /**
  * The kinds of name that a nonterminal of gram.y stands for. A name position exists at the cursor
@@ -19,6 +19,9 @@ export const nameMarks: Readonly<Record<string, readonly NamePosition[]>> = {
 	a_expr: ['column', 'function'],
 	b_expr: ['column', 'function'],
 	c_expr: ['column', 'function'],
+
+	// DECLARE defines a cursor name, so the engine turns this position back into a plain name there.
+	cursor_name: ['cursor'],
 
 	func_name: ['function'],
 	func_application: ['function'],
@@ -52,3 +55,29 @@ export const keywordCategoryRules: ReadonlySet<string> = new Set([
  * A plain name position after one of these keyword tokens is a schema position.
  */
 export const schemaKeywordTokens: ReadonlySet<string> = new Set(['SCHEMA', 'SCHEMAS']);
+
+/**
+ * gram.y writes the names of prepared statements, savepoints and channels as a plain `name` or `ColId`.
+ * A plain name position after these keyword tokens takes the session names. A key of two tokens is
+ * the token before the last one, a space and the last token.
+ */
+const sessionNameTokens: Readonly<Record<string, SessionNameKind>> = {
+	EXECUTE: 'preparedStatement',
+	DEALLOCATE: 'preparedStatement',
+	'DEALLOCATE PREPARE': 'preparedStatement',
+	RELEASE: 'savepoint',
+	'RELEASE SAVEPOINT': 'savepoint',
+	'ROLLBACK TO': 'savepoint',
+	'WORK TO': 'savepoint',
+	'TRANSACTION TO': 'savepoint',
+	'TO SAVEPOINT': 'savepoint',
+	LISTEN: 'channel',
+	NOTIFY: 'channel',
+	UNLISTEN: 'channel',
+};
+
+/** The session names that a plain name position takes after the two tokens before the cursor. */
+export function sessionNameKindAfter(beforeLast: string | undefined, last: string | undefined): SessionNameKind | undefined {
+	if (last === undefined) return undefined;
+	return (beforeLast !== undefined ? sessionNameTokens[`${beforeLast} ${last}`] : undefined) ?? sessionNameTokens[last];
+}

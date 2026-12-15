@@ -125,7 +125,7 @@ function operandsOf(node: CstNode): CstNode[] {
 const mathOperators = new Set(['+', '-', '*', '/', '%', '^', '<', '>', '=', 'LESS_EQUALS', 'GREATER_EQUALS', 'NOT_EQUALS']);
 
 function buildOperatorExpression(ctx: BuildContext, node: CstNode): Expression {
-	const production = productionOf(node).replaceAll('b_expr', 'a_expr');
+	const production = productionOf(ctx, node).replaceAll('b_expr', 'a_expr');
 	const operands = operandsOf(node);
 	switch (production) {
 		case 'c_expr':
@@ -331,7 +331,7 @@ function buildBooleanChain(ctx: BuildContext, node: CstNode, operator: 'AND' | '
 	const production = `${node.kind} ${operator} ${node.kind}`;
 	const rights: CstNode[] = [];
 	let current = node;
-	while (productionOf(current) === production) {
+	while (productionOf(ctx, current) === production) {
 		rights.push(nodeAt(current, 2));
 		current = nodeAt(current, 0);
 	}
@@ -366,7 +366,7 @@ export function buildHasUniqueKeys(node: CstNode): boolean {
 }
 
 function buildPrimaryExpression(ctx: BuildContext, node: CstNode): Expression {
-	switch (productionOf(node)) {
+	switch (productionOf(ctx, node)) {
 		case 'columnref':
 			return buildColumnReference(ctx, nodeAt(node, 0));
 		case 'AexprConst':
@@ -434,7 +434,7 @@ function buildCase(ctx: BuildContext, node: CstNode): CaseExpression {
 
 /** Builds one indirection_el. */
 export function buildIndirectionStep(ctx: BuildContext, node: CstNode): IndirectionStep {
-	switch (productionOf(node)) {
+	switch (productionOf(ctx, node)) {
 		case '. attr_name':
 			return createNode<FieldSelection>(node, { kind: 'fieldSelection', name: wordOf(ctx.source, nodeAt(node, 1)) });
 		case '. *':
@@ -470,12 +470,12 @@ function buildColumnReference(ctx: BuildContext, node: CstNode): Expression {
 	const steps = indirection === null ? [] : childrenOfKind(indirection, 'indirection_el');
 	let index = 0;
 	let end = node.children[0].end;
-	while (index < steps.length && productionOf(steps[index]) === '. attr_name') {
+	while (index < steps.length && productionOf(ctx, steps[index]) === '. attr_name') {
 		name.push(wordOf(ctx.source, nodeAt(steps[index], 1)));
 		end = steps[index].end;
 		index++;
 	}
-	if (index === steps.length - 1 && productionOf(steps[index]) === '. *') {
+	if (index === steps.length - 1 && productionOf(ctx, steps[index]) === '. *') {
 		return createNode<AllColumns>(node, { kind: 'allColumns', qualifier: name });
 	}
 	const reference = createNodeAt<ColumnReference>(node, node.start, end, { kind: 'columnReference', name });
@@ -507,7 +507,7 @@ export function buildNumericLiteral(ctx: BuildContext, element: CstElement): Num
 
 /** Builds an AexprConst. A typed literal such as `date '2020-01-01'` is a cast of a string literal. */
 export function buildConstant(ctx: BuildContext, node: CstNode): Expression {
-	const production = productionOf(node);
+	const production = productionOf(ctx, node);
 	switch (production) {
 		case 'Iconst':
 			return buildIntegerLiteral(ctx, nodeAt(node, 0));
@@ -533,7 +533,7 @@ export function buildConstant(ctx: BuildContext, node: CstNode): Expression {
 		case 'func_name ( func_arg_list opt_sort_clause ) Sconst': {
 			if (findFilledChild(node, 'opt_sort_clause') !== null) throw unexpectedNode(node);
 			const modifiers = childrenOfKind(childOf(node, 'func_arg_list'), 'func_arg_expr').map((argument) => {
-				if (productionOf(argument) !== 'a_expr') throw unexpectedNode(argument);
+				if (productionOf(ctx, argument) !== 'a_expr') throw unexpectedNode(argument);
 				return buildExpression(ctx, nodeAt(argument, 0));
 			});
 			const closing = node.children[node.children.length - 2];

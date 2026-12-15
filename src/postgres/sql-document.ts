@@ -6,8 +6,8 @@ import type { Statement } from './ast/index.ts';
 import { foldKnowledge, isPlaceholderIn, isPlaceholderPlaced, placeholderText, readAstOperations, readStatement, type Operation } from './completion/document.ts';
 import { SyntaxEngine, wordRangeAt, type TokenizedText } from './completion/engine.ts';
 import { scopeOf, syntaxOf } from './completion/index.ts';
-import { buildSuggestions, SchemaIndex } from './completion/suggestions.ts';
-import type { DocumentKnowledge, SchemaDescription, ScopeCompletion, SuggestionList, SyntaxCompletion, TextRange } from './completion/types.ts';
+import { buildSuggestions, keywordCaseAt, SchemaIndex } from './completion/suggestions.ts';
+import type { DocumentKnowledge, KeywordCase, SchemaDescription, ScopeCompletion, SuggestionList, SyntaxCompletion, TextRange } from './completion/types.ts';
 import { postgresDialect, type PostgresDialect } from './dialect.ts';
 import { postgresGrammar } from './grammar.ts';
 import { highlightStatement, highlightTrailing, type HighlightToken } from './highlight.ts';
@@ -15,6 +15,8 @@ import { highlightStatement, highlightTrailing, type HighlightToken } from './hi
 export interface DocumentOptions {
 	/** The description of the database for the completion. */
 	readonly schema?: SchemaDescription;
+	/** The case of the keyword suggestions, see `KeywordCase`. The default is `upper`. */
+	readonly keywordCase?: KeywordCase;
 }
 
 /**
@@ -30,6 +32,9 @@ export interface SqlDocument {
 	/** Set or replace the schema description. Pass undefined to remove it. */
 	setSchema(schema: SchemaDescription | undefined): void;
 	readonly schema: SchemaDescription | undefined;
+	/** Set the case of the keyword suggestions. */
+	setKeywordCase(keywordCase: KeywordCase): void;
+	readonly keywordCase: KeywordCase;
 
 	readonly statements: readonly ParsedStatement[];
 	/** All lexical, syntax and check errors of all statements, in input order. */
@@ -149,6 +154,7 @@ class DocumentInstance implements SqlDocument {
 	#trailing: readonly Trivia[] = [];
 	#schema: SchemaDescription | undefined;
 	#schemaIndex: SchemaIndex | undefined;
+	#keywordCase: KeywordCase;
 	#knowledge: DocumentKnowledge | undefined;
 	#cursorKnowledge: { readonly index: number; readonly text: string; readonly knowledge: DocumentKnowledge } | undefined;
 	#highlight: readonly HighlightToken[] | undefined;
@@ -159,6 +165,7 @@ class DocumentInstance implements SqlDocument {
 		this.#parser = new DialectParser(dialect, grammar);
 		this.#engine = new SyntaxEngine(dialect, grammar);
 		this.#schema = options.schema;
+		this.#keywordCase = options.keywordCase ?? 'upper';
 		this.#load(source);
 	}
 
@@ -180,6 +187,14 @@ class DocumentInstance implements SqlDocument {
 
 	get trailing(): readonly Trivia[] {
 		return this.#trailing;
+	}
+
+	get keywordCase(): KeywordCase {
+		return this.#keywordCase;
+	}
+
+	setKeywordCase(keywordCase: KeywordCase): void {
+		this.#keywordCase = keywordCase;
 	}
 
 	update(source: string): void {
@@ -380,7 +395,7 @@ class DocumentInstance implements SqlDocument {
 		const analysis = this.#engine.analyze(this.#source, this.#text, offset);
 		const scope: ScopeCompletion = { ...syntaxOf(analysis), ...scopeOf(this.#parser, this.#source, analysis.replace, analysis.cursor.statement) };
 		this.#schemaIndex ??= new SchemaIndex(this.#schema);
-		return buildSuggestions(scope, this.#knowledgeWithout(analysis.replace), this.#schemaIndex);
+		return buildSuggestions(scope, this.#knowledgeWithout(analysis.replace), this.#schemaIndex, keywordCaseAt(this.#keywordCase, this.#source, this.#text.tokens, scope));
 	}
 }
 

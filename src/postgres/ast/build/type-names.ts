@@ -194,7 +194,7 @@ const intervalFieldNames: Record<string, IntervalFields> = {
 /** The fields and the precision of `opt_interval`, such as `day to second(3)`. */
 export function buildInterval(ctx: BuildContext, node: CstNode): { fields: IntervalFields | null; modifiers: Expression[] } {
 	if (node.children.length === 0) return { fields: null, modifiers: [] };
-	const fields = intervalFieldNames[productionOf(node)];
+	const fields = intervalFieldNames[productionOf(ctx, node)];
 	if (fields === undefined) throw unexpectedNode(node);
 	const second = findChild(node, 'interval_second');
 	const precision = second === null ? null : findChild(second, 'Iconst');

@@ -29,6 +29,21 @@ node generator/main.ts --fragment purge.y --fragment other.y --output src/my-dia
 
 It writes `tables.ts` and `keywords.ts` into the output directory. The keyword list holds the Postgres keywords and the new ones. Without arguments, `node generator/main.ts` writes the plain Postgres dialect as before.
 
+## A subset of the statement kinds
+
+```
+node generator/main.ts --statements SelectStmt,ViewStmt,CreateMatViewStmt --output src/postgres/query/generated
+```
+
+`--statements` keeps only the named alternatives of `stmt`, and its empty alternative. `TransactionStmtLegacy` stays in `toplevel_stmt` only if the list names it. The generator then removes every rule that the start rule no longer reaches. The tables are smaller: the subset above has 2,882 states and 1,885 rules, and gram.y has 6,574 states and 3,477 rules.
+
+`--modes` chooses the alternatives of `parse_toplevel` that start with a `MODE_` token: a comma-separated list such as `MODE_TYPE_NAME,MODE_PLPGSQL_EXPR`, or `none`. No SQL text gives these tokens, so only a caller that pushes the token itself uses them. The default for a subset is `MODE_TYPE_NAME`, because `Typename` is in every subset with a query and the mode costs 2 states. The PL/pgSQL modes cost 28 more states, and their rules have the checks of `PLpgSQL_Expr` and `PLAssignStmt`.
+
+- All tokens stay declared, because the keyword lists name them. The command reports how many tokens a rule of gram.y uses, but only the keyword category rules of the subset: 234 for the subset above. Four of them are the start tokens of the PL/pgSQL modes, and the others are keywords.
+- Without `--fragment`, the command writes only `tables.ts`, and the dialect uses the Postgres keyword list. With fragments, it also writes `keywords.ts`. A statement kind of a fragment stays only if `--statements` names it.
+- A rule keeps all its productions in their order, so the grammar checks and the AST builders work on a subset unchanged. They find a production by its alternative index or by its text, which they read from the tables of the dialect.
+- `npm run generate` builds the Postgres tables and the tables of the query entry point. `npm run generate:query` builds only the second. `test/query-tables.test.ts` compares the query tables with Bison on gram.y with the same alternatives removed. It matches the states by their kernels and the rules by their text.
+
 ## The dialect object
 
 ```ts

@@ -3,7 +3,7 @@ import { type BuildContext, childOf, createNode, findChild, hasToken } from '../
 import type { AlterSequence, CreateSequence } from '../types/tables.ts';
 import { buildSequenceOptions } from './columns.ts';
 import { buildQualifiedName } from './names.ts';
-import { buildPersistence } from './tables.ts';
+import { buildPersistence } from './relations.ts';
 
 /** Builds a CreateSeqStmt. */
 export function buildCreateSequence(ctx: BuildContext, node: CstNode): CreateSequence {
