@@ -87,7 +87,7 @@ CST helpers in `src/postgres/ast/cst.ts`:
 
 CST helpers in `src/postgres/cst-helpers.ts`, which the grammar checks share:
 
-- `childrenOfKind(list, itemKind)` gives the items of a list without the separators. A list rule gives one flat node.
+- `childrenOfKind(list, itemKind)` gives the items of a list without the separators, in the written order. Most list rules give one flat node. Some list rules nest once per item, because their recursive production has a nonterminal between the items or more than 3 symbols: `values_clause`, `opt_array_bounds`, `transform_type_list`, `pub_except_obj_list` and `routine_body_stmt_list`. `childrenOfKind` walks into the nested node of the same kind, so it gives all items for these rules too. `opt_array_bounds` needs its own walk, because `[]` has no `Iconst`.
 - `wordOf(ctx.source, node)` gives the value of a one-token rule (`ColId`, `ColLabel`, `name`, `Sconst`, ...). `valueOf(ctx.source, token)` gives the value of a token, also for `U&` tokens. `integerOf(ctx.source, node)` parses an `Iconst`.
 - `nodeAt(node, index)` takes a child node by index. Use `nodeAt` and `tokenAt` only where a kind lookup cannot tell two children apart.
 
@@ -100,7 +100,7 @@ Rules that several families use have one owner. The owner writes the types into 
 - C: role names (`RoleSpec`, `role_list`) and privileges, also for OWNER TO and policies.
 - D: setting values (`var_value`, `var_list`, `set_rest`), also for ALTER ROLE SET and function SET clauses, and the object types of DROP, COMMENT and SECURITY LABEL (`object_type_any_name`, `object_type_name`).
 
-Testing: use `test/ast/helpers.ts`. Compare `statementData(sql)` or `expressionData(text)` (the AST without offsets) with the expected data written out, add a few offset checks, and use `assertSameAst` for spellings that must give one AST. Then run `node tools/ast-coverage.ts`. An exception other than `AstNotImplementedError` on SQL that Postgres accepts is a bug, and the count for the family must be zero. `node tools/ast-coverage.ts --kinds` lists every statement kind with its corpus count and builder state.
+Testing: use `test/ast/helpers.ts`. Compare `statementData(sql)` or `expressionData(text)` (the AST without offsets) with the expected data written out, add a few offset checks, and use `assertSameAst` for spellings that must give one AST. Then run `node tools/ast-coverage.ts` and `node tools/ast-audit.ts`. The audit checks that every value token of the source (identifiers, strings, numbers, parameters and operators) is in the AST, after the normalizations in its table. It checks the node shape, and it finds keywords that the AST ignores. Add a row to its tables only for a normalization that the design describes. An exception other than `AstNotImplementedError` on SQL that Postgres accepts is a bug, and the count for the family must be zero. `node tools/ast-coverage.ts --kinds` lists every statement kind with its corpus count and builder state.
 
 ## Statement families
 
@@ -168,7 +168,7 @@ The forms of family D. The shared rules are in `build/settings.ts` and `build/ob
 - DROP, COMMENT, RENAME, SET SCHEMA, OWNER TO and DEPENDS ON have an `objectType` and an object of the union `ObjectReference`. The object is a `relation` where the grammar takes a relation (RENAME, SET SCHEMA, DEPENDS ON) and an `objectName` where it takes a name list (DROP, COMMENT). A column, constraint, trigger, policy or rule is an `objectMember` with its table. `ALTER ROLE`, `ALTER USER` and `ALTER GROUP` are the object type `role`, and `PROCEDURAL LANGUAGE` is `language`.
 - `CREATE TABLE ... AS EXECUTE` is `createTableAsExecute`, with the fields of `createTableAs` and an `execute` node.
 - The cursor options of DECLARE are a set in a fixed order, so a repeated option counts once. `SCROLL` with `NO SCROLL` keeps both, because the grammar accepts it.
-- A DO statement with two bodies or two languages throws `AstBuildError`. The grammar accepts it, and Postgres rejects it when it runs the statement.
+- A DO statement has `bodies` and `languages` lists in the written order. The grammar accepts any number of each, and Postgres rejects a missing body or a repeat only when it runs the statement.
 
 ## Access
 

@@ -70,7 +70,7 @@ function buildRoutineBody(ctx: BuildContext, node: CstNode): FunctionReturn | At
 			return buildReturn(ctx, nodeAt(node, 0));
 		case 'BEGIN_P ATOMIC routine_body_stmt_list END_P': {
 			const statements: (Statement | FunctionReturn)[] = [];
-			for (const item of routineBodyItems(childOf(node, 'routine_body_stmt_list'))) {
+			for (const item of childrenOfKind(childOf(node, 'routine_body_stmt_list'), 'routine_body_stmt')) {
 				const inner = nodeAt(item, 0);
 				if (inner.kind === 'ReturnStmt') statements.push(buildReturn(ctx, inner));
 				// An empty `stmt` is the empty statement between two semicolons.
@@ -80,22 +80,6 @@ function buildRoutineBody(ctx: BuildContext, node: CstNode): FunctionReturn | At
 		}
 	}
 	throw unexpectedNode(node);
-}
-
-/** The items of a routine_body_stmt_list. The list nests once per item, because each item ends with a semicolon. */
-function routineBodyItems(list: CstNode): CstNode[] {
-	const items: CstNode[] = [];
-	for (let current: CstNode | null = list; current !== null && current.children.length > 0; current = findChild(current, 'routine_body_stmt_list')) {
-		items.push(childOf(current, 'routine_body_stmt'));
-	}
-	return items.reverse();
-}
-
-/** The types of a transform_type_list, which nests once per item. */
-function transformTypes(list: CstNode): CstNode[] {
-	const types: CstNode[] = [];
-	for (let current: CstNode | null = list; current !== null; current = findChild(current, 'transform_type_list')) types.push(childOf(current, 'Typename'));
-	return types.reverse();
 }
 
 function buildReturn(ctx: BuildContext, node: CstNode): FunctionReturn {
@@ -119,7 +103,7 @@ function buildCreateOption(ctx: BuildContext, node: CstNode): FunctionCreateOpti
 		case 'TRANSFORM transform_type_list':
 			return createNode<FunctionTransforms>(node, {
 				kind: 'functionTransforms',
-				types: transformTypes(childOf(node, 'transform_type_list')).map((item) => buildTypeName(ctx, item)),
+				types: childrenOfKind(childOf(node, 'transform_type_list'), 'Typename').map((item) => buildTypeName(ctx, item)),
 			});
 		case 'WINDOW':
 			return createNode<FunctionWindow>(node, { kind: 'functionWindow' });

@@ -91,22 +91,11 @@ function buildAllObjects(ctx: BuildContext, list: CstNode): PublicationObject[] 
 			exceptTables:
 				except === null
 					? []
-					: exceptItems(except).map((table) =>
+					: childrenOfKind(except, 'PublicationExceptObjSpec').map((table) =>
 							createNode<PublicationTable>(table, { kind: 'publicationTable', ...buildTableName(ctx, childOf(table, 'relation_expr')), columns: [], where: null }),
 						),
 		});
 	});
-}
-
-/** The items of a pub_except_obj_list. The list nests once per item, because `opt_table` stands between the items. */
-function exceptItems(list: CstNode): CstNode[] {
-	const items: CstNode[] = [];
-	let current: CstNode | null = list;
-	while (current !== null) {
-		items.push(childOf(current, 'PublicationExceptObjSpec'));
-		current = findChild(current, 'pub_except_obj_list');
-	}
-	return items.reverse();
 }
 
 function buildObjects(ctx: BuildContext, node: CstNode): PublicationObject[] {

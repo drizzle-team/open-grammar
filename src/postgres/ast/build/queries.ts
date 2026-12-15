@@ -191,16 +191,9 @@ export function buildWhere(ctx: BuildContext, node: CstNode): Expression | null 
 	return buildOptionalExpression(ctx, findChild(node, 'a_expr'));
 }
 
-/** values_clause nests once per row, with the first row innermost, so the walk is a loop. */
 function buildValues(ctx: BuildContext, node: CstNode): Values {
-	const lists: CstNode[] = [];
-	let current: CstNode | null = node;
-	while (current !== null) {
-		lists.push(childOf(current, 'expr_list'));
-		current = findChild(current, 'values_clause');
-	}
-	lists.reverse();
-	return createNode<Values>(node, { kind: 'values', rows: lists.map((list) => buildExpressionList(ctx, list)), ...emptyTail });
+	const rows = childrenOfKind(node, 'expr_list').map((list) => buildExpressionList(ctx, list));
+	return createNode<Values>(node, { kind: 'values', rows, ...emptyTail });
 }
 
 /** Builds a target_list of a select or a RETURNING clause. */

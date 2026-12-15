@@ -1,7 +1,6 @@
 import type { CstNode } from '../../../core/types.ts';
 import { childrenOfKind, wordOf } from '../../cst-helpers.ts';
 import { type BuildContext, childOf, createNode, findChild, hasToken, productionOf, unexpectedNode } from '../cst.ts';
-import { AstBuildError } from '../errors.ts';
 import type { FunctionCall } from '../types/expressions.ts';
 import type {
 	AlterSystem,
@@ -66,21 +65,16 @@ export function buildSetConstraints(ctx: BuildContext, node: CstNode): SetConstr
 	});
 }
 
-/** Builds a DoStmt. Postgres rejects a repeated body or language when it runs the statement, so such a statement has no AST. */
+/** Builds a DoStmt. */
 export function buildDo(ctx: BuildContext, node: CstNode): Do {
-	let body: string | null = null;
-	let language: string | null = null;
+	const bodies: string[] = [];
+	const languages: string[] = [];
 	for (const item of childrenOfKind(childOf(node, 'dostmt_opt_list'), 'dostmt_opt_item')) {
 		const languageName = findChild(item, 'NonReservedWord_or_Sconst');
-		if (languageName === null) {
-			if (body !== null) throw new AstBuildError('The DO statement has two bodies, which Postgres rejects, so it has no AST.');
-			body = wordOf(ctx.source, childOf(item, 'Sconst'));
-		} else {
-			if (language !== null) throw new AstBuildError('The DO statement has two languages, which Postgres rejects, so it has no AST.');
-			language = wordOf(ctx.source, languageName);
-		}
+		if (languageName === null) bodies.push(wordOf(ctx.source, childOf(item, 'Sconst')));
+		else languages.push(wordOf(ctx.source, languageName));
 	}
-	return createNode<Do>(node, { kind: 'do', body, language });
+	return createNode<Do>(node, { kind: 'do', bodies, languages });
 }
 
 /** Builds a CallStmt. */

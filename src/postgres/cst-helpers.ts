@@ -1,3 +1,5 @@
+import { grammarOf } from '../core/parser.ts';
+import { rightSideOfRule } from '../core/tables.ts';
 import type { CstElement, CstNode, CstToken, LexToken } from '../core/types.ts';
 import { tables } from './generated/tables.ts';
 import { tokenize, tokenValue } from './lexer.ts';
@@ -56,12 +58,49 @@ export function tokensOf(element: CstElement, into: CstToken[] = []): CstToken[]
 	return into;
 }
 
-/** The child nodes of a node that have the given kind, for example the items of a flat list node. */
+/**
+ * The list rules that the parser does not flatten, so they nest once per item:
+ * each recursive production has the rule once, always first or always last, but the production
+ * has a nonterminal between the items or more than 3 symbols, as in `values_clause , ( expr_list )`.
+ */
+const nestedListKinds = ((): ReadonlySet<string> => {
+	const { splicePositions } = grammarOf(tables);
+	const sides = new Map<number, number>();
+	for (let rule = 1; rule <= tables.ruleCount; rule++) {
+		const left = tables.r1[rule];
+		const right = rightSideOfRule(tables, rule);
+		let count = 0;
+		for (const symbol of right) {
+			if (symbol === left) count++;
+		}
+		if (count === 0) continue;
+		let side = -1;
+		if (splicePositions[rule] === 0 && count === 1) side = right[0] === left ? 0 : right[right.length - 1] === left ? 1 : -1;
+		const previous = sides.get(left);
+		sides.set(left, previous === undefined || previous === side ? side : -1);
+	}
+	const kinds = new Set<string>();
+	for (const [symbol, side] of sides) {
+		if (side >= 0) kinds.add(tables.symbolNames[symbol]);
+	}
+	return kinds;
+})();
+
+/**
+ * The child nodes of a node that have the given kind, for example the items of a list node.
+ * A list rule that nests once per item gives its items in the written order too.
+ */
 export function childrenOfKind(node: CstNode, kind: string): CstNode[] {
 	const result: CstNode[] = [];
-	for (const child of node.children) {
-		if (child.type === 'node' && child.kind === kind) result.push(child);
-	}
+	const isNestedList = nestedListKinds.has(node.kind);
+	const collect = (list: CstNode): void => {
+		for (const child of list.children) {
+			if (child.type !== 'node') continue;
+			if (child.kind === kind) result.push(child);
+			else if (isNestedList && child.kind === node.kind) collect(child);
+		}
+	};
+	collect(node);
 	return result;
 }
 

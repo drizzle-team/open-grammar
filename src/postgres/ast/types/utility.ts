@@ -520,11 +520,14 @@ export interface Deallocate extends NodeBase {
 	readonly name: string | null;
 }
 
-/** `DO [LANGUAGE name] 'body'`. The grammar accepts a missing body, which Postgres rejects when it runs the statement. */
+/**
+ * `DO [LANGUAGE name] 'body'`, with the bodies and languages in the written order.
+ * The grammar accepts any number of each. Postgres rejects a missing body and a repeated body or language only when it runs the statement.
+ */
 export interface Do extends NodeBase {
 	readonly kind: 'do';
-	readonly body: string | null;
-	readonly language: string | null;
+	readonly bodies: readonly string[];
+	readonly languages: readonly string[];
 }
 
 /** `CALL procedure(arguments)`. */

@@ -39,7 +39,7 @@ export interface MutationResult {
 }
 
 /** The mulberry32 generator: a small seeded generator of numbers in [0, 1). */
-function createRandom(seed: number): () => number {
+export function createRandom(seed: number): () => number {
 	let state = seed >>> 0;
 	return () => {
 		state = (state + 0x6d2b79f5) >>> 0;

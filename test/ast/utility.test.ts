@@ -161,9 +161,14 @@ test('CREATE TABLE AS EXECUTE', () => {
 });
 
 test('DO keeps the body as a string', () => {
-	assert.deepStrictEqual(statementData('DO LANGUAGE plpgsql $$ BEGIN NULL; END $$'), { kind: 'do', body: ' BEGIN NULL; END ', language: 'plpgsql' });
-	assert.deepStrictEqual(statementData("DO 'select 1'"), { kind: 'do', body: 'select 1', language: null });
+	assert.deepStrictEqual(statementData('DO LANGUAGE plpgsql $$ BEGIN NULL; END $$'), { kind: 'do', bodies: [' BEGIN NULL; END '], languages: ['plpgsql'] });
+	assert.deepStrictEqual(statementData("DO 'select 1'"), { kind: 'do', bodies: ['select 1'], languages: [] });
 	assertSameAst(["DO 'x' LANGUAGE sql", "DO LANGUAGE 'sql' 'x'"]);
+});
+
+test('DO keeps a repeated body and language, which the raw parser accepts', () => {
+	assert.deepStrictEqual(statementData("DO 'a' LANGUAGE sql 'b' LANGUAGE plpgsql"), { kind: 'do', bodies: ['a', 'b'], languages: ['sql', 'plpgsql'] });
+	assert.deepStrictEqual(statementData('DO LANGUAGE sql'), { kind: 'do', bodies: [], languages: ['sql'] });
 });
 
 test('CALL, LISTEN, UNLISTEN, NOTIFY, LOAD and WAIT', () => {
