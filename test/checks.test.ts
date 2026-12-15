@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test';
 import { parseWith, type Dialect, type GrammarCheck } from '../src/core/index.ts';
 import { checkedProductions } from '../src/postgres/statement-checks.ts';
 import { alternativeOf, readAlternativeIndexes } from '../src/postgres/cst-helpers.ts';
-import { helperHashes, productionHashes } from '../src/postgres/generated/production-hashes.ts';
+import { helperHashes, productionHashes } from '../generator/reports/production-hashes.ts';
 import { postgresDialect } from '../src/postgres/dialect.ts';
 import { parse } from '../src/postgres/parse.ts';
 import { Oracle, type OracleResult } from '../tools/corpus/oracle.ts';

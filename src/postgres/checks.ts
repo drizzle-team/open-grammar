@@ -365,9 +365,9 @@ export type AlternativeCheck = (source: string, node: CstNode, alternatives: Int
 export interface CheckedProduction {
 	readonly rule: string;
 	readonly alternative: number;
-	/** The hash of the production in production-hashes.ts when the check was written. */
+	/** The hash of the production in generator/reports/production-hashes.ts when the check was written. */
 	readonly hash: string;
-	/** The epilogue functions of gram.y that the check ports, with their hashes in production-hashes.ts. */
+	/** The epilogue functions of gram.y that the check ports, with their hashes in generator/reports/production-hashes.ts. */
 	readonly helpers: Readonly<Record<string, string>>;
 	readonly check: AlternativeCheck;
 }

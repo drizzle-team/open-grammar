@@ -1,8 +1,11 @@
 {
 	"name": "pg-parser",
 	"version": "0.0.0",
-	"private": true,
 	"description": "A Postgres SQL lexer and parser for JS/TS runtimes, generated from the Postgres grammar",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/drizzle-team/pg-parser.git"
+	},
 	"type": "module",
 	"exports": {
 		"./core": {
@@ -27,7 +30,8 @@
 		}
 	},
 	"files": [
-		"dist"
+		"dist",
+		"NOTICE"
 	],
 	"sideEffects": false,
 	"scripts": {
@@ -37,7 +41,8 @@
 		"grammar:import": "node generator/import.ts",
 		"generate:bison": "node generator/bison/main.ts",
 		"test": "node --test \"test/**/*.test.ts\"",
-		"typecheck": "tsc --noEmit"
+		"typecheck": "tsc --noEmit",
+		"prepublishOnly": "node -e \"console.error('This package is published only as a preview to pkg.pr.new.'); process.exit(1)\""
 	},
 	"peerDependencies": {
 		"@codemirror/autocomplete": "^6.18.0",
@@ -46,10 +51,18 @@
 		"@codemirror/view": "^6.35.0"
 	},
 	"peerDependenciesMeta": {
-		"@codemirror/autocomplete": { "optional": true },
-		"@codemirror/lint": { "optional": true },
-		"@codemirror/state": { "optional": true },
-		"@codemirror/view": { "optional": true }
+		"@codemirror/autocomplete": {
+			"optional": true
+		},
+		"@codemirror/lint": {
+			"optional": true
+		},
+		"@codemirror/state": {
+			"optional": true
+		},
+		"@codemirror/view": {
+			"optional": true
+		}
 	},
 	"devDependencies": {
 		"@codemirror/autocomplete": "6.20.4",
@@ -59,6 +72,7 @@
 		"@codemirror/view": "6.44.3",
 		"@electric-sql/pglite": "0.6.3",
 		"@types/node": "^24.0.0",
+		"pkg-pr-new": "0.0.95",
 		"typescript": "^5.9.0"
 	}
 }

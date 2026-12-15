@@ -15,7 +15,7 @@ import { upstreamHash } from './upstream-hash.ts';
 export const repositoryDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const upstreamName = 'upstream/postgres/REL_19_0';
 export const importedFile = 'grammar/postgres.ts';
-const hashesFile = 'src/postgres/generated/production-hashes.ts';
+const hashesFile = 'generator/reports/production-hashes.ts';
 const checksFile = 'generator/reports/checks.md';
 const command = 'npm run grammar:import';
 const fileHeader = `// This file is written by \`${command}\` from ${upstreamName}/gram.y, kwlist.h and scan.l. Do not edit it.`;
