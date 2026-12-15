@@ -580,14 +580,18 @@ function renderCompletionAtCursor(): void {
 }
 
 function setupCompletionPanel(): void {
-	for (const input of document.querySelectorAll<HTMLInputElement>('input[name="completion-mode"]')) {
-		input.addEventListener('change', () => {
-			completionMode = input.value as CompletionMode;
-			renderModeExplanation();
-			renderCompletionAtCursor();
-		});
-	}
-	renderModeExplanation();
+	const inputs = document.querySelectorAll<HTMLInputElement>('input[name="completion-mode"]');
+	// After a reload, the browser restores the last checked input without a change event.
+	const readCheckedMode = (): void => {
+		for (const input of inputs) {
+			if (input.checked) completionMode = input.value as CompletionMode;
+		}
+		renderModeExplanation();
+		renderCompletionAtCursor();
+	};
+	for (const input of inputs) input.addEventListener('change', readCheckedMode);
+	window.addEventListener('pageshow', readCheckedMode);
+	readCheckedMode();
 }
 
 // Database
@@ -731,8 +735,8 @@ async function setupDatabase(): Promise<void> {
 
 element('grammar-version').textContent = GRAMMAR_VERSION;
 setupTreeViewer();
-setupCompletionPanel();
 view = createEditor();
+setupCompletionPanel();
 element('run-statement').addEventListener('click', () => runStatements('cursor'));
 element('run-all').addEventListener('click', () => runStatements('all'));
 renderStats();
