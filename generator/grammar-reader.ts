@@ -22,7 +22,24 @@ export interface Production {
 	readonly line: number;
 	/** The rule in one line, for example `a_expr: a_expr '+' a_expr`. */
 	readonly text: string;
+	/** The name of the fragment file that adds the production. Absent for a production of the base grammar. */
+	readonly fileName?: string;
 }
+
+export type KeywordCategory = 'unreserved' | 'column_name' | 'type_function_name' | 'reserved';
+
+/** A keyword that a `%keyword name TOKEN category bare-label|as-label` line declares. */
+export interface KeywordDeclaration {
+	/** The keyword in lower case, as the lexer matches it. */
+	readonly name: string;
+	readonly token: string;
+	readonly category: KeywordCategory;
+	readonly isBareLabel: boolean;
+	/** The source line of the `%keyword` line. */
+	readonly line?: number;
+}
+
+const keywordCategories: readonly string[] = ['unreserved', 'column_name', 'type_function_name', 'reserved'];
 
 export interface Grammar {
 	/** The terminals in the order of their first appearance as a token, without `$end`, `error` and `$undefined`. */
@@ -37,6 +54,10 @@ export interface Grammar {
 	/** False when the grammar declares `%no-default-prec`: then only `%prec` gives a rule a precedence. */
 	readonly usesDefaultPrecedence: boolean;
 	readonly productions: readonly Production[];
+	/** For each terminal of a `%fallback TARGET TOKEN...` line: the target terminal. */
+	readonly fallbacks: ReadonlyMap<string, string>;
+	/** The keywords of the `%keyword` lines, in the order of the file. */
+	readonly keywords: readonly KeywordDeclaration[];
 	/** The text of all `%{ %}` blocks, one after the other. */
 	readonly prologue: string;
 	/** The text after the second `%%`. */
@@ -215,6 +236,8 @@ export function readGrammar(source: string): Grammar {
 	const aliases = new Map<string, string>();
 	const precedences = new Map<string, Precedence>();
 	const prologueParts: string[] = [];
+	const fallbacks = new Map<string, string>();
+	const keywords: KeywordDeclaration[] = [];
 	let startSymbol: string | undefined;
 	let expectedConflicts: number | undefined;
 	let expectedReduceConflicts: number | undefined;
@@ -300,6 +323,44 @@ export function readGrammar(source: string): Grammar {
 				}
 				advance();
 			}
+		} else if (directive === '%fallback') {
+			const names: string[] = [];
+			while (isArgument()) {
+				if (token.kind !== 'identifier' && token.kind !== 'character') {
+					tokenizer.fail(`The token "${token.text}" is unexpected in %fallback.`);
+				}
+				names.push(symbolName(token));
+				addTerminal(names[names.length - 1]);
+				advance();
+			}
+			if (names.length < 2) {
+				tokenizer.fail('A %fallback line needs the target token and at least one token that falls back to it.');
+			}
+			for (const name of names.slice(1)) {
+				if (fallbacks.has(name) || name === names[0]) {
+					tokenizer.fail(`The fallback of ${name} is declared twice or is the token itself.`);
+				}
+				fallbacks.set(name, names[0]);
+			}
+		} else if (directive === '%keyword') {
+			const line = token.line;
+			const parts: string[] = [];
+			while (isArgument()) {
+				parts.push(token.text);
+				advance();
+			}
+			const [name, keywordToken, category, label] = parts;
+			if (parts.length !== 4 || !/^[a-z_]+$/.test(name) || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(keywordToken)) {
+				tokenizer.fail('A %keyword line must be "%keyword name TOKEN category bare-label|as-label", with the name in lower case.');
+			}
+			if (!keywordCategories.includes(category)) {
+				tokenizer.fail(`The keyword category ${category} is unknown. Use one of ${keywordCategories.join(', ')}.`);
+			}
+			if (label !== 'bare-label' && label !== 'as-label') {
+				tokenizer.fail(`The keyword label ${label} is unknown. Use bare-label or as-label.`);
+			}
+			addTerminal(keywordToken);
+			keywords.push({ name, token: keywordToken, category: category as KeywordCategory, isBareLabel: label === 'bare-label', line });
 		} else if (directive === '%nterm') {
 			while (isArgument()) {
 				if (token.kind === 'identifier') {
@@ -433,6 +494,8 @@ export function readGrammar(source: string): Grammar {
 		expectedReduceConflicts,
 		usesDefaultPrecedence,
 		productions,
+		fallbacks,
+		keywords,
 		prologue: prologueParts.join('\n'),
 		epilogue,
 		epilogueLine,

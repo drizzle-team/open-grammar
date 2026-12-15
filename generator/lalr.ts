@@ -20,6 +20,8 @@ export interface NumberedGrammar {
 	readonly symbolAssociativities: readonly (Associativity | undefined)[];
 	/** The production of each rule. Rule 1 has none. */
 	readonly productions: readonly (Production | undefined)[];
+	/** For each terminal: the terminal of its `%fallback`, or -1. Undefined when the grammar has no `%fallback`. */
+	readonly fallbackTerminals: Int32Array | undefined;
 }
 
 export function numberGrammar(grammar: Grammar): NumberedGrammar {
@@ -69,6 +71,23 @@ export function numberGrammar(grammar: Grammar): NumberedGrammar {
 		}
 	}
 
+	let fallbackTerminals: Int32Array | undefined;
+	if (grammar.fallbacks.size > 0) {
+		fallbackTerminals = new Int32Array(terminalCount).fill(-1);
+		for (const [name, target] of grammar.fallbacks) {
+			fallbackTerminals[numbers.get(name)!] = numbers.get(target)!;
+		}
+		for (const [name] of grammar.fallbacks) {
+			const seen = new Set<number>();
+			for (let terminal = numbers.get(name)!; terminal >= 0; terminal = fallbackTerminals[terminal]) {
+				if (seen.has(terminal)) {
+					throw new Error(`The %fallback chain of ${name} is a cycle.`);
+				}
+				seen.add(terminal);
+			}
+		}
+	}
+
 	const numbered: NumberedGrammar = {
 		symbolNames,
 		terminalCount,
@@ -80,6 +99,7 @@ export function numberGrammar(grammar: Grammar): NumberedGrammar {
 		symbolPrecedences,
 		symbolAssociativities,
 		productions,
+		fallbackTerminals,
 	};
 	checkUsefulness(numbered);
 	return numbered;
@@ -627,7 +647,8 @@ export function describeConflicts(automaton: Automaton, grammar: Grammar): strin
 	for (const conflict of automaton.conflicts.slice(0, 50)) {
 		const rules = conflict.rules.map((rule) => {
 			const production = automaton.grammar.productions[rule];
-			return production ? `${production.text} (line ${production.line})` : `rule ${rule}`;
+			if (production === undefined) return `rule ${rule}`;
+			return `${production.text} (${production.fileName === undefined ? '' : `${production.fileName}, `}line ${production.line})`;
 		});
 		lines.push(`State ${conflict.state}, ${conflict.kind} on ${names[conflict.terminal]}: ${rules.join('; ')}`);
 	}

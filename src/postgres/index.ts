@@ -3,7 +3,8 @@ import type { LexResult, ParseResult } from '../core/types.ts';
 import { postgresDialect } from './dialect.ts';
 import { tokenize as tokenizePostgres } from './lexer.ts';
 
-export { postgresDialect } from './dialect.ts';
+export { createPostgresDialect, postgresDialect, type PostgresDialectOptions } from './dialect.ts';
+export type { Keyword, KeywordCategory } from './generated/keywords.ts';
 export { expectedAt } from './completion/engine.ts';
 export { highlightTokens, type HighlightClass, type HighlightToken } from './highlight.ts';
 

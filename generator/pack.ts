@@ -187,7 +187,9 @@ export function packTables(automaton: Automaton): Tables {
 		gotoOffsets[stateNumber + 1] = gotoNonterminals.length;
 	});
 
+	const fallback = grammar.fallbackTerminals === undefined ? {} : { fallback: Int32Array.from(grammar.fallbackTerminals) };
 	return {
+		...fallback,
 		pact: bases.slice(0, stateCount),
 		defact: Int32Array.from(states, (state) => state.defaultReduction),
 		pgoto: bases.slice(stateCount),

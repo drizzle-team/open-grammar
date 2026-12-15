@@ -62,7 +62,10 @@ export interface Tables {
 	/** The gotos of state `s` are `gotoNonterminals[gotoOffsets[s]]` up to `gotoOffsets[s + 1]`. It has `stateCount + 1` entries. */
 	readonly gotoOffsets: Int32Array;
 
-	/** For each terminal: the terminal to try when the terminal itself has no action, or -1. */
+	/**
+	 * For each terminal: the terminal to use when the terminal itself would not be shifted, or -1.
+	 * The parser decides before any reduction, with a trial on the stack. See `resolveFallback`.
+	 */
 	readonly fallback?: TableArray;
 }
 

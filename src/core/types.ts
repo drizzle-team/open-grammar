@@ -89,7 +89,7 @@ export interface ParseError {
 	readonly message: string;
 	readonly detail?: string;
 	readonly hint?: string;
-	/** The error code of the dialect. For Postgres, the SQLSTATE. */
+	/** The error code of the dialect, for example an SQLSTATE. */
 	readonly code?: string;
 	readonly start: number;
 	readonly end: number;

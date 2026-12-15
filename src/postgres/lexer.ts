@@ -15,20 +15,29 @@ const unicodeEscapeHint = 'Unicode escapes must be \\uXXXX or \\UXXXXXXXX.';
 const maxIdentifierBytes = 63;
 const maxInt32 = 2147483647;
 
-const keywordByName = new Map<string, Keyword>();
-const keywordByToken = new Map<string, Keyword>();
-let maxKeywordLength = 0;
-for (const keyword of keywords) {
-	keywordByName.set(keyword.name, keyword);
-	keywordByToken.set(keyword.token, keyword);
-	if (keyword.name.length > maxKeywordLength) {
-		maxKeywordLength = keyword.name.length;
-	}
+interface KeywordTable {
+	readonly byName: ReadonlyMap<string, Keyword>;
+	readonly maxLength: number;
 }
 
-/** Returns the keyword for a word, or undefined. Only ASCII letters fold to lower case, as in Postgres. */
-export function findKeyword(word: string): Keyword | undefined {
-	if (word.length > maxKeywordLength) {
+function createKeywordTable(list: readonly Keyword[]): KeywordTable {
+	const byName = new Map<string, Keyword>();
+	let maxLength = 0;
+	for (const keyword of list) {
+		byName.set(keyword.name, keyword);
+		maxLength = Math.max(maxLength, keyword.name.length);
+	}
+	return { byName, maxLength };
+}
+
+const postgresKeywords = createKeywordTable(keywords);
+const keywordByToken = new Map<string, Keyword>();
+for (const keyword of keywords) {
+	keywordByToken.set(keyword.token, keyword);
+}
+
+function findKeywordIn(byName: ReadonlyMap<string, Keyword>, maxLength: number, word: string): Keyword | undefined {
+	if (word.length > maxLength) {
 		return undefined;
 	}
 	for (let index = 0; index < word.length; index++) {
@@ -36,7 +45,12 @@ export function findKeyword(word: string): Keyword | undefined {
 			return undefined;
 		}
 	}
-	return keywordByName.get(word.toLowerCase());
+	return byName.get(word.toLowerCase());
+}
+
+/** Returns the keyword for a word, or undefined. Only ASCII letters fold to lower case, as in Postgres. */
+export function findKeyword(word: string): Keyword | undefined {
+	return findKeywordIn(postgresKeywords.byName, postgresKeywords.maxLength, word);
 }
 
 const tab = 9;
@@ -808,6 +822,8 @@ export function tokenValue(source: string, token: LexToken): string {
 				if (keyword !== undefined) {
 					return keyword.name;
 				}
+				// A keyword of a grammar fragment is not in the map. Its text is ASCII letters, so the lower case is its name.
+				return source.slice(token.start, token.end).toLowerCase();
 			}
 			return source.slice(token.start, token.end);
 		}
@@ -903,6 +919,18 @@ function operatorLength(source: string, start: number): number {
  * becomes one token of kind "invalid", and the lexer continues after it.
  */
 export function tokenize(source: string): LexResult {
+	return tokenizeWith(postgresKeywords, source);
+}
+
+/** A tokenizer that works as `tokenize`, but with another keyword list, for a grammar that adds keywords. */
+export function createTokenizer(keywordList: readonly Keyword[]): (source: string) => LexResult {
+	const table = createKeywordTable(keywordList);
+	return (source) => tokenizeWith(table, source);
+}
+
+function tokenizeWith(keywordTable: KeywordTable, source: string): LexResult {
+	const keywordByName = keywordTable.byName;
+	const maxKeywordLength = keywordTable.maxLength;
 	const tokens: LexToken[] = [];
 	const errors: ParseError[] = [];
 	const length = source.length;
@@ -1053,7 +1081,7 @@ export function tokenize(source: string): LexResult {
 	};
 	const pushWord = (start: number): number => {
 		const end = scanIdentifierRest(source, start + 1);
-		const keyword = end - start <= maxKeywordLength ? findKeyword(source.slice(start, end)) : undefined;
+		const keyword = end - start <= maxKeywordLength ? findKeywordIn(keywordByName, maxKeywordLength, source.slice(start, end)) : undefined;
 		if (keyword !== undefined) {
 			push(keyword.token, start, end, 'keyword');
 		} else {

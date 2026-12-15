@@ -1,9 +1,10 @@
-import type { Dialect, FilterResult, GrammarToken, RecoveryCosts } from '../core/dialect.ts';
+import type { Dialect, FilterResult, GrammarCheck, GrammarToken, RecoveryCosts } from '../core/dialect.ts';
+import type { Tables } from '../core/tables.ts';
 import type { LexToken, TokenClass } from '../core/types.ts';
 import { checks } from './checks.ts';
-import { keywords } from './generated/keywords.ts';
+import { keywords, type Keyword } from './generated/keywords.ts';
 import { tables } from './generated/tables.ts';
-import { tokenize } from './lexer.ts';
+import { createTokenizer, tokenize } from './lexer.ts';
 import { splitStatements } from './split.ts';
 import { filterTokens } from './token-filter.ts';
 
@@ -28,7 +29,6 @@ function filterWithReadEnd(source: string, tokens: readonly LexToken[]): FilterR
 	return result;
 }
 
-const keywordTokens = new Set(keywords.map((keyword) => keyword.token));
 /** Terminals of gram.y that the lexer and the filter never give to the parser from plain SQL text. */
 const unproducedTerminals = new Set(['UIDENT', 'USCONST', 'UMINUS', 'FORMAT_LA', 'NOT_LA', 'NULLS_LA', 'WITH_LA', 'WITHOUT_LA']);
 const operatorTerminals = new Set(['Op', 'TYPECAST', 'COLON_EQUALS', 'EQUALS_GREATER', 'LESS_EQUALS', 'GREATER_EQUALS', 'NOT_EQUALS', '<', '>', '=', '+', '-', '*', '/', '%', '^']);
@@ -42,34 +42,54 @@ const constantClasses: Readonly<Record<string, TokenClass>> = {
 };
 
 /** An identifier and a closing bracket are the cheapest insertions, and a keyword is the most expensive one. */
-const recoveryCosts: RecoveryCosts = {
-	insertion(kind) {
-		if (unproducedTerminals.has(kind) || kind.startsWith('MODE_')) return Infinity;
-		if (kind === 'IDENT' || kind === ')' || kind === ']') return 1;
-		if (keywordTokens.has(kind)) return 3;
-		return 2;
-	},
-	deletion() {
-		return 2;
-	},
-	tokenClass(kind) {
-		if (kind === 'IDENT') return 'identifier';
-		if (keywordTokens.has(kind)) return 'keyword';
-		if (operatorTerminals.has(kind)) return 'operator';
-		return constantClasses[kind] ?? 'punctuation';
-	},
-};
+function createRecoveryCosts(keywordList: readonly Keyword[]): RecoveryCosts {
+	const keywordTokens = new Set(keywordList.map((keyword) => keyword.token));
+	return {
+		insertion(kind) {
+			if (unproducedTerminals.has(kind) || kind.startsWith('MODE_')) return Infinity;
+			if (kind === 'IDENT' || kind === ')' || kind === ']') return 1;
+			if (keywordTokens.has(kind)) return 3;
+			return 2;
+		},
+		deletion() {
+			return 2;
+		},
+		tokenClass(kind) {
+			if (kind === 'IDENT') return 'identifier';
+			if (keywordTokens.has(kind)) return 'keyword';
+			if (operatorTerminals.has(kind)) return 'operator';
+			return constantClasses[kind] ?? 'punctuation';
+		},
+	};
+}
 
-export const postgresDialect: Dialect = {
-	tables,
-	tokenize,
-	splitStatements,
-	filterTokens: filterWithReadEnd,
-	checks,
-	// The text is the source text of the grammar token. For U&"..." UESCAPE '...' that is all three source tokens with the trivia between them.
-	syntaxError(source, token) {
-		if (token === null) return { message: 'syntax error at end of input', code: syntaxErrorCode };
-		return { message: `syntax error at or near "${source.slice(token.start, token.end)}"`, code: syntaxErrorCode };
-	},
-	recovery: recoveryCosts,
-};
+export interface PostgresDialectOptions {
+	/** The tables of gram.y with grammar fragments, as `node generator/main.ts --fragment` writes them. */
+	readonly tables: Tables;
+	/** All keywords of the grammar, the Postgres keywords included. The default is the Postgres keyword list. */
+	readonly keywords?: readonly Keyword[];
+	/** The grammar checks keyed by rule name. The default is the Postgres checks. */
+	readonly checks?: Readonly<Record<string, GrammarCheck>>;
+}
+
+/**
+ * A dialect with the lexer, the token filter, the splitter and the error messages of Postgres, and other tables.
+ * The Postgres checks stay correct for the rules of gram.y, because fragments do not change their production numbers.
+ */
+export function createPostgresDialect(options: PostgresDialectOptions): Dialect {
+	return {
+		tables: options.tables,
+		tokenize: options.keywords === undefined ? tokenize : createTokenizer(options.keywords),
+		splitStatements,
+		filterTokens: filterWithReadEnd,
+		checks: options.checks ?? checks,
+		// The text is the source text of the grammar token. For U&"..." UESCAPE '...' that is all three source tokens with the trivia between them.
+		syntaxError(source, token) {
+			if (token === null) return { message: 'syntax error at end of input', code: syntaxErrorCode };
+			return { message: `syntax error at or near "${source.slice(token.start, token.end)}"`, code: syntaxErrorCode };
+		},
+		recovery: createRecoveryCosts(options.keywords ?? keywords),
+	};
+}
+
+export const postgresDialect: Dialect = createPostgresDialect({ tables });

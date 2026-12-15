@@ -1,3 +1,4 @@
+import { resolveFallback } from './parser.ts';
 import { actionFor, errorAction, gotoFor, type Tables } from './tables.ts';
 
 let allTerminals: { readonly tables: Tables; readonly list: number[] } | null = null;
@@ -21,7 +22,22 @@ function terminalsOf(tables: Tables): number[] {
 export function expectedTerminals(tables: Tables, states: readonly number[], depth: number): number[] {
 	const result: number[] = [];
 	collect(tables, states.slice(0, depth), depth, terminalsOf(tables), result, null);
+	if (tables.fallback !== undefined) addFallbackTerminals(tables.fallback, result);
 	return result.sort((left, right) => left - right);
+}
+
+/** Adds each terminal that is not in the set but has a terminal of the set in its fallback chain. */
+function addFallbackTerminals(fallback: ArrayLike<number>, result: number[]): void {
+	const expected = new Set(result);
+	for (let terminal = 0; terminal < fallback.length; terminal++) {
+		if (expected.has(terminal)) continue;
+		for (let candidate = fallback[terminal]; candidate >= 0 && candidate !== terminal; candidate = fallback[candidate]) {
+			if (expected.has(candidate)) {
+				result.push(terminal);
+				break;
+			}
+		}
+	}
 }
 
 /** The expected terminals in no fixed order, each with the state that its shift enters. */
@@ -74,6 +90,7 @@ function collect(tables: Tables, states: number[], depth: number, candidates: re
  * Returns the new depth, or -1 if the terminal has no action.
  */
 export function reduceBeforeShift(tables: Tables, states: number[], depth: number, terminal: number): number {
+	if (tables.fallback !== undefined) terminal = resolveFallback(tables, states, depth, terminal);
 	for (;;) {
 		const action = actionFor(tables, states[depth - 1], terminal);
 		if (action === errorAction) return -1;

@@ -74,11 +74,31 @@ export function terminalOf(grammar: Grammar, kind: string): number {
 }
 
 /**
+ * The terminal that the parser uses for a token of this terminal. It is the terminal itself if the terminal
+ * would be shifted from the stack or has no fallback. Otherwise it is the first terminal of the fallback chain
+ * that would be shifted, or the terminal itself if none would be. The stack does not change.
+ */
+export function resolveFallback(tables: Tables, states: readonly number[], depth: number, terminal: number): number {
+	const fallback = tables.fallback;
+	if (fallback === undefined || fallback[terminal] < 0 || advanceWithoutFallback(tables, states.slice(0, depth), depth, terminal) >= 0) return terminal;
+	for (let candidate = fallback[terminal]; candidate >= 0 && candidate !== terminal; candidate = fallback[candidate]) {
+		if (advanceWithoutFallback(tables, states.slice(0, depth), depth, candidate) >= 0) return candidate;
+	}
+	return terminal;
+}
+
+/**
  * Runs the actions for one terminal on a state stack, without nodes. The stack changes in place:
  * pass a copy to keep the original. Returns the new depth after the shift of the terminal,
  * or -1 if the terminal has no action. The shift of `$end` that accepts counts as a shift.
+ * A terminal with a fallback acts as `resolveFallback` says.
  */
 export function advanceStates(tables: Tables, states: number[], depth: number, terminal: number): number {
+	if (tables.fallback !== undefined) terminal = resolveFallback(tables, states, depth, terminal);
+	return advanceWithoutFallback(tables, states, depth, terminal);
+}
+
+function advanceWithoutFallback(tables: Tables, states: number[], depth: number, terminal: number): number {
 	for (;;) {
 		const action = actionFor(tables, states[depth - 1], terminal);
 		if (action === errorAction) return -1;
@@ -152,7 +172,10 @@ export class Parser {
 		this.sharedDepth = 0;
 	}
 
-	/** Feeds one token. Returns false if the token has no action. The stacks then show the state before the token. */
+	/**
+	 * Feeds one token. Returns false if the token has no action. The stacks then show the state before the token.
+	 * A token whose terminal falls back to another terminal keeps its own kind in the tree.
+	 */
 	push(terminal: number, token: CstToken): boolean {
 		return this.step(terminal, token, token.start);
 	}
@@ -185,6 +208,7 @@ export class Parser {
 		const states = this.states;
 		const elements = this.elements;
 		this.hasReadLookahead = false;
+		if (tables.fallback !== undefined) terminal = resolveFallback(tables, states, this.depth, terminal);
 		for (;;) {
 			const state = states[this.depth - 1];
 			if (tables.pact[state] !== tables.pactNinf) this.hasReadLookahead = true;

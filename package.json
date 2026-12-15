@@ -5,12 +5,32 @@
 	"description": "A Postgres SQL lexer and parser for JS/TS runtimes, generated from the Postgres grammar",
 	"type": "module",
 	"exports": {
-		"./core": "./src/core/index.ts",
-		"./postgres": "./src/postgres/index.ts",
-		"./postgres/completion": "./src/postgres/completion/index.ts",
-		"./postgres/ast": "./src/postgres/ast/index.ts"
+		"./core": {
+			"types": "./dist/core/index.d.ts",
+			"default": "./dist/core/index.js"
+		},
+		"./postgres": {
+			"types": "./dist/postgres/index.d.ts",
+			"default": "./dist/postgres/index.js"
+		},
+		"./postgres/completion": {
+			"types": "./dist/postgres/completion/index.d.ts",
+			"default": "./dist/postgres/completion/index.js"
+		},
+		"./postgres/ast": {
+			"types": "./dist/postgres/ast/index.d.ts",
+			"default": "./dist/postgres/ast/index.js"
+		}
 	},
+	"files": [
+		"dist"
+	],
+	"sideEffects": [
+		"./dist/postgres/ast/statements/*.js",
+		"./src/postgres/ast/statements/*.ts"
+	],
 	"scripts": {
+		"build": "tsc -p tsconfig.build.json",
 		"generate": "node generator/main.ts",
 		"generate:bison": "node generator/bison/main.ts",
 		"test": "node --test \"test/**/*.test.ts\"",

@@ -4,7 +4,7 @@ export type * from './types.ts';
 export type { CheckError, Dialect, FilterResult, GrammarCheck, GrammarToken, RecoveryCosts, StatementRange } from './dialect.ts';
 export { expectedShifts, expectedTerminals, reduceBeforeShift } from './expected.ts';
 export { parseWith } from './parse.ts';
-export { advanceStates, grammarOf, Parser, terminalOf, wouldShift, type Grammar, type NodeCallback, type ParserSnapshot } from './parser.ts';
+export { advanceStates, grammarOf, Parser, resolveFallback, terminalOf, wouldShift, type Grammar, type NodeCallback, type ParserSnapshot } from './parser.ts';
 export { advanceWithRepairs, findRepair, repairCostsOf, type Repair, type RepairCosts } from './recovery.ts';
 export * from './tables.ts';
 
