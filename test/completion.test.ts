@@ -1,3 +1,4 @@
+import { PGlite } from '@electric-sql/pglite';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
@@ -181,7 +182,7 @@ test('suggest: without a schema and without knowledge, a WHERE position gives on
 
 test('scope: the select list before FROM sees the FROM clause', () => {
 	const result = scopeAt('SELECT | FROM users u');
-	assert.deepEqual(result.relations, [{ kind: 'table', name: 'users', alias: 'u' }]);
+	assert.deepEqual(result.relations, [{ kind: 'table', name: 'users', alias: 'u', start: 13, end: 20, nameRange: { start: 13, end: 18 } }]);
 	includesAll(result.positions, ['column']);
 });
 
@@ -193,8 +194,8 @@ test('scope: a join gives both relations', () => {
 test('scope: a CTE reference gets the columns of the CTE', () => {
 	const text = 'WITH recent AS (SELECT id, total FROM orders) SELECT r.| FROM recent r';
 	const result = scopeAt(text);
-	assert.deepEqual(result.relations, [{ kind: 'cte', name: 'recent', alias: 'r', columns: ['id', 'total'] }]);
-	assert.deepEqual(result.commonTableExpressions, [{ kind: 'cte', name: 'recent', columns: ['id', 'total'] }]);
+	assert.deepEqual(result.relations, [{ kind: 'cte', name: 'recent', alias: 'r', columns: ['id', 'total'], start: 61, end: 69, nameRange: { start: 61, end: 67 } }]);
+	assert.deepEqual(result.commonTableExpressions, [{ kind: 'cte', name: 'recent', columns: ['id', 'total'], start: 5, end: 45, nameRange: { start: 5, end: 11 } }]);
 	assert.deepEqual(labels(suggestAt(text)), ['id', 'total']);
 });
 
@@ -219,7 +220,7 @@ test('scope: a correlated subquery sees the outer alias, innermost first', () =>
 
 test('scope: a subquery in FROM gives its alias and the names of its select list', () => {
 	const result = scopeAt('SELECT s.| FROM (SELECT id AS x, name, count(*), u.email FROM users u) s');
-	assert.deepEqual(result.relations, [{ kind: 'subquery', alias: 's', columns: ['x', 'name', 'email'] }]);
+	assert.deepEqual(result.relations, [{ kind: 'subquery', alias: 's', columns: ['x', 'name', 'email'], start: 15, end: 71 }]);
 	assert.deepEqual(labels(suggestAt('SELECT s.| FROM (SELECT id AS x FROM users) AS s')), ['x']);
 });
 
@@ -228,15 +229,99 @@ test('scope: a subquery in FROM sees the items next to it only with LATERAL', ()
 	assert.deepEqual(relationNames(scopeAt('SELECT * FROM users u, LATERAL (SELECT | FROM orders) o').relations), ['table:orders', 'table:u']);
 });
 
+test('scope: ON and USING see only the two sides of their join', () => {
+	const names = (text: string) => relationNames(scopeAt(text).relations);
+	assert.deepEqual(names('SELECT * FROM users u JOIN orders o ON | JOIN products p ON true'), ['table:u', 'table:o']);
+	assert.deepEqual(names('SELECT * FROM users u JOIN orders o ON true JOIN products p ON |'), ['table:u', 'table:o', 'table:p']);
+	assert.deepEqual(names('SELECT * FROM a JOIN (b JOIN c ON |) ON true'), ['table:b', 'table:c']);
+	assert.deepEqual(names('SELECT * FROM a JOIN (b JOIN c ON true) ON |'), ['table:a', 'table:b', 'table:c']);
+	assert.deepEqual(names('SELECT * FROM x, a JOIN b ON |'), ['table:a', 'table:b']);
+	assert.deepEqual(names('SELECT * FROM x, a JOIN b USING (|)'), ['table:a', 'table:b']);
+	assert.deepEqual(scopeAt('SELECT * FROM a JOIN b USING (id) JOIN c ON |').usingJoins, [{ start: 14, end: 33, columns: ['id'] }]);
+	assert.deepEqual(scopeAt('SELECT * FROM a JOIN b ON | JOIN c USING (id)').usingJoins, []);
+	assert.deepEqual(scopeAt('SELECT * FROM a JOIN b USING (id) JOIN (c JOIN d ON |) ON true').usingJoins, []);
+	assert.deepEqual(scopeAt('SELECT * FROM a JOIN b USING (id), c JOIN d ON |').usingJoins, []);
+});
+
+test('ambiguous columns: a USING column is plain only when no relation outside its join has the name', () => {
+	const inserts = (text: string) => suggestAt(text, schema).suggestions.filter((suggestion) => suggestion.kind === 'column' && suggestion.label === 'id').map((suggestion) => suggestion.insertText ?? suggestion.label);
+	assert.deepEqual(inserts('SELECT | FROM users JOIN orders USING (id)'), ['id']);
+	assert.deepEqual(inserts('SELECT | FROM users u JOIN (orders a JOIN orders b USING (id)) ON true'), ['u.id', 'a.id', 'b.id']);
+	assert.deepEqual(inserts('SELECT | FROM (users u JOIN orders a USING (id)) JOIN orders b USING (id)'), ['id']);
+});
+
+test('scope: the name and the alias of a FROM item see the items to their left', () => {
+	const names = (text: string) => relationNames(scopeAt(text).relations);
+	assert.deepEqual(names('SELECT * FROM users u JOIN |'), ['table:u']);
+	assert.deepEqual(names('SELECT * FROM users u JOIN | ON true, orders o'), ['table:u']);
+	assert.deepEqual(names('SELECT * FROM users u, |'), ['table:u']);
+	assert.deepEqual(names('SELECT * FROM users u, orders |'), ['table:u']);
+});
+
+test('scope: a name with a database completes as a name of the database of the description', () => {
+	assert.deepEqual(labels(suggestAt('SELECT * FROM otherdb.public.|', schema), 'relation'), ['users', 'orders', 'Order Items']);
+	assert.deepEqual(labels(suggestAt('SELECT otherdb.public.users.| FROM otherdb.public.users', schema), 'column'), ['id', 'name', 'Email', 'user']);
+	assert.deepEqual(scopeAt('SELECT | FROM otherdb.audit.log').relations.map((relation) => [relation.schema, relation.name]), [['audit', 'log']]);
+});
+
+test('scope: a subquery in ON sees the two sides of the join and its own FROM', () => {
+	assert.deepEqual(relationNames(scopeAt('SELECT * FROM x, a JOIN b ON a.id IN (SELECT 1 FROM c WHERE |) JOIN d ON true').relations), ['table:c', 'table:a', 'table:b']);
+});
+
+test('scope: ON of a statement that is being typed sees the two sides of its join', () => {
+	const names = (text: string) => relationNames(scopeAt(text).relations);
+	assert.deepEqual(names('SELECT * FROM users u JOIN orders o ON |'), ['table:u', 'table:o']);
+	assert.deepEqual(names('SELECT * FROM users u JOIN orders o ON u.id = | AND'), ['table:u', 'table:o']);
+	assert.deepEqual(names('SELECT * FROM x, a JOIN b ON | JOIN'), ['table:a', 'table:b']);
+	assert.deepEqual(names('SELECT * FROM a JOIN (b JOIN c ON |'), ['table:b', 'table:c']);
+	assert.deepEqual(names('SELECT * FROM a JOIN b ON | WHERE'), ['table:a', 'table:b']);
+	assert.deepEqual(names('SELECT * FROM a JOIN LATERAL (SELECT | JOIN'), ['table:a']);
+	assert.deepEqual(names('SELECT * FROM a, (SELECT | FROM b) s JOIN'), ['table:b']);
+});
+
+test('scope: LATERAL and a function in FROM see only the items to their left', () => {
+	const names = (text: string) => relationNames(scopeAt(text).relations);
+	assert.deepEqual(names('SELECT * FROM x, generate_series(1, |) g, y'), ['table:x']);
+	assert.deepEqual(names('SELECT * FROM x, LATERAL (SELECT * FROM y WHERE |) s, z'), ['table:y', 'table:x']);
+	assert.deepEqual(names('SELECT * FROM x JOIN LATERAL (SELECT |) s ON true, z'), ['table:x']);
+	assert.deepEqual(names('SELECT * FROM x RIGHT JOIN LATERAL (SELECT |) s ON true'), []);
+	assert.deepEqual(names('UPDATE t SET a = 1 FROM x JOIN y ON |'), ['table:x', 'table:y']);
+	assert.deepEqual(names('UPDATE t SET a = 1 FROM x, LATERAL (SELECT |) s'), ['table:x']);
+	assert.deepEqual(names('UPDATE t SET a = | FROM x JOIN y ON true'), ['table:t', 'table:x', 'table:y']);
+});
+
+test('scope: the suggestions in ON hold only the columns of the two sides', () => {
+	const list = suggestAt('SELECT * FROM users u JOIN orders o ON | JOIN audit.log l ON true', schema);
+	assert.deepEqual(labels(list, 'alias'), ['u', 'o']);
+	assert.ok(!labels(list, 'column').includes('message'));
+});
+
+test('scope: the ranges of the relations are offsets of the text, also after the cursor and after an update', () => {
+	const document = createDocument('select 1;\nselect  from users u join orders o on true');
+	const offset = 'select 1;\nselect '.length;
+	const ranges = (text: string) => document.scopeAt(offset).relations.map((relation) => [text.slice(relation.start, relation.end), relation.nameRange && text.slice(relation.nameRange.start, relation.nameRange.end)]);
+	assert.deepEqual(ranges(document.source), [['users u', 'users'], ['orders o', 'orders']]);
+	document.update(`-- moved\n${document.source}`);
+	const moved = document.scopeAt(offset + '-- moved\n'.length);
+	assert.deepEqual(moved.relations.map((relation) => document.source.slice(relation.start, relation.end)), ['users u', 'orders o']);
+	const typed = 'with recent as (select 1 as id) select r.ide from recent r, public.users';
+	const scope = createDocument(typed).scopeAt(typed.indexOf('ide') + 2);
+	assert.deepEqual(scope.relations.map((relation) => typed.slice(relation.start, relation.end)), ['recent r', 'public.users']);
+	assert.deepEqual(scope.commonTableExpressions.map((relation) => [typed.slice(relation.start, relation.end), relation.nameRange && typed.slice(relation.nameRange.start, relation.nameRange.end)]), [['recent as (select 1 as id)', 'recent']]);
+	const outer = 'select * from users u where exists (select 1 from orders o where o.user_id = u.)';
+	assert.deepEqual(completeScope(outer, outer.length - 1).relations.map((relation) => outer.slice(relation.start, relation.end)), ['orders o', 'users u']);
+});
+
 test('scope: a later CTE sees the earlier ones, and not itself without RECURSIVE', () => {
 	const result = scopeAt('WITH a AS (SELECT 1 AS x), b AS (SELECT | FROM a) SELECT 1');
-	assert.deepEqual(result.commonTableExpressions, [{ kind: 'cte', name: 'a', columns: ['x'] }]);
-	assert.deepEqual(result.relations, [{ kind: 'cte', name: 'a', columns: ['x'] }]);
+	assert.deepEqual(relationNames(result.commonTableExpressions), ['cte:a']);
+	assert.deepEqual(result.relations.map((relation) => relation.columns), [['x']]);
 });
 
 test('scope: a recursive CTE sees itself', () => {
 	const result = scopeAt('WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM t WHERE |) SELECT * FROM t');
-	assert.deepEqual(result.relations, [{ kind: 'cte', name: 't', columns: ['n'] }]);
+	assert.deepEqual(relationNames(result.relations), ['cte:t']);
+	assert.deepEqual(result.relations[0].columns, ['n']);
 });
 
 test('scope: the main query sees all CTEs, and a relation position offers them', () => {
@@ -247,7 +332,7 @@ test('scope: the main query sees all CTEs, and a relation position offers them',
 });
 
 test('scope: a function in FROM gives its alias and column names', () => {
-	assert.deepEqual(scopeAt('SELECT g.| FROM generate_series(1, 3) AS g(n)').relations, [{ kind: 'function', alias: 'g', columns: ['n'] }]);
+	assert.deepEqual(scopeAt('SELECT g.| FROM generate_series(1, 3) AS g(n)').relations, [{ kind: 'function', alias: 'g', columns: ['n'], start: 15, end: 44 }]);
 });
 
 test('scope: MERGE sees its target and its source', () => {
@@ -255,7 +340,7 @@ test('scope: MERGE sees its target and its source', () => {
 });
 
 test('scope: a schema-qualified table keeps its schema', () => {
-	assert.deepEqual(scopeAt('SELECT | FROM audit.log').relations, [{ kind: 'table', name: 'log', schema: 'audit' }]);
+	assert.deepEqual(scopeAt('SELECT | FROM audit.log').relations, [{ kind: 'table', name: 'log', schema: 'audit', start: 13, end: 22, nameRange: { start: 13, end: 22 } }]);
 });
 
 test('scope: a cursor inside a broken statement still sees the FROM clause', () => {
@@ -526,6 +611,17 @@ test('document: with a schema, a misspelled name in the text is not suggested', 
 test('document: a used relation stays when the description lacks its schema', () => {
 	assert.deepEqual(labels(suggestAt('select * from userz;\nselect * from |', { schemas: [] }), 'relation'), ['userz']);
 	assert.deepEqual(labels(suggestAt('select * from billing.invoices;\nselect * from billing.|', schema), 'relation'), ['invoices']);
+});
+
+test('document: a partial schema or relation keeps the relations and the columns that the text uses', () => {
+	const partial: SchemaDescription = {
+		...schema,
+		schemas: schema.schemas.map((namespace) => ({ ...namespace, isPartial: namespace.name === 'public', relations: namespace.relations.map((relation) => (relation.name === 'users' ? { ...relation, isPartial: true } : relation)) })),
+	};
+	assert.deepEqual(labels(suggestAt('select * from accounts;\nselect * from |', partial), 'relation'), ['users', 'orders', 'Order Items', 'accounts']);
+	assert.deepEqual(labels(suggestAt('select nick from users;\nselect u.| from users u', partial)), ['id', 'name', 'Email', 'user', 'nick']);
+	assert.deepEqual(labels(suggestAt('select o.note from orders o;\nselect o.| from orders o', partial)), ['id', 'user_id', 'total']);
+	assert.deepEqual(labels(suggestAt('select * from audit.events;\nselect * from audit.|', partial), 'relation'), ['log']);
 });
 
 test('document: types and functions from the text at a type and a function position', () => {
@@ -845,7 +941,7 @@ test('ambiguous columns: a USING join on the name keeps one plain entry', () => 
 	const ids = suggestAt('select | from users join orders using (id)', schema).suggestions.filter((suggestion) => suggestion.label === 'id');
 	assert.equal(ids.length, 1);
 	assert.equal(ids[0].insertText, undefined);
-	assert.deepEqual(completeScope(...cursor('select | from users join orders using (id, name)')).usingColumns, ['id', 'name']);
+	assert.deepEqual(completeScope(...cursor('select | from users join orders using (id, name)')).usingJoins.map((join) => join.columns), [['id', 'name']]);
 });
 
 test('quoted prefix: the replace range starts at the quote, and the names are inserted with quotes', () => {
@@ -872,4 +968,104 @@ test('quoted prefix: the replace range starts at the quote, and the names are in
 	// Inside a closed quoted name, the range is the whole name. After its closing quote, the name is complete.
 	assert.deepEqual(suggestAt('select * from "Ord|er Items"', schema).replace, { start: 14, end: 27 });
 	assert.deepEqual(suggestAt('select * from "Order Items"|', schema).replace, { start: 27, end: 27 });
+});
+
+// The oracle for the scope in ON: generated joins, run in Postgres.
+
+const joinTables: Readonly<Record<string, readonly string[]>> = { ta: ['id', 'a1', 'a2'], tb: ['id', 'b1', 'b2'], tc: ['id', 'c1', 'c2'], td: ['id', 'd1', 'd2'] };
+const joinSchema: SchemaDescription = { schemas: [{ name: 'public', relations: Object.entries(joinTables).map(([name, columns]) => ({ name, kind: 'table', columns: columns.map((column) => ({ name: column })) })) }] };
+
+/** A pseudo-random generator with a fixed seed, so that the generated set is the same in every run. */
+function seededRandom(seed: number): () => number {
+	let state = seed;
+	return () => {
+		state = (state + 0x6d2b79f5) | 0;
+		let value = Math.imul(state ^ (state >>> 15), 1 | state);
+		value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
+		return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+	};
+}
+
+interface GeneratedJoin {
+	/** The statement with `@` in each ON condition. One of them gets the cursor, the others `true`. */
+	readonly text: string;
+	/** The alias of each FROM item and its table. */
+	readonly aliases: ReadonlyMap<string, string>;
+}
+
+/** A FROM clause of comma items, joins, nested joins in parentheses and subqueries in ON. Every table has its own alias. */
+function generateJoin(random: () => number): GeneratedJoin {
+	const aliases = new Map<string, string>();
+	const pick = <T>(items: readonly T[]): T => items[Math.floor(random() * items.length)];
+	const table = (): string => {
+		const name = pick(Object.keys(joinTables));
+		const alias = `r${aliases.size}`;
+		aliases.set(alias, name);
+		return `${name} ${alias}`;
+	};
+	const item = (depth: number): string => {
+		if (depth > 1 || random() < 0.45) return table();
+		const left = item(depth + 1);
+		const right = item(depth + 1);
+		const kind = pick(['join', 'left join', 'right join', 'full join', 'cross join', 'using']);
+		const wrapped = right.includes(' join ') ? `(${right})` : right;
+		if (kind === 'cross join') return `${left} cross join ${wrapped}`;
+		// Every table has `id`, so a USING join merges it, and a plain `id` can be ambiguous or not.
+		if (kind === 'using') return `${left} join ${wrapped} using (id)`;
+		// A condition can hold a subquery, whose own FROM item is visible inside it.
+		const condition = random() < 0.2 ? `exists (select 1 from ${table()} where @)` : '@';
+		return `${left} ${kind} ${wrapped} on ${condition}`;
+	};
+	const items = Array.from({ length: 1 + Math.floor(random() * 3) }, () => item(0));
+	return { text: `select 1 from ${items.join(', ')}`, aliases };
+}
+
+test('the columns that the scope offers in ON agree with Postgres', async () => {
+	const db = await PGlite.create();
+	try {
+		await db.exec(Object.entries(joinTables).map(([name, columns]) => `create table ${name} (${columns.map((column) => `${column} int`).join(', ')});`).join('\n'));
+		const random = seededRandom(11);
+		let checked = 0;
+		const failures: string[] = [];
+		const accepts = async (sql: string): Promise<boolean> => {
+			try {
+				await db.query(`prepare oracle_join as ${sql}`);
+				await db.exec('deallocate oracle_join');
+				return true;
+			} catch {
+				return false;
+			}
+		};
+		for (let count = 0; count < 150; count++) {
+			const join = generateJoin(random);
+			const slots = join.text.split('@').length - 1;
+			if (slots === 0) continue;
+			const chosen = Math.floor(random() * slots);
+			let slot = 0;
+			const text = join.text.replace(/@/g, () => (slot++ === chosen ? '@' : 'true'));
+			const offset = text.indexOf('@');
+			const withCursor = (condition: string): string => `${text.slice(0, offset)}${condition}${text.slice(offset + 1)}`;
+			// A USING join can fail for its own reason, such as a column `id` that one side has twice.
+			if (!(await accepts(withCursor('true')))) continue;
+			const document = createDocument(withCursor('true'), { schema: joinSchema });
+			const visible = new Set(document.scopeAt(offset).relations.map((relation) => relation.alias));
+			for (const [alias, name] of join.aliases) {
+				for (const column of joinTables[name]) {
+					const isAccepted = await accepts(withCursor(`${alias}.${column} is not null`));
+					checked++;
+					if (isAccepted !== visible.has(alias)) failures.push(`${withCursor('|')}: ${alias}.${column} is ${isAccepted ? 'accepted' : 'rejected'} by Postgres`);
+				}
+			}
+			// What a suggestion inserts, unqualified or qualified, is accepted too.
+			for (const suggestion of document.suggest(offset).suggestions.filter((entry) => entry.kind === 'column')) {
+				const inserted = suggestion.insertText ?? suggestion.label;
+				checked++;
+				if (!(await accepts(withCursor(`${inserted} is not null`)))) failures.push(`${withCursor('|')}: the suggestion ${inserted} is rejected by Postgres`);
+			}
+		}
+		assert.deepEqual(failures, []);
+		assert.ok(checked > 1000, `${checked} checks`);
+	} finally {
+		await db.close();
+	}
 });

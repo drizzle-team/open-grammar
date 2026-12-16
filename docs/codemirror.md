@@ -42,6 +42,7 @@ const extensions = [
 
 - `schema`, `keywordCase`, `arrangeSuggestions`: as in `createDocument` (see [api.md](api.md) and [completion.md](completion.md)).
 - `snippets`: the text that an inline suggestion of a keyword adds after it, by the keyword in lower case. The default is `defaultSnippets`: `select` adds ` * from `, `insert` adds ` into `, `delete` adds ` from `, `update` and `truncate` add a space. The snippet takes the case of the keyword. `false` switches the snippets off.
+- `texts`: the texts of the editor that do not come from Postgres. See [Texts](#texts).
 
 A live editor changes options with an effect. An option that the object does not name keeps its value:
 
@@ -55,13 +56,42 @@ Each editor state holds its own document in a state field, so two editors on one
 
 ## Name warnings
 
-`nameDiagnostics` shows each unknown or ambiguous name as a lint diagnostic with the severity `warning`. A consumer that does not want them leaves this extension out. The tooltip has the layout of the parse errors: the message, the SQLSTATE with the line and the column, and the hint. Each replacement of the problem is an action, for example `Use users.email`, that puts the closest name in place.
+`nameDiagnostics` shows each unknown or ambiguous name as a lint diagnostic with the severity `warning`. A consumer that does not want them leaves this extension out. The tooltip has the layout of the parse errors: the message, the SQLSTATE with the line and the column, and the hint. Each replacement of the problem is an action, for example `Use users.email`, that puts the closest name in place. The texts of the package in them can be replaced (see [Texts](#texts)).
+
+A description that is not complete gives fewer warnings: see [Incomplete descriptions](api.md#incomplete-descriptions). A consumer that loads the catalog in parts marks what it has not loaded with `isPartial`, and keeps the warnings on.
 
 While a person types a name, the name is unknown. So the word that the person types has no mark until the cursor leaves the word, the selection is not empty, or no key is pressed for `typingPauseMilliseconds` (600 ms). Typing and deleting start the wait. A paste, a completion and an action do not. A cursor that moves into a marked word without typing keeps the mark. Other words keep their marks while the person types.
 
 The warnings use the schema of the options, so a schema change through `updatePostgresOptions` updates them at once.
 
 The pure parts work without a view: `nameDiagnosticsOf(state)` gives the warnings of a state without the typed word, `replacementSpec(from, problem, replacement)` gives the change of an action, and `settleNameEffect` ends the wait as the pause does.
+
+## Texts
+
+The messages, the details and the hints of parse errors and name problems come from Postgres, in English, and stay as they are. The other texts of the tooltips and actions come from this package. The option `texts` replaces them, for example for a translation. A text that the object does not name keeps its default, and `defaultTexts` holds the defaults.
+
+```ts
+const sql = postgresEditor({
+	schema,
+	texts: {
+		position: ({ code, kind, line, column }) => `${code ?? ''} ${kind === 'name' ? 'Name' : 'Syntax'}, Zeile ${line}, Spalte ${column}`,
+		detail: 'Einzelheit',
+		hint: 'Hinweis',
+		replacement: (label) => `${label} verwenden`,
+		relationHint: (name) => `Meinten Sie die Relation "${name}"?`,
+	},
+});
+view.dispatch({ effects: updatePostgresOptions({ texts: { position: false } }) });
+```
+
+- `position`: the line under the message, `SQLSTATE 42703, name problem, line 1, column 8` by default. It gets the SQLSTATE (`undefined` for a parse error without one), the kind (`'lexical'`, `'syntax'` or `'check'` for a parse error, `'name'` for a name problem), and the line and column from 1. `false` leaves the line out, also in the plain `message` of the diagnostic.
+- `detail` and `hint`: the words before the detail and the hint, `Detail` and `Hint` by default. The tooltip writes `<word>: <text>`.
+- `replacement`: the name of an action, `Use users.email` by default. It gets the name as the hint writes it.
+- `relationHint`: the hint of an unknown relation with a close name, `Perhaps you meant the relation "users".` by default. Postgres gives no hint there, so it is the one hint of this package. `NameProblem.hint` of the document keeps the English text.
+
+The details of the completion entries are texts of the library too. `arrangeSuggestions` can replace them (see [completion.md](completion.md#merge-with-a-schema)).
+
+A change of `texts` through `updatePostgresOptions` updates the parse errors and the name warnings at once.
 
 ## Inline suggestions
 
@@ -85,4 +115,4 @@ The gray text has `aria-hidden`, so a screen reader does not read it as text.
 
 ## CSS classes
 
-`tokenClassNames` maps each highlight class to a CSS class: `cm-pg-keyword`, `cm-pg-identifier`, `cm-pg-quoted-identifier`, `cm-pg-string`, `cm-pg-number`, `cm-pg-operator`, `cm-pg-punctuation`, `cm-pg-parameter`, `cm-pg-comment`, `cm-pg-invalid`, `cm-pg-function` and `cm-pg-type`. The package ships no colors for them. A name warning has the classes `cm-lintRange-warning` of the lint package and `nameProblemClassName` (`cm-pg-name-problem`), so a theme can style it apart from the other warnings. The gray text has the class `inlineSuggestionClassName` (`cm-pg-inline-suggestion`), and a base theme gives it `opacity: 0.5`. A theme of the consumer replaces it.
+`tokenClassNames` maps each highlight class to a CSS class: `cm-pg-keyword`, `cm-pg-identifier`, `cm-pg-quoted-identifier`, `cm-pg-string`, `cm-pg-number`, `cm-pg-operator`, `cm-pg-punctuation`, `cm-pg-parameter`, `cm-pg-comment`, `cm-pg-invalid`, `cm-pg-function`, `cm-pg-type`, `cm-pg-boolean` and `cm-pg-null`. TRUE, FALSE and NULL get the last two only where they stand for a value (see [api.md](api.md#highlighting)). The package ships no colors for them. A name warning has the classes `cm-lintRange-warning` of the lint package and `nameProblemClassName` (`cm-pg-name-problem`), so a theme can style it apart from the other warnings. The gray text has the class `inlineSuggestionClassName` (`cm-pg-inline-suggestion`), and a base theme gives it `opacity: 0.5`. A theme of the consumer replaces it.

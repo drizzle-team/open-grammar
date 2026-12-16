@@ -8,7 +8,7 @@ import { needsQuotes } from './completion/suggestions.ts';
 import type { SchemaDescription, SchemaNamespace, SchemaRelation, TextRange } from './completion/types.ts';
 import { walk, type AstNode } from './utils/ast.ts';
 import { cstOf, find as findCst, tokensOf } from './utils/cst.ts';
-import { analyze, type NameAnalysis, type QueryScope, type VisibleRelation } from './utils/names.ts';
+import { analyze, findRelation, type NameAnalysis, type QueryScope, type VisibleRelation } from './utils/names.ts';
 
 /**
  * `unknownColumn` and `unknownRelation` name something that does not exist. `ambiguousColumn` is a column name
@@ -101,13 +101,12 @@ function keyOf(reference: Reference): string {
  * The order of the statements does not matter: a relation or a column that any statement defines, adds or renames to counts everywhere.
  */
 export class ProblemContext {
-	/** The schema description with the relations of the text, or undefined when neither gives a relation. */
+	/**
+	 * The schema description with the relations of the text, or undefined when neither gives a relation.
+	 * A relation of the text whose columns are not all known is partial, and a schema that only the text names is partial.
+	 */
 	readonly schema: SchemaDescription | undefined;
-	readonly partialRelations: ReadonlySet<SchemaRelation>;
-	readonly unorderedRelations: ReadonlySet<SchemaRelation>;
-	/** The schemas that the database description holds, or null without a description. */
-	readonly #databaseSchemas: ReadonlySet<string> | null;
-	readonly #searchPath: readonly string[];
+	readonly #hasDatabaseSchema: boolean;
 	/** True when the text can change the meaning of unqualified names, or can create relations that it does not name. */
 	readonly #isRelationSetUncertain: boolean;
 	readonly #textRelationNames = new Map<string, (string | undefined)[]>();
@@ -179,8 +178,7 @@ export class ProblemContext {
 				}
 			}
 		}
-		this.#databaseSchemas = databaseSchema === undefined ? null : new Set(databaseSchema.schemas.map((namespace) => namespace.name));
-		this.#searchPath = databaseSchema?.searchPath ?? ['public'];
+		this.#hasDatabaseSchema = databaseSchema !== undefined;
 		this.#isRelationSetUncertain = changesSearchPath || hasHiddenDefinitions;
 		for (const relation of relations.values()) {
 			const names = this.#textRelationNames.get(relation.name) ?? [];
@@ -189,10 +187,7 @@ export class ProblemContext {
 		}
 		// After a change of the search path, an unqualified name can mean a relation of any schema, so only the text decides.
 		const base = changesSearchPath ? undefined : databaseSchema;
-		const merged = mergeRelations(base, relations, types, functions);
-		this.schema = merged.schema;
-		this.partialRelations = merged.partialRelations;
-		this.unorderedRelations = merged.unorderedRelations;
+		this.schema = mergeRelations(base, relations, types, functions);
 	}
 
 	/** The kind of a relation of the schema, or null when the schema does not have it. */
@@ -203,27 +198,19 @@ export class ProblemContext {
 
 	/** The schema where an unqualified name finds a relation, or null. */
 	schemaOf(name: QualifiedName): string | null {
-		const schema = this.schema;
-		if (schema === undefined || name.length !== 1) return null;
-		for (const schemaName of schema.searchPath ?? ['public']) {
-			if (schema.schemas.find((namespace) => namespace.name === schemaName)?.relations.some((relation) => relation.name === name[0])) return schemaName;
-		}
-		return null;
+		const result = findRelation(name, this.schema);
+		return name.length === 1 && result.status === 'found' ? result.schema : null;
 	}
 
-	/** True when the database and the text prove that no relation has the name. */
+	/**
+	 * True when the text does not prevent the proof that no relation has the name. The schema description gives the rest
+	 * of the proof, through `findRelation`.
+	 */
 	isMissingProven(name: QualifiedName): boolean {
-		const databaseSchemas = this.#databaseSchemas;
-		if (databaseSchemas === null || this.#isRelationSetUncertain || name.length > 2) return false;
+		if (!this.#hasDatabaseSchema || this.#isRelationSetUncertain || name.length > 2) return false;
 		const relationName = name[name.length - 1];
 		const schemaName = name.length === 2 ? name[0] : undefined;
-		// Only a schema that the database description holds proves that a name is missing in it. Postgres searches pg_catalog first.
-		if (schemaName === undefined) {
-			const searched = this.#searchPath.filter((schema) => schema !== 'pg_catalog' || relationName.startsWith('pg_'));
-			if (!searched.every((schema) => databaseSchemas.has(schema))) return false;
-		} else if (this.#textSchemas.has(schemaName) || (!databaseSchemas.has(schemaName) && (schemaName.startsWith('pg_') || schemaName === 'information_schema'))) {
-			return false;
-		}
+		if (schemaName !== undefined && this.#textSchemas.has(schemaName)) return false;
 		// The text can create the relation in another schema of the search path than the one that it names.
 		for (const textSchema of this.#textRelationNames.get(relationName) ?? []) {
 			if (schemaName === undefined || textSchema === undefined || textSchema === schemaName) return false;
@@ -238,20 +225,18 @@ function mergeRelations(
 	relations: ReadonlyMap<string, DefinedRelation>,
 	types: ReadonlyMap<string, ReadonlySet<string> | null>,
 	functions: ReadonlySet<string>,
-): { schema: SchemaDescription | undefined; partialRelations: ReadonlySet<SchemaRelation>; unorderedRelations: ReadonlySet<SchemaRelation> } {
-	const partialRelations = new Set<SchemaRelation>();
-	const unorderedRelations = new Set<SchemaRelation>();
+): SchemaDescription | undefined {
 	// A description can leave out the columns of a sequence.
-	for (const namespace of databaseSchema?.schemas ?? []) {
-		for (const relation of namespace.relations) if (relation.kind === 'sequence' && relation.columns.length === 0) partialRelations.add(relation);
-	}
-	if (relations.size === 0 && functions.size === 0) return { schema: databaseSchema, partialRelations, unorderedRelations };
+	const isColumnlessSequence = (relation: SchemaRelation): boolean => relation.kind === 'sequence' && relation.columns.length === 0 && relation.isPartial !== true;
+	const hasColumnlessSequence = databaseSchema?.schemas.some((namespace) => namespace.relations.some(isColumnlessSequence)) ?? false;
+	if (relations.size === 0 && functions.size === 0 && !hasColumnlessSequence) return databaseSchema;
 	const searchPath = databaseSchema?.searchPath ?? ['public'];
-	const namespaces = new Map<string, { name: string; relations: SchemaRelation[]; functions?: SchemaNamespace['functions']; types?: SchemaNamespace['types'] }>();
+	const namespaces = new Map<string, Omit<SchemaNamespace, 'relations'> & { relations: SchemaRelation[] }>();
 	// A function of the text can take a row, so `t.name` can call it. Its schema does not matter for that.
 	for (const namespace of databaseSchema?.schemas ?? []) {
-		const namespaceFunctions = namespace.functions === undefined ? undefined : [...namespace.functions, ...[...functions].map((name) => ({ name }))];
-		namespaces.set(namespace.name, { ...namespace, relations: [...namespace.relations], ...(namespaceFunctions !== undefined ? { functions: namespaceFunctions } : {}) });
+		const namespaceFunctions = namespace.functions === undefined || functions.size === 0 ? namespace.functions : [...namespace.functions, ...[...functions].map((name) => ({ name }))];
+		const namespaceRelations = namespace.relations.map((relation) => (isColumnlessSequence(relation) ? { ...relation, isPartial: true } : relation));
+		namespaces.set(namespace.name, { ...namespace, relations: namespaceRelations, ...(namespaceFunctions !== undefined ? { functions: namespaceFunctions } : {}) });
 	}
 	const findDatabaseRelation = (reference: Reference): { namespace: string; relation: SchemaRelation } | undefined => {
 		const schemas = reference.schema !== undefined ? [reference.schema] : searchPath;
@@ -301,22 +286,21 @@ function mergeRelations(
 		const namespaceName = database?.namespace ?? relation.schema ?? searchPath.find((name) => name !== 'pg_catalog') ?? 'public';
 		let namespace = namespaces.get(namespaceName);
 		if (namespace === undefined) {
-			namespace = { name: namespaceName, relations: [] };
+			// The text proves only the relations that it names in a schema that the description does not hold.
+			namespace = { name: namespaceName, relations: [], isPartial: true };
 			namespaces.set(namespaceName, namespace);
 		}
 		const kind = relation.kind ?? database?.relation.kind ?? 'table';
 		if (kind === 'sequence') for (const name of sequenceColumns) columns.add(name);
-		const merged: SchemaRelation = { name: relation.name, kind, columns: [...columns].map((name) => ({ name })) };
-		const index = namespace.relations.findIndex((item) => item.name === relation.name);
-		if (index >= 0) namespace.relations[index] = merged;
-		else namespace.relations.push(merged);
-		if (!isComplete) partialRelations.add(merged);
 		// The columns keep the order of their one source. Two sources, or a change, can give any order.
 		const databaseNames = database?.relation.columns.map((column) => column.name).join('\u0000');
 		const isOrdered = !relation.isChanged && relation.copies.length === 0 && (relation.definitionCount === 0 ? database !== undefined : relation.definitionCount === 1 && (databaseNames === undefined || databaseNames === [...relation.columns].join('\u0000')));
-		if (!isOrdered) unorderedRelations.add(merged);
+		const merged: SchemaRelation = { name: relation.name, kind, columns: [...columns].map((name) => ({ name })), ...(isComplete ? {} : { isPartial: true }), ...(isOrdered ? {} : { isColumnOrderKnown: false }) };
+		const index = namespace.relations.findIndex((item) => item.name === relation.name);
+		if (index >= 0) namespace.relations[index] = merged;
+		else namespace.relations.push(merged);
 	}
-	return { schema: { schemas: [...namespaces.values()], searchPath }, partialRelations, unorderedRelations };
+	return { ...databaseSchema, schemas: [...namespaces.values()], searchPath };
 }
 
 // Problems of one statement
@@ -330,6 +314,11 @@ const queryStatementKinds: ReadonlySet<string> = new Set(['select', 'values', 's
 const dropObjectWords: Readonly<Record<string, string>> = { table: 'table', view: 'view', materializedView: 'materialized view', foreignTable: 'foreign table', sequence: 'sequence' };
 
 const systemColumns: ReadonlySet<string> = new Set(['ctid', 'xmin', 'cmin', 'xmax', 'cmax', 'tableoid']);
+
+/** The hint of an unknown relation with a close name. It is the only text of the name problems that Postgres does not give. */
+export function relationHint(name: string): string {
+	return `Perhaps you meant the relation ${quotedName(name)}.`;
+}
 
 /** Postgres gives no hint after this distance. */
 const maxFuzzyDistance = 3;
@@ -495,7 +484,7 @@ class StatementChecker {
 	constructor(statement: Statement, context: ProblemContext) {
 		this.#statement = statement;
 		this.#context = context;
-		this.#analysis = analyze(statement, { schema: context.schema, partialRelations: context.partialRelations, unorderedRelations: context.unorderedRelations });
+		this.#analysis = analyze(statement, { schema: context.schema });
 	}
 
 	run(): StatementProblem[] {
@@ -505,13 +494,13 @@ class StatementChecker {
 			walk(statement, {
 				enter: (node, path) => this.#check(node, path.parent),
 			});
-			if (statement.kind === 'copy' && statement.relation !== null) this.#checkRelation(statement.relation, true);
+			if (statement.kind === 'copy' && statement.relation !== null) this.#checkRelation(statement.relation);
 		} else if (statement.kind === 'truncate' || statement.kind === 'lock') {
-			for (const relation of statement.relations) this.#checkRelation(relation, true);
+			for (const relation of statement.relations) this.#checkRelation(relation);
 		} else if (statement.kind === 'vacuum' || statement.kind === 'analyze') {
-			for (const item of statement.relations) this.#checkRelation(item.relation, true);
+			for (const item of statement.relations) this.#checkRelation(item.relation);
 		} else if (statement.kind === 'refreshMaterializedView') {
-			this.#checkRelation(statement.relation, true);
+			this.#checkRelation(statement.relation);
 		} else if (statement.kind === 'drop' && !statement.hasIfExists && dropObjectWords[statement.objectType] !== undefined) {
 			for (const object of statement.objects) if (object.kind === 'objectName') this.#checkDrop(statement.objectType, object.name, object);
 		}
@@ -558,7 +547,7 @@ class StatementChecker {
 				return;
 			}
 			// A relation that the text defines more than once, or changes, can lack the column in the database. A join or a subquery can hide it.
-			if (this.#analysis.relations().some((usage) => usage.relation !== null && this.#context.unorderedRelations.has(usage.relation))) return;
+			if (this.#analysis.relations().some((usage) => usage.relation?.isColumnOrderKnown === false)) return;
 			// A name that only some relations have as their own name is a whole-row reference.
 			if (parts.length === 1 && result.candidates.every((relation) => relation.referenceName === written && !relation.columns.includes(written))) return;
 			this.#add({ kind: 'ambiguousColumn', message: `column reference ${quotedName(written)} is ambiguous`, code: '42702', start: node.start, end: node.end });
@@ -674,16 +663,10 @@ class StatementChecker {
 		});
 	}
 
-	#checkRelation(node: Relation, isUtility = false): void {
+	#checkRelation(node: Relation): void {
 		const result = this.#analysis.resolve(node);
 		if (result.kind !== 'relation' || result.status !== 'missing' || !this.#context.isMissingProven(node.name)) return;
-		// Outside a query, Postgres reports a schema that does not exist instead.
-		if (isUtility && node.name.length === 2 && !this.#hasNamespace(node.name[0])) return;
 		this.#addMissingRelation(node.name, findCst(cstOf(node), 'qualified_name') ?? cstOf(node));
-	}
-
-	#hasNamespace(name: string): boolean {
-		return this.#context.schema?.schemas.some((namespace) => namespace.name === name) ?? false;
 	}
 
 	#checkInsertTarget(node: Insert): void {
@@ -705,7 +688,7 @@ class StatementChecker {
 			code: '42P01',
 			start: element.start,
 			end: element.end,
-			...(closest !== null && last !== undefined ? { hint: `Perhaps you meant the relation ${quotedName(closest)}.`, replacements: [{ start: last.start, end: last.end, text: sqlName(closest), label: closest }] } : {}),
+			...(closest !== null && last !== undefined ? { hint: relationHint(closest), replacements: [{ start: last.start, end: last.end, text: sqlName(closest), label: closest }] } : {}),
 		});
 	}
 
@@ -714,7 +697,7 @@ class StatementChecker {
 		const schema = this.#context.schema;
 		if (schema === undefined) return null;
 		const written = name[name.length - 1];
-		const schemas = name.length === 2 ? [name[0]] : (schema.searchPath ?? ['public']);
+		const schemas = name.length === 2 ? [name[0]] : schema.isSearchPathKnown === false ? schema.schemas.map((namespace) => namespace.name) : (schema.searchPath ?? ['public']);
 		const relations = schemas.flatMap((schemaName) => schema.schemas.find((namespace) => namespace.name === schemaName)?.relations ?? []);
 		const half = Math.floor(byteLength(written) / 2);
 		let best = maxFuzzyDistance + 1;
@@ -730,15 +713,8 @@ class StatementChecker {
 	}
 
 	#checkDrop(objectType: string, name: QualifiedName, node: AstNode): void {
-		if (name.length > 2 || !this.#context.isMissingProven(name)) return;
-		const schema = this.#context.schema;
-		const schemas = name.length === 2 ? [name[0]] : (schema?.searchPath ?? ['public']);
-		const relationName = name[name.length - 1];
-		// Postgres reports a schema that does not exist instead. A relation of another kind gives another error.
-		if (name.length === 2 && !this.#hasNamespace(name[0])) return;
-		if (name.length === 1 && relationName.startsWith('pg_') && !this.#hasNamespace('pg_catalog')) return;
-		const exists = schemas.some((schemaName) => schema?.schemas.find((namespace) => namespace.name === schemaName)?.relations.some((relation) => relation.name === relationName));
-		if (exists) return;
+		// A relation of another kind gives another error.
+		if (!this.#context.isMissingProven(name) || findRelation(name, this.#context.schema).status !== 'missing') return;
 		this.#addMissingRelation(name, cstOf(node), `${dropObjectWords[objectType]} ${quotedName(name.join('.'))} does not exist`);
 	}
 }

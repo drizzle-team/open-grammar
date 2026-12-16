@@ -2,13 +2,12 @@ import { acceptCompletion, autocompletion, insertCompletionText, selectedComplet
 import { linter, type Diagnostic } from '@codemirror/lint';
 import { EditorState, Prec, type Extension, type StateEffect } from '@codemirror/state';
 import { Decoration, EditorView, keymap, ViewPlugin, WidgetType, type Command, type DecorationSet, type ViewUpdate } from '@codemirror/view';
-import { lineColumnAt } from '../core/index.ts';
 import type { ParseError } from '../postgres/index.ts';
-import { documentField, optionsFacet, reparseEffect, sqlDocumentOf, suggestionsOf, updateOptionsEffect, type PostgresEditorOptions } from './document.ts';
+import { diagnosticBox, documentField, optionsFacet, positionText, reparseEffect, sqlDocumentOf, suggestionsOf, textsOf, updateOptionsEffect, type PostgresEditorOptions } from './document.ts';
 import { acceptInlineSpec, hideInlineEffect, inlineHiddenField, inlineSuggestionAt, shownInlineOf, tabActionOf, type InlineSuggestion, type SuggestionCompletion } from './inline.ts';
 import { nameDiagnosticsOf, typedWordField, typingPausePlugin } from './names.ts';
 
-export { defaultSnippets, sqlDocumentOf, tokenClassNames, type PostgresEditorOptions } from './document.ts';
+export { defaultSnippets, defaultTexts, sqlDocumentOf, tokenClassNames, type DiagnosticPlace, type PostgresEditorOptions, type PostgresEditorTexts } from './document.ts';
 export { inlineSuggestionAt, shownInlineOf, tabActionOf, type InlineSuggestion, type SuggestionCompletion, type TabAction } from './inline.ts';
 export { nameDiagnosticsOf, nameProblemClassName, replacementSpec, settleNameEffect, typingPauseMilliseconds, type NameDiagnostic } from './names.ts';
 
@@ -81,10 +80,6 @@ const highlighting: Extension = [core, EditorView.decorations.from(documentField
 
 // Diagnostics
 
-function describeError(source: string, error: ParseError): string {
-	const { line, column } = lineColumnAt(source, error.start);
-	return `SQLSTATE ${error.code ?? 'none'}, ${error.kind} error, line ${line}, column ${column}`;
-}
 
 /** The range to underline. An empty range, such as the end of the input, moves back to the last character before it. */
 export function visibleRange(source: string, error: ParseError): { from: number; to: number } {
@@ -102,19 +97,17 @@ export function visibleRange(source: string, error: ParseError): { from: number;
 export function diagnosticsOf(state: EditorState): Diagnostic[] {
 	const document = sqlDocumentOf(state);
 	const source = document.source;
-	return document.errors.map((error) => ({
-		...visibleRange(source, error),
-		severity: 'error',
-		message: `${error.message} (${describeError(source, error)})`,
-		renderMessage: (view) => {
-			const create = (tag: string, text: string): HTMLElement => Object.assign(view.dom.ownerDocument.createElement(tag), { textContent: text });
-			const box = create('div', '');
-			box.append(create('strong', error.message), create('div', describeError(source, error)));
-			if (error.detail) box.append(create('div', `Detail: ${error.detail}`));
-			if (error.hint) box.append(create('div', `Hint: ${error.hint}`));
-			return box;
-		},
-	}));
+	const texts = textsOf(state.field(documentField).options);
+	return document.errors.map((error) => {
+		const position = positionText(texts, source, error.start, error.code, error.kind);
+		const lines = [...(error.detail ? [`${texts.detail}: ${error.detail}`] : []), ...(error.hint ? [`${texts.hint}: ${error.hint}`] : [])];
+		return {
+			...visibleRange(source, error),
+			severity: 'error',
+			message: position === null ? error.message : `${error.message} (${position})`,
+			renderMessage: (view) => diagnosticBox(view, error.message, position, lines),
+		};
+	});
 }
 
 /** The diagnostics of the state, or of the state after a parse that waits for the next frame. */
@@ -124,7 +117,13 @@ function afterParse(view: EditorView, read: (state: EditorState) => Diagnostic[]
 	return read(view.state);
 }
 
-const diagnostics: Extension = [core, linter((view) => afterParse(view, diagnosticsOf), { delay: 0 })];
+const diagnostics: Extension = [
+	core,
+	linter((view) => afterParse(view, diagnosticsOf), {
+		delay: 0,
+		needsRefresh: (update) => update.startState.field(documentField).options.texts !== update.state.field(documentField).options.texts,
+	}),
+];
 
 // Name problems
 

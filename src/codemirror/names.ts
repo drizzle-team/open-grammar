@@ -1,9 +1,9 @@
 import type { Diagnostic } from '@codemirror/lint';
 import { StateEffect, StateField, type EditorState, type TransactionSpec } from '@codemirror/state';
 import { ViewPlugin, type EditorView, type ViewUpdate } from '@codemirror/view';
-import { lineColumnAt } from '../core/index.ts';
 import type { NameProblem, NameReplacement, TextRange } from '../postgres/index.ts';
-import { sqlDocumentOf } from './document.ts';
+import { relationHint } from '../postgres/name-problems.ts';
+import { diagnosticBox, documentField, positionText, sqlDocumentOf, textsOf } from './document.ts';
 
 /** The class of the underline of a name problem, next to the class `cm-lintRange-warning` of the lint package. */
 export const nameProblemClassName = 'cm-pg-name-problem';
@@ -50,11 +50,6 @@ export const typedWordField = StateField.define<TextRange | null>({
 	},
 });
 
-function describeProblem(source: string, problem: NameProblem): string {
-	const { line, column } = lineColumnAt(source, problem.start);
-	return `SQLSTATE ${problem.code}, name problem, line ${line}, column ${column}`;
-}
-
 /** The change that puts a replacement in place, for a diagnostic that starts at `from` now. */
 export function replacementSpec(from: number, problem: NameProblem, replacement: NameReplacement): TransactionSpec {
 	const start = from + replacement.start - problem.start;
@@ -71,25 +66,24 @@ export function nameDiagnosticsOf(state: EditorState): NameDiagnostic[] {
 	const document = sqlDocumentOf(state);
 	const source = document.source;
 	const typed = state.field(typedWordField, false) ?? null;
+	const texts = textsOf(state.field(documentField).options);
 	const diagnostics: NameDiagnostic[] = [];
 	for (const problem of document.nameProblems()) {
 		if (typed !== null && problem.start <= typed.end && problem.end >= typed.start) continue;
+		const position = positionText(texts, source, problem.start, problem.code, 'name');
+		// The hint of an unknown relation is the one text of a problem that Postgres does not give.
+		const closest = problem.replacements.length === 1 ? problem.replacements[0].label : undefined;
+		const hint = closest !== undefined && problem.hint === relationHint(closest) ? texts.relationHint(closest) : problem.hint;
 		diagnostics.push({
 			from: problem.start,
 			to: problem.end,
 			severity: 'warning',
 			markClass: nameProblemClassName,
-			message: `${problem.message} (${describeProblem(source, problem)})`,
+			message: position === null ? problem.message : `${problem.message} (${position})`,
 			problem,
-			renderMessage: (view) => {
-				const create = (tag: string, text: string): HTMLElement => Object.assign(view.dom.ownerDocument.createElement(tag), { textContent: text });
-				const box = create('div', '');
-				box.append(create('strong', problem.message), create('div', describeProblem(source, problem)));
-				if (problem.hint !== undefined) box.append(create('div', `Hint: ${problem.hint}`));
-				return box;
-			},
+			renderMessage: (view) => diagnosticBox(view, problem.message, position, hint !== undefined ? [`${texts.hint}: ${hint}`] : []),
 			actions: problem.replacements.map((replacement) => ({
-				name: `Use ${replacement.label}`,
+				name: texts.replacement(replacement.label),
 				apply: (view: EditorView, from: number) => view.dispatch(replacementSpec(from, problem, replacement)),
 			})),
 		});

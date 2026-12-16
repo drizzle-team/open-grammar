@@ -5,7 +5,9 @@
 
 import { CompletionContext, insertCompletionText, type Completion } from '@codemirror/autocomplete';
 import { history, undo } from '@codemirror/commands';
+import type { Diagnostic } from '@codemirror/lint';
 import { EditorSelection, EditorState, type TransactionSpec } from '@codemirror/state';
+import type { EditorView } from '@codemirror/view';
 import {
 	completionSource,
 	diagnosticsOf,
@@ -39,6 +41,25 @@ export interface Warning {
 	readonly hint?: string;
 	/** The names of the actions. */
 	readonly actions: readonly string[];
+}
+
+/** An element of the tooltip, with the text of its children. */
+interface FakeElement {
+	textContent: string;
+	readonly children: FakeElement[];
+	append(...children: FakeElement[]): void;
+}
+
+/** The lines of a tooltip. The tooltip needs only `createElement`, `textContent` and `append`, so a small fake of the DOM renders it. */
+function tooltipLines(diagnostic: Diagnostic): string[] {
+	const ownerDocument = {
+		createElement: (): FakeElement => {
+			const children: FakeElement[] = [];
+			return { textContent: '', children, append: (...added: FakeElement[]) => children.push(...added) };
+		},
+	};
+	const box = diagnostic.renderMessage?.({ dom: { ownerDocument } } as unknown as EditorView) as unknown as FakeElement;
+	return box.children.map((child) => child.textContent);
 }
 
 export class Editor {
@@ -121,6 +142,15 @@ export class Editor {
 			message: problem.message,
 			...(problem.hint !== undefined ? { hint: problem.hint } : {}),
 			actions: (actions ?? []).map((action) => action.name),
+		}));
+	}
+
+	/** The plain message and the tooltip lines of each parse error and name warning, with the names of the actions. */
+	tooltips(): { readonly message: string; readonly lines: readonly string[]; readonly actions: readonly string[] }[] {
+		return [...diagnosticsOf(this.state), ...nameDiagnosticsOf(this.state)].map((diagnostic) => ({
+			message: diagnostic.message,
+			lines: tooltipLines(diagnostic),
+			actions: (diagnostic.actions ?? []).map((action) => action.name),
 		}));
 	}
 

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import corpus from './conformance/corpus.json' with { type: 'json' };
 import { AstBuildError } from '../src/postgres/ast/errors.ts';
 import { buildAst } from '../src/postgres/ast/index.ts';
-import { readDocument, suggest } from '../src/postgres/completion/index.ts';
+import { completeScope, readDocument, suggest } from '../src/postgres/completion/index.ts';
 import { expectedAt } from '../src/postgres/completion/engine.ts';
 import type { ArrangeSuggestions, SchemaDescription, Suggestion, SuggestionContext } from '../src/postgres/completion/types.ts';
 import { highlightTokens } from '../src/postgres/highlight.ts';
@@ -25,6 +25,16 @@ const schema: SchemaDescription = {
 
 const otherSchema: SchemaDescription = {
 	schemas: [{ name: 'public', relations: [{ name: 'orders', kind: 'table', columns: [{ name: 'total', type: 'numeric' }] }] }],
+};
+
+/** A description with every kind of gap: a partial relation, a partial schema, a schema name of two schemas and a search path that is not known. */
+const partialSchema: SchemaDescription = {
+	isPartial: true,
+	isSearchPathKnown: false,
+	schemas: [
+		{ ...schema.schemas[0], isPartial: true, relations: schema.schemas[0].relations.map((relation) => (relation.name === 'users' ? { ...relation, isPartial: true } : relation)) },
+		{ name: 'auth', relations: [{ name: 'users', kind: 'table', columns: [{ name: 'id' }, { name: 'nick' }], isColumnOrderKnown: false }] },
+	],
 };
 
 function labels(document: SqlDocument, offset: number): string[] {
@@ -223,8 +233,8 @@ test('sql document: arrangeSuggestions gets the prefix, the qualifier, the name 
 		qualifier: ['c'],
 		positions: document.syntaxAt(12).positions,
 		relations: [
-			{ kind: 'table', name: 'pg_class', alias: 'c' },
-			{ kind: 'table', name: 'users', schema: 'public' },
+			{ kind: 'table', name: 'pg_class', alias: 'c', start: 18, end: 28, nameRange: { start: 18, end: 26 } },
+			{ kind: 'table', name: 'users', schema: 'public', start: 34, end: 46, nameRange: { start: 34, end: 46 } },
 		],
 		offset: 12,
 	});
@@ -398,6 +408,51 @@ test('sql document: DROP without IF EXISTS, TRUNCATE and COPY name relations', (
 	]);
 });
 
+test('sql document: a schema that the description does not hold gives no problem in any statement', () => {
+	const statements = [
+		'select * from auth.users',
+		'select nick, auth.users.nick from auth.users',
+		'insert into auth.users (nick) values (1)',
+		'update auth.users set nick = 1',
+		'delete from auth.users where nick = 1',
+		'truncate auth.users',
+		'copy auth.users from stdin',
+		'lock auth.users',
+		'vacuum auth.users',
+		'analyze auth.users',
+		'refresh materialized view auth.recent',
+		'drop table auth.users',
+		'drop view auth.recent',
+	];
+	assert.deepEqual(problemsOf(statements.join(';\n')), []);
+	// A schema that the text creates holds what the text proves, and nothing more is proven missing.
+	assert.deepEqual(problemsOf('create schema auth; create table auth.users (id int); select nick from auth.users; select * from auth.roles; drop table auth.roles'), ['2:nick: column "nick" does not exist']);
+});
+
+test('sql document: a name with a database gives no problem', () => {
+	assert.deepEqual(problemsOf('select nick from otherdb.public.users; select otherdb.public.users.nick from otherdb.public.users; select * from otherdb.public.nope; truncate otherdb.public.nope'), []);
+});
+
+test('sql document: a partial relation, a partial schema and a search path that is not known prove only what is certain', () => {
+	const withUsers = (users: Partial<SchemaDescription['schemas'][number]['relations'][number]>, extra: Partial<SchemaDescription> = {}, namespace: Partial<SchemaDescription['schemas'][number]> = {}): SchemaDescription => ({
+		...extra,
+		schemas: [{ ...schema.schemas[0], ...namespace, relations: schema.schemas[0].relations.map((relation) => (relation.name === 'users' ? { ...relation, ...users } : relation)) }, ...(extra.schemas ?? [])],
+	});
+	// The columns of a partial relation are not loaded, so no column of it is missing, and no hint names another relation.
+	assert.deepEqual(problemsOf('select nope, users.nope from users; select emial from users, onek', withUsers({ isPartial: true })), []);
+	assert.deepEqual(problemsOf('select o.stringu2 from users u, onek o', withUsers({ isPartial: true })), ['0:o.stringu2: column o.stringu2 does not exist']);
+	assert.equal(createDocument('select o.stringu2 from users u, onek o', { schema: withUsers({ isPartial: true }) }).nameProblems()[0].hint, undefined);
+	// A partial schema can hold the relation.
+	assert.deepEqual(problemsOf('select * from userz; drop table userz; truncate public.userz; select emial from users', withUsers({}, {}, { isPartial: true })), ['3:emial: column "emial" does not exist']);
+	// A search path that is not known: a name of two schemas is not certain, and a name of one schema is.
+	const twoSchemas = withUsers({}, { isSearchPathKnown: false, schemas: [{ name: 'auth', relations: [{ name: 'users', kind: 'table', columns: [{ name: 'id' }, { name: 'nick' }] }] }] });
+	assert.deepEqual(problemsOf('select emial from users; select stringu2 from onek; select nick from auth.users; select * from userz', twoSchemas), [
+		'1:stringu2: column "stringu2" does not exist',
+		'3:userz: relation "userz" does not exist',
+	]);
+	assert.deepEqual(problemsOf('select * from userz', { ...twoSchemas, isPartial: true }), []);
+});
+
 test('sql document: an update analyzes only the changed statement unless the definitions change', () => {
 	const text = Array.from({ length: 50 }, (_, index) => `select emial${index} from users`).join(';\n');
 	const document = createDocument(text, { schema });
@@ -526,6 +581,8 @@ function compare(random: () => number, document: SqlDocument, message: string): 
 		const offset = Math.floor(random() * (source.length + 1));
 		assert.deepStrictEqual(document.suggest(offset), fresh.suggest(offset), `${message} at offset ${offset}`);
 		assert.deepStrictEqual(document.knowledgeAt(offset), fresh.knowledgeAt(offset), `${message} at offset ${offset}`);
+		assert.deepStrictEqual(document.scopeAt(offset), fresh.scopeAt(offset), `${message} at offset ${offset}`);
+		if (random() < 0.3) assert.deepStrictEqual(fresh.scopeAt(offset), completeScope(source, offset), `${message} at offset ${offset}`);
 		if (random() < 0.3) assert.deepStrictEqual(fresh.suggest(offset), suggest(source, offset, document.schema, document.keywordCase), `${message} at offset ${offset}`);
 		if (random() < 0.3) assert.deepStrictEqual(document.expectedAt(offset), expectedAt(source, offset), `${message} at offset ${offset}`);
 	}
@@ -540,9 +597,9 @@ test(`sql document: ${totalSteps} random edits give the same results as a fresh 
 	let steps = 0;
 	for (let seed = firstSeed; steps < totalSteps; seed++) {
 		const random = createRandom(seed);
-		const document = createDocument(randomText(random), { schema: random() < 0.5 ? schema : undefined });
+		const document = createDocument(randomText(random), { schema: random() < 0.5 ? pick(random, [schema, partialSchema]) : undefined });
 		for (let step = 0; step < stepsPerSequence && steps < totalSteps; step++, steps++) {
-			if (random() < 0.05) document.setSchema(random() < 0.5 ? undefined : pick(random, [schema, otherSchema]));
+			if (random() < 0.05) document.setSchema(random() < 0.5 ? undefined : pick(random, [schema, otherSchema, partialSchema]));
 			if (random() < 0.05) document.setKeywordCase(pick(random, ['upper', 'lower', 'typed'] as const));
 			const edit = document.source.length > 1200 ? { text: randomText(random), name: 'replace the text' } : editText(random, document);
 			document.update(edit.text);

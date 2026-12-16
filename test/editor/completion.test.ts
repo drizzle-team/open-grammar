@@ -253,3 +253,15 @@ test('editor: two editors share nothing', () => {
 	assert.equal(second.document.source, 'create table t (a int); select  from t');
 	assert.equal(second.document.schema, undefined);
 });
+
+test('popup: in ON, the popup offers only the two sides of the join', () => {
+	const sql = withSchema('select * from users u join orders o on ▏ join "Order Items" i on true');
+	sql.type('u');
+	assert.ok(sql.options().includes('user_id'), sql.options().join(', '));
+	assert.ok(!sql.options().includes('Unit Price'));
+	sql.backspace().open();
+	includes(sql, 'u', 'o');
+	assert.ok(!sql.options().includes('i'));
+	sql.type('i.');
+	assert.deepEqual(sql.options(), []);
+});

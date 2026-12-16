@@ -38,8 +38,11 @@ export interface SyntaxCompletion {
 
 export type ScopeRelationKind = 'table' | 'cte' | 'subquery' | 'function';
 
-/** One relation that is visible at the cursor. */
-export interface ScopeRelation {
+/**
+ * One relation that is visible at the cursor. `start` and `end` are the range of the whole FROM item, CTE or target,
+ * as offsets of the text that the document or `completeScope` holds.
+ */
+export interface ScopeRelation extends TextRange {
 	readonly kind: ScopeRelationKind;
 	/** The name in the query text: the relation name for a table, the CTE name for a CTE. Absent for a subquery or a function call. */
 	readonly name?: string;
@@ -48,11 +51,17 @@ export interface ScopeRelation {
 	readonly alias?: string;
 	/** The column names that the query text itself fixes: a column alias list, or the output names of a CTE or a subquery. */
 	readonly columns?: readonly string[];
+	/** The range of the name, with its schema: `public.users` in `public.users AS u`. Absent for a subquery or a function call. */
+	readonly nameRange?: TextRange;
 }
 
 /** The grammar result plus the names that the statement text makes visible at the cursor. */
 export interface ScopeCompletion extends SyntaxCompletion {
-	/** The relations of the FROM clauses of the query at the cursor and of its enclosing queries, innermost first. */
+	/**
+	 * The relations that a name at the cursor can see, by the rule of Postgres: the query at the cursor first, then its enclosing queries.
+	 * Inside one query, they are in source order. In ON or USING, only the two sides of that join are visible,
+	 * and a LATERAL subquery or a function in FROM sees only the items to its left.
+	 */
 	readonly relations: readonly ScopeRelation[];
 	/** The names of the CTEs that are visible at the cursor. */
 	readonly commonTableExpressions: readonly ScopeRelation[];
@@ -61,8 +70,13 @@ export interface ScopeCompletion extends SyntaxCompletion {
 	 * of ORDER BY or GROUP BY, so the list is empty everywhere else.
 	 */
 	readonly selectAliases: readonly string[];
-	/** The column names of the USING joins in scope. Each one is a single column of its join, so the name alone is not ambiguous. */
-	readonly usingColumns: readonly string[];
+	/** The USING joins whose relations are in scope. Each column of `columns` is a single column of the join, so the name alone does not name two of its relations. */
+	readonly usingJoins: readonly UsingJoin[];
+}
+
+/** A join with USING. `start` and `end` are the range of the whole join, as offsets of the text of the document. */
+export interface UsingJoin extends TextRange {
+	readonly columns: readonly string[];
 }
 
 export interface SchemaColumn {
@@ -74,6 +88,10 @@ export interface SchemaRelation {
 	readonly name: string;
 	readonly kind: 'table' | 'view' | 'materialized view' | 'foreign table' | 'sequence';
 	readonly columns: readonly SchemaColumn[];
+	/** True when the relation can have columns that `columns` does not list, for example while its columns are not loaded. */
+	readonly isPartial?: boolean;
+	/** False when `columns` lists all columns, but not in the order of the table. A column alias list then gives unknown columns. The default is true. */
+	readonly isColumnOrderKnown?: boolean;
 }
 
 export interface SchemaFunction {
@@ -84,15 +102,27 @@ export interface SchemaFunction {
 export interface SchemaNamespace {
 	readonly name: string;
 	readonly relations: readonly SchemaRelation[];
+	/** True when the schema can have relations that `relations` does not list. */
+	readonly isPartial?: boolean;
 	readonly functions?: readonly SchemaFunction[];
 	readonly types?: readonly string[];
 }
 
-/** A description of the database. A consumer reads it from the database catalog. */
+/**
+ * A description of the database. A consumer reads it from the database catalog. Each level is complete unless its
+ * `isPartial` says otherwise: the completion uses all that is given, and the name check reports only what the description proves.
+ */
 export interface SchemaDescription {
 	readonly schemas: readonly SchemaNamespace[];
 	/** The schemas whose objects need no qualifier. The default is ["public"]. */
 	readonly searchPath?: readonly string[];
+	/** True when the database can have schemas that `schemas` does not list. */
+	readonly isPartial?: boolean;
+	/**
+	 * False when the search path of the session can differ from `searchPath`, for example through a setting of the role.
+	 * An unqualified relation name that more than one schema has is then unknown. The default is true.
+	 */
+	readonly isSearchPathKnown?: boolean;
 }
 
 /**

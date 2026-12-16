@@ -132,3 +132,63 @@ test('names: a paste is not typing, so its names are marked at once', () => {
 	sql.pause();
 	assert.deepEqual(texts(sql), ['emial', 'namz']);
 });
+
+test('names: the texts of the tooltip and of the actions can be replaced, also in a live editor', () => {
+	const sql = withSchema('select emial from users; select * from userz; select 1 +');
+	assert.deepEqual(sql.tooltips(), [
+		{ message: 'syntax error at end of input (SQLSTATE 42601, syntax error, line 1, column 57)', lines: ['syntax error at end of input', 'SQLSTATE 42601, syntax error, line 1, column 57'], actions: [] },
+		{
+			message: 'column "emial" does not exist (SQLSTATE 42703, name problem, line 1, column 8)',
+			lines: ['column "emial" does not exist', 'SQLSTATE 42703, name problem, line 1, column 8', 'Hint: Perhaps you meant to reference the column "users.email".'],
+			actions: ['Use users.email'],
+		},
+		{
+			message: 'relation "userz" does not exist (SQLSTATE 42P01, name problem, line 1, column 40)',
+			lines: ['relation "userz" does not exist', 'SQLSTATE 42P01, name problem, line 1, column 40', 'Hint: Perhaps you meant the relation "users".'],
+			actions: ['Use users'],
+		},
+	]);
+	sql.setOptions({
+		effects: updatePostgresOptions({
+			texts: { position: ({ code, line, column }) => `${code} @ ${line}:${column}`, hint: 'Hinweis', replacement: (label) => `Ersetzen durch ${label}`, relationHint: (name) => `Meinten Sie ${name}?` },
+		}),
+	});
+	assert.deepEqual(sql.tooltips(), [
+		{ message: 'syntax error at end of input (42601 @ 1:57)', lines: ['syntax error at end of input', '42601 @ 1:57'], actions: [] },
+		{
+			message: 'column "emial" does not exist (42703 @ 1:8)',
+			lines: ['column "emial" does not exist', '42703 @ 1:8', 'Hinweis: Perhaps you meant to reference the column "users.email".'],
+			actions: ['Ersetzen durch users.email'],
+		},
+		{ message: 'relation "userz" does not exist (42P01 @ 1:40)', lines: ['relation "userz" does not exist', '42P01 @ 1:40', 'Hinweis: Meinten Sie users?'], actions: ['Ersetzen durch users'] },
+	]);
+	sql.setOptions({ effects: updatePostgresOptions({ texts: { position: false } }) });
+	assert.deepEqual(
+		sql.tooltips().map((tooltip) => [tooltip.message, tooltip.lines.length]),
+		[
+			['syntax error at end of input', 1],
+			['column "emial" does not exist', 2],
+			['relation "userz" does not exist', 2],
+		],
+	);
+});
+
+test('names: the detail of a parse error has its own word', () => {
+	const sql = editor('create publication p for t', { texts: { detail: 'Einzelheit' } });
+	assert.deepEqual(sql.tooltips()[0].lines, [
+		'invalid publication object list',
+		'SQLSTATE 42601, check error, line 1, column 26',
+		'Einzelheit: One of TABLE or TABLES IN SCHEMA must be specified before a standalone table or schema name.',
+	]);
+});
+
+test('names: a partial description, an unknown schema and a name with a database give no warning while a person types', () => {
+	const partial = { ...schema, isPartial: true, schemas: schema.schemas.map((namespace) => ({ ...namespace, isPartial: true, relations: namespace.relations.map((relation) => (relation.name === 'orders' ? { ...relation, isPartial: true } : relation)) })) };
+	const sql = editor('▏', { schema: partial });
+	sql.type('select nick, o.note, u.emial from auth.accounts a, otherdb.public.users x, orders o, users u, invoices i where x.nick = 1');
+	sql.pause();
+	assert.deepEqual(texts(sql), ['u.emial']);
+	const uncertain = editor('▏', { schema: { ...schema, isSearchPathKnown: false, schemas: [...schema.schemas, { name: 'billing', relations: [{ name: 'orders', kind: 'table', columns: [{ name: 'invoice' }] }] }] } });
+	uncertain.type('select invoice, status from orders; select emial from users').pause();
+	assert.deepEqual(texts(uncertain), ['emial']);
+});

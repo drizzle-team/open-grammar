@@ -6,7 +6,7 @@ import { analyzeSyntax, type SyntaxAnalysis } from './engine.ts';
 import { placeholder, readDocument } from './document.ts';
 import { scopeAt } from './scope.ts';
 import { buildSuggestions, keywordCaseAt, SchemaIndex } from './suggestions.ts';
-import type { KeywordCase, SchemaDescription, ScopeCompletion, SuggestionList, SyntaxCompletion, TextRange } from './types.ts';
+import type { KeywordCase, SchemaDescription, ScopeCompletion, ScopeRelation, SuggestionList, SyntaxCompletion, TextRange } from './types.ts';
 
 export { readDocument } from './document.ts';
 export * from './types.ts';
@@ -28,17 +28,34 @@ function findPlaceholder(root: CstElement, start: number): CstToken | undefined 
 	return undefined;
 }
 
-/** Parses the statement at the cursor with the placeholder in place of the word at the cursor, and reads its scope. */
-export function scopeOf(parser: DialectParser, source: string, replace: TextRange, statement: TextRange): Pick<ScopeCompletion, 'relations' | 'commonTableExpressions' | 'selectAliases' | 'usingColumns'> {
+/**
+ * Parses the statement at the cursor with the placeholder in place of the word at the cursor, and reads its scope.
+ * The ranges of the relations are offsets of `source`.
+ */
+export function scopeOf(parser: DialectParser, source: string, replace: TextRange, statement: TextRange): Pick<ScopeCompletion, 'relations' | 'commonTableExpressions' | 'selectAliases' | 'usingJoins'> {
 	// The spaces keep the placeholder apart from a number or a word next to it.
 	const text = `${source.slice(statement.start, replace.start)} ${placeholder} ${source.slice(replace.end, statement.end)}`;
-	const start = replace.start - statement.start + 1;
+	const before = replace.start - statement.start;
+	const after = before + placeholder.length + 2;
+	// An offset inside the placeholder and its spaces stands for the word at the cursor.
+	const toSource = (offset: number, isEnd: boolean): number => {
+		if (offset <= before) return statement.start + offset;
+		if (offset >= after) return replace.end + offset - after;
+		return isEnd ? replace.end : replace.start;
+	};
+	const placed = (relation: ScopeRelation): ScopeRelation => {
+		const range = relation.nameRange;
+		return { ...relation, start: toSource(relation.start, false), end: toSource(relation.end, true), ...(range !== undefined ? { nameRange: { start: toSource(range.start, false), end: toSource(range.end, true) } } : {}) };
+	};
 	const result = parser.parse(text);
 	for (const statement of result.statements) {
-		const token = findPlaceholder(statement.cst, start);
-		if (token !== undefined) return scopeAt(text, statement.cst, token);
+		const token = findPlaceholder(statement.cst, before + 1);
+		if (token === undefined) continue;
+		const scope = scopeAt(text, statement.cst, token);
+		const usingJoins = scope.usingJoins.map((join) => ({ ...join, start: toSource(join.start, false), end: toSource(join.end, true) }));
+		return { ...scope, relations: scope.relations.map(placed), commonTableExpressions: scope.commonTableExpressions.map(placed), usingJoins };
 	}
-	return { relations: [], commonTableExpressions: [], selectAliases: [], usingColumns: [] };
+	return { relations: [], commonTableExpressions: [], selectAliases: [], usingJoins: [] };
 }
 
 function postgresParser(): DialectParser {

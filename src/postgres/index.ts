@@ -5,7 +5,7 @@ export type * from './completion/types.ts';
 export { AstBuildError, AstNotImplementedError } from './ast/errors.ts';
 export { createPostgresDialect, postgresDialect, type PostgresDialect, type PostgresDialectOptions } from './dialect.ts';
 export type { Keyword, KeywordCategory } from './generated/keywords.ts';
-export type { HighlightClass, HighlightToken } from './highlight.ts';
+export { highlightFragment, type FragmentHighlight, type FragmentKind, type HighlightClass, type HighlightToken } from './highlight.ts';
 export { tokenValue } from './lexer.ts';
 export { tokenize } from './parse.ts';
 export type { NameProblem, NameProblemKind, NameReplacement } from './name-problems.ts';

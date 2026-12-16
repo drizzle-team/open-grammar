@@ -25,6 +25,8 @@
 	--token-comment: #7d7d75;
 	--token-function: #2456c7;
 	--token-type: #0f7c5c;
+	--token-boolean: #0057a8;
+	--token-null: #8a6d00;
 
 	color-scheme: light dark;
 	font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -62,6 +64,8 @@
 		--token-comment: #8d8d86;
 		--token-function: #8fb4ff;
 		--token-type: #6fdcb4;
+		--token-boolean: #7cc4ff;
+		--token-null: #e8c96a;
 	}
 }
 
@@ -285,6 +289,14 @@ input:disabled + * {
 .cm-pg-type {
 	color: var(--token-type);
 	font-style: italic;
+}
+.cm-pg-boolean {
+	color: var(--token-boolean);
+	font-weight: 600;
+}
+.cm-pg-null {
+	color: var(--token-null);
+	font-weight: 600;
 }
 .cm-pg-invalid {
 	color: var(--problem);

@@ -175,11 +175,51 @@ test('the search path, pg_catalog and schema-qualified names', () => {
 			const result = analysis.resolve(node);
 			return result.kind === 'relation' ? `${result.schema}.${result.name}:${result.status}` : result.kind;
 		}),
-		['public.t:found', 'null.pg_class:unknown', 'null.pg_nope:unknown', 'other.t:found', 'null.nope:missing', 'information_schema.tables:unknown', 'nope.x:missing'],
+		['public.t:found', 'null.pg_class:unknown', 'null.pg_nope:unknown', 'other.t:found', 'null.nope:missing', 'information_schema.tables:unknown', 'nope.x:unknown'],
 	);
 	const otherFirst = analyze(astOf('select * from t'), { schema: { ...schema, searchPath: ['other', 'public'] } });
 	assert.equal(otherFirst.relations()[0].schema, 'other');
 	assert.deepEqual(columnKinds('select public.t.a, other.t.e, t.e from t, other.t'), ['public.t.a=column', 'other.t.e=column', 't.e=ambiguous']);
+});
+
+/** The status of each relation in FROM, as `name:status`. */
+function relationStatuses(sql: string, description: SchemaDescription): string[] {
+	const ast = astOf(sql);
+	const analysis = analyze(ast, { schema: description });
+	return findAll(ast, 'relation').map((node) => {
+		const result = analysis.resolve(node);
+		return `${node.name.join('.')}:${result.kind === 'relation' ? result.status : result.kind}`;
+	});
+}
+
+test('a schema that the description does not hold, and a name with a database, are unknown', () => {
+	assert.deepEqual(relationStatuses('select * from auth.users, otherdb.public.t, public.nope', schema), ['auth.users:unknown', 'otherdb.public.t:unknown', 'public.nope:missing']);
+	assert.deepEqual(columnKinds('select nick, auth.users.nick from auth.users'), ['nick=unknown', 'auth.users.nick=unknown']);
+	assert.deepEqual(columnKinds('select nick, otherdb.public.t.nick, otherdb.public.t.a from otherdb.public.t'), ['nick=unknown', 'otherdb.public.t.nick=unknown', 'otherdb.public.t.a=unknown']);
+	assert.equal(utils.names.findRelation(['otherdb', 'public', 't'], schema).relation, null);
+});
+
+test('a partial relation, a partial schema and a partial description prove only what they list', () => {
+	const partial: SchemaDescription = {
+		schemas: [
+			{ ...schema.schemas[0], relations: schema.schemas[0].relations.map((relation) => (relation.name === 't' ? { ...relation, isPartial: true } : relation)) },
+			{ ...schema.schemas[1], isPartial: true },
+		],
+	};
+	assert.deepEqual(columnKinds('select a, nope, t.nope from t', { schema: partial }), ['a=unknown', 'nope=unknown', 't.nope=unknown']);
+	assert.deepEqual(columnKinds('select nope from u', { schema: partial }), ['nope=unresolved']);
+	assert.deepEqual(relationStatuses('select * from other.t, other.nope, nope', partial), ['other.t:found', 'other.nope:unknown', 'nope:missing']);
+	assert.deepEqual(relationStatuses('select * from nope', { ...partial, searchPath: ['public', 'other'] }), ['nope:unknown']);
+	const unordered: SchemaDescription = { schemas: [{ ...schema.schemas[0], relations: [{ name: 't', kind: 'table', columns: [{ name: 'id' }, { name: 'a' }], isColumnOrderKnown: false }] }] };
+	assert.deepEqual(columnKinds('select x, a from t as r(x)', { schema: unordered }), ['x=unknown', 'a=unknown']);
+	assert.deepEqual(columnKinds('select a, nope from t', { schema: unordered }), ['a=column', 'nope=unresolved']);
+});
+
+test('with a search path that is not known, a relation name of two schemas is unknown', () => {
+	const uncertain: SchemaDescription = { ...schema, isSearchPathKnown: false };
+	assert.deepEqual(relationStatuses('select * from t, u, other.t, nope', uncertain), ['t:unknown', 'u:found', 'other.t:found', 'nope:missing']);
+	assert.deepEqual(relationStatuses('select * from nope', { ...uncertain, isPartial: true }), ['nope:unknown']);
+	assert.deepEqual(columnKinds('select nope from t', { schema: uncertain }), ['nope=unknown']);
 });
 
 test('scopeOf gives the relations of a level and its parents, and referencesTo finds the uses', () => {

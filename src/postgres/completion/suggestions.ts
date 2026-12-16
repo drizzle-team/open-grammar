@@ -270,12 +270,17 @@ class Catalog {
 	}
 
 	/**
-	 * True when the schema description holds every schema in which a relation name of the text is looked up.
+	 * True when the schema description holds every schema in which a relation name of the text is looked up, and each is complete.
 	 * A relation that the text only uses, and that the description does not have, is then most likely misspelled.
 	 */
 	#isDescribed(schemaName: string | undefined): boolean {
-		if (schemaName !== undefined) return findByName(this.index.schemas, schemaName) !== undefined;
-		return this.searchPath.every((name) => findByName(this.index.schemas, name) !== undefined);
+		const isComplete = (name: string): boolean => {
+			const schema = findByName(this.index.schemas, name);
+			return schema !== undefined && schema.isPartial !== true;
+		};
+		if (schemaName !== undefined) return isComplete(schemaName);
+		if (this.description.isSearchPathKnown === false) return this.description.isPartial !== true && this.description.schemas.every((schema) => schema.isPartial !== true);
+		return this.searchPath.every(isComplete);
 	}
 
 	/** The columns of a relation: the schema columns first, then the columns that the text defines. Without schema columns, also those that the text uses. */
@@ -290,7 +295,7 @@ class Catalog {
 			result.push(nameSuggestion('column', column.name, 'schema', column.type ?? label, owner));
 		}
 		for (const column of textRelations.flatMap((relation) => relation.columns)) {
-			if (seen.has(column.name) || (column.origin === 'usage' && found !== undefined && found.relation.columns.length > 0)) continue;
+			if (seen.has(column.name) || (column.origin === 'usage' && found !== undefined && found.relation.columns.length > 0 && found.relation.isPartial !== true)) continue;
 			seen.add(column.name);
 			result.push(nameSuggestion('column', column.name, column.origin, textDetail(column.origin, column.type), owner));
 		}
@@ -379,25 +384,37 @@ class Catalog {
 }
 
 /**
- * The columns of the relations in scope. A name that two relations give, and that no USING join merges, is ambiguous,
- * so it gets one entry per relation: the relation in the detail, and the insert text qualified with its alias or name.
+ * The columns of the relations in scope. A name that two sources give is ambiguous, so it gets one entry per relation:
+ * the relation in the detail, and the insert text qualified with its alias or name. A source is a relation,
+ * or the outermost USING join that merges the name for the relations inside it.
  */
 function qualifyAmbiguous(scope: ScopeCompletion, columnLists: readonly Suggestion[][]): Suggestion[] {
-	const counts = new Map<string, number>();
-	for (const list of columnLists) for (const name of new Set(list.map((column) => column.label))) counts.set(name, (counts.get(name) ?? 0) + 1);
-	const merged = new Set(scope.usingColumns);
-	const mergedSeen = new Set<string>();
+	const sourceOf = (index: number, name: string): string => {
+		const relation = scope.relations[index];
+		let source = `relation ${index}`;
+		let width = -1;
+		scope.usingJoins.forEach((join, joinIndex) => {
+			if (join.columns.includes(name) && relation.start >= join.start && relation.end <= join.end && join.end - join.start > width) {
+				source = `join ${joinIndex}`;
+				width = join.end - join.start;
+			}
+		});
+		return source;
+	};
+	const sources = new Map<string, Set<string>>();
+	columnLists.forEach((list, index) => {
+		for (const name of new Set(list.map((column) => column.label))) sources.set(name, (sources.get(name) ?? new Set()).add(sourceOf(index, name)));
+	});
+	const seen = new Set<string>();
 	const result: Suggestion[] = [];
 	for (let index = 0; index < columnLists.length; index++) {
 		const qualifier = labelOf(scope.relations[index]);
 		for (const column of columnLists[index]) {
-			if (merged.has(column.label)) {
-				if (!mergedSeen.has(column.label)) result.push(column);
-				mergedSeen.add(column.label);
-				continue;
-			}
-			if ((counts.get(column.label) ?? 0) < 2 || qualifier === undefined) {
-				result.push(column);
+			if ((sources.get(column.label)?.size ?? 0) < 2 || qualifier === undefined) {
+				// A merged column gets one entry for its join.
+				const key = `${sourceOf(index, column.label)}\u0000${column.label}`;
+				if (!seen.has(key)) result.push(column);
+				seen.add(key);
 				continue;
 			}
 			const name = column.insertText ?? column.label;

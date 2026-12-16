@@ -131,11 +131,8 @@ export interface RelationUsage {
 }
 
 export interface AnalyzeOptions {
+	/** The description of the database. Its `isPartial` flags and `isSearchPathKnown` decide what is `unknown`. */
 	readonly schema?: SchemaDescription;
-	/** Relations of the schema description whose column lists are not complete. A name that such a relation does not list is `unknown`. */
-	readonly partialRelations?: ReadonlySet<SchemaRelation>;
-	/** Relations of the schema description whose columns are all known, but not in their order. A column alias list makes their columns `unknown`. */
-	readonly unorderedRelations?: ReadonlySet<SchemaRelation>;
 }
 
 export interface NameAnalysis {
@@ -383,8 +380,6 @@ function withoutPositions(key: string, value: unknown): unknown {
 class Analysis implements NameAnalysis {
 	readonly statement: AstNode;
 	readonly #schema: SchemaDescription | undefined;
-	readonly #partialRelations: ReadonlySet<SchemaRelation>;
-	readonly #unorderedRelations: ReadonlySet<SchemaRelation>;
 	readonly #namespaces = new Map<string, SchemaNamespace>();
 	readonly #searchPath: readonly string[];
 	readonly #parents = new Map<AstNode, ParentInfo>();
@@ -406,8 +401,6 @@ class Analysis implements NameAnalysis {
 	constructor(statement: AstNode, options: AnalyzeOptions) {
 		this.statement = statement;
 		this.#schema = options.schema;
-		this.#partialRelations = options.partialRelations ?? new Set();
-		this.#unorderedRelations = options.unorderedRelations ?? new Set();
 		for (const namespace of options.schema?.schemas ?? []) this.#namespaces.set(namespace.name, namespace);
 		const searchPath = options.schema?.searchPath ?? ['public'];
 		this.#searchPath = searchPath.includes('pg_catalog') ? searchPath : ['pg_catalog', ...searchPath];
@@ -703,8 +696,8 @@ class Analysis implements NameAnalysis {
 				const schemaRelation = relation.schemaRelation;
 				const names = schemaRelation === null ? [] : schemaRelation.columns.map((column) => column.name);
 				let base = schemaRelation === null ? unknownList : completeList(entriesOf(relation, names));
-				if (schemaRelation !== null && this.#partialRelations.has(schemaRelation)) base = { ...base, isComplete: false, prefix: 0 };
-				else if (schemaRelation !== null && this.#unorderedRelations.has(schemaRelation)) base = { ...base, prefix: 0 };
+				if (schemaRelation?.isPartial === true) base = { ...base, isComplete: false, prefix: 0 };
+				else if (schemaRelation?.isColumnOrderKnown === false) base = { ...base, prefix: 0 };
 				return node.kind === 'relation' ? renameColumns(base, node.alias?.columns ?? [], relation) : base;
 			}
 			case 'cte': {
@@ -1166,34 +1159,9 @@ class Analysis implements NameAnalysis {
 		const key = name.join('\u0000');
 		const known = this.#schemaLookups.get(key);
 		if (known !== undefined) return known;
-		const result = this.#computeSchemaLookup(name);
+		const result = findRelation(name, this.#schema);
 		this.#schemaLookups.set(key, result);
 		return result;
-	}
-
-	#computeSchemaLookup(name: QualifiedName): RelationResolution & { readonly kind: 'relation' } {
-		const relationName = lastOf(name);
-		const schemaName = name.length >= 2 ? name[name.length - 2] : null;
-		const result = (status: 'found' | 'missing' | 'unknown', schema: string | null, relation: SchemaRelation | null = null) => ({ kind: 'relation' as const, status, schema, name: relationName, relation });
-		if (this.#schema === undefined) return result('unknown', schemaName);
-		if (schemaName !== null) {
-			const namespace = this.#namespaces.get(schemaName);
-			if (namespace === undefined) return result(schemaName === 'information_schema' || schemaName.startsWith('pg_') ? 'unknown' : 'missing', schemaName);
-			const relation = namespace.relations.find((item) => item.name === relationName);
-			return relation === undefined ? result('missing', schemaName) : result('found', schemaName, relation);
-		}
-		let isCovered = true;
-		for (const searched of this.#searchPath) {
-			const namespace = this.#namespaces.get(searched);
-			if (namespace === undefined) {
-				// Postgres searches pg_catalog first. Its relation names start with `pg_`.
-				if (searched !== 'pg_catalog' || relationName.startsWith('pg_')) isCovered = false;
-				continue;
-			}
-			const relation = namespace.relations.find((item) => item.name === relationName);
-			if (relation !== undefined) return result('found', searched, relation);
-		}
-		return result(isCovered ? 'missing' : 'unknown', null);
 	}
 
 	// Public API.
@@ -1314,6 +1282,46 @@ class Analysis implements NameAnalysis {
 		}
 		return found.sort((left, right) => left.start - right.start);
 	}
+}
+
+/**
+ * Looks up a relation name in the schema description, as Postgres does for a table name.
+ * The result is `missing` only when the description proves it: every schema that the lookup searches is described and complete.
+ * A schema that the description does not hold is not proof, and neither is a name with a database, such as `db.public.users`.
+ */
+export function findRelation(name: QualifiedName, schema: SchemaDescription | undefined): RelationResolution & { readonly kind: 'relation' } {
+	const relationName = lastOf(name);
+	const schemaName = name.length >= 2 ? name[name.length - 2] : null;
+	const result = (status: 'found' | 'missing' | 'unknown', resultSchema: string | null, relation: SchemaRelation | null = null) => ({ kind: 'relation' as const, status, schema: resultSchema, name: relationName, relation });
+	if (schema === undefined || name.length > 2) return result('unknown', schemaName);
+	const relationIn = (namespace: SchemaNamespace): SchemaRelation | undefined => namespace.relations.find((item) => item.name === relationName);
+	if (schemaName !== null) {
+		const namespace = schema.schemas.find((item) => item.name === schemaName);
+		const relation = namespace === undefined ? undefined : relationIn(namespace);
+		if (relation !== undefined) return result('found', schemaName, relation);
+		return result(namespace === undefined || namespace.isPartial === true ? 'unknown' : 'missing', schemaName);
+	}
+	// Postgres searches pg_catalog first. Its relation names start with `pg_`, so a description without it covers the other names.
+	const isCatalogCovered = relationName.startsWith('pg_') ? schema.schemas.some((item) => item.name === 'pg_catalog') : true;
+	if (schema.isSearchPathKnown === false) {
+		const found = schema.schemas.filter((namespace) => relationIn(namespace) !== undefined);
+		if (found.length === 1) return result('found', found[0].name, relationIn(found[0]) as SchemaRelation);
+		const isComplete = found.length === 0 && isCatalogCovered && schema.isPartial !== true && schema.schemas.every((namespace) => namespace.isPartial !== true);
+		return result(isComplete ? 'missing' : 'unknown', null);
+	}
+	const searchPath = schema.searchPath ?? ['public'];
+	let isCovered = true;
+	for (const searched of searchPath.includes('pg_catalog') ? searchPath : ['pg_catalog', ...searchPath]) {
+		const namespace = schema.schemas.find((item) => item.name === searched);
+		if (namespace === undefined) {
+			if (searched !== 'pg_catalog' || !isCatalogCovered) isCovered = false;
+			continue;
+		}
+		const relation = relationIn(namespace);
+		if (relation !== undefined) return result('found', searched, relation);
+		if (namespace.isPartial === true) isCovered = false;
+	}
+	return result(isCovered ? 'missing' : 'unknown', null);
 }
 
 /**

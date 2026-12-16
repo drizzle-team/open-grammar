@@ -78,17 +78,19 @@ for (const reference of utils.ast.findAll(ast, 'columnReference')) {
 
 The rules follow Postgres, and a test compares them with Postgres itself: CTE visibility, a CTE that hides a table, LATERAL, FROM items to the left only, the namespace of `ON`, `JOIN ... USING` and join aliases, output names in ORDER BY and GROUP BY, RETURNING with OLD and NEW, `excluded`, UPDATE ... FROM, DELETE ... USING, MERGE, system columns, column alias lists, VALUES and set operations. `t.f` can call a function `f(t)`. So a missing column after a relation name is `unknown` when the schema has a function with that name. It is `unknown` too when a schema of the search path has no `functions` list, so give that list for this check.
 
-Two options describe a schema that is not exact. `partialRelations` holds relations of the description whose columns are not all listed: a name that such a relation does not list is `unknown`. `unorderedRelations` holds relations whose columns are all listed, but not in their order: a column alias list on such a relation gives `unknown` columns. The document uses both for the relations that its text defines.
+The description says itself where it is not complete (see [Incomplete descriptions](api.md#incomplete-descriptions)). A relation with `isPartial` gives `unknown` for a name that it does not list. A relation with `isColumnOrderKnown: false` lists all its columns, but not in their order, so a column alias list on it gives `unknown` columns. A schema with `isPartial` gives `unknown` for a relation that it does not list. With `isSearchPathKnown: false`, an unqualified relation name that more than one schema has is `unknown`. The document sets these flags on the relations and the schemas that its text defines.
 
 For the problems of a whole text, with the messages of Postgres, use `nameProblems()` of the document (see [api.md](api.md#name-problems)).
 
-The search path comes from `SchemaDescription.searchPath`, and the default is `public`. Postgres searches `pg_catalog` first. When the schema does not describe `pg_catalog`, a relation name that starts with `pg_` is `unknown`.
+The search path comes from `SchemaDescription.searchPath`, and the default is `public`. Postgres searches `pg_catalog` first. When the schema does not describe `pg_catalog`, a relation name that starts with `pg_` is `unknown`. A relation in a schema that the description does not hold is `unknown`, and so is a name with a database, such as `otherdb.public.users`.
+
+`findRelation(name, schema)` looks up a relation name in a description by the same rules, without a statement. It gives the same result as `resolve` of a relation that no CTE hides: `found` with the relation, `missing`, or `unknown`.
 
 ## Limits
 
 - A function in FROM has unknown columns unless the query gives a column definition list, because the schema has no result types. The fields of a composite type are unknown too, so `(t.c).*` has unknown columns.
 - The queries in a function body or a rule can see other names, such as parameters or the rows of the rule. A name there that no relation holds is `unknown`. A name outside all queries, such as in a CHECK constraint, is `unknown` too.
-- A four-part name `database.schema.table.column` is `unknown`, because the analysis does not know the database name.
+- A relation name with a database, `database.schema.table`, and a four-part column name `database.schema.table.column` are `unknown`, because the analysis does not know the database name.
 - The names of a `JOIN ... USING` list are strings in the AST, so `resolve` does not take them. A USING name that one side does not have gives no merged column.
 
 ## Bundle size

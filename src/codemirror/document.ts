@@ -1,6 +1,33 @@
 import { Facet, StateEffect, StateField, type EditorState, type Range, type Transaction } from '@codemirror/state';
-import { Decoration, type DecorationSet } from '@codemirror/view';
-import { createDocument, type ArrangeSuggestions, type HighlightClass, type KeywordCase, type SchemaDescription, type SqlDocument, type SuggestionList } from '../postgres/index.ts';
+import { Decoration, type DecorationSet, type EditorView } from '@codemirror/view';
+import { lineColumnAt } from '../core/index.ts';
+import { createDocument, type ArrangeSuggestions, type HighlightClass, type KeywordCase, type ParseErrorKind, type SchemaDescription, type SqlDocument, type SuggestionList } from '../postgres/index.ts';
+import { relationHint } from '../postgres/name-problems.ts';
+
+/** The place of a parse error or a name problem, for the line under its message. */
+export interface DiagnosticPlace {
+	/** The SQLSTATE. A parse error can have none. */
+	readonly code: string | undefined;
+	/** `name` for a name problem, or the kind of the parse error. */
+	readonly kind: ParseErrorKind | 'name';
+	/** The line and the column of the start, from 1. */
+	readonly line: number;
+	readonly column: number;
+}
+
+/** The texts of the editor that do not come from Postgres, for example for a translation. The messages, details and hints of Postgres stay as they are. */
+export interface PostgresEditorTexts {
+	/** The line under the message, with the SQLSTATE and the position. `false` leaves the line out. */
+	readonly position?: ((place: DiagnosticPlace) => string) | false;
+	/** The word before the detail of a parse error. */
+	readonly detail?: string;
+	/** The word before a hint. */
+	readonly hint?: string;
+	/** The name of the action that puts the closest name in place. `label` is the name as the hint writes it, for example `users.email`. */
+	readonly replacement?: (label: string) => string;
+	/** The hint of an unknown relation with a close name. Postgres gives no hint there. */
+	readonly relationHint?: (name: string) => string;
+}
 
 export interface PostgresEditorOptions {
 	/** The description of the database for the completion. */
@@ -14,6 +41,37 @@ export interface PostgresEditorOptions {
 	 * `false` switches the snippets off. The default is `defaultSnippets`.
 	 */
 	readonly snippets?: Readonly<Record<string, string>> | false;
+	/** The texts that replace the English texts of the editor. A text that the object does not name keeps its default, see `defaultTexts`. */
+	readonly texts?: PostgresEditorTexts;
+}
+
+export const defaultTexts: Required<PostgresEditorTexts> = {
+	position: ({ code, kind, line, column }) => `SQLSTATE ${code ?? 'none'}, ${kind === 'name' ? 'name problem' : `${kind} error`}, line ${line}, column ${column}`,
+	detail: 'Detail',
+	hint: 'Hint',
+	replacement: (label) => `Use ${label}`,
+	relationHint,
+};
+
+/** The line under the message of a diagnostic, or null when the texts leave it out. */
+export function positionText(texts: Required<PostgresEditorTexts>, source: string, start: number, code: string | undefined, kind: ParseErrorKind | 'name'): string | null {
+	if (texts.position === false) return null;
+	const { line, column } = lineColumnAt(source, start);
+	return texts.position({ code, kind, line, column });
+}
+
+/** The tooltip of a diagnostic: the message in bold, the position line, and the lines that follow. */
+export function diagnosticBox(view: EditorView, message: string, position: string | null, lines: readonly string[]): HTMLElement {
+	const create = (tag: string, text: string): HTMLElement => Object.assign(view.dom.ownerDocument.createElement(tag), { textContent: text });
+	const box = create('div', '');
+	box.append(create('strong', message));
+	for (const line of position === null ? lines : [position, ...lines]) box.append(create('div', line));
+	return box;
+}
+
+/** The texts of the options, with the defaults for the texts that they do not name. */
+export function textsOf(options: PostgresEditorOptions): Required<PostgresEditorTexts> {
+	return options.texts === undefined ? defaultTexts : { ...defaultTexts, ...options.texts };
 }
 
 export const defaultSnippets: Readonly<Record<string, string>> = {
@@ -38,6 +96,8 @@ export const tokenClassNames: Readonly<Record<HighlightClass, string>> = {
 	invalid: 'cm-pg-invalid',
 	function: 'cm-pg-function',
 	type: 'cm-pg-type',
+	boolean: 'cm-pg-boolean',
+	null: 'cm-pg-null',
 };
 
 const marks = Object.fromEntries(Object.entries(tokenClassNames).map(([tokenClass, className]) => [tokenClass, Decoration.mark({ class: className })])) as Record<HighlightClass, Decoration>;
