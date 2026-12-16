@@ -36,6 +36,8 @@ document.setSchema(undefined); // the completion now uses only the text
 
 Both postgres entry points also export `utils`: helpers that walk a CST or an AST, find nodes in it and resolve names. See [utils.md](utils.md).
 
+`format(source, options?)` formats a text. See [format.md](format.md).
+
 The CodeMirror 6 editor extensions are in [codemirror.md](codemirror.md).
 
 The objects that the document returns stay valid until the next `update`. An update can move the offsets of a statement that it keeps, so take the statements again after each update.

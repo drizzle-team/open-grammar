@@ -1,0 +1,36 @@
+# Format SQL
+
+```ts
+import { format } from 'pg-parser/postgres';
+
+format("select u.name, t.total from users u join order_totals t on t.user_id = u.id where t.total > 20 and u.name like 'A%'");
+```
+
+```sql
+select u.name, t.total
+from users u
+join order_totals t on t.user_id = u.id
+where t.total > 20 and u.name like 'A%'
+```
+
+## Options
+
+- `lineWidth`: the width that a line should not exceed, 80 by default. A long name, string or comment can exceed it.
+- `indent`: the text of one indentation step, two spaces by default.
+- `keywordCase`: `preserve` (the default), `upper` or `lower`. Names, types and function names keep their case.
+
+## What it keeps
+
+- It changes only whitespace, and the case of the keywords when `keywordCase` says so. After each statement it compares the tokens and the comments of the result with those of the source. If they differ, the statement keeps its text.
+- A statement with a syntax error keeps its text. The statements around it are formatted.
+- The body of a function in a string, such as `$$ ... $$`, is a string, so it keeps its text. The statements of `BEGIN ATOMIC ... END` are formatted.
+- A comment at the end of a line stays there, and a comment on its own line stays before the same token.
+- A second run changes nothing.
+
+## Layout
+
+- Each clause of a query or of INSERT, UPDATE, DELETE and MERGE starts a line, and so does each join.
+- The content of a clause stays on the line of its keyword when it fits into `lineWidth`. Otherwise each item gets its own line, indented one step. AND and OR start a line.
+- Parentheses, CASE and long expressions follow the same rule: one line when they fit, otherwise one item per line. A subquery that fits stays on one line.
+- The columns of CREATE TABLE always get one line each, and so do the options of CREATE FUNCTION.
+- An empty line between two statements stays. A statement of several lines always gets one before and after it.

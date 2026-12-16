@@ -3,7 +3,7 @@
 import { AstBuildError, AstNotImplementedError, type CstElement, type ParsedStatement, type SqlDocument } from '../../src/postgres/index.ts';
 
 export { cstText, lineColumnAt, rightSideOfRule } from '../../src/core/index.ts';
-export { createDocument, postgresDialect } from '../../src/postgres/index.ts';
+export { createDocument, format, postgresDialect } from '../../src/postgres/index.ts';
 export { nameDiagnosticsOf, parseStatusOf, postgresEditor, replacementSpec, sqlDocumentOf, updatePostgresOptions, type NameDiagnostic } from '../../src/codemirror/index.ts';
 export type {
 	ArrangeSuggestions,

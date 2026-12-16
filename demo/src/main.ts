@@ -9,6 +9,7 @@ import { hideSystemObjects } from './system-objects.ts';
 import {
 	astOf,
 	countCst,
+	format,
 	lineColumnAt,
 	nameDiagnosticsOf,
 	parseStatusOf,
@@ -763,6 +764,13 @@ setupCompletionSwitch();
 setupKeywordCaseSwitch();
 element('run-statement').addEventListener('click', () => runStatements('cursor'));
 element('run-all').addEventListener('click', () => runStatements('all'));
+element('format').addEventListener('click', () => {
+	const source = view.state.doc.toString();
+	const { keywordCase } = sqlDocumentOf(view.state);
+	const formatted = format(source, { keywordCase: keywordCase === 'typed' ? 'preserve' : keywordCase });
+	if (formatted !== source) view.dispatch({ changes: { from: 0, to: source.length, insert: formatted }, userEvent: 'input.format' });
+	view.focus();
+});
 renderStats();
 renderErrors();
 renderStatementPicker();
