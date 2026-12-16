@@ -2,7 +2,7 @@ import { acceptCompletion, autocompletion, insertCompletionText, selectedComplet
 import { linter, type Diagnostic } from '@codemirror/lint';
 import { EditorState, Prec, type Extension, type StateEffect } from '@codemirror/state';
 import { Decoration, EditorView, keymap, ViewPlugin, WidgetType, type Command, type DecorationSet, type ViewUpdate } from '@codemirror/view';
-import type { ParseError } from '../postgres/index.ts';
+import type { ForeignKeyEnd, ParseError, Suggestion } from '../postgres/index.ts';
 import { diagnosticBox, documentField, optionsFacet, positionText, reparseEffect, sqlDocumentOf, suggestionsOf, textsOf, updateOptionsEffect, type PostgresEditorOptions } from './document.ts';
 import { acceptInlineSpec, hideInlineEffect, inlineHiddenField, inlineSuggestionAt, shownInlineOf, tabActionOf, type InlineSuggestion, type SuggestionCompletion } from './inline.ts';
 import { nameDiagnosticsOf, typedWordField, typingPausePlugin } from './names.ts';
@@ -140,11 +140,25 @@ const nameDiagnostics: Extension = [
 
 // Completion
 
-/** The completion source. Without an explicit request, it opens the popup only for a word or after a dot. */
+/** The lines of the card of a join condition: its title and the two ends of the foreign key. Null for any other suggestion. */
+export function foreignKeyCardOf(state: EditorState, suggestion: Suggestion): readonly [title: string, from: string, references: string] | null {
+	const key = suggestion.foreignKey;
+	if (key === undefined) return null;
+	const texts = textsOf(state.field(documentField).options);
+	const end = ({ relation, alias, columns }: ForeignKeyEnd): string => `${relation.name}${alias !== undefined ? ` (${alias})` : ''}: ${columns.join(', ')}`;
+	return [texts.foreignKeyTitle, `${texts.foreignKeyFrom} ${end(key.from)}`, `${texts.foreignKeyReferences} ${end(key.references)}`];
+}
+
+function foreignKeyBox({ state, view }: CompletionContext, suggestion: Suggestion): HTMLElement | null {
+	const card = foreignKeyCardOf(state, suggestion);
+	return card !== null && view !== undefined ? diagnosticBox(view, card[0], null, card.slice(1)) : null;
+}
+
+/** The completion source. Without an explicit request, it opens the popup only for a word, after a dot, or for a join condition. */
 export function completionSource(context: CompletionContext): CompletionResult | null {
 	const list = context.state.field(documentField).suggestionsAt(context.pos);
 	const isAfterDot = context.state.sliceDoc(context.pos - 1, context.pos) === '.';
-	if (!context.explicit && list.replace.start === list.replace.end && !isAfterDot) return null;
+	if (!context.explicit && list.replace.start === list.replace.end && !isAfterDot && list.suggestions[0]?.kind !== 'join') return null;
 	if (list.suggestions.length === 0) return null;
 	return {
 		from: list.replace.start,
@@ -152,6 +166,7 @@ export function completionSource(context: CompletionContext): CompletionResult |
 		filter: false,
 		options: list.suggestions.map(
 			(suggestion): SuggestionCompletion => ({
+				...(suggestion.foreignKey !== undefined ? { info: () => foreignKeyBox(context, suggestion) } : {}),
 				label: suggestion.label,
 				apply: suggestion.insertText ?? suggestion.label,
 				detail: suggestion.detail,

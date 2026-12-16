@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { history } from '@codemirror/commands';
-import { StateEffect } from '@codemirror/state';
-import { postgresEditor, sqlDocumentOf, type PostgresEditorOptions } from '../../src/codemirror/index.ts';
-import type { Suggestion } from '../../src/postgres/index.ts';
+import { EditorState, StateEffect } from '@codemirror/state';
+import { foreignKeyCardOf, inlineSuggestionAt, postgresEditor, sqlDocumentOf, type PostgresEditorOptions } from '../../src/codemirror/index.ts';
+import type { SchemaDescription, Suggestion } from '../../src/postgres/index.ts';
 import { editor, schema, type Editor } from './simulator.ts';
 
 const withSchema = (initial: string, options: PostgresEditorOptions = {}) => editor(initial, { schema, ...options });
@@ -30,6 +30,36 @@ test('popup: a dot opens the popup with the columns of the qualifier', () => {
 	const sql = withSchema('select ▏ from users u').type('u.');
 	assert.ok(sql.isPopupOpen());
 	assert.deepEqual(sql.options(), ['id', 'name', 'email', 'created_at']);
+});
+
+const keyed: SchemaDescription = {
+	schemas: [
+		{
+			name: 'public',
+			relations: [
+				{ name: 'users', kind: 'table', columns: [{ name: 'id' }] },
+				{ name: 'orders', kind: 'table', columns: [{ name: 'user_id' }], foreignKeys: [{ columns: ['user_id'], references: { name: 'users', columns: ['id'] } }] },
+			],
+		},
+	],
+};
+
+test('popup: a space after ON opens the popup with the condition of the foreign key, and Tab accepts it', () => {
+	const sql = editor('select * from users u join orders o on▏\nwhere true', { schema: keyed }).type(' ');
+	assert.ok(sql.isPopupOpen());
+	assert.equal(sql.options()[0], 'o.user_id = u.id');
+	assert.equal(sql.inline(), 'o.user_id = u.id');
+	assert.equal(sql.tab().text(), 'select * from users u join orders o on o.user_id = u.id▏\nwhere true');
+});
+
+test('popup: the card of a join condition, also with the texts of the consumer', () => {
+	const doc = 'select * from users u join orders on ';
+	const cardWith = (options: PostgresEditorOptions) => {
+		const state = EditorState.create({ doc, selection: { anchor: doc.length }, extensions: postgresEditor({ schema: keyed, ...options }).extension });
+		return foreignKeyCardOf(state, inlineSuggestionAt(state)!.suggestion);
+	};
+	assert.deepEqual(cardWith({}), ['Join on a foreign key', 'From orders: user_id', 'References users (u): id']);
+	assert.deepEqual(cardWith({ texts: { foreignKeyTitle: 'Fremdschlüssel', foreignKeyFrom: 'Von', foreignKeyReferences: 'Nach' } }), ['Fremdschlüssel', 'Von orders: user_id', 'Nach users (u): id']);
 });
 
 test('popup: Tab and Escape', () => {

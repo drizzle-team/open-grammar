@@ -84,6 +84,14 @@ export interface ScopeCompletion extends SyntaxCompletion {
 	readonly selectAliases: readonly SelectAlias[];
 	/** The USING joins whose relations are in scope. Each column of `columns` is a single column of the join, so the name alone does not name two of its relations. */
 	readonly usingJoins: readonly UsingJoin[];
+	/** The two sides of the join whose whole condition after ON is the word at the cursor. Absent everywhere else. */
+	readonly joinSides?: JoinSides;
+}
+
+/** The relations to the left of a JOIN and those of the joined side, in source order. */
+export interface JoinSides {
+	readonly left: readonly ScopeRelation[];
+	readonly right: readonly ScopeRelation[];
 }
 
 /** A join with USING. `start` and `end` are the range of the whole join, as offsets of the text of the document. */
@@ -96,10 +104,18 @@ export interface SchemaColumn {
 	readonly type?: string;
 }
 
+export interface SchemaForeignKey {
+	readonly columns: readonly string[];
+	/** The referenced relation and its columns, in the order of `columns`. Without `schema`, it is in the schema of the relation that has the key. */
+	readonly references: { readonly schema?: string; readonly name: string; readonly columns: readonly string[] };
+}
+
 export interface SchemaRelation {
 	readonly name: string;
 	readonly kind: 'table' | 'view' | 'materialized view' | 'foreign table' | 'sequence';
 	readonly columns: readonly SchemaColumn[];
+	/** The completion offers the condition of a foreign key after ON. */
+	readonly foreignKeys?: readonly SchemaForeignKey[];
 	/** True when the relation can have columns that `columns` does not list, for example while its columns are not loaded. */
 	readonly isPartial?: boolean;
 	/** False when `columns` lists all columns, but not in the order of the table. A column alias list then gives unknown columns. The default is true. */
@@ -153,6 +169,8 @@ export type SuggestionKind =
 	| 'type'
 	| 'alias'
 	| 'cte'
+	/** A whole join condition from a foreign key. */
+	| 'join'
 	| SessionNameKind;
 
 /**
@@ -175,6 +193,15 @@ export interface Suggestion {
 	readonly schema?: string;
 	/** The relation of a column, with its schema when it is known. Absent for a column of a subquery or a function call. */
 	readonly relation?: SuggestionRelation;
+	/** The two ends of the foreign key of a join condition. */
+	readonly foreignKey?: { readonly from: ForeignKeyEnd; readonly references: ForeignKeyEnd };
+}
+
+export interface ForeignKeyEnd {
+	readonly relation: SuggestionRelation;
+	/** The name that qualifies the columns in the query, when it is not the name of the relation. */
+	readonly alias?: string;
+	readonly columns: readonly string[];
 }
 
 export interface SuggestionRelation {

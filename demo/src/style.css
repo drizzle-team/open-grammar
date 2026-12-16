@@ -352,6 +352,9 @@ input:disabled + * {
 .cm-completionIcon-cte::after {
 	content: "CTE" !important;
 }
+.cm-completionIcon-join::after {
+	content: "join" !important;
+}
 .cm-completionIcon-schema::after {
 	content: "schema" !important;
 }

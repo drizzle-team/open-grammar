@@ -1,7 +1,7 @@
 import type { CstElement, CstNode, CstToken } from '../../core/types.ts';
 import { keywords } from '../generated/keywords.ts';
 import { tokenValue } from '../lexer.ts';
-import type { ScopeRelation, SelectAlias, TextRange, UsingJoin } from './types.ts';
+import type { JoinSides, ScopeRelation, SelectAlias, TextRange, UsingJoin } from './types.ts';
 
 /** The relations and CTEs that the statement makes visible at one token. */
 export interface Scope {
@@ -9,6 +9,7 @@ export interface Scope {
 	readonly commonTableExpressions: ScopeRelation[];
 	readonly selectAliases: SelectAlias[];
 	readonly usingJoins: UsingJoin[];
+	readonly joinSides?: JoinSides;
 }
 
 /** The path from the root to the token, or false if the token is not in the tree. */
@@ -484,6 +485,26 @@ function aliasQueryOf(ancestors: readonly CstNode[], placeholder: CstToken): Cst
 	return select !== undefined ? findFirst(select, 'simple_select', subqueryKinds) : undefined;
 }
 
+/** The sides of the join whose whole ON condition is the placeholder. `visible` holds the relations that the condition sees. */
+function joinSidesOf(reader: ScopeReader, ancestors: readonly CstNode[], placeholder: CstToken, visible: readonly ScopeRelation[]): JoinSides | undefined {
+	const index = ancestors.findIndex((node) => tokensOf(node).length > 1);
+	if (index < 1) return undefined;
+	const parent = ancestors[index];
+	const position = parent.children.indexOf(ancestors[index - 1]);
+	const before = parent.children[position - 1];
+	if (before?.type !== 'token' || before.kind !== 'ON' || ancestors[index - 1].children.length === 0) return undefined;
+	const join = ancestors[index + 1];
+	if (parent.kind !== 'join_qual' || join?.kind !== 'joined_table') return visible.length > 1 ? { left: visible.slice(0, -1), right: visible.slice(-1) } : undefined;
+	const [left, right] = join.children
+		.filter((child) => child.type === 'node' && child.kind === 'table_ref')
+		.map((side) => {
+			const relations: ScopeRelation[] = [];
+			reader.fromItems(side, relations);
+			return relations.map((relation) => reader.resolved(relation));
+		});
+	return left !== undefined && right !== undefined ? { left, right } : undefined;
+}
+
 /**
  * Reads the relations and CTEs that are visible at the placeholder token. The walk goes from the
  * token up through its ancestors, so the innermost query comes first.
@@ -507,6 +528,8 @@ export function scopeAt(source: string, root: CstNode, placeholder: CstToken): S
 	const commonTableExpressions = [...reader.expressions];
 
 	const relations: ScopeRelation[] = [];
+	/** The relations of the innermost query that has any. */
+	let innermost: readonly ScopeRelation[] = [];
 	for (let index = 0; index < ancestors.length; index++) {
 		const ancestor = ancestors[index];
 		const child = index > 0 ? ancestors[index - 1] : placeholder;
@@ -518,12 +541,14 @@ export function scopeAt(source: string, root: CstNode, placeholder: CstToken): S
 			const simple = select !== undefined ? findFirst(select, 'simple_select', subqueryKinds) : undefined;
 			if (simple !== undefined) reader.queryRelations(simple, found);
 		}
+		if (relations.length === 0) innermost = found.map((relation) => reader.resolved(relation));
 		relations.push(...found.map((relation) => reader.resolved(relation)));
 	}
 	const aliasQuery = aliasQueryOf(ancestors, placeholder);
 	// A join counts when its relations are visible. A join that the reader read for an item that is not visible does not.
 	const usingJoins = reader.usingJoins.filter((join) => relations.some((relation) => relation.start >= join.start && relation.end <= join.end));
-	return { relations, commonTableExpressions, selectAliases: aliasQuery !== undefined ? reader.selectAliases(aliasQuery) : [], usingJoins };
+	const joinSides = joinSidesOf(reader, ancestors, placeholder, innermost);
+	return { relations, commonTableExpressions, selectAliases: aliasQuery !== undefined ? reader.selectAliases(aliasQuery) : [], usingJoins, ...(joinSides !== undefined ? { joinSides } : {}) };
 }
 
 /** What a statement CST shows about the database, for a statement that has no AST. */

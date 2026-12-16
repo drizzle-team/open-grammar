@@ -114,7 +114,7 @@ export function inlineSuggestionAt(state: EditorState): InlineSuggestion | null 
 	const lowerPrefix = prefix.toLowerCase();
 	let suggestion: Suggestion | undefined;
 	if (prefix === '') {
-		if (isQuietNamePlace(state, list, offset)) suggestion = list.suggestions[0];
+		if (list.suggestions[0]?.kind === 'join' || isQuietNamePlace(state, list, offset)) suggestion = list.suggestions[0];
 	} else {
 		suggestion = list.suggestions.find((entry) => insertTextOf(entry).toLowerCase().startsWith(lowerPrefix));
 	}

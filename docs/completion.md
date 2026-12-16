@@ -118,7 +118,7 @@ At these positions the names come before the keywords. The names of PREPARE, DEC
 
 ## Order
 
-At a column position: the columns of the relations in scope first (schema and statement, then definition, then usage), then the aliases and relation names, then the functions, then the keywords. A match of the prefix with the same case comes before a match with another case. The relations, functions and types of the schema description follow the order of the search path, so with `pg_catalog` named first on the search path the system relations come before the user relations.
+At a column position: the join conditions first, then the columns of the relations in scope (schema and statement, then definition, then usage), then the aliases and relation names, then the functions, then the keywords. A match of the prefix with the same case comes before a match with another case. The relations, functions and types of the schema description follow the order of the search path, so with `pg_catalog` named first on the search path the system relations come before the user relations.
 
 The keywords that people write most come before the other keywords: first the statement keywords (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `WITH`, `CREATE`, `ALTER`, `DROP` and some more), then the clause keywords (`FROM`, `WHERE`, `JOIN`, `LEFT`, `ON`, `AND`, `OR`, `AS`, `GROUP`, `ORDER`, `HAVING`, `LIMIT` and some more). The other keywords follow in alphabetical order. So `se` gives `SELECT`, `SET`, `SECURITY`. `SECURITY` is there because `SECURITY LABEL` is a statement.
 
@@ -127,6 +127,27 @@ The keywords that people write most come before the other keywords: first the st
 - An alias of the select list is a column in ORDER BY and GROUP BY, with the origin `statement`. Postgres takes it there only as a whole item, so `order by x` offers it and `order by x + 1`, WHERE and the ORDER BY of an aggregate do not. For a set operation, ORDER BY offers the aliases of the first query.
 - A column name that two relations in scope give is ambiguous. It gets one entry per relation. The `detail` names the alias or the relation, and the insert text is qualified with it, for example `u.id`. A column of a USING join, such as `id` in `join orders using (id)`, keeps one plain entry, unless a relation outside that join has the name too. Then each relation gets a qualified entry, because Postgres rejects the plain name. The check uses all relations in scope, also those of the enclosing queries. `scopeAt(offset).usingJoins` gives the USING joins in scope, each with its range and its columns.
 - After an opening quote, as in `"Ord`, the word starts at the quote, also when the quote is not closed. The prefix is the name after the quote, the list has no keywords, and each name is inserted with quotes, so the accepted text closes the quote. A closed name on one line is the whole word. For an unclosed quote, the lexer reads on to the next quote or to the end of the text, so the word ends after the letters, digits, `_` and `$` that follow the cursor. A closed name gets the same end when it spans a line break, or when the text ends in an unclosed quote, because its closing quote is then most likely the opening quote of a later name. A quote directly after those characters, as in `"|"`, is part of the word.
+
+## Join conditions
+
+Right after ON, the first suggestions are whole conditions from foreign keys, with the kind `join`: `o.user_id = u.id` after `from users u join orders o on |`. They come from `foreignKeys` of the relations in the schema description:
+
+```ts
+{
+	name: 'orders',
+	kind: 'table',
+	columns: [{ name: 'id' }, { name: 'user_id' }],
+	foreignKeys: [{ columns: ['user_id'], references: { schema: 'public', name: 'users', columns: ['id'] } }],
+}
+```
+
+- The key can be on either side of the join. A condition relates the joined side to a table before it, the nearest table first.
+- A key of several columns gives one condition with AND.
+- A CTE or a subquery whose output list is a single star of one table keeps the keys of that table.
+- The word at the cursor must be the whole condition, so `on o.id = |` and `on true and |` get none.
+- `foreignKey` of the suggestion holds the two ends: the relation, its alias and the columns. `scopeAt(offset).joinSides` gives the relations of the two sides.
+
+Foreign keys that only the text defines, as in `create table orders (user_id int references users)`, are not read.
 
 ## Broken statements
 

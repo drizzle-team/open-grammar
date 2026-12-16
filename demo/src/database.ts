@@ -1,5 +1,5 @@
 import { PGlite } from '@electric-sql/pglite';
-import type { SchemaDescription, SchemaNamespace, SchemaRelation } from './library.ts';
+import type { SchemaDescription, SchemaForeignKey, SchemaNamespace, SchemaRelation } from './library.ts';
 
 const SAMPLE_SCHEMA = `
 create type order_status as enum ('pending', 'paid', 'shipped', 'canceled');
@@ -136,6 +136,18 @@ export async function readSchema(db: PGlite): Promise<SchemaDescription> {
 		where ${schemaFilter} and t.typtype in ('b', 'd', 'e', 'm', 'r') and t.typcategory <> 'A'
 		order by 1, 2`,
 	);
+	const foreignKeys = await db.query<{ schema: string; relation: string; columns: string[]; referenced_schema: string; referenced_relation: string; referenced_columns: string[] }>(
+		`select n.nspname as schema, c.relname as relation, rn.nspname as referenced_schema, r.relname as referenced_relation,
+			(select array_agg(a.attname::text order by k.position) from unnest(f.conkey) with ordinality as k (number, position)
+				join pg_attribute a on a.attrelid = f.conrelid and a.attnum = k.number) as columns,
+			(select array_agg(a.attname::text order by k.position) from unnest(f.confkey) with ordinality as k (number, position)
+				join pg_attribute a on a.attrelid = f.confrelid and a.attnum = k.number) as referenced_columns
+		from pg_constraint f
+		join pg_class c on c.oid = f.conrelid join pg_namespace n on n.oid = c.relnamespace
+		join pg_class r on r.oid = f.confrelid join pg_namespace rn on rn.oid = r.relnamespace
+		where f.contype = 'f' and f.conparentid = 0
+		order by 1, 2, f.conname`,
+	);
 	const searchPath = await db.query<{ schemas: string[] }>('select current_schemas(false) as schemas');
 
 	const byName = new Map<string, { relations: SchemaRelation[]; functions: { name: string; signature: string }[]; types: string[] }>();
@@ -148,13 +160,17 @@ export async function readSchema(db: PGlite): Promise<SchemaDescription> {
 		return namespace;
 	};
 	for (const row of namespaces.rows) namespaceOf(row.name);
-	const relationByKey = new Map<string, { name: string; kind: SchemaRelation['kind']; columns: { name: string; type: string }[] }>();
+	const relationByKey = new Map<string, { name: string; kind: SchemaRelation['kind']; columns: { name: string; type: string }[]; foreignKeys: SchemaForeignKey[] }>();
 	for (const row of relations.rows) {
-		const relation = { name: row.name, kind: relationKinds[row.kind], columns: [] as { name: string; type: string }[] };
+		const relation = { name: row.name, kind: relationKinds[row.kind], columns: [] as { name: string; type: string }[], foreignKeys: [] as SchemaForeignKey[] };
 		relationByKey.set(`${row.schema}.${row.name}`, relation);
 		namespaceOf(row.schema).relations.push(relation);
 	}
 	for (const row of columns.rows) relationByKey.get(`${row.schema}.${row.relation}`)?.columns.push({ name: row.name, type: row.type });
+	for (const row of foreignKeys.rows) {
+		const references = { schema: row.referenced_schema, name: row.referenced_relation, columns: row.referenced_columns };
+		relationByKey.get(`${row.schema}.${row.relation}`)?.foreignKeys.push({ columns: row.columns, references });
+	}
 	for (const row of functions.rows) namespaceOf(row.schema).functions.push({ name: row.name, signature: row.signature });
 	for (const row of types.rows) namespaceOf(row.schema).types.push(row.name);
 

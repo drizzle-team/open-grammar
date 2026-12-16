@@ -1104,3 +1104,83 @@ test('scope: a select alias gives the range of its expression', () => {
 	assert.deepEqual(expressionsAt('select count(*) as amount from t group by |'), ['amount: count(*)']);
 	assert.deepEqual(expressionsAt('select a as b from t where |'), []);
 });
+
+const keyedSchema: SchemaDescription = {
+	schemas: [
+		{
+			name: 'public',
+			relations: [
+				{ name: 'users', kind: 'table', columns: [{ name: 'id' }, { name: 'Tenant' }] },
+				{
+					name: 'orders',
+					kind: 'table',
+					columns: [{ name: 'id' }, { name: 'user_id' }],
+					foreignKeys: [{ columns: ['user_id'], references: { name: 'users', columns: ['id'] } }],
+				},
+				{
+					name: 'items',
+					kind: 'table',
+					columns: [{ name: 'order_id' }],
+					foreignKeys: [{ columns: ['order_id'], references: { schema: 'public', name: 'orders', columns: ['id'] } }],
+				},
+				{ name: 'products', kind: 'table', columns: [{ name: 'id' }] },
+				{ name: 'nodes', kind: 'table', columns: [{ name: 'id' }, { name: 'parent_id' }], foreignKeys: [{ columns: ['parent_id'], references: { name: 'nodes', columns: ['id'] } }] },
+			],
+		},
+		{
+			name: 'audit',
+			relations: [
+				{
+					name: 'log',
+					kind: 'table',
+					columns: [{ name: 'user_id' }, { name: 'tenant' }],
+					foreignKeys: [{ columns: ['user_id', 'tenant'], references: { schema: 'public', name: 'users', columns: ['id', 'Tenant'] } }],
+				},
+				{ name: 'users', kind: 'table', columns: [{ name: 'id' }] },
+			],
+		},
+	],
+};
+const joinsAt = (text: string): string[] => labels(suggestAt(text, keyedSchema), 'join');
+
+test('join: ON offers the condition of a foreign key first, in both directions', () => {
+	const list = suggestAt('select 1 from users u join orders o on |\ngroup by 1\norder by 1;', keyedSchema);
+	assert.deepEqual(list.suggestions[0], {
+		kind: 'join',
+		label: 'o.user_id = u.id',
+		detail: 'foreign key',
+		origin: 'schema',
+		foreignKey: { from: { relation: { name: 'orders', schema: 'public' }, alias: 'o', columns: ['user_id'] }, references: { relation: { name: 'users', schema: 'public' }, alias: 'u', columns: ['id'] } },
+	});
+	assert.equal(list.suggestions[1].kind, 'column');
+	assert.deepEqual(joinsAt('select 1 from orders join users on |'), ['orders.user_id = users.id']);
+	assert.deepEqual(joinsAt('select 1 from nodes a left join nodes b on |'), ['b.parent_id = a.id', 'a.parent_id = b.id']);
+	assert.deepEqual(joinsAt('merge into orders o using users u on |'), ['o.user_id = u.id']);
+});
+
+test('join: the condition relates the joined side to the tables before it', () => {
+	assert.deepEqual(joinsAt('select 1 from users u join orders o on o.user_id = u.id join items i on |'), ['i.order_id = o.id']);
+	assert.deepEqual(joinsAt('select 1 from users u join orders o on | join items i on true'), ['o.user_id = u.id']);
+	assert.deepEqual(joinsAt('select 1 from users u, products p join orders o on |'), []);
+	assert.deepEqual(joinsAt('select 1 from users u join products p on |'), []);
+	assert.deepEqual(joinsAt('select (select 1 from products p join orders o on |) from users u'), []);
+	assert.deepEqual(joinsAt('select 1 from users u join orders o on | where ) ('), ['o.user_id = u.id']);
+});
+
+test('join: a condition of several columns, a schema and names that need quotes', () => {
+	assert.deepEqual(joinsAt('select 1 from users "U" join audit.log on |'), ['log.user_id = "U".id AND log.tenant = "U"."Tenant"']);
+	assert.deepEqual(joinsAt('select 1 from audit.users u join orders o on |'), []);
+});
+
+test('join: a CTE or a subquery with a star keeps the foreign keys of its table', () => {
+	assert.deepEqual(joinsAt('with recent as (select * from orders) select 1 from recent r join users u on |'), ['r.user_id = u.id']);
+	assert.deepEqual(joinsAt('select 1 from users u join (select * from orders) o on |'), ['o.user_id = u.id']);
+	assert.deepEqual(joinsAt('select 1 from users u join orders o (a, b) on |'), []);
+});
+
+test('join: only the whole condition is offered, and the prefix filters it', () => {
+	assert.deepEqual(joinsAt('select 1 from users u join orders o on o|'), ['o.user_id = u.id']);
+	for (const rest of ['x|', 'o.|', '"o|', 'o.id = |', 'true and |', '| = 1', '(|)']) assert.deepEqual(joinsAt(`select 1 from users u join orders o on ${rest}`), [], rest);
+	assert.deepEqual(joinsAt('select 1 from users u join orders o on true where |'), []);
+	assert.deepEqual(joinsAt('insert into orders select 1 from users on conflict |'), []);
+});

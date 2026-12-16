@@ -17,6 +17,7 @@ export type {
 	ParsedStatement,
 	ParseError,
 	SchemaDescription,
+	SchemaForeignKey,
 	SchemaNamespace,
 	SchemaRelation,
 	SqlDocument,

@@ -32,7 +32,7 @@ function findPlaceholder(root: CstElement, start: number): CstToken | undefined 
  * Parses the statement at the cursor with the placeholder in place of the word at the cursor, and reads its scope.
  * The ranges of the relations are offsets of `source`.
  */
-export function scopeOf(parser: DialectParser, source: string, replace: TextRange, statement: TextRange): Pick<ScopeCompletion, 'relations' | 'commonTableExpressions' | 'selectAliases' | 'usingJoins'> {
+export function scopeOf(parser: DialectParser, source: string, replace: TextRange, statement: TextRange): Pick<ScopeCompletion, 'relations' | 'commonTableExpressions' | 'selectAliases' | 'usingJoins' | 'joinSides'> {
 	// The spaces keep the placeholder apart from a number or a word next to it.
 	const text = `${source.slice(statement.start, replace.start)} ${placeholder} ${source.slice(replace.end, statement.end)}`;
 	const before = replace.start - statement.start;
@@ -61,7 +61,14 @@ export function scopeOf(parser: DialectParser, source: string, replace: TextRang
 		const scope = scopeAt(text, statement.cst, token);
 		const usingJoins = scope.usingJoins.map((join) => ({ ...join, ...rangeToSource(join) }));
 		const selectAliases = scope.selectAliases.map((alias) => ({ ...alias, expression: rangeToSource(alias.expression) }));
-		return { ...scope, relations: scope.relations.map(placed), commonTableExpressions: scope.commonTableExpressions.map(placed), selectAliases, usingJoins };
+		const sides = scope.joinSides;
+		return {
+			relations: scope.relations.map(placed),
+			commonTableExpressions: scope.commonTableExpressions.map(placed),
+			selectAliases,
+			usingJoins,
+			...(sides !== undefined ? { joinSides: { left: sides.left.map(placed), right: sides.right.map(placed) } } : {}),
+		};
 	}
 	return { relations: [], commonTableExpressions: [], selectAliases: [], usingJoins: [] };
 }

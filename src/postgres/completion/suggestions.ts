@@ -2,6 +2,8 @@ import type { LexToken } from '../../core/types.ts';
 import { keywords } from '../generated/keywords.ts';
 import type {
 	DocumentKnowledge,
+	ForeignKeyEnd,
+	JoinSides,
 	KeywordCase,
 	KnowledgeOrigin,
 	NamePosition,
@@ -54,9 +56,9 @@ function textDetail(origin: KnowledgeOrigin, fact?: string): string {
 
 /** The suggestions in the order of a column position, of a relation position, or of any other position. */
 const sessionOrder = { preparedStatement: 0, cursor: 0, savepoint: 0, channel: 0 } as const;
-const columnOrder: Readonly<Record<SuggestionKind, number>> = { ...sessionOrder, column: 0, alias: 1, cte: 2, relation: 2, schema: 3, function: 4, type: 5, keyword: 6 };
-const relationOrder: Readonly<Record<SuggestionKind, number>> = { ...sessionOrder, cte: 0, relation: 0, schema: 1, function: 2, type: 3, alias: 4, column: 4, keyword: 6 };
-const otherOrder: Readonly<Record<SuggestionKind, number>> = { ...sessionOrder, schema: 0, function: 1, type: 1, relation: 2, cte: 2, alias: 3, column: 3, keyword: 6 };
+const columnOrder: Readonly<Record<SuggestionKind, number>> = { ...sessionOrder, join: -1, column: 0, alias: 1, cte: 2, relation: 2, schema: 3, function: 4, type: 5, keyword: 6 };
+const relationOrder: Readonly<Record<SuggestionKind, number>> = { ...sessionOrder, join: -1, cte: 0, relation: 0, schema: 1, function: 2, type: 3, alias: 4, column: 4, keyword: 6 };
+const otherOrder: Readonly<Record<SuggestionKind, number>> = { ...sessionOrder, join: -1, schema: 0, function: 1, type: 1, relation: 2, cte: 2, alias: 3, column: 3, keyword: 6 };
 
 /** The knowledge list and the detail of each kind of session name. */
 const sessionNames: Readonly<Record<SessionNameKind, { readonly list: 'preparedStatements' | 'cursors' | 'savepoints' | 'channels'; readonly detail: string }>> = {
@@ -102,7 +104,7 @@ export function finish(syntax: SyntaxCompletion, suggestions: readonly Suggestio
 	const seen = new Set<string>();
 	const kept: { suggestion: Suggestion; rank: number; index: number }[] = [];
 	for (const suggestion of suggestions) {
-		if (!suggestion.label.toLowerCase().startsWith(lowerPrefix) || (isQuoted && suggestion.kind === 'keyword')) continue;
+		if (!suggestion.label.toLowerCase().startsWith(lowerPrefix) || (isQuoted && (suggestion.kind === 'keyword' || suggestion.kind === 'join'))) continue;
 		const key = `${suggestion.kind}\u0000${suggestion.label}\u0000${suggestion.detail ?? ''}`;
 		if (seen.has(key)) continue;
 		seen.add(key);
@@ -316,6 +318,42 @@ class Catalog {
 		return this.columnsOf(relation.schema, relation.name, label);
 	}
 
+	/** The table whose columns a scope relation gives under their own names: the table itself, or the only star of a CTE or a subquery. */
+	#tableOf(relation: ScopeRelation): { readonly relation: SchemaRelation; readonly schema: SchemaNamespace } | undefined {
+		if (relation.starRelations?.length === 1) return this.#tableOf(relation.starRelations[0]);
+		if (relation.kind !== 'table' || relation.name === undefined || relation.columns !== undefined) return undefined;
+		return this.findSchemaRelation(relation.schema, relation.name);
+	}
+
+	/** The conditions that the foreign keys between the two sides of a join give, the nearest relation of the left side first. */
+	joinConditions(sides: JoinSides, keywordCase: 'upper' | 'lower'): Suggestion[] {
+		const result: Suggestion[] = [];
+		const add = (from: ScopeRelation, to: ScopeRelation): void => {
+			const source = this.#tableOf(from);
+			const target = this.#tableOf(to);
+			const [sourceLabel, targetLabel] = [labelOf(from), labelOf(to)];
+			if (source === undefined || target === undefined || sourceLabel === undefined || targetLabel === undefined) return;
+			const endOf = (table: typeof source, label: string, columns: readonly string[]): ForeignKeyEnd => ({
+				relation: { name: table.relation.name, schema: table.schema.name },
+				...(label !== table.relation.name ? { alias: label } : {}),
+				columns,
+			});
+			const written = (label: string, column: string): string => [label, column].map((name) => (needsQuotes(name) ? quoted(name) : name)).join('.');
+			for (const { columns, references } of source.relation.foreignKeys ?? []) {
+				if (references.name !== target.relation.name || (references.schema ?? source.schema.name) !== target.schema.name || references.columns.length !== columns.length) continue;
+				const label = columns.map((column, index) => `${written(sourceLabel, column)} = ${written(targetLabel, references.columns[index])}`).join(keywordCase === 'lower' ? ' and ' : ' AND ');
+				result.push({ kind: 'join', label, detail: 'foreign key', origin: 'schema', foreignKey: { from: endOf(source, sourceLabel, columns), references: endOf(target, targetLabel, references.columns) } });
+			}
+		};
+		for (const joined of sides.right) {
+			for (const other of sides.left.slice().reverse()) {
+				add(joined, other);
+				add(other, joined);
+			}
+		}
+		return result;
+	}
+
 	relations(schemaName: string | undefined): Suggestion[] {
 		const result: Suggestion[] = [];
 		const seen = new Set<string>();
@@ -461,6 +499,7 @@ export function buildSuggestions(scope: ScopeCompletion, knowledge: DocumentKnow
 		result.push(...catalog.relations(undefined));
 	}
 	if (has(positions, 'column')) {
+		if (scope.joinSides !== undefined) result.push(...catalog.joinConditions(scope.joinSides, keywordCase));
 		const columnLists = scope.relations.map((relation) => catalog.scopeColumnsOf(relation));
 		result.push(...qualifyAmbiguous(scope, columnLists));
 		const columnNames = new Set(result.map((suggestion) => suggestion.label));

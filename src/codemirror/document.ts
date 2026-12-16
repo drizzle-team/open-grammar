@@ -27,6 +27,10 @@ export interface PostgresEditorTexts {
 	readonly replacement?: (label: string) => string;
 	/** The hint of an unknown relation with a close name. Postgres gives no hint there. */
 	readonly relationHint?: (name: string) => string;
+	/** The title of the card of a join condition, and the words before its two ends. */
+	readonly foreignKeyTitle?: string;
+	readonly foreignKeyFrom?: string;
+	readonly foreignKeyReferences?: string;
 }
 
 export interface PostgresEditorOptions {
@@ -51,6 +55,9 @@ export const defaultTexts: Required<PostgresEditorTexts> = {
 	hint: 'Hint',
 	replacement: (label) => `Use ${label}`,
 	relationHint,
+	foreignKeyTitle: 'Join on a foreign key',
+	foreignKeyFrom: 'From',
+	foreignKeyReferences: 'References',
 };
 
 /** The line under the message of a diagnostic, or null when the texts leave it out. */
