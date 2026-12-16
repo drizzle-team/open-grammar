@@ -122,8 +122,8 @@ function afterParse(view: EditorView, read: (state: EditorState) => Diagnostic[]
 
 /** The layout of the tooltips. A theme of the consumer replaces it. */
 const tooltipTheme = EditorView.baseTheme({
-	'.cm-tooltip-lint': { maxWidth: '400px', padding: '0.5rem' },
-	'.cm-tooltip-lint .cm-diagnostic': { display: 'block', padding: '0', border: 'none', whiteSpace: 'pre-wrap', fontSize: '0.75rem', lineHeight: '1rem' },
+	'.cm-tooltip-lint': { maxWidth: '400px' },
+	'.cm-tooltip-lint .cm-diagnostic': { display: 'block', border: 'none', whiteSpace: 'pre-wrap', fontSize: '0.75rem', lineHeight: '1rem' },
 	'.cm-tooltip-lint .cm-diagnosticAction': {
 		margin: '0.375rem 0.375rem 0 0',
 		padding: '0 0.375rem',
