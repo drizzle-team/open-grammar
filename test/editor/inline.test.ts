@@ -195,7 +195,9 @@ test('inline: a quoted name continues only when its insert text continues the pr
 test('inline: snippets can be replaced or switched off', () => {
 	assert.equal(withSchema('', { snippets: false }).type('sel').inline(), 'ECT');
 	assert.equal(withSchema('', { snippets: { select: ' 1' } }).type('sel').inline(), 'ECT 1');
-	assert.equal(withSchema('', { snippets: { select: ' 1' } }).type('ins').inline(), 'ERT');
+	assert.equal(withSchema('', { snippets: { select: ' 1' } }).type('ins').inline(), 'ERT INTO');
+	assert.equal(withSchema('', { snippets: { insert: ' into users ' } }).type('ins').inline(), 'ERT INTO USERS ');
+	assert.equal(withSchema('select * from users order▏').inline(), ' BY');
 });
 
 test('inline: without a schema, a table of the text is the best name', () => {

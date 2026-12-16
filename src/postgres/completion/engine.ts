@@ -153,6 +153,8 @@ function qualifierOf(cursor: Cursor): { names: string[]; start: number } {
 
 export interface SyntaxAnalysis extends SyntaxCompletion {
 	readonly cursor: Cursor;
+	/** For a keyword that the grammar continues in one way only, all its words: `ORDER BY` for `ORDER`. Words that the text has after the cursor are left out. */
+	readonly phrases: ReadonlyMap<string, string>;
 }
 
 /** The grammar part of the completion for one dialect. It keeps a cache of table facts, so one caller owns it. */
@@ -165,6 +167,8 @@ export class SyntaxEngine {
 	readonly keywordTexts: ReadonlyMap<string, string>;
 	/** For each state after a keyword shift: true when the state can only turn the keyword into a name. */
 	readonly categoryOnlyStates = new Map<number, boolean>();
+	/** For each state after a keyword shift: the keywords that must follow. */
+	readonly forcedKeywords = new Map<number, readonly string[]>();
 
 	constructor(dialect: PostgresDialect, grammar: Grammar) {
 		this.dialect = dialect;
@@ -222,6 +226,43 @@ export class SyntaxEngine {
 		return result;
 	}
 
+	/** The keywords that must follow in a state: while the state accepts a single terminal and that is a keyword. */
+	forcedKeywordsAfter(state: number): readonly string[] {
+		const tables = this.tables;
+		const known = this.forcedKeywords.get(state);
+		if (known !== undefined) return known;
+		const words: string[] = [];
+		for (let current = state; ; ) {
+			let only = -1;
+			for (let terminal = 0; terminal < tables.terminalCount; terminal++) {
+				if (actionFor(tables, current, terminal) === errorAction) continue;
+				if (only >= 0) {
+					only = -1;
+					break;
+				}
+				only = terminal;
+			}
+			const word = only < 0 ? undefined : this.keywordTexts.get(tables.symbolNames[only]);
+			const action = only < 0 ? 0 : actionFor(tables, current, only);
+			if (word === undefined || action <= 0) break;
+			words.push(word);
+			current = action;
+		}
+		this.forcedKeywords.set(state, words);
+		return words;
+	}
+
+	/** The keyword with the keywords that must follow it, up to the one that the text already has after the cursor. */
+	phraseOf(keyword: string, expected: Expected, textAfter: string): string {
+		const states = expected.stack.states.slice(0, expected.stack.depth);
+		const depth = advanceStates(this.tables, states, expected.stack.depth, expected.terminal);
+		if (depth <= 0) return keyword;
+		const forced = this.forcedKeywordsAfter(states[depth - 1]);
+		const next = /^\s*([a-z_]+)/i.exec(textAfter)?.[1].toUpperCase();
+		const end = forced.findIndex((word) => word === next);
+		return [keyword, ...(end < 0 ? forced : forced.slice(0, end))].join(' ');
+	}
+
 	isNameOnlyKeyword(expected: Expected): boolean {
 		const states = expected.stack.states.slice(0, expected.stack.depth);
 		const depth = advanceStates(this.tables, states, expected.stack.depth, expected.terminal);
@@ -270,6 +311,8 @@ export class SyntaxEngine {
 		const positions = positionStack === null ? [] : this.positionsAt(positionStack, cursor.before[previousIndex]?.kind, cursor.before[previousIndex - 1]?.kind);
 
 		const found = new Set<string>();
+		const phrases = new Map<string, string>();
+		const textAfter = source.slice(cursor.replace.end, cursor.statement.end);
 		for (const expected of this.expectedAtCursor(stack, pendingKind)) {
 			const name = tables.symbolNames[expected.terminal];
 			const isLookahead = lookaheadSources[name] !== undefined;
@@ -277,6 +320,8 @@ export class SyntaxEngine {
 			if (keywordText === undefined || found.has(keywordText)) continue;
 			if (positions.length > 0 && !isLookahead && this.isNameOnlyKeyword(expected)) continue;
 			found.add(keywordText);
+			const phrase = isLookahead ? keywordText : this.phraseOf(keywordText, expected, textAfter);
+			if (phrase !== keywordText) phrases.set(keywordText, phrase);
 		}
 		return {
 			cursor,
@@ -285,6 +330,7 @@ export class SyntaxEngine {
 			qualifier: qualifier.names,
 			keywords: [...found].sort(),
 			positions,
+			phrases,
 		};
 	}
 

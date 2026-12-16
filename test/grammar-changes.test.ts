@@ -107,10 +107,10 @@ test('a document of the derived dialect parses and completes the new statement',
 	assert.deepEqual(document.errors, []);
 	assert.equal(document.statements.length, 2);
 	assert.ok(document.expectedAt(0).includes('PURGE'));
-	assert.ok(document.suggest(0).suggestions.some((suggestion) => suggestion.label === 'PURGE'));
+	assert.ok(document.suggest(0).suggestions.some((suggestion) => suggestion.label === 'PURGE TABLE'));
 	document.update('PURGE TABLE events; PURGE TABLE logs');
 	assert.deepEqual(document.errors, []);
-	assert.ok(!createDocument('').suggest(0).suggestions.some((suggestion) => suggestion.label === 'PURGE'));
+	assert.ok(!createDocument('').suggest(0).suggestions.some((suggestion) => suggestion.label.startsWith('PURGE')));
 });
 
 test('the same statements are syntax errors for Postgres in the same process', () => {

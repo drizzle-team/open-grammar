@@ -41,7 +41,7 @@ const extensions = [
 ## Options and the document
 
 - `schema`, `keywordCase`, `arrangeSuggestions`: as in `createDocument` (see [api.md](api.md) and [completion.md](completion.md)).
-- `snippets`: the text that an inline suggestion of a keyword adds after it, by the keyword in lower case. The default is `defaultSnippets`: `select` adds ` * from `, `insert` adds ` into `, `delete` adds ` from `, `update` and `truncate` add a space. The snippet takes the case of the keyword. `false` switches the snippets off.
+- `snippets`: the text that an inline suggestion of a keyword adds after it, by the keyword in lower case. The default is `defaultSnippets`: `select` adds ` * from `, `insert` adds ` into `, `delete` adds ` from `, `update` and `truncate` add a space. The snippet takes the case of the keyword. The label of a suggestion can already hold the start of the snippet, as in `INSERT INTO`. Then only the rest is added, and a snippet that starts with other words is not used. `false` switches the snippets off.
 - `texts`: the texts of the editor that do not come from Postgres. See [Texts](#texts).
 
 A live editor changes options with an effect. An option that the object does not name keeps its value:

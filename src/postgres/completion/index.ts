@@ -96,5 +96,5 @@ export function suggest(source: string, offset: number, schema?: SchemaDescripti
 	const analysis = analyzeSyntax(source, offset);
 	const scope: ScopeCompletion = { ...syntaxOf(analysis), ...scopeOf(postgresParser(), source, analysis.replace, analysis.cursor.statement) };
 	const resolvedCase = keywordCaseAt(keywordCase, source, keywordCase === 'typed' ? postgresDialect.tokenize(source).tokens : [], scope);
-	return buildSuggestions(scope, readDocument(source, analysis.replace), new SchemaIndex(schema), resolvedCase);
+	return buildSuggestions(scope, analysis.phrases, readDocument(source, analysis.replace), new SchemaIndex(schema), resolvedCase);
 }

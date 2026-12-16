@@ -903,8 +903,8 @@ test('pg_catalog: without it in the description, nothing changes', () => {
 // Keyword order, select-list aliases, ambiguous columns and quoted prefixes
 
 test('keywords: the common statement keywords come first at the start of a statement', () => {
-	assert.deepEqual(labels(suggestAt('se|')), ['SELECT', 'SET', 'SECURITY']);
-	assert.deepEqual(labels(suggestAt('|')).slice(0, 8), ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'WITH', 'CREATE', 'ALTER', 'DROP']);
+	assert.deepEqual(labels(suggestAt('se|')), ['SELECT', 'SET', 'SECURITY LABEL']);
+	assert.deepEqual(labels(suggestAt('|')).slice(0, 8), ['SELECT', 'INSERT INTO', 'UPDATE', 'DELETE FROM', 'WITH', 'CREATE', 'ALTER', 'DROP']);
 	// SECURITY LABEL is a statement of Postgres, so the grammar is right to take SECURITY here.
 	assert.ok(syntaxAt('|').keywords.includes('SECURITY'));
 });
@@ -912,9 +912,26 @@ test('keywords: the common statement keywords come first at the start of a state
 test('keywords: the common clause keywords come first inside a statement, the rest stay alphabetical', () => {
 	const keywords = labels(suggestAt('select * from users |', schema), 'keyword');
 	assert.deepEqual(keywords.slice(0, 4), ['WHERE', 'JOIN', 'LEFT', 'INNER']);
-	const rest = keywords.slice(keywords.indexOf('CROSS') + 1);
+	const rest = keywords.slice(keywords.indexOf('CROSS JOIN') + 1);
 	assert.deepEqual(rest, [...rest].sort());
-	assert.deepEqual(labels(suggestAt('select * from users where id = 1 o|', schema), 'keyword').slice(0, 3), ['OR', 'ORDER', 'OFFSET']);
+	assert.deepEqual(labels(suggestAt('select * from users where id = 1 o|', schema), 'keyword').slice(0, 3), ['OR', 'ORDER BY', 'OFFSET']);
+});
+
+test('keywords: a keyword comes with the keywords that must follow it', () => {
+	assert.deepEqual(labels(suggestAt('select 1 from users group by name order|', schema), 'keyword'), ['ORDER BY']);
+	assert.deepEqual(labels(suggestAt('create mat|')), ['MATERIALIZED VIEW']);
+	assert.deepEqual(labels(suggestAt('select * from users left|')), ['LEFT']);
+	assert.deepEqual(labels(suggest('select * from users ord', 23, undefined, 'lower'), 'keyword'), ['order by']);
+	// The syntax keeps the single keywords.
+	assert.ok(syntaxAt('select * from users |').keywords.includes('ORDER'));
+});
+
+test('keywords: a word that the text already has after the cursor is not offered again', () => {
+	assert.deepEqual(labels(suggestAt('select * from users ord| by name')), ['ORDER']);
+	assert.deepEqual(labels(suggestAt('insert| into users values (1)')), ['INSERT']);
+	assert.deepEqual(labels(suggestAt('alter table users force row| level security')), ['ROW']);
+	assert.deepEqual(labels(suggestAt('alter table users for| level security')), ['FORCE ROW']);
+	assert.deepEqual(labels(suggestAt('select * from users ord|; by')), ['ORDER BY']);
 });
 
 test('aliases: a select-list alias is a column in ORDER BY and GROUP BY, with the origin statement', () => {

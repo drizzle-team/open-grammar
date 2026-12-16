@@ -151,7 +151,7 @@ for (const [keywordCase, typed, expected] of [
 
 test('popup: se gives SELECT first, and Tab completes it', () => {
 	const sql = withSchema('').type('se');
-	assert.deepEqual(sql.options(), ['SELECT', 'SET', 'SECURITY']);
+	assert.deepEqual(sql.options(), ['SELECT', 'SET', 'SECURITY LABEL']);
 	assert.equal(sql.inline(), 'LECT * FROM ');
 	assert.equal(sql.tab().text(), 'SELECT * FROM ▏');
 	assert.equal(withSchema('').type('sel').tab().tab().text(), 'SELECT * FROM users▏');

@@ -120,7 +120,9 @@ At these positions the names come before the keywords. The names of PREPARE, DEC
 
 At a column position: the join conditions first, then the columns of the relations in scope (schema and statement, then definition, then usage), then the aliases and relation names, then the functions, then the keywords. A match of the prefix with the same case comes before a match with another case. The relations, functions and types of the schema description follow the order of the search path, so with `pg_catalog` named first on the search path the system relations come before the user relations.
 
-The keywords that people write most come before the other keywords: first the statement keywords (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `WITH`, `CREATE`, `ALTER`, `DROP` and some more), then the clause keywords (`FROM`, `WHERE`, `JOIN`, `LEFT`, `ON`, `AND`, `OR`, `AS`, `GROUP`, `ORDER`, `HAVING`, `LIMIT` and some more). The other keywords follow in alphabetical order. So `se` gives `SELECT`, `SET`, `SECURITY`. `SECURITY` is there because `SECURITY LABEL` is a statement.
+The keywords that people write most come before the other keywords: first the statement keywords (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `WITH`, `CREATE`, `ALTER`, `DROP` and some more), then the clause keywords (`FROM`, `WHERE`, `JOIN`, `LEFT`, `ON`, `AND`, `OR`, `AS`, `GROUP`, `ORDER`, `HAVING`, `LIMIT` and some more). The other keywords follow in alphabetical order. So `se` gives `SELECT`, `SET`, `SECURITY LABEL`.
+
+A keyword comes with the keywords that must follow it: `ORDER BY`, `INSERT INTO`, `MATERIALIZED VIEW`. The grammar decides this: the words go on while it accepts a single keyword next. `LEFT` stays alone, because `JOIN` and `OUTER` can follow it. A word that the text already has after the cursor is not repeated, so `ord| by name` gives `ORDER`. `syntaxAt(offset).keywords` holds single keywords.
 
 ## Columns at the cursor
 

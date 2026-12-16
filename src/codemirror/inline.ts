@@ -87,7 +87,11 @@ function isFollowedByStatement(state: EditorState, offset: number): boolean {
 function snippetOf(state: EditorState, suggestion: Suggestion, offset: number): string {
 	const snippets = state.field(documentField).options.snippets ?? defaultSnippets;
 	if (snippets === false || suggestion.kind !== 'keyword' || isFollowedByStatement(state, offset)) return '';
-	const snippet = snippets[suggestion.label.toLowerCase()] ?? '';
+	const label = suggestion.label.toLowerCase();
+	const keyword = label.split(' ', 1)[0];
+	// The label can already hold the start of the snippet: INSERT INTO with the snippet ` into ` of `insert`.
+	const whole = keyword + (snippets[keyword] ?? '');
+	const snippet = whole.startsWith(label) ? whole.slice(label.length) : '';
 	return suggestion.label === suggestion.label.toLowerCase() ? snippet.toLowerCase() : snippet.toUpperCase();
 }
 

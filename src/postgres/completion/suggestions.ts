@@ -82,7 +82,7 @@ const commonKeywords: readonly string[] = [
 const commonKeywordRanks: ReadonlyMap<string, number> = new Map(commonKeywords.map((keyword, index) => [keyword, index]));
 
 function keywordRank(suggestion: Suggestion): number {
-	return suggestion.kind === 'keyword' ? (commonKeywordRanks.get(suggestion.label.toUpperCase()) ?? commonKeywords.length) : 0;
+	return suggestion.kind === 'keyword' ? (commonKeywordRanks.get(suggestion.label.split(' ', 1)[0].toUpperCase()) ?? commonKeywords.length) : 0;
 }
 
 function quoted(name: string): string {
@@ -134,8 +134,11 @@ export function keywordCaseAt(keywordCase: KeywordCase, source: string, tokens: 
 	return 'upper';
 }
 
-function keywordSuggestions(syntax: SyntaxCompletion, keywordCase: 'upper' | 'lower'): Suggestion[] {
-	return syntax.keywords.map((keyword) => ({ kind: 'keyword', label: keywordCase === 'lower' ? keyword.toLowerCase() : keyword }));
+function keywordSuggestions(syntax: SyntaxCompletion, phrases: ReadonlyMap<string, string>, keywordCase: 'upper' | 'lower'): Suggestion[] {
+	return syntax.keywords.map((keyword) => {
+		const phrase = phrases.get(keyword) ?? keyword;
+		return { kind: 'keyword', label: keywordCase === 'lower' ? phrase.toLowerCase() : phrase };
+	});
 }
 
 function labelOf(relation: ScopeRelation): string | undefined {
@@ -470,7 +473,7 @@ function qualifyAmbiguous(scope: ScopeCompletion, columnLists: readonly Suggesti
  * The suggestion list from the scope at the cursor, the knowledge of the whole text and an optional schema description.
  * For a relation that both know, the schema gives the columns first, and a column that only the text shows follows.
  */
-export function buildSuggestions(scope: ScopeCompletion, knowledge: DocumentKnowledge, schema: SchemaIndex, keywordCase: 'upper' | 'lower' = 'upper'): SuggestionList {
+export function buildSuggestions(scope: ScopeCompletion, phrases: ReadonlyMap<string, string>, knowledge: DocumentKnowledge, schema: SchemaIndex, keywordCase: 'upper' | 'lower'): SuggestionList {
 	const catalog = new Catalog(knowledge, schema);
 	const positions = scope.positions;
 	const result: Suggestion[] = [];
@@ -514,6 +517,6 @@ export function buildSuggestions(scope: ScopeCompletion, knowledge: DocumentKnow
 	if (has(positions, 'relation') || has(positions, 'schema')) result.push(...catalog.schemas());
 	if (has(positions, 'function') || has(positions, 'column')) result.push(...catalog.functions(undefined));
 	if (has(positions, 'type')) result.push(...catalog.types(undefined));
-	result.push(...keywordSuggestions(scope, keywordCase));
+	result.push(...keywordSuggestions(scope, phrases, keywordCase));
 	return finish(scope, result);
 }
