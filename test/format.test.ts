@@ -150,6 +150,13 @@ test('format: a statement with an error keeps its text, and the others are forma
 	assert.equal(format(' -- only\n'), '-- only');
 });
 
+test('format: a text that is an expression is formatted as one', () => {
+	assert.equal(format("((a=1)  AND(b = 'x  y'))"), "((a = 1) AND (b = 'x  y'))");
+	assert.equal(format('first_column = 1 and second_column = 2', { lineWidth: 24 }), 'first_column = 1\nand second_column = 2');
+	assert.equal(format('a -- first\n+  b'), 'a -- first\n  + b');
+	assert.equal(format('a  = from'), 'a  = from');
+});
+
 test('format: the keyword case leaves names, types and functions alone', () => {
 	assert.equal(format('select Name, Upper(x), null::Int from T', { keywordCase: 'upper' }), 'SELECT Name, Upper(x), NULL::Int\nFROM T');
 	assert.equal(format('SELECT Name FROM T', { keywordCase: 'lower' }), 'select Name\nfrom T');

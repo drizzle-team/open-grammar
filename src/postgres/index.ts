@@ -11,4 +11,5 @@ export { tokenValue } from './lexer.ts';
 export { tokenize } from './parse.ts';
 export type { NameProblem, NameProblemKind, NameReplacement } from './name-problems.ts';
 export { createDocument, createDocumentWith, type DocumentOptions, type SqlDocument } from './sql-document.ts';
+export type { StatementSummary, StatementWrite } from './summary.ts';
 export * as utils from './utils/index.ts';

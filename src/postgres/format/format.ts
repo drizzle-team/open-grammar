@@ -1,5 +1,5 @@
 import type { CstElement, CstNode, CstToken, ParsedStatement, ParseResult, Trivia } from '../../core/types.ts';
-import { highlightStatement, type HighlightToken } from '../highlight.ts';
+import { firstNode, highlightStatement, isReading, type HighlightToken } from '../highlight.ts';
 import { parse, tokenize } from '../parse.ts';
 import { comment, concat, group, hardLine, indent, join, line, print, softLine, type Layout } from './layout.ts';
 
@@ -593,6 +593,22 @@ function formatStatement(result: ParseResult, statement: ParsedStatement, commen
 	return original;
 }
 
+const expressionPrefix = 'select ';
+
+/** Formats a text that is an expression, or a list of them, and no statement. Undefined when it is something else. */
+function formatExpression(source: string, options: Required<FormatOptions>): string | undefined {
+	const result = parse(expressionPrefix + source);
+	if (!isReading('expression', result)) return undefined;
+	const [statement] = result.statements;
+	const list = firstNode(statement.cst, 'target_list') as CstElement;
+	const tokens = tokensIn(list);
+	const comments = attachComments(result.source, tokensIn(statement.cst), result.trailing);
+	const builder = new LayoutBuilder(result.source, options, comments, statement, tokens);
+	const layouts = [group(builder.content(list)), ...comments.trailing.map((trivia) => comment(builder.textOf(trivia).trimEnd(), 'ownLine'))];
+	const text = print(concat(layouts), options.lineWidth, options.indent);
+	return signatureOf(text) === signatureOf(source) ? text : undefined;
+}
+
 /**
  * Formats a Postgres SQL text. It changes only the whitespace, and the case of the keywords when the options say so.
  * Comments stay. A statement with a syntax error keeps its text, and the statements around it are formatted.
@@ -601,6 +617,10 @@ function formatStatement(result: ParseResult, statement: ParsedStatement, commen
 export function formatText(source: string, options: FormatOptions, onKept: (text: string) => void): string {
 	const resolved: Required<FormatOptions> = { lineWidth: options.lineWidth ?? 80, indent: options.indent ?? '  ', keywordCase: options.keywordCase ?? 'preserve' };
 	const result = parse(source);
+	if (result.statements.length === 1 && result.errors.length > 0) {
+		const expression = formatExpression(source, resolved);
+		if (expression !== undefined) return expression;
+	}
 	const statements = result.statements.filter((statement) => statement.end > statement.start || statement.terminator !== undefined);
 	const tokens = statements.flatMap((statement) => [...tokensIn(statement.cst).filter((token) => !token.isMissing), ...(statement.terminator !== undefined ? [statement.terminator] : [])]);
 	const comments = attachComments(source, tokens, result.trailing);

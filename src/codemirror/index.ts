@@ -120,8 +120,23 @@ function afterParse(view: EditorView, read: (state: EditorState) => Diagnostic[]
 	return read(view.state);
 }
 
+/** The layout of the tooltips. A theme of the consumer replaces it. */
+const tooltipTheme = EditorView.baseTheme({
+	'.cm-tooltip-lint': { maxWidth: '400px', padding: '0.5rem' },
+	'.cm-tooltip-lint .cm-diagnostic': { display: 'block', padding: '0', border: 'none', whiteSpace: 'pre-wrap', fontSize: '0.75rem', lineHeight: '1rem' },
+	'.cm-tooltip-lint .cm-diagnosticAction': {
+		margin: '0.375rem 0.375rem 0 0',
+		padding: '0 0.375rem',
+		border: '1px solid color-mix(in srgb, currentColor 30%, transparent)',
+		borderRadius: '0.25rem',
+		backgroundColor: 'transparent',
+		color: 'inherit',
+	},
+});
+
 const diagnostics: Extension = [
 	core,
+	tooltipTheme,
 	linter((view) => afterParse(view, diagnosticsOf), {
 		delay: 0,
 		needsRefresh: (update) => update.startState.field(documentField).options.texts !== update.state.field(documentField).options.texts,
@@ -132,6 +147,7 @@ const diagnostics: Extension = [
 
 const nameDiagnostics: Extension = [
 	core,
+	tooltipTheme,
 	typedWordField,
 	typingPausePlugin,
 	linter((view) => afterParse(view, nameDiagnosticsOf), {

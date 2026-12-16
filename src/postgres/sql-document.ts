@@ -12,6 +12,7 @@ import { postgresDialect, type PostgresDialect } from './dialect.ts';
 import { postgresGrammar } from './grammar.ts';
 import { highlightStatement, highlightTrailing, type HighlightToken } from './highlight.ts';
 import { definitionKeyOf, findStatementProblems, ProblemContext, type NameProblem, type StatementDefinitions, type StatementProblem } from './name-problems.ts';
+import { summarize, type StatementSummary } from './summary.ts';
 
 export interface DocumentOptions {
 	/** The description of the database for the completion. */
@@ -63,6 +64,8 @@ export interface SqlDocument {
 	statementAt(offset: number): ParsedStatement | undefined;
 	/** The AST of a statement. Throws AstBuildError for a statement with errors. The result is cached. */
 	ast(statement: ParsedStatement | number): Statement;
+	/** The command of a statement, what it writes, and whether it gives rows. */
+	summary(statement: ParsedStatement | number): StatementSummary;
 	/** The kinds of the source tokens that the grammar accepts at the offset. For a syntax error, pass the start of the error. */
 	expectedAt(offset: number): string[];
 	/**
@@ -337,6 +340,11 @@ class DocumentInstance implements SqlDocument {
 			record.astBase = record.base;
 		}
 		return record.ast;
+	}
+
+	summary(statement: ParsedStatement | number): StatementSummary {
+		const parsed = this.#recordOf(statement).statement;
+		return summarize(this.#source, parsed, parsed.errors.length > 0 || parsed.hasRepair ? undefined : this.ast(statement));
 	}
 
 	statementAt(offset: number): ParsedStatement | undefined {

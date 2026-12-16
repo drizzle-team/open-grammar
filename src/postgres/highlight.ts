@@ -137,7 +137,7 @@ function lastTokenEnd(result: ParseResult): number {
 }
 
 /** The first node of the kind, in a walk that stops at a nested query. */
-function firstNode(root: CstElement, kind: string): CstElement | null {
+export function firstNode(root: CstElement, kind: string): CstElement | null {
 	const pending: CstElement[] = [root];
 	while (pending.length > 0) {
 		const element = pending.pop() as CstElement;
@@ -150,7 +150,7 @@ function firstNode(root: CstElement, kind: string): CstElement | null {
 }
 
 /** True when the parse of the wrapped text is the reading: one statement without errors, and the fragment is all of its select list or its type. */
-function isReading(kind: Exclude<FragmentKind, 'tokens'>, result: ParseResult): boolean {
+export function isReading(kind: Exclude<FragmentKind, 'tokens'>, result: ParseResult): boolean {
 	if (result.errors.length > 0 || result.statements.some((statement) => statement.hasRepair)) return false;
 	if (kind === 'statement') return true;
 	if (result.statements.length !== 1) return false;
