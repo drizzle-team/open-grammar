@@ -1,6 +1,6 @@
 # CodeMirror 6
 
-`pg-parser/codemirror` connects a `SqlDocument` to a CodeMirror 6 editor: highlighting, parse errors, name warnings, completion and inline suggestions. It needs `@codemirror/state`, `@codemirror/view`, `@codemirror/autocomplete` and `@codemirror/lint`. They are optional peer dependencies, so the other entry points need none of them. Two copies of `@codemirror/state` in one page break the editor, so a bundler must resolve each package once (in Vite: `resolve.dedupe`).
+`pg-parser/codemirror` connects a `SqlDocument` to a CodeMirror 6 editor: highlighting, parse errors, name warnings, completion and inline suggestions. It needs `@codemirror/state`, `@codemirror/view`, `@codemirror/language`, `@codemirror/autocomplete`, `@codemirror/lint` and `@lezer/highlight`. They are optional peer dependencies, so the other entry points need none of them. Two copies of `@codemirror/state` in one page break the editor, so a bundler must resolve each package once (in Vite: `resolve.dedupe`).
 
 ## Minimal setup
 
@@ -42,6 +42,8 @@ const extensions = [
 
 - `schema`, `keywordCase`, `arrangeSuggestions`: as in `createDocument` (see [api.md](api.md) and [completion.md](completion.md)).
 - `snippets`: the text that an inline suggestion of a keyword adds after it, by the keyword in lower case. The default is `defaultSnippets`: `select` adds ` * from `, `insert` adds ` into `, `delete` adds ` from `, `update` and `truncate` add a space. The snippet takes the case of the keyword. The label of a suggestion can already hold the start of the snippet, as in `INSERT INTO`. Then only the rest is added, and a snippet that starts with other words is not used. `false` switches the snippets off.
+- `opensAfterSpace`: `true` opens the popup also after a space, a comma or `(`. By default, only a letter, a dot and the space after ON open it. The number after LIMIT and OFFSET never does.
+- `renderCard`: draws the card next to the selected entry. It gets a `SuggestionCard`: a title, and rows with a `label`, a `value` and `isSql` for a piece of SQL. `cardOf(state, suggestion, offset)` gives the same card. The default is a title with a line per row.
 - `texts`: the texts of the editor that do not come from Postgres. See [Texts](#texts).
 
 A live editor changes options with an effect. An option that the object does not name keeps its value:
@@ -87,7 +89,6 @@ view.dispatch({ effects: updatePostgresOptions({ texts: { position: false } }) }
 - `position`: the line under the message, `SQLSTATE 42703, name problem, line 1, column 8` by default. It gets the SQLSTATE (`undefined` for a parse error without one), the kind (`'lexical'`, `'syntax'` or `'check'` for a parse error, `'name'` for a name problem), and the line and column from 1. `false` leaves the line out, also in the plain `message` of the diagnostic.
 - `detail` and `hint`: the words before the detail and the hint, `Detail` and `Hint` by default. The tooltip writes `<word>: <text>`.
 - `replacement`: the name of an action, `Use users.email` by default. It gets the name as the hint writes it.
-- `foreignKeyTitle`, `foreignKeyFrom` and `foreignKeyReferences`: the card of a join condition, `Join on a foreign key`, `From` and `References` by default.
 - `relationHint`: the hint of an unknown relation with a close name, `Perhaps you meant the relation "users".` by default. Postgres gives no hint there, so it is the one hint of this package. `NameProblem.hint` of the document keeps the English text.
 
 The details of the completion entries are texts of the library too. `arrangeSuggestions` can replace them (see [completion.md](completion.md#merge-with-a-schema)).
@@ -105,15 +106,18 @@ The popup and the inline suggestion use one suggestion list, which `suggest` bui
 5. While the popup is open, the gray text appears only when its entry is the selected one. So the gray text always shows what Tab inserts.
 6. Escape hides the inline suggestion until the next change of the text, and goes on to the next binding, for example the one that closes the popup.
 
+A function gets its parentheses, with the cursor between them, unless `(` follows already.
+
 Tab does this, in order:
 
-1. If the popup has a selected entry and it is the entry of the inline suggestion, Tab accepts the inline suggestion with its snippet.
-2. If the popup has another selected entry, Tab accepts it. CodeMirror ignores an accept within 75 ms after the popup opens. In that time Tab still accepts an entry of this package, and it swallows the key for an entry of another source, so that Tab never moves the focus or inserts a tab.
-3. Without a popup, Tab accepts the inline suggestion.
-4. Otherwise Tab goes on to the next key binding, for example `indentWithTab`.
+1. In a field of a snippet, Tab goes to the next field, and no gray text is shown. In a mode of `@replit/codemirror-vim` in which keys are commands, there is no gray text either.
+2. If the popup has a selected entry and it is the entry of the inline suggestion, Tab accepts the inline suggestion with its snippet.
+3. If the popup has another selected entry, Tab accepts it. CodeMirror ignores an accept within 75 ms after the popup opens. In that time Tab still accepts an entry of this package, and it swallows the key for an entry of another source, so that Tab never moves the focus or inserts a tab.
+4. Without a popup, Tab accepts the inline suggestion.
+5. Otherwise Tab goes on to the next key binding, for example `indentWithTab`.
 
 The gray text has `aria-hidden`, so a screen reader does not read it as text.
 
 ## CSS classes
 
-`tokenClassNames` maps each highlight class to a CSS class: `cm-pg-keyword`, `cm-pg-identifier`, `cm-pg-quoted-identifier`, `cm-pg-string`, `cm-pg-number`, `cm-pg-operator`, `cm-pg-punctuation`, `cm-pg-parameter`, `cm-pg-comment`, `cm-pg-invalid`, `cm-pg-function`, `cm-pg-type`, `cm-pg-boolean` and `cm-pg-null`. TRUE, FALSE and NULL get the last two only where they stand for a value (see [api.md](api.md#highlighting)). The package ships no colors for them. A name warning has the classes `cm-lintRange-warning` of the lint package and `nameProblemClassName` (`cm-pg-name-problem`), so a theme can style it apart from the other warnings. The gray text has the class `inlineSuggestionClassName` (`cm-pg-inline-suggestion`), and a base theme gives it `opacity: 0.5`. A theme of the consumer replaces it.
+`tokenClassNames` maps each highlight class to a CSS class: `cm-pg-keyword`, `cm-pg-identifier`, `cm-pg-quoted-identifier`, `cm-pg-string`, `cm-pg-number`, `cm-pg-operator`, `cm-pg-punctuation`, `cm-pg-parameter`, `cm-pg-comment`, `cm-pg-invalid`, `cm-pg-function`, `cm-pg-type`, `cm-pg-boolean` and `cm-pg-null`. TRUE, FALSE and NULL get the last two only where they stand for a value (see [api.md](api.md#highlighting)). Each token also gets the class of the highlight style of the editor for its tag, for example `tags.keyword` or `tags.function(tags.variableName)`. So a CodeMirror theme colors the tokens, and the marks win over those of a language package. Without a highlight style, the package ships no colors. A name warning has the classes `cm-lintRange-warning` of the lint package and `nameProblemClassName` (`cm-pg-name-problem`), so a theme can style it apart from the other warnings. The gray text has the class `inlineSuggestionClassName` (`cm-pg-inline-suggestion`), and a base theme gives it `opacity: 0.5`. A theme of the consumer replaces it.

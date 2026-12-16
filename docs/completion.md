@@ -66,13 +66,13 @@ Names are identifiers as Postgres sees them: downcased unless quoted. A relation
 
 For a relation that both know, the schema gives the columns first. A column that the text defines follows, for example with ALTER TABLE ADD COLUMN, because the text can be ahead of the database. A column that the text only uses is left out, because it is most likely misspelled.
 
-A relation that only the text defines is listed after the schema relations. A relation that the text only uses is listed only when the description lacks a schema in which the name is looked up, or marks such a schema with `isPartial`. With `isSearchPathKnown: false`, an unqualified relation that the text uses is listed unless the description and all its schemas are complete. A column that the text only uses is listed when the relation of the description has no columns or has `isPartial`. Functions, types and schemas that only the text knows are listed after those of the schema. See [Incomplete descriptions](api.md#incomplete-descriptions).
+A relation that only the text defines is listed after the tables of the schema description. A relation that the text only uses is listed only when the description lacks a schema in which the name is looked up, or marks such a schema with `isPartial`. With `isSearchPathKnown: false`, an unqualified relation that the text uses is listed unless the description and all its schemas are complete. A column that the text only uses is listed when the relation of the description has no columns or has `isPartial`. Functions, types and schemas that only the text knows are listed after those of the schema. See [Incomplete descriptions](api.md#incomplete-descriptions).
 
 Each suggestion has an `origin`: `schema`, `definition`, `usage`, or `statement` for a name of the statement at the cursor. A keyword has none. The `detail` of a fact from the text says where it comes from, for example `text, defined in this text` or `used in this text`. The details are English texts of the library: `<kind> in <schema>`, `defined in this text`, `used in this text`, `in <relation>`, `alias in the select list`, `prepared in this text`, `declared in this text` and `set in this text`. `arrangeSuggestions` can replace them, for example for a translation.
 
 ## Arrange the suggestions
 
-The library hides nothing. A schema description that holds `pg_catalog` and `information_schema` fills the list with system relations. The option `arrangeSuggestions` of `createDocument`, or `setArrangeSuggestions`, takes a function that gets the finished list and returns the list of `suggest`:
+The system relations of a schema description come last in the list, and the library does not hide them. The option `arrangeSuggestions` of `createDocument`, or `setArrangeSuggestions`, takes a function that gets the finished list and returns the list of `suggest`:
 
 ```ts
 type ArrangeSuggestions = (suggestions: readonly Suggestion[], context: SuggestionContext) => readonly Suggestion[];
@@ -101,7 +101,7 @@ const document = createDocument(source, { schema, arrangeSuggestions: hideSystem
 
 The demo also hides the system schemas, types and the columns of system relations that are not in scope, in `demo/src/system-objects.ts`.
 
-Postgres always searches `pg_catalog`. When the schema description has a schema `pg_catalog` and `searchPath` does not name it, the completion looks it up before the other schemas, as Postgres does. Its relations are still listed after the relations of the named search path. A search path that names `pg_catalog` keeps its order for both.
+Postgres always searches `pg_catalog`. When the schema description has a schema `pg_catalog` and `searchPath` does not name it, the completion looks it up before the other schemas, as Postgres does. Its relations are always listed after the other relations.
 
 ## Names of the session
 
@@ -118,13 +118,22 @@ At these positions the names come before the keywords. The names of PREPARE, DEC
 
 ## Order
 
-At a column position: the join conditions first, then the columns of the relations in scope (schema and statement, then definition, then usage), then the aliases and relation names, then the functions, then the keywords. A match of the prefix with the same case comes before a match with another case. The relations, functions and types of the schema description follow the order of the search path, so with `pg_catalog` named first on the search path the system relations come before the user relations.
+At a column position: the join conditions first, then the columns of the relations in scope (schema and statement, then definition, then usage), then the aliases and relation names, the keywords, the functions, the types and the schemas. An alias of the select list comes before the columns, and a primary key before the other columns of its relation.
+
+At a relation position: the CTEs, the relations that a foreign key links to the query, the other tables, the views, the system relations, then the keywords and the schemas. `relatedTo` of a suggestion names the linked relations of the query. A relation outside the search path is listed with its schema in the insert text, as in `billing.invoices`. Functions that can stand in FROM come only with a typed letter.
+
+In all positions, an exact case wins: A match of the prefix with the same case comes before a match with another case. The relations, functions and types of the schema description follow the order of the search path, so with `pg_catalog` named first on the search path the system relations come before the user relations.
 
 The keywords that people write most come before the other keywords: first the statement keywords (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `WITH`, `CREATE`, `ALTER`, `DROP` and some more), then the clause keywords (`FROM`, `WHERE`, `JOIN`, `LEFT`, `ON`, `AND`, `OR`, `AS`, `GROUP`, `ORDER`, `HAVING`, `LIMIT` and some more). The other keywords follow in alphabetical order. So `se` gives `SELECT`, `SET`, `SECURITY LABEL`.
 
-A keyword comes with the keywords that must follow it: `ORDER BY`, `INSERT INTO`, `MATERIALIZED VIEW`. The grammar decides this: the words go on while it accepts a single keyword next. `LEFT` stays alone, because `JOIN` and `OUTER` can follow it. A word that the text already has after the cursor is not repeated, so `ord| by name` gives `ORDER`. `syntaxAt(offset).keywords` holds single keywords.
+A keyword comes with the keywords that must follow it: `ORDER BY`, `INSERT INTO`, `MATERIALIZED VIEW`. The grammar decides this: the words go on while it accepts a single keyword next. Where the grammar also takes other words, the list has the phrases that people write most: `LEFT JOIN`, `IS NULL`, `IS NOT NULL`, `NOT IN`, `NULLS FIRST`, `CREATE TABLE`. A word that the text already has after the cursor is not repeated, so `ord| by name` gives `ORDER`. `syntaxAt(offset).keywords` holds single keywords.
+
+A keyword that is called, such as COALESCE or EXISTS, is a `function`. When neither the schema description nor the text names a function, the list has some common ones, such as `count` and `now`, in the case of the keywords.
 
 ## Columns at the cursor
+
+- Right after SELECT, the first entry is `*`, with the kind `allColumns`.
+- While a query has no FROM clause, the list has the columns of all relations outside the system schemas, about 1000 at most. The insert text holds the relation: `users.id`.
 
 - An alias of the select list is a column in ORDER BY and GROUP BY, with the origin `statement`. Postgres takes it there only as a whole item, so `order by x` offers it and `order by x + 1`, WHERE and the ORDER BY of an aggregate do not. For a set operation, ORDER BY offers the aliases of the first query.
 - A column name that two relations in scope give is ambiguous. It gets one entry per relation. The `detail` names the alias or the relation, and the insert text is qualified with it, for example `u.id`. A column of a USING join, such as `id` in `join orders using (id)`, keeps one plain entry, unless a relation outside that join has the name too. Then each relation gets a qualified entry, because Postgres rejects the plain name. The check uses all relations in scope, also those of the enclosing queries. `scopeAt(offset).usingJoins` gives the USING joins in scope, each with its range and its columns.

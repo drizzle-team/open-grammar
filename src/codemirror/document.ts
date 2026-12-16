@@ -1,8 +1,11 @@
+import { highlightingFor } from '@codemirror/language';
 import { Facet, StateEffect, StateField, type EditorState, type Range, type Transaction } from '@codemirror/state';
 import { Decoration, type DecorationSet, type EditorView } from '@codemirror/view';
+import { tags, type Tag } from '@lezer/highlight';
 import { lineColumnAt } from '../core/index.ts';
 import { createDocument, type ArrangeSuggestions, type HighlightClass, type KeywordCase, type ParseErrorKind, type SchemaDescription, type SqlDocument, type SuggestionList } from '../postgres/index.ts';
 import { relationHint } from '../postgres/name-problems.ts';
+import type { SuggestionCard } from './cards.ts';
 
 /** The place of a parse error or a name problem, for the line under its message. */
 export interface DiagnosticPlace {
@@ -27,10 +30,6 @@ export interface PostgresEditorTexts {
 	readonly replacement?: (label: string) => string;
 	/** The hint of an unknown relation with a close name. Postgres gives no hint there. */
 	readonly relationHint?: (name: string) => string;
-	/** The title of the card of a join condition, and the words before its two ends. */
-	readonly foreignKeyTitle?: string;
-	readonly foreignKeyFrom?: string;
-	readonly foreignKeyReferences?: string;
 }
 
 export interface PostgresEditorOptions {
@@ -45,6 +44,10 @@ export interface PostgresEditorOptions {
 	 * `false` switches the snippets off. The default is `defaultSnippets`.
 	 */
 	readonly snippets?: Readonly<Record<string, string>> | false;
+	/** True opens the popup also after a space, a comma or an opening parenthesis. By default, only a letter, a dot and ON open it. */
+	readonly opensAfterSpace?: boolean;
+	/** Draws the card next to the selected entry of the popup. The default is a title with a line per row. */
+	readonly renderCard?: (card: SuggestionCard, view: EditorView) => Node;
 	/** The texts that replace the English texts of the editor. A text that the object does not name keeps its default, see `defaultTexts`. */
 	readonly texts?: PostgresEditorTexts;
 }
@@ -55,9 +58,6 @@ export const defaultTexts: Required<PostgresEditorTexts> = {
 	hint: 'Hint',
 	replacement: (label) => `Use ${label}`,
 	relationHint,
-	foreignKeyTitle: 'Join on a foreign key',
-	foreignKeyFrom: 'From',
-	foreignKeyReferences: 'References',
 };
 
 /** The line under the message of a diagnostic, or null when the texts leave it out. */
@@ -107,7 +107,33 @@ export const tokenClassNames: Readonly<Record<HighlightClass, string>> = {
 	null: 'cm-pg-null',
 };
 
-const marks = Object.fromEntries(Object.entries(tokenClassNames).map(([tokenClass, className]) => [tokenClass, Decoration.mark({ class: className })])) as Record<HighlightClass, Decoration>;
+/** The tag of each class for the highlight style of the editor, so a theme for CodeMirror colors the tokens too. */
+const tokenTags: Readonly<Partial<Record<HighlightClass, Tag>>> = {
+	keyword: tags.keyword,
+	identifier: tags.name,
+	quoted_identifier: tags.special(tags.string),
+	string: tags.string,
+	number: tags.number,
+	operator: tags.operator,
+	punctuation: tags.punctuation,
+	parameter: tags.special(tags.name),
+	comment: tags.lineComment,
+	function: tags.function(tags.variableName),
+	type: tags.typeName,
+	boolean: tags.bool,
+	null: tags.null,
+};
+
+/** The class of each token class in an editor state: the fixed class, and the one of the highlight style. */
+export function classesOf(state: EditorState): Record<HighlightClass, string> {
+	return Object.fromEntries(
+		Object.entries(tokenClassNames).map(([tokenClass, className]) => {
+			const tag = tokenTags[tokenClass as HighlightClass];
+			const style = tag === undefined ? null : highlightingFor(state, [tag]);
+			return [tokenClass, style === null ? className : `${className} ${style}`];
+		}),
+	) as Record<HighlightClass, string>;
+}
 
 export const optionsFacet = Facet.define<PostgresEditorOptions, PostgresEditorOptions>({
 	combine: (values) => values[values.length - 1] ?? {},
@@ -133,16 +159,19 @@ export class EditorParse {
 	/** The time of the last parse and highlight, in milliseconds. */
 	readonly parseMilliseconds: number;
 	readonly decorations: DecorationSet;
+	/** The classes of the decorations. */
+	readonly classes: Record<HighlightClass, string>;
 	/** True when the decorations were mapped through a change, and a new parse waits for the next frame. */
 	readonly isStale: boolean;
 	#suggestions: { readonly offset: number; readonly list: SuggestionList } | undefined;
 
-	constructor(document: SqlDocument, source: string, options: PostgresEditorOptions, parseMilliseconds: number, decorations: DecorationSet, isStale: boolean) {
+	constructor(document: SqlDocument, source: string, options: PostgresEditorOptions, parseMilliseconds: number, decorations: DecorationSet, classes: Record<HighlightClass, string>, isStale: boolean) {
 		this.document = document;
 		this.source = source;
 		this.options = options;
 		this.parseMilliseconds = parseMilliseconds;
 		this.decorations = decorations;
+		this.classes = classes;
 		this.isStale = isStale;
 	}
 
@@ -167,18 +196,19 @@ export class EditorParse {
 	}
 
 	withOptions(options: PostgresEditorOptions): EditorParse {
-		return new EditorParse(this.document, this.source, options, this.parseMilliseconds, this.decorations, this.isStale);
+		return new EditorParse(this.document, this.source, options, this.parseMilliseconds, this.decorations, this.classes, this.isStale);
 	}
 }
 
-function parse(document: SqlDocument, source: string, options: PostgresEditorOptions): EditorParse {
+function parse(document: SqlDocument, source: string, options: PostgresEditorOptions, classes: Record<HighlightClass, string>): EditorParse {
 	const startTime = performance.now();
 	document.update(source);
+	const marks = Object.fromEntries(Object.entries(classes).map(([tokenClass, name]) => [tokenClass, Decoration.mark({ class: name })])) as Record<HighlightClass, Decoration>;
 	const ranges: Range<Decoration>[] = [];
 	for (const token of document.highlight()) {
 		if (token.end > token.start && token.class !== 'whitespace') ranges.push(marks[token.class].range(token.start, token.end));
 	}
-	const value = new EditorParse(document, source, options, performance.now() - startTime, Decoration.set(ranges, true), false);
+	const value = new EditorParse(document, source, options, performance.now() - startTime, Decoration.set(ranges, true), classes, false);
 	value.current();
 	return value;
 }
@@ -196,16 +226,18 @@ function optionsAfter(value: EditorParse, transaction: Transaction): PostgresEdi
 export const documentField = StateField.define<EditorParse>({
 	create(state) {
 		const options = state.facet(optionsFacet);
-		return parse(createDocument('', options), state.doc.toString(), options);
+		return parse(createDocument('', options), state.doc.toString(), options, classesOf(state));
 	},
 	update(value, transaction) {
 		const options = optionsAfter(value, transaction);
 		const isReparse = transaction.effects.some((effect) => effect.is(reparseEffect));
-		if (isReparse || (transaction.docChanged && value.parseMilliseconds <= SLOW_PARSE_MILLISECONDS)) {
-			return parse(value.document, transaction.state.doc.toString(), options);
+		const classes = transaction.reconfigured ? classesOf(transaction.state) : value.classes;
+		const isRestyled = transaction.reconfigured && JSON.stringify(classes) !== JSON.stringify(value.classes);
+		if (isReparse || isRestyled || (transaction.docChanged && value.parseMilliseconds <= SLOW_PARSE_MILLISECONDS)) {
+			return parse(value.document, transaction.state.doc.toString(), options, classes);
 		}
 		if (transaction.docChanged) {
-			return new EditorParse(value.document, transaction.state.doc.toString(), options, value.parseMilliseconds, value.decorations.map(transaction.changes), true);
+			return new EditorParse(value.document, transaction.state.doc.toString(), options, value.parseMilliseconds, value.decorations.map(transaction.changes), value.classes, true);
 		}
 		return options === value.options ? value : value.withOptions(options);
 	},

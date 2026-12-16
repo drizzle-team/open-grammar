@@ -102,6 +102,10 @@ export interface UsingJoin extends TextRange {
 export interface SchemaColumn {
 	readonly name: string;
 	readonly type?: string;
+	/** A primary key column comes first among the columns of its relation. */
+	readonly isPrimaryKey?: boolean;
+	/** Only for the card of the column. Absent means unknown. */
+	readonly isNotNull?: boolean;
 }
 
 export interface SchemaForeignKey {
@@ -171,6 +175,8 @@ export type SuggestionKind =
 	| 'cte'
 	/** A whole join condition from a foreign key. */
 	| 'join'
+	/** The `*` of a select list. */
+	| 'allColumns'
 	| SessionNameKind;
 
 /**
@@ -193,14 +199,20 @@ export interface Suggestion {
 	readonly schema?: string;
 	/** The relation of a column, with its schema when it is known. Absent for a column of a subquery or a function call. */
 	readonly relation?: SuggestionRelation;
+	/** For a relation after JOIN: the relations of the query that a foreign key links to it, each with its alias. */
+	readonly relatedTo?: readonly ScopeName[];
 	/** The two ends of the foreign key of a join condition. */
 	readonly foreignKey?: { readonly from: ForeignKeyEnd; readonly references: ForeignKeyEnd };
 }
 
-export interface ForeignKeyEnd {
+/** A relation of the query. */
+export interface ScopeName {
 	readonly relation: SuggestionRelation;
-	/** The name that qualifies the columns in the query, when it is not the name of the relation. */
+	/** The name that the query uses for the relation, when it is not the name of the relation. */
 	readonly alias?: string;
+}
+
+export interface ForeignKeyEnd extends ScopeName {
 	readonly columns: readonly string[];
 }
 

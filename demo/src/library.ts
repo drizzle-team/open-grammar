@@ -16,6 +16,7 @@ export type {
 	NameProblem,
 	ParsedStatement,
 	ParseError,
+	SchemaColumn,
 	SchemaDescription,
 	SchemaForeignKey,
 	SchemaNamespace,

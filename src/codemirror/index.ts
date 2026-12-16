@@ -1,13 +1,15 @@
-import { acceptCompletion, autocompletion, insertCompletionText, selectedCompletion, type CompletionContext, type CompletionResult, type CompletionSource } from '@codemirror/autocomplete';
+import { acceptCompletion, autocompletion, hasNextSnippetField, insertCompletionText, nextSnippetField, selectedCompletion, type CompletionContext, type CompletionResult, type CompletionSource } from '@codemirror/autocomplete';
 import { linter, type Diagnostic } from '@codemirror/lint';
 import { EditorState, Prec, type Extension, type StateEffect } from '@codemirror/state';
 import { Decoration, EditorView, keymap, ViewPlugin, WidgetType, type Command, type DecorationSet, type ViewUpdate } from '@codemirror/view';
-import type { ForeignKeyEnd, ParseError, Suggestion } from '../postgres/index.ts';
+import type { ParseError, Suggestion, SuggestionKind } from '../postgres/index.ts';
+import { cardOf } from './cards.ts';
 import { diagnosticBox, documentField, optionsFacet, positionText, reparseEffect, sqlDocumentOf, suggestionsOf, textsOf, updateOptionsEffect, type PostgresEditorOptions } from './document.ts';
-import { acceptInlineSpec, hideInlineEffect, inlineHiddenField, inlineSuggestionAt, shownInlineOf, tabActionOf, type InlineSuggestion, type SuggestionCompletion } from './inline.ts';
+import { acceptInlineSpec, applyCall, hideInlineEffect, inlineHiddenField, inlineSuggestionAt, isCall, shownInlineOf, tabActionOf, type InlineSuggestion, type SuggestionCompletion } from './inline.ts';
 import { nameDiagnosticsOf, typedWordField, typingPausePlugin } from './names.ts';
 
-export { defaultSnippets, defaultTexts, sqlDocumentOf, tokenClassNames, type DiagnosticPlace, type PostgresEditorOptions, type PostgresEditorTexts } from './document.ts';
+export { cardOf, type CardRow, type SuggestionCard } from './cards.ts';
+export { classesOf, defaultSnippets, defaultTexts, sqlDocumentOf, tokenClassNames, type DiagnosticPlace, type PostgresEditorOptions, type PostgresEditorTexts } from './document.ts';
 export { inlineSuggestionAt, shownInlineOf, tabActionOf, type InlineSuggestion, type SuggestionCompletion, type TabAction } from './inline.ts';
 export { nameDiagnosticsOf, nameProblemClassName, replacementSpec, settleNameEffect, typingPauseMilliseconds, type NameDiagnostic } from './names.ts';
 
@@ -76,7 +78,8 @@ const core: Extension = [documentField, reparsePlugin];
 
 // Highlighting
 
-const highlighting: Extension = [core, EditorView.decorations.from(documentField, (value) => value.decorations)];
+/** With the highest precedence, its marks are the innermost, so they win over the colors of a language package. */
+const highlighting: Extension = [core, Prec.highest(EditorView.decorations.from(documentField, (value) => value.decorations))];
 
 // Diagnostics
 
@@ -140,40 +143,72 @@ const nameDiagnostics: Extension = [
 
 // Completion
 
-/** The lines of the card of a join condition: its title and the two ends of the foreign key. Null for any other suggestion. */
-export function foreignKeyCardOf(state: EditorState, suggestion: Suggestion): readonly [title: string, from: string, references: string] | null {
-	const key = suggestion.foreignKey;
-	if (key === undefined) return null;
-	const texts = textsOf(state.field(documentField).options);
-	const end = ({ relation, alias, columns }: ForeignKeyEnd): string => `${relation.name}${alias !== undefined ? ` (${alias})` : ''}: ${columns.join(', ')}`;
-	return [texts.foreignKeyTitle, `${texts.foreignKeyFrom} ${end(key.from)}`, `${texts.foreignKeyReferences} ${end(key.references)}`];
+/** The types that CodeMirror has icons for. */
+const completionTypes: Readonly<Record<SuggestionKind, string>> = {
+	keyword: 'keyword',
+	schema: 'namespace',
+	relation: 'variable',
+	column: 'property',
+	function: 'function',
+	type: 'type',
+	alias: 'variable',
+	cte: 'variable',
+	join: 'text',
+	allColumns: 'variable',
+	preparedStatement: 'constant',
+	cursor: 'constant',
+	savepoint: 'constant',
+	channel: 'constant',
+};
+
+/** The card of a suggestion as the options draw it, or null without one. */
+function cardInfo(view: EditorView, suggestion: Suggestion, offset: number): Node | null {
+	const card = cardOf(view.state, suggestion, offset);
+	if (card === null) return null;
+	const render = view.state.field(documentField).options.renderCard;
+	return render !== undefined ? render(card, view) : diagnosticBox(view, card.title, null, card.rows.map(({ label, value }) => `${label}: ${value}`));
 }
 
-function foreignKeyBox({ state, view }: CompletionContext, suggestion: Suggestion): HTMLElement | null {
-	const card = foreignKeyCardOf(state, suggestion);
-	return card !== null && view !== undefined ? diagnosticBox(view, card[0], null, card.slice(1)) : null;
+/** True where a number or an expression goes that no entry helps with, or inside a word that the list does not continue. */
+function staysClosed(context: CompletionContext, isEmptyWord: boolean): boolean {
+	if (!isEmptyWord) return false;
+	const { state, pos } = context;
+	const before = state.sliceDoc(Math.max(0, pos - 20), pos);
+	if (before.endsWith('.')) return false;
+	return state.field(documentField).options.opensAfterSpace !== true || !/[\s,(]$/.test(before) || /\b(limit|offset)\s+$/i.test(before);
 }
 
-/** The completion source. Without an explicit request, it opens the popup only for a word, after a dot, or for a join condition. */
+/** The completion source. Without an explicit request, it opens the popup for a word, after a dot, for a join condition, and where `opensAfterSpace` says so. */
 export function completionSource(context: CompletionContext): CompletionResult | null {
 	const list = context.state.field(documentField).suggestionsAt(context.pos);
-	const isAfterDot = context.state.sliceDoc(context.pos - 1, context.pos) === '.';
-	if (!context.explicit && list.replace.start === list.replace.end && !isAfterDot && list.suggestions[0]?.kind !== 'join') return null;
-	if (list.suggestions.length === 0) return null;
+	const { replace, suggestions } = list;
+	if (suggestions.length === 0) return null;
+	if (!context.explicit && suggestions[0].kind !== 'join' && staysClosed(context, replace.start === replace.end)) return null;
+	const prefix = list.syntax.prefix;
 	return {
-		from: list.replace.start,
-		to: Math.max(list.replace.end, context.pos),
+		from: replace.start,
+		to: Math.max(replace.end, context.pos),
 		filter: false,
-		options: list.suggestions.map(
-			(suggestion): SuggestionCompletion => ({
-				...(suggestion.foreignKey !== undefined ? { info: () => foreignKeyBox(context, suggestion) } : {}),
-				label: suggestion.label,
-				apply: suggestion.insertText ?? suggestion.label,
+		// The typed letters in the label. A qualified label has them after its dot.
+		getMatch: (completion) => {
+			const label = completion.displayLabel ?? completion.label;
+			const start = label.length - completion.label.length;
+			return prefix !== '' && label.slice(start).toLowerCase().startsWith(prefix.toLowerCase()) ? [start, start + prefix.length] : [];
+		},
+		options: suggestions.map((suggestion): SuggestionCompletion => {
+			const { label, kind, insertText } = suggestion;
+			const isQualified = (kind === 'column' || kind === 'relation') && insertText !== undefined && !insertText.startsWith('"') && insertText !== label;
+			return {
+				label,
+				...(isQualified ? { displayLabel: insertText.replaceAll('"', '') } : {}),
+				apply: isCall(context.state, list, suggestion) ? applyCall : (insertText ?? label),
 				detail: suggestion.detail,
-				type: suggestion.kind,
+				// A view has another icon than a table.
+				type: kind === 'relation' && suggestion.detail?.includes('view') ? 'class' : completionTypes[kind],
+				info: ({ suggestion: current }: SuggestionCompletion) => (context.view === undefined ? null : cardInfo(context.view, current, context.pos)),
 				suggestion,
-			}),
-		),
+			} as SuggestionCompletion;
+		}),
 	};
 }
 
@@ -208,7 +243,8 @@ class InlineWidget extends WidgetType {
 
 /** The inline suggestion that Tab can accept: none without focus. */
 function availableInline(view: EditorView): InlineSuggestion | null {
-	return view.hasFocus && view.plugin(inlinePlugin) !== null ? inlineSuggestionAt(view.state) : null;
+	const isShown = view.hasFocus && !hasNextSnippetField(view.state) && !isVimCommandMode(view);
+	return isShown && view.plugin(inlinePlugin) !== null ? inlineSuggestionAt(view.state) : null;
 }
 
 function inlineDecorations(view: EditorView): DecorationSet {
@@ -240,7 +276,14 @@ const inlineSuggestions: Extension = [
 
 // Keys
 
+/** True in a mode of `@replit/codemirror-vim` in which keys are commands. The package is read from the view, where it keeps its state. */
+function isVimCommandMode(view: EditorView): boolean {
+	const vim = (view as { cm?: { state?: { vim?: { insertMode?: boolean } } } }).cm?.state?.vim;
+	return vim !== undefined && vim.insertMode !== true;
+}
+
 const acceptWithTab: Command = (view) => {
+	if (selectedCompletion(view.state) === null && hasNextSnippetField(view.state)) return nextSnippetField(view);
 	const action = tabActionOf(availableInline(view), selectedCompletion(view.state));
 	if (action.kind === 'inline') {
 		view.dispatch(acceptInlineSpec(action.inline));
@@ -251,9 +294,11 @@ const acceptWithTab: Command = (view) => {
 	// CodeMirror ignores an accept shortly after the popup opens. A fast Tab still accepts an entry of this package,
 	// and it never reaches the next binding, which could move the focus or insert a tab.
 	const apply = action.completion.apply;
-	if ('suggestion' in action.completion && typeof apply === 'string') {
+	if ('suggestion' in action.completion && apply !== undefined) {
 		const list = suggestionsOf(view.state);
-		view.dispatch({ ...insertCompletionText(view.state, apply, list.replace.start, Math.max(list.replace.end, view.state.selection.main.head)), userEvent: 'input.complete' });
+		const to = Math.max(list.replace.end, view.state.selection.main.head);
+		if (typeof apply === 'function') apply(view, action.completion, list.replace.start, to);
+		else view.dispatch({ ...insertCompletionText(view.state, apply, list.replace.start, to), userEvent: 'input.complete' });
 	}
 	return true;
 };

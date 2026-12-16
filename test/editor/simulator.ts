@@ -21,9 +21,10 @@ import {
 	sqlDocumentOf,
 	tabActionOf,
 	type PostgresEditorOptions,
+	type SuggestionCompletion,
 } from '../../src/codemirror/index.ts';
 import { reparseEffect } from '../../src/codemirror/document.ts';
-import { acceptInlineSpec, hideInlineEffect } from '../../src/codemirror/inline.ts';
+import { acceptInlineSpec, hideInlineEffect, insertTextOf } from '../../src/codemirror/inline.ts';
 import type { SchemaDescription, SqlDocument } from '../../src/postgres/index.ts';
 
 export const CURSOR = '▏';
@@ -185,7 +186,7 @@ export class Editor {
 			this.#dispatch(acceptInlineSpec(action.inline));
 		} else {
 			const list = this.document.suggest(this.offset);
-			this.#dispatch({ ...insertCompletionText(this.state, action.completion.apply as string, list.replace.start, Math.max(list.replace.end, this.offset)), userEvent: 'input.complete' });
+			this.#dispatch({ ...insertCompletionText(this.state, insertTextOf((action.completion as SuggestionCompletion).suggestion), list.replace.start, Math.max(list.replace.end, this.offset)), userEvent: 'input.complete' });
 		}
 		this.#closePopup();
 		return true;

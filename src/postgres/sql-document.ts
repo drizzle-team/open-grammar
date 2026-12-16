@@ -498,7 +498,7 @@ class DocumentInstance implements SqlDocument {
 		const analysis = this.#engine.analyze(this.#source, this.#text, offset);
 		const scope: ScopeCompletion = { ...syntaxOf(analysis), ...scopeOf(this.#parser, this.#source, analysis.replace, analysis.cursor.statement) };
 		this.#schemaIndex ??= new SchemaIndex(this.#schema);
-		const list = buildSuggestions(scope, analysis.phrases, this.#knowledgeWithout(analysis.replace), this.#schemaIndex, keywordCaseAt(this.#keywordCase, this.#source, this.#text.tokens, scope));
+		const list = buildSuggestions(scope, analysis, this.#knowledgeWithout(analysis.replace), this.#schemaIndex, keywordCaseAt(this.#keywordCase, this.#source, this.#text.tokens, scope));
 		const arrange = this.#arrangeSuggestions;
 		if (arrange === undefined) return list;
 		const context: SuggestionContext = { prefix: scope.prefix, qualifier: scope.qualifier, positions: scope.positions, relations: scope.relations, offset };

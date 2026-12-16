@@ -95,7 +95,7 @@ test('sql document: keywordCase sets the case of the keyword suggestions only', 
 	const lower = document.suggest(offset).suggestions;
 	assert.deepEqual(
 		lower.map((suggestion) => suggestion.label),
-		upper.map((suggestion) => (suggestion.kind === 'keyword' ? suggestion.label.toLowerCase() : suggestion.label)),
+		upper.map((suggestion) => (suggestion.kind === 'keyword' || suggestion.origin === undefined ? suggestion.label.toLowerCase() : suggestion.label)),
 	);
 	assert.ok(lower.every((suggestion) => suggestion.kind !== 'keyword' || (suggestion.label === suggestion.label.toLowerCase() && suggestion.insertText === undefined)));
 	const typed = createDocument('select * from orders whe', { keywordCase: 'lower' });

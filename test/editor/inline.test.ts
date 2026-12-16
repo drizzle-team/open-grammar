@@ -221,11 +221,8 @@ test('inline: undo after accept gives back the text before the accept', () => {
 });
 
 test('inline: arrangeSuggestions decides the best entry', () => {
-	const reverse = (suggestions: readonly Suggestion[]) => [...suggestions].reverse();
-	// Reversed, the best entry is a keyword, so the quiet rule shows nothing.
-	assert.equal(withSchema('select * from ▏', { arrangeSuggestions: reverse }).inline(), '');
-	const withoutRelations = (suggestions: readonly Suggestion[]) => suggestions.filter((suggestion) => suggestion.kind !== 'relation');
-	assert.equal(withSchema('select * from ▏', { arrangeSuggestions: withoutRelations }).inline(), 'public');
+	const onlySchemas = (suggestions: readonly Suggestion[]) => suggestions.filter((suggestion) => suggestion.kind === 'schema');
+	assert.equal(withSchema('select * from ▏', { arrangeSuggestions: onlySchemas }).inline(), 'public');
 	const onlyKeywords = (suggestions: readonly Suggestion[]) => suggestions.filter((suggestion) => suggestion.kind === 'keyword');
 	assert.equal(withSchema('select * from ▏', { arrangeSuggestions: onlyKeywords }).inline(), '');
 });
@@ -259,7 +256,7 @@ test('tab: an open popup with another entry accepts that entry', () => {
 	const sql = withSchema('select * from users where ').type('e');
 	const inline = inlineSuggestionAt(sql.state);
 	assert.equal(inline?.suggestion.label, 'email');
-	const other = sql.document.suggest(sql.offset).suggestions.find((suggestion) => suggestion.kind === 'keyword')!;
+	const other = sql.document.suggest(sql.offset).suggestions.find((suggestion) => suggestion.kind === 'function')!;
 	const action = tabActionOf(inline, completionOf(other));
 	assert.equal(action.kind, 'popup');
 	assert.equal(tabActionOf(inline, completionOf(inline!.suggestion)).kind, 'inline');

@@ -1,5 +1,5 @@
 import { PGlite } from '@electric-sql/pglite';
-import type { SchemaDescription, SchemaForeignKey, SchemaNamespace, SchemaRelation } from './library.ts';
+import type { SchemaColumn, SchemaDescription, SchemaForeignKey, SchemaNamespace, SchemaRelation } from './library.ts';
 
 const SAMPLE_SCHEMA = `
 create type order_status as enum ('pending', 'paid', 'shipped', 'canceled');
@@ -113,8 +113,9 @@ export async function readSchema(db: PGlite): Promise<SchemaDescription> {
 		where ${schemaFilter} and c.relkind in ('r', 'p', 'v', 'm', 'f', 'S')
 		order by 1, 2`,
 	);
-	const columns = await db.query<{ schema: string; relation: string; name: string; type: string }>(
-		`select n.nspname as schema, c.relname as relation, a.attname as name, format_type(a.atttypid, a.atttypmod) as type
+	const columns = await db.query<{ schema: string; relation: string; name: string; type: string; not_null: boolean; primary_key: boolean }>(
+		`select n.nspname as schema, c.relname as relation, a.attname as name, format_type(a.atttypid, a.atttypmod) as type, a.attnotnull as not_null,
+			exists (select from pg_index i where i.indrelid = c.oid and i.indisprimary and a.attnum = any(i.indkey)) as primary_key
 		from pg_attribute a
 		join pg_class c on c.oid = a.attrelid
 		join pg_namespace n on n.oid = c.relnamespace
@@ -160,13 +161,13 @@ export async function readSchema(db: PGlite): Promise<SchemaDescription> {
 		return namespace;
 	};
 	for (const row of namespaces.rows) namespaceOf(row.name);
-	const relationByKey = new Map<string, { name: string; kind: SchemaRelation['kind']; columns: { name: string; type: string }[]; foreignKeys: SchemaForeignKey[] }>();
+	const relationByKey = new Map<string, { name: string; kind: SchemaRelation['kind']; columns: SchemaColumn[]; foreignKeys: SchemaForeignKey[] }>();
 	for (const row of relations.rows) {
-		const relation = { name: row.name, kind: relationKinds[row.kind], columns: [] as { name: string; type: string }[], foreignKeys: [] as SchemaForeignKey[] };
+		const relation = { name: row.name, kind: relationKinds[row.kind], columns: [] as SchemaColumn[], foreignKeys: [] as SchemaForeignKey[] };
 		relationByKey.set(`${row.schema}.${row.name}`, relation);
 		namespaceOf(row.schema).relations.push(relation);
 	}
-	for (const row of columns.rows) relationByKey.get(`${row.schema}.${row.relation}`)?.columns.push({ name: row.name, type: row.type });
+	for (const row of columns.rows) relationByKey.get(`${row.schema}.${row.relation}`)?.columns.push({ name: row.name, type: row.type, isNotNull: row.not_null, isPrimaryKey: row.primary_key });
 	for (const row of foreignKeys.rows) {
 		const references = { schema: row.referenced_schema, name: row.referenced_relation, columns: row.referenced_columns };
 		relationByKey.get(`${row.schema}.${row.relation}`)?.foreignKeys.push({ columns: row.columns, references });

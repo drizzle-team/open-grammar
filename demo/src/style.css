@@ -334,10 +334,13 @@ input:disabled + * {
 .cm-completionIcon-keyword::after {
 	content: "keyword" !important;
 }
-.cm-completionIcon-relation::after {
-	content: "relation" !important;
+.cm-completionIcon-variable::after {
+	content: "table" !important;
 }
-.cm-completionIcon-column::after {
+.cm-completionIcon-class::after {
+	content: "view" !important;
+}
+.cm-completionIcon-property::after {
 	content: "column" !important;
 }
 .cm-completionIcon-function::after {
@@ -346,29 +349,14 @@ input:disabled + * {
 .cm-completionIcon-type::after {
 	content: "type" !important;
 }
-.cm-completionIcon-alias::after {
-	content: "alias" !important;
-}
-.cm-completionIcon-cte::after {
-	content: "CTE" !important;
-}
-.cm-completionIcon-join::after {
+.cm-completionIcon-text::after {
 	content: "join" !important;
 }
-.cm-completionIcon-schema::after {
+.cm-completionIcon-namespace::after {
 	content: "schema" !important;
 }
-.cm-completionIcon-preparedStatement::after {
-	content: "prepared" !important;
-}
-.cm-completionIcon-cursor::after {
-	content: "cursor" !important;
-}
-.cm-completionIcon-savepoint::after {
-	content: "savepoint" !important;
-}
-.cm-completionIcon-channel::after {
-	content: "channel" !important;
+.cm-completionIcon-constant::after {
+	content: "session" !important;
 }
 
 /* Tree viewer */

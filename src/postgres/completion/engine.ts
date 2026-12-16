@@ -2,7 +2,7 @@ import { expectedTerminals, reduceBeforeShift } from '../../core/expected.ts';
 import type { StatementRange } from '../../core/dialect.ts';
 import { advanceStates, terminalOf, type Grammar } from '../../core/parser.ts';
 import { advanceWithRepairs, repairCostsOf, type RepairCosts } from '../../core/recovery.ts';
-import { actionFor, endSymbol, errorAction, nonterminalsWithGoto, type Tables } from '../../core/tables.ts';
+import { actionFor, endSymbol, errorAction, nonterminalsWithGoto, rightSideOfRule, type Tables } from '../../core/tables.ts';
 import type { LexToken } from '../../core/types.ts';
 import { postgresDialect, type PostgresDialect } from '../dialect.ts';
 import { postgresGrammar } from '../grammar.ts';
@@ -12,6 +12,9 @@ import { keywordCategoryRules, nameMarks, schemaKeywordTokens, sessionNameKindAf
 import type { NamePosition, SyntaxCompletion, TextRange } from './types.ts';
 
 const maxRepairs = 5;
+
+/** The rules whose productions of the form `KEYWORD ( ... )` are calls. EXISTS is the one call that `c_expr` holds. */
+const callRules: ReadonlySet<string> = new Set(['func_expr_common_subexpr', 'json_aggregate_func', 'xmltable', 'json_table']);
 
 /** The source token kinds whose grammar token the filter decides from the next token. */
 const pendingKinds: ReadonlySet<string> = new Set(['FORMAT', 'NOT', 'NULLS_P', 'WITH', 'WITHOUT']);
@@ -155,6 +158,8 @@ export interface SyntaxAnalysis extends SyntaxCompletion {
 	readonly cursor: Cursor;
 	/** For a keyword that the grammar continues in one way only, all its words: `ORDER BY` for `ORDER`. Words that the text has after the cursor are left out. */
 	readonly phrases: ReadonlyMap<string, string>;
+	/** The keywords that are called like a function, such as COALESCE. */
+	readonly callKeywords: ReadonlySet<string>;
 }
 
 /** The grammar part of the completion for one dialect. It keeps a cache of table facts, so one caller owns it. */
@@ -169,6 +174,7 @@ export class SyntaxEngine {
 	readonly categoryOnlyStates = new Map<number, boolean>();
 	/** For each state after a keyword shift: the keywords that must follow. */
 	readonly forcedKeywords = new Map<number, readonly string[]>();
+	readonly callKeywords: ReadonlySet<string>;
 
 	constructor(dialect: PostgresDialect, grammar: Grammar) {
 		this.dialect = dialect;
@@ -177,6 +183,17 @@ export class SyntaxEngine {
 		this.costs = repairCostsOf(dialect.tables, dialect.recovery as NonNullable<PostgresDialect['recovery']>);
 		this.identifierTerminal = terminalOf(grammar, 'IDENT');
 		this.keywordTexts = new Map(dialect.keywords.map((keyword) => [keyword.token, keyword.name.toUpperCase()]));
+		const callKeywords = new Set(['EXISTS']);
+		const otherKeywords = new Set<string>();
+		for (let rule = 1; rule <= this.tables.ruleCount; rule++) {
+			if (!callRules.has(this.tables.symbolNames[this.tables.r1[rule]])) continue;
+			const [first, second] = [...rightSideOfRule(this.tables, rule)].map((symbol) => this.tables.symbolNames[symbol]);
+			const keyword = this.keywordTexts.get(first);
+			if (keyword !== undefined) (second === '(' ? callKeywords : otherKeywords).add(keyword);
+		}
+		// CURRENT_TIME can take a precision in parentheses, and it mostly has none.
+		for (const keyword of otherKeywords) callKeywords.delete(keyword);
+		this.callKeywords = callKeywords;
 	}
 
 	feed(source: string, tokens: readonly LexToken[]): Stack {
@@ -331,6 +348,7 @@ export class SyntaxEngine {
 			keywords: [...found].sort(),
 			positions,
 			phrases,
+			callKeywords: this.callKeywords,
 		};
 	}
 

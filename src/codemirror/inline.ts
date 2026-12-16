@@ -1,5 +1,6 @@
-import type { Completion } from '@codemirror/autocomplete';
+import { pickedCompletion, type Completion } from '@codemirror/autocomplete';
 import { StateEffect, StateField, type EditorState, type TransactionSpec } from '@codemirror/state';
+import type { EditorView } from '@codemirror/view';
 import type { HighlightToken, NamePosition, Suggestion, SuggestionList } from '../postgres/index.ts';
 import { defaultSnippets, documentField } from './document.ts';
 
@@ -13,6 +14,8 @@ export interface InlineSuggestion {
 	readonly from: number;
 	readonly to: number;
 	readonly insert: string;
+	/** The offset of the cursor in `insert` after the accept: its end, or between the parentheses of a call. */
+	readonly cursor: number;
 }
 
 /** Hides the inline suggestion until the next change of the text. */
@@ -37,6 +40,24 @@ function isWordCharacter(character: string | undefined): boolean {
 /** The text that accepting a suggestion inserts. */
 export function insertTextOf(suggestion: Suggestion): string {
 	return suggestion.insertText ?? suggestion.label;
+}
+
+/** True when a suggestion is a function that the place calls, and no parenthesis follows the word. */
+export function isCall(state: EditorState, list: SuggestionList, suggestion: Suggestion): boolean {
+	const { positions } = list.syntax;
+	return suggestion.kind === 'function' && (positions.includes('column') || positions.includes('relation')) && !/^\s*\(/.test(state.sliceDoc(list.replace.end, list.replace.end + 20));
+}
+
+/** Inserts a call with the cursor between its parentheses. */
+export function applyCall(view: EditorView, completion: Completion, from: number, to: number): void {
+	const name = insertTextOf((completion as SuggestionCompletion).suggestion);
+	view.dispatch({
+		changes: { from, to, insert: `${name}()` },
+		selection: { anchor: from + name.length + 1 },
+		scrollIntoView: true,
+		userEvent: 'input.complete',
+		annotations: pickedCompletion.of(completion),
+	});
 }
 
 /** The tokens next to the offset, without whitespace and comments. */
@@ -123,9 +144,10 @@ export function inlineSuggestionAt(state: EditorState): InlineSuggestion | null 
 		suggestion = list.suggestions.find((entry) => insertTextOf(entry).toLowerCase().startsWith(lowerPrefix));
 	}
 	if (suggestion === undefined) return null;
-	const insert = insertTextOf(suggestion) + snippetOf(state, suggestion, offset);
+	const call = isCall(state, list, suggestion);
+	const insert = insertTextOf(suggestion) + (call ? '()' : snippetOf(state, suggestion, offset));
 	const text = insert.slice(prefix.length);
-	if (text.trim() === '') return null;
+	if (text.trim() === '' || (call && text === '()')) return null;
 	let to = offset;
 	if (/\s$/.test(insert)) {
 		to = spacesEnd(source, offset);
@@ -133,14 +155,14 @@ export function inlineSuggestionAt(state: EditorState): InlineSuggestion | null 
 		const end = spacesEnd(source, offset);
 		if (end === source.length || ';,)\n'.includes(source[end])) to = end;
 	}
-	return { suggestion, text, from: list.replace.start, to, insert };
+	return { suggestion, text, from: list.replace.start, to, insert, cursor: insert.length - (call ? 1 : 0) };
 }
 
 /** The transaction that accepts an inline suggestion. */
 export function acceptInlineSpec(inline: InlineSuggestion): TransactionSpec {
 	return {
 		changes: { from: inline.from, to: inline.to, insert: inline.insert },
-		selection: { anchor: inline.from + inline.insert.length },
+		selection: { anchor: inline.from + inline.cursor },
 		scrollIntoView: true,
 		userEvent: 'input.complete',
 	};
