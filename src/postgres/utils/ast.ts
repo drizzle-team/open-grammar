@@ -1,4 +1,5 @@
 import type { AstNode } from '../ast/types/nodes.ts';
+import type { Statement } from '../ast/types/statement.ts';
 
 export type { AstNode };
 
@@ -212,4 +213,35 @@ export function nodeAt(node: NodeLike, offset: number): { readonly node: AstNode
 		if (child === undefined) return { node: path.node, path };
 		path = new PathInstance(child.node, path, child.field, child.index);
 	}
+}
+
+/** The statements that only read, apart from the queries inside them. */
+const readKinds: ReadonlySet<string> = new Set(['select', 'values', 'setOperation', 'show']);
+const changeKinds: ReadonlySet<string> = new Set(['insert', 'update', 'delete', 'merge', 'into', 'lockingClause']);
+
+/** True when one of the ANALYZE options is not switched off, so EXPLAIN runs the statement. */
+function runsStatement(explain: NodeOfKind<'explain'>): boolean {
+	return explain.options.some(({ name, value }) => {
+		if (name !== 'analyze') return false;
+		if (value?.kind === 'stringLiteral') return !/^(false|off)$/i.test(value.value);
+		return !(value?.kind === 'integerLiteral' && value.value === 0);
+	});
+}
+
+/**
+ * The nodes that make a statement more than a read, in source order. An empty list means that the statement only reads:
+ * a query, SHOW, or EXPLAIN of a statement that it does not run. In a query, the nodes are the INSERT, UPDATE, DELETE and MERGE of its CTEs,
+ * INTO, and the locking clauses such as FOR UPDATE. Any other statement, also SET or BEGIN, is its own node.
+ * A function that a query calls can still write, and only a read-only transaction stops that.
+ */
+export function writesOf(statement: Statement): AstNode[] {
+	if (statement.kind === 'explain') return runsStatement(statement) ? writesOf(statement.statement) : [];
+	if (!readKinds.has(statement.kind)) return [statement];
+	const writes: AstNode[] = [];
+	walk(statement, {
+		enter(node) {
+			if (changeKinds.has(node.kind)) writes.push(node);
+		},
+	});
+	return writes;
 }

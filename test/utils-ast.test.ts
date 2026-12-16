@@ -234,3 +234,39 @@ test('walk and analyze accept the AST of every corpus statement that Postgres ac
 	assert.ok(statements > 50000, `${statements} statements`);
 	assert.ok(references > 70000, `${references} references`);
 });
+
+test('writesOf gives nothing for a statement that only reads', () => {
+	for (const sql of [
+		'select 1',
+		'values (1)',
+		'table users',
+		'(select 1) union select 2',
+		'show search_path',
+		"select e'\\' ; delete from t --'",
+		'select "update", \'delete\' from "insert"',
+		'with x as (select * from t) select * from x',
+		'explain delete from t',
+		'explain (analyze false) delete from t',
+		'explain (analyze, verbose) select * from t',
+	])
+		assert.deepEqual(utils.ast.writesOf(astOf(sql)), [], sql);
+});
+
+test('writesOf gives the nodes that change rows, create a table or lock', () => {
+	for (const [sql, expected] of [
+		['with x as (delete from t returning *) select * from x', ['delete from t returning *']],
+		['select * from (with x as (insert into t values (1) returning *) table x) s', ['insert into t values (1) returning *']],
+		['select * into copy from t', ['into copy']],
+		['select 1 union select a from t for update', ['for update']],
+		['select (select a from t for share) from u', ['for share']],
+		['with x as (update t set a = 1 returning a) delete from u', ['with x as (update t set a = 1 returning a) delete from u']],
+		['explain analyze with x as (delete from t) select 1', ['delete from t']],
+		['explain (analyze off, analyze) update t set a = 1', ['update t set a = 1']],
+		['explain analyze create table c as select 1', ['create table c as select 1']],
+		['set x = 1', ['set x = 1']],
+		['begin', ['begin']],
+		['copy t to stdout', ['copy t to stdout']],
+		['do $$ begin end $$', ['do $$ begin end $$']],
+	] as const)
+		assert.deepEqual(utils.ast.writesOf(astOf(sql)).map((node) => textOf(sql, node)), expected, sql);
+});

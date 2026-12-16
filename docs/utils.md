@@ -33,6 +33,20 @@ The path has `parent`, `field`, `index` (null for a single child), `ancestors` (
 
 The other helpers: `find(node, kind)`, `some(node, test)`, `nodeAt(node, offset)` (the deepest node with its path), and `childrenOf(node)`. A child is any field value that is a node, or a list that holds nodes. The children are in source order, also where the field order differs. Nodes of a derived dialect work too, because the helpers read only `kind`, `start`, `end` and the fields.
 
+## Check that a statement only reads
+
+`writesOf(statement)` gives the nodes that make a statement more than a read, in source order. An empty list means a query, SHOW, or EXPLAIN of a statement that it does not run.
+
+```ts
+utils.ast.writesOf(document.ast(0)).map((node) => node.kind);
+// select * from users                                       []
+// with x as (delete from users returning *) select * from x  ['delete']
+// select * into copy from users for update                   ['into', 'lockingClause']
+// set x = 1                                                  ['set']
+```
+
+A function that a query calls can still write. Only a read-only transaction stops that.
+
 ## The CST
 
 `utils.cst` has `walk`, `find`, `findAll`, `some` and `nodeAt` in the same shape, with rule names as kinds. The functions by rule name are called for nodes only. `enter` and `exit` are called for tokens too.
