@@ -199,6 +199,27 @@ test('scope: a CTE reference gets the columns of the CTE', () => {
 	assert.deepEqual(labels(suggestAt(text)), ['id', 'total']);
 });
 
+test('scope: a star in a CTE or a subquery gives the columns of its relations', () => {
+	const columns = (text: string): string[] => labels(suggestAt(text, schema), 'column');
+	const orders = ['id', 'user_id', 'total'];
+	assert.deepEqual(columns('with recent as (select * from orders) select 1 from recent r join users u on u.id = r.|\ngroup by u.name'), orders);
+	assert.deepEqual(columns('select r.| from (select * from orders) r'), orders);
+	assert.deepEqual(columns('with r as (select *, total * 2 as twice from orders) select r.| from r'), [...orders, 'twice']);
+	assert.deepEqual(columns('with r as (select o.*, u.name from users u join orders o on o.user_id = u.id) select r.| from r'), [...orders, 'name']);
+	assert.deepEqual(columns('with a as (select * from orders), b as (select * from a) select b.| from b'), orders);
+	assert.deepEqual(columns('with r as (with a as (select id from orders) select * from a) select r.| from r'), ['id']);
+	assert.deepEqual(columns('with r (x, y, z) as (select * from orders) select r.| from r'), ['x', 'y', 'z']);
+	assert.deepEqual(columns('create table notes (id int, body text); with r as (select * from notes) select r.| from r'), ['id', 'body']);
+	assert.deepEqual(columns('with r as (delete from orders returning *) select r.| from r'), orders);
+	assert.deepEqual(columns('with r as (insert into orders select id from users returning total) select r.| from r'), ['total']);
+});
+
+test('scope: a star reads the real table when a CTE that the query does not see has the same name', () => {
+	const columns = (text: string): string[] => labels(suggestAt(text, schema), 'column');
+	assert.deepEqual(columns('with orders as (select * from orders) select orders.| from orders'), ['id', 'user_id', 'total']);
+	assert.deepEqual(columns('with a as (select * from orders), orders as (select 1 as one) select a.| from a'), ['id', 'user_id', 'total']);
+});
+
 test('scope: UPDATE, INSERT and DELETE targets are visible', () => {
 	assert.deepEqual(relationNames(scopeAt('UPDATE users SET |').relations), ['table:users']);
 	assert.deepEqual(relationNames(scopeAt('INSERT INTO users (|').relations), ['table:users']);

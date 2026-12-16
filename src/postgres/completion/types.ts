@@ -51,6 +51,11 @@ export interface ScopeRelation extends TextRange {
 	readonly alias?: string;
 	/** The column names that the query text itself fixes: a column alias list, or the output names of a CTE or a subquery. */
 	readonly columns?: readonly string[];
+	/**
+	 * The relations whose columns a CTE or a subquery also gives, through `*` or `orders.*` in its output list.
+	 * `columns` does not hold their names, because the query text does not fix them. Absent when the output list has no star.
+	 */
+	readonly starRelations?: readonly ScopeRelation[];
 	/** The range of the name, with its schema: `public.users` in `public.users AS u`. Absent for a subquery or a function call. */
 	readonly nameRange?: TextRange;
 }

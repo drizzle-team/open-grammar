@@ -302,12 +302,15 @@ class Catalog {
 		return result;
 	}
 
-	/** The columns of a scope relation: its own list from the query text, or the columns of the relation that it names. */
-	scopeColumnsOf(relation: ScopeRelation): Suggestion[] {
-		const label = labelOf(relation);
+	/** The columns of a scope relation: those of its stars and its own list from the query text, or the columns of the relation that it names. */
+	scopeColumnsOf(relation: ScopeRelation, label = labelOf(relation)): Suggestion[] {
 		if (relation.columns !== undefined) {
 			const owner = relation.name !== undefined ? relationOwner(relation.name, relation.schema) : undefined;
-			return relation.columns.map((column) => nameSuggestion('column', column, 'statement', label, owner));
+			const starred = (relation.starRelations ?? []).flatMap((source) => this.scopeColumnsOf(source, label));
+			const named = relation.columns.map((column) => nameSuggestion('column', column, 'statement', label, owner));
+			const byName = new Map<string, Suggestion>();
+			for (const column of [...starred, ...named]) if (!byName.has(column.label)) byName.set(column.label, column);
+			return [...byName.values()];
 		}
 		if (relation.kind !== 'table' || relation.name === undefined) return [];
 		return this.columnsOf(relation.schema, relation.name, label);

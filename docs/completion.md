@@ -32,6 +32,8 @@ The word at the cursor is never read as a fact, so the word being typed does not
 
 Each relation has `start` and `end`: the range of the whole FROM item, such as `users u` or `lateral (select ...) s`, of the target of a DML statement, or of a CTE definition in `commonTableExpressions`. A table or a CTE has `nameRange` too: the range of its name with the schema, such as `public.users`. The offsets belong to the text of the document, the same text as the offset of `scopeAt`, also for the relations after the cursor, of other statements and of enclosing queries. They stay right after `update`, because each call reads the current text.
 
+A CTE or a subquery in FROM has its output names in `columns`. A star in its output list gives `starRelations`: the relations whose columns the star stands for. `select *, 1 as one from orders` has `columns: ['one']` and `orders` in `starRelations`. `suggest` reads the columns of these relations from the schema description and the text.
+
 `scopeAt(offset).selectAliases` holds the aliases of the select list that the word at the cursor can name, so it is empty outside ORDER BY and GROUP BY. Each alias has its `name` and the range of its `expression`, for example `price * 2` in `price * 2 as total`.
 
 A name with a database, such as `otherdb.public.users`, counts as a name in the database of the description, because Postgres accepts such a name only for the current database. So the completion after `otherdb.public.` offers the relations of `public`, and `otherdb.public.users.` offers the columns of `public.users`. The name check makes no claim about such a name.

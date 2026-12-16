@@ -46,7 +46,13 @@ export function scopeOf(parser: DialectParser, source: string, replace: TextRang
 	const rangeToSource = (range: TextRange): TextRange => ({ start: toSource(range.start, false), end: toSource(range.end, true) });
 	const placed = (relation: ScopeRelation): ScopeRelation => {
 		const range = relation.nameRange;
-		return { ...relation, ...rangeToSource(relation), ...(range !== undefined ? { nameRange: rangeToSource(range) } : {}) };
+		const starRelations = relation.starRelations;
+		return {
+			...relation,
+			...rangeToSource(relation),
+			...(range !== undefined ? { nameRange: rangeToSource(range) } : {}),
+			...(starRelations !== undefined ? { starRelations: starRelations.map(placed) } : {}),
+		};
 	};
 	const result = parser.parse(text);
 	for (const statement of result.statements) {

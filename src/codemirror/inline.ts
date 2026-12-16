@@ -74,10 +74,19 @@ function isQuietNamePlace(state: EditorState, list: SuggestionList, offset: numb
 	return before?.class === 'keyword' && (after === undefined || !nameClasses.has(after.class));
 }
 
-/** The snippet of a keyword in the case of the keyword. */
-function snippetOf(state: EditorState, suggestion: Suggestion): string {
+/** True when the statement goes on after the offset: the next token is no `;` or `)`, and no empty line comes before it. */
+function isFollowedByStatement(state: EditorState, offset: number): boolean {
+	const document = state.field(documentField).current();
+	const { after } = tokensAround(document.highlight(), offset);
+	if (after === undefined) return false;
+	const text = document.source.slice(offset, after.end);
+	return !/[;)]$/.test(text) && !/\n[ \t\r]*\n/.test(text);
+}
+
+/** The snippet of a keyword in the case of the keyword. A statement that already goes on after the cursor gets none. */
+function snippetOf(state: EditorState, suggestion: Suggestion, offset: number): string {
 	const snippets = state.field(documentField).options.snippets ?? defaultSnippets;
-	if (snippets === false || suggestion.kind !== 'keyword') return '';
+	if (snippets === false || suggestion.kind !== 'keyword' || isFollowedByStatement(state, offset)) return '';
 	const snippet = snippets[suggestion.label.toLowerCase()] ?? '';
 	return suggestion.label === suggestion.label.toLowerCase() ? snippet.toLowerCase() : snippet.toUpperCase();
 }
@@ -110,7 +119,7 @@ export function inlineSuggestionAt(state: EditorState): InlineSuggestion | null 
 		suggestion = list.suggestions.find((entry) => insertTextOf(entry).toLowerCase().startsWith(lowerPrefix));
 	}
 	if (suggestion === undefined) return null;
-	const insert = insertTextOf(suggestion) + snippetOf(state, suggestion);
+	const insert = insertTextOf(suggestion) + snippetOf(state, suggestion, offset);
 	const text = insert.slice(prefix.length);
 	if (text.trim() === '') return null;
 	let to = offset;

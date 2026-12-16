@@ -103,13 +103,27 @@ for (const [initial, expected] of [
 	['select * from ▏ where x', 'select * from users▏ where x'],
 	['select * from ▏  \nwhere x', 'select * from users▏\nwhere x'],
 	['del▏ ', 'DELETE FROM ▏'],
-	['sel▏  x', 'SELECT * FROM ▏x'],
+	['sel▏  ;', 'SELECT * FROM ▏;'],
 	['select * from users where na▏ = 1', 'select * from users where name▏ = 1'],
 ] as const) {
 	test(`inline: accept gives no double space and joins no words: ${JSON.stringify(initial)}`, () => {
 		assert.equal(withSchema(initial).tab().text(), expected);
 	});
 }
+
+test('inline: a statement that goes on after the cursor gets no snippet', () => {
+	assert.equal(withSchema('select▏ from products').inline(), '');
+	assert.equal(withSchema('select▏\nfrom products').inline(), '');
+	assert.equal(withSchema('select▏ name from products').inline(), '');
+	assert.equal(withSchema('sel▏ from products').tab().text(), 'SELECT▏ from products');
+	assert.equal(withSchema('del▏ from users').tab().text(), 'DELETE▏ from users');
+});
+
+test('inline: the end of a statement, a closing parenthesis and an empty line keep the snippet', () => {
+	assert.equal(withSchema('select▏; select 1').inline(), ' * FROM ');
+	assert.equal(withSchema('with a as (select▏) select 1').inline(), ' * FROM ');
+	assert.equal(withSchema('select▏\n\nselect * from users').inline(), ' * FROM ');
+});
 
 test('inline: Tab accepts, and Tab, Tab gives a whole query', () => {
 	const sql = withSchema('').type('sel').tab();
