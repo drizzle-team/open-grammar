@@ -1,13 +1,13 @@
 import type { CstElement, CstNode, CstToken } from '../../core/types.ts';
 import { keywords } from '../generated/keywords.ts';
 import { tokenValue } from '../lexer.ts';
-import type { ScopeRelation, TextRange, UsingJoin } from './types.ts';
+import type { ScopeRelation, SelectAlias, TextRange, UsingJoin } from './types.ts';
 
 /** The relations and CTEs that the statement makes visible at one token. */
 export interface Scope {
 	readonly relations: ScopeRelation[];
 	readonly commonTableExpressions: ScopeRelation[];
-	readonly selectAliases: string[];
+	readonly selectAliases: SelectAlias[];
 	readonly usingJoins: UsingJoin[];
 }
 
@@ -171,13 +171,14 @@ class ScopeReader {
 	}
 
 	/** The aliases of the select list of a simple_select. */
-	selectAliases(select: CstNode): string[] {
+	selectAliases(select: CstNode): SelectAlias[] {
 		const list = findFirst(select, 'target_list', subqueryKinds);
-		const aliases: string[] = [];
+		const aliases: SelectAlias[] = [];
 		for (const target of list?.children ?? []) {
 			if (target.type !== 'node' || target.kind !== 'target_el') continue;
-			const alias = this.nameIn(childOfKind(target, 'ColLabel') ?? childOfKind(target, 'BareColLabel'));
-			if (alias !== undefined) aliases.push(alias);
+			const name = this.nameIn(childOfKind(target, 'ColLabel') ?? childOfKind(target, 'BareColLabel'));
+			const expression = childOfKind(target, 'a_expr');
+			if (name !== undefined && expression !== undefined) aliases.push({ name, expression: rangeOf(expression) });
 		}
 		return aliases;
 	}

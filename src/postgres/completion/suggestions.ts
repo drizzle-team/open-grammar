@@ -461,8 +461,8 @@ export function buildSuggestions(scope: ScopeCompletion, knowledge: DocumentKnow
 		const columnLists = scope.relations.map((relation) => catalog.scopeColumnsOf(relation));
 		result.push(...qualifyAmbiguous(scope, columnLists));
 		const columnNames = new Set(result.map((suggestion) => suggestion.label));
-		for (const alias of scope.selectAliases) {
-			if (!columnNames.has(alias)) result.push(nameSuggestion('column', alias, 'statement', 'alias in the select list'));
+		for (const { name } of scope.selectAliases) {
+			if (!columnNames.has(name)) result.push(nameSuggestion('column', name, 'statement', 'alias in the select list'));
 		}
 		for (const relation of scope.relations) {
 			const label = labelOf(relation);

@@ -43,17 +43,19 @@ export function scopeOf(parser: DialectParser, source: string, replace: TextRang
 		if (offset >= after) return replace.end + offset - after;
 		return isEnd ? replace.end : replace.start;
 	};
+	const rangeToSource = (range: TextRange): TextRange => ({ start: toSource(range.start, false), end: toSource(range.end, true) });
 	const placed = (relation: ScopeRelation): ScopeRelation => {
 		const range = relation.nameRange;
-		return { ...relation, start: toSource(relation.start, false), end: toSource(relation.end, true), ...(range !== undefined ? { nameRange: { start: toSource(range.start, false), end: toSource(range.end, true) } } : {}) };
+		return { ...relation, ...rangeToSource(relation), ...(range !== undefined ? { nameRange: rangeToSource(range) } : {}) };
 	};
 	const result = parser.parse(text);
 	for (const statement of result.statements) {
 		const token = findPlaceholder(statement.cst, before + 1);
 		if (token === undefined) continue;
 		const scope = scopeAt(text, statement.cst, token);
-		const usingJoins = scope.usingJoins.map((join) => ({ ...join, start: toSource(join.start, false), end: toSource(join.end, true) }));
-		return { ...scope, relations: scope.relations.map(placed), commonTableExpressions: scope.commonTableExpressions.map(placed), usingJoins };
+		const usingJoins = scope.usingJoins.map((join) => ({ ...join, ...rangeToSource(join) }));
+		const selectAliases = scope.selectAliases.map((alias) => ({ ...alias, expression: rangeToSource(alias.expression) }));
+		return { ...scope, relations: scope.relations.map(placed), commonTableExpressions: scope.commonTableExpressions.map(placed), selectAliases, usingJoins };
 	}
 	return { relations: [], commonTableExpressions: [], selectAliases: [], usingJoins: [] };
 }

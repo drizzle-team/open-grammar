@@ -55,6 +55,13 @@ export interface ScopeRelation extends TextRange {
 	readonly nameRange?: TextRange;
 }
 
+/** An alias of the select list: `total` in `SELECT price * 2 AS total`. */
+export interface SelectAlias {
+	readonly name: string;
+	/** The range of the expression that the alias names, without AS and the alias, as offsets of the same text as in `ScopeRelation`. */
+	readonly expression: TextRange;
+}
+
 /** The grammar result plus the names that the statement text makes visible at the cursor. */
 export interface ScopeCompletion extends SyntaxCompletion {
 	/**
@@ -69,7 +76,7 @@ export interface ScopeCompletion extends SyntaxCompletion {
 	 * The aliases of the select list that the word at the cursor can name. Postgres takes them only as a whole item
 	 * of ORDER BY or GROUP BY, so the list is empty everywhere else.
 	 */
-	readonly selectAliases: readonly string[];
+	readonly selectAliases: readonly SelectAlias[];
 	/** The USING joins whose relations are in scope. Each column of `columns` is a single column of the join, so the name alone does not name two of its relations. */
 	readonly usingJoins: readonly UsingJoin[];
 }

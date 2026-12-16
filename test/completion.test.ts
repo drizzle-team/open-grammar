@@ -1069,3 +1069,17 @@ test('the columns that the scope offers in ON agree with Postgres', async () => 
 		await db.close();
 	}
 });
+
+test('scope: a select alias gives the range of its expression', () => {
+	const expressionsAt = (text: string): string[] => {
+		const [source, offset] = cursor(text);
+		return completeScope(source, offset).selectAliases.map(({ name, expression }) => `${name}: ${source.slice(expression.start, expression.end)}`);
+	};
+	assert.deepEqual(expressionsAt("select 1;\nselect a, concat(b, ', x') as place, /* c */ price * 2 total, (select max(z) as inner_name from o) as \"Top\" from t order by pl|"), [
+		"place: concat(b, ', x')",
+		'total: price * 2',
+		'Top: (select max(z) as inner_name from o)',
+	]);
+	assert.deepEqual(expressionsAt('select count(*) as amount from t group by |'), ['amount: count(*)']);
+	assert.deepEqual(expressionsAt('select a as b from t where |'), []);
+});
