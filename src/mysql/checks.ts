@@ -272,7 +272,7 @@ function checkFrameClause(node: CstNode, source: string): CheckError | undefined
 // Statement modifiers.
 
 /** The words that each statement takes after its keyword, as places in their order. A place can hold several words. */
-const modifierPlaces: Readonly<Record<string, readonly (readonly string[])[]>> = {
+export const modifierPlaces: Readonly<Record<string, readonly (readonly string[])[]>> = {
 	SELECT: [['ALL', 'DISTINCT', 'DISTINCTROW', 'HIGH_PRIORITY', 'STRAIGHT_JOIN', 'SQL_SMALL_RESULT', 'SQL_BIG_RESULT', 'SQL_BUFFER_RESULT', 'SQL_NO_CACHE', 'SQL_CALC_FOUND_ROWS']],
 	INSERT: [['LOW_PRIORITY', 'DELAYED', 'HIGH_PRIORITY'], ['IGNORE']],
 	REPLACE: [['LOW_PRIORITY', 'DELAYED']],

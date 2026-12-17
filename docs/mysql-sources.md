@@ -308,6 +308,19 @@ The rules of `src/mysql/format.ts`, which keep the meaning of a statement, come 
 
 The 9.7.4 server shows that a view and a table from a query name a result column without an alias by the text of its expression: a view of `SELECT a+1` has the column `a+1`, and a view of `SELECT a + 1` has the column `a + 1`.
 
+## Pages of the manual for the completion
+
+The completion and the highlighting of `src/mysql/completion/`, `src/mysql/document.ts` and `src/mysql/highlight.ts` were checked against these pages, besides the pages of the statements above. The answers of the servers below decide the cases that the pages leave open:
+
+- Schema Object Names, for the names that start with a digit: https://dev.mysql.com/doc/refman/9.7/en/identifiers.html
+- Keywords and Reserved Words: https://dev.mysql.com/doc/refman/9.7/en/keywords.html
+- User-Defined Variables: https://dev.mysql.com/doc/refman/9.7/en/user-variables.html
+- Using System Variables, for GLOBAL, SESSION and `@@`: https://dev.mysql.com/doc/refman/9.7/en/using-system-variables.html
+- Trigger Syntax and Examples, for NEW and OLD: https://dev.mysql.com/doc/refman/9.7/en/trigger-syntax.html
+- Local Variable Scope and Resolution: https://dev.mysql.com/doc/refman/9.7/en/local-variable-scope.html
+- Index Hints: https://dev.mysql.com/doc/refman/9.7/en/index-hints.html
+- Privileges Provided by MySQL, for the static and the dynamic privileges: https://dev.mysql.com/doc/refman/9.7/en/privileges-provided.html
+
 ## Answers of the servers
 
 The servers of `tools/corpus/mysql/servers.ts` (8.0.46, 8.4.13 and 9.7.4) were asked through the oracle of `tools/corpus/mysql/oracle.ts`, which never runs a statement. Their answers verify each rule, and they decide where the manual and a server disagree. Two examples: the manual says that a version comment with fewer than five digits is a comment, and the servers read the digits as SQL. The manual gives `NESTED [PATH]` in JSON_TABLE, and the servers reject NESTED without PATH.
@@ -330,5 +343,8 @@ The data that comes from the servers:
 - The lexical forms: the answers to statements with each kind of literal, comment, variable and operator, also with the flags of sql_mode.
 - The rules of names and the messages of the name problems: the answers of PREPARE on 9.7.4 to statements over fixed tables, in `test/conformance/mysql/names.sql.json` and `names-oracle.json`. They decide what the pages leave open: HAVING takes an alias before the columns and does not see the other columns, a GROUP BY name that two tables have means the alias, a CTE of WITH RECURSIVE does not see the CTEs after it, a query with its own WITH inside a set operation does not see the WITH around it, `t.*` of two tables named `t` is no error, the columns of VALUES are `column_0` and on, a subquery of the select list sees its aliases, and the clause of each message.
 - How the servers group a chain of joins: the views of SHOW CREATE VIEW for the joins of `test/conformance/mysql/joins.json`, which `tools/corpus/mysql/structure.ts` writes, and the answers of PREPARE to an ON clause that names a table that only one grouping can see.
+
+- The names that the completion offers, in `src/mysql/completion/server-data.ts`, which `tools/mysql-server-data.ts` writes: the functions of the help topics that each version takes as a call, the engines of SHOW ENGINES, the character sets of SHOW CHARACTER SET, the collations of SHOW COLLATION, the privileges of SHOW PRIVILEGES, and the system variables with their scopes, from the answers to `SELECT @@global.name` and `SELECT @@session.name`.
+- Which tables a name in ON and in a derived table sees, and which column names need backticks: the answers of `tools/corpus/mysql/completion.ts` in `test/conformance/mysql/completion-oracle.json`. They decide what the pages leave open: a join without ON or USING joins the tables before it with the left side of the join after it, a LATERAL derived table on the left of a RIGHT JOIN sees the table on the right, and a name such as `1a` or `1e` needs no backticks, while `1e5`, `0x1f` and `123` need them.
 
 `test/conformance/mysql-parser.test.ts` compares the parser with the answers of the servers on the statements of `test/conformance/mysql/`, and a local run compares it on the statements of mysql-test (see the README there).

@@ -2,7 +2,7 @@ import type { Dialect, RecoveryCosts } from '../core/dialect.ts';
 import type { CstNode, CstToken, LexToken, ParsedStatement } from '../core/types.ts';
 import type { Statement } from './ast/dialects.ts';
 import type { CompletionRules } from './completion/engine.ts';
-import type { JoinSides, ScopeRelation, SelectAlias, UsingJoin } from './completion/types.ts';
+import type { JoinSides, LocalName, ScopeRelation, SelectAlias, SessionNameKind, UsingJoin } from './completion/types.ts';
 import type { HighlightRules } from './highlight.ts';
 import type { ProblemRules } from './name-problems.ts';
 import type { SummaryWords } from './summary.ts';
@@ -16,7 +16,25 @@ export interface Scope {
 	readonly usingJoins: UsingJoin[];
 	readonly joinSides?: JoinSides;
 	readonly hiddenRelations?: ScopeRelation[];
+	readonly localNames?: readonly LocalName[];
 }
+
+/** A change of a definition that a statement CST shows, in the order of the statement. */
+export type StatementChange =
+	| { readonly kind: 'addColumn'; readonly relation: ScopeRelation; readonly name: string; readonly type?: string }
+	| { readonly kind: 'dropColumn'; readonly relation: ScopeRelation; readonly name: string }
+	| { readonly kind: 'renameColumn'; readonly relation: ScopeRelation; readonly name: string; readonly newName: string }
+	| { readonly kind: 'setColumnType'; readonly relation: ScopeRelation; readonly name: string; readonly type: string }
+	| { readonly kind: 'renameRelation'; readonly relation: ScopeRelation; readonly newName: string }
+	| { readonly kind: 'dropRelation'; readonly relation: ScopeRelation }
+	/** A view, with the names of its columns and the relations whose columns a star in its query stands for. */
+	| { readonly kind: 'defineView'; readonly relation: ScopeRelation; readonly columns: readonly string[]; readonly starRelations: readonly ScopeRelation[] }
+	| { readonly kind: 'defineSchema'; readonly name: string }
+	/** A routine, with its schema when the name has one. */
+	| { readonly kind: 'defineFunction'; readonly name: string; readonly schema?: string }
+	/** A name of the session that the statement defines, or removes. */
+	| { readonly kind: 'addSessionName'; readonly category: SessionNameKind; readonly name: string }
+	| { readonly kind: 'removeSessionName'; readonly category: SessionNameKind; readonly name: string };
 
 /** What a statement CST shows about the database, for a statement that has no AST. */
 export interface StatementNames {
@@ -26,6 +44,8 @@ export interface StatementNames {
 	readonly columns: readonly { readonly relation: ScopeRelation; readonly name: string }[];
 	/** The table and its columns, for CREATE TABLE. */
 	readonly created?: { readonly relation: ScopeRelation; readonly columns: readonly { readonly name: string; readonly type?: string }[] };
+	/** The changes of definitions, for a dialect whose AST does not cover all definitions yet. */
+	readonly changes?: readonly StatementChange[];
 }
 
 /**

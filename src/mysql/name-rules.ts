@@ -3,7 +3,9 @@ import type { NameDialect } from '../shared/dialect.ts';
 import type { NameClause, ProblemMessage, ProblemRules } from '../shared/name-problems.ts';
 import type { NameRules } from '../shared/utils/names.ts';
 import { cstOf, find, tokensOf } from '../shared/utils/cst.ts';
-import { keywords } from './keywords.ts';
+import { defaultVersion } from './dialect.ts';
+import { reservedKeywords } from './keywords.ts';
+import { lexicalModeOf, tokenize } from './lexer.ts';
 
 /**
  * The value of the server variable lower_case_table_names. With 0, database, table and alias names and CTE names compare with
@@ -138,12 +140,21 @@ export const problemRules: ProblemRules = {
 	},
 };
 
+/** The keywords that the servers do not reserve, but that stand for an option of SELECT where a column can stand. */
+const selectOptionWords: ReadonlySet<string> = new Set(['SQL_BUFFER_RESULT', 'SQL_NO_CACHE']);
+
+const defaultMode = lexicalModeOf('', defaultVersion);
+
 /**
- * True when a name needs backticks to be read back as the same name: a name with other characters than letters, digits,
- * `_` and `$`, a name that starts with a digit, and a keyword. A keyword that the grammar takes as a name gets backticks too.
+ * True when a name needs backticks to be read back as the same name: a name that the lexer does not read as one word, such as
+ * `a b` or the number `1e5`, a keyword that some supported version reserves, and the two options of SELECT that are no
+ * reserved words. A name that starts with a digit and is no number, such as `1a`, needs none.
  */
 export function needsQuotes(name: string): boolean {
-	return !/^[A-Za-z_$\u0080-￿][A-Za-z0-9_$\u0080-￿]*$/.test(name) || keywords.has(name.toUpperCase());
+	const word = name.toUpperCase();
+	if (!/^[A-Za-z0-9_$\u0080-\uffff]+$/.test(name) || reservedKeywords.has(word) || selectOptionWords.has(word)) return true;
+	const tokens = tokenize(name, defaultMode).tokens;
+	return tokens.length !== 1 || (tokens[0].tokenClass !== 'identifier' && tokens[0].tokenClass !== 'keyword');
 }
 
 /**

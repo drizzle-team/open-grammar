@@ -183,6 +183,8 @@ const completionTypes: Readonly<Record<SuggestionKind, string>> = {
 	cursor: 'constant',
 	savepoint: 'constant',
 	channel: 'constant',
+	variable: 'variable',
+	label: 'constant',
 };
 
 /** The card of a suggestion as the options draw it, or null without one. */

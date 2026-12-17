@@ -387,6 +387,33 @@ node tools/corpus/mysql/names.ts --oracle
 node tools/corpus/mysql/names.ts [--write]
 ```
 
+## Completion
+
+`completion-oracle.json` holds the answers for the completion, which
+`test/mysql-completion-oracle.test.ts` reads. `tools/corpus/mysql/completion.ts`
+writes it with `--oracle`, and the test asks for no statement that the file
+lacks. A change of the completion that offers other names needs a new run.
+
+- `joins` holds the answers of PREPARE on 9.7.4 for generated FROM clauses
+  over four tables: comma items, joins with and without ON, NATURAL,
+  STRAIGHT_JOIN, lists in parentheses, derived tables with and without
+  LATERAL and subqueries in ON. For each place of the cursor, it has the
+  answer to `alias.column is not null` for every alias and column, and the
+  answer for each column that the completion offers there. The test checks
+  that the scope sees exactly the aliases that the server takes, and that the
+  server takes each offered column.
+- `readBack` holds, for each version, the rows of two queries over a table
+  whose columns are named after each keyword and some other names, once with
+  the name in backticks and once without them. A name reads back when the
+  query gives the value of its column: `null` without backticks is a valid
+  query, and it gives NULL. The test checks that each name that the
+  completion inserts reads back in every version, and that each name that it
+  puts into backticks does not read back without them in some version.
+
+```sh
+node tools/corpus/mysql/completion.ts --oracle
+```
+
 ## Regenerate
 
 ```sh
@@ -397,6 +424,8 @@ node tools/corpus/mysql/oracle.ts test/conformance/mysql/definition.sql.json tes
 node tools/corpus/mysql/oracle.ts test/conformance/mysql/programs.sql.json test/conformance/mysql/programs-oracle.json
 node tools/corpus/mysql/keywords.ts
 node tools/corpus/mysql/structure.ts
+node tools/corpus/mysql/completion.ts --oracle
+node tools/mysql-server-data.ts
 node tools/corpus/mysql/mysql-test.ts [download directory]
 ```
 

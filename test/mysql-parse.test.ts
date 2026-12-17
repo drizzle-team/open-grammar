@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { parse, tokenize, type CstElement, type MysqlOptions } from '../src/mysql/index.ts';
+import { reservedKeywords } from '../src/mysql/keywords.ts';
 
 function kinds(source: string, options?: MysqlOptions): string[] {
 	return tokenize(source, options)
@@ -271,4 +272,6 @@ test('each non-reserved keyword can be a column and an alias, and each reserved 
 		if (asAlias !== isName || asColumn !== (isReserved || isName)) wrong.push(keyword.word);
 	}
 	assert.deepEqual(wrong, []);
+	const reservedSomewhere = keywords.filter((keyword) => Object.values(keyword.reserved).includes(true)).map((keyword) => keyword.word);
+	assert.deepEqual([...reservedKeywords], reservedSomewhere);
 });

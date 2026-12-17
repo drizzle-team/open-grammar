@@ -318,7 +318,7 @@ const continuedWords = new Set(['PROXY', 'REPLICATION']);
 // SHOW.
 
 /** The words before the listing that are valid at the start of some SHOW: one scope, or EXTENDED and FULL in this order, or STORAGE. */
-const modifierPrefixes = ['GLOBAL', 'SESSION', 'LOCAL', 'EXTENDED', 'EXTENDED FULL', 'FULL', 'STORAGE'];
+export const modifierPrefixes: readonly string[] = ['GLOBAL', 'SESSION', 'LOCAL', 'EXTENDED', 'EXTENDED FULL', 'FULL', 'STORAGE'];
 
 interface ShowRule {
 	readonly modifiers: readonly string[];
@@ -330,7 +330,7 @@ const scopes = ['', 'GLOBAL', 'SESSION', 'LOCAL'];
 const like = ['LIKE', 'WHERE'];
 
 /** Which words before it, which database after it and which filter each listing of SHOW takes, from its manual page. */
-function showRuleOf(listing: string): ShowRule {
+export function showRuleOf(listing: string): ShowRule {
 	if (listing === 'STATUS' || listing === 'VARIABLES') return { modifiers: scopes, hasSource: false, filters: like };
 	if (listing === 'TABLES' || listing.startsWith('COLUMNS') || listing.startsWith('FIELDS')) return { modifiers: ['', 'EXTENDED', 'EXTENDED FULL', 'FULL'], hasSource: true, filters: like };
 	if (/^(INDEX|INDEXES|KEYS) /.test(listing)) return { modifiers: ['', 'EXTENDED'], hasSource: true, filters: ['WHERE'] };

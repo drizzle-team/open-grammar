@@ -108,6 +108,8 @@ interface StatementRecord<S extends Statement> {
 	readonly textEnd: number;
 	/** The facts for the knowledge. They hold no offsets. */
 	operations?: readonly Operation[];
+	/** True when the facts come from the AST. The CST of a statement without an AST shows less than the statement defines. */
+	isReadFromAst?: boolean;
 	ast?: S;
 	/** The base for which the offsets of `ast` are correct. The AST moves on its next use. */
 	astBase: number;
@@ -415,6 +417,7 @@ class DocumentInstance<S extends Statement> implements SqlDocument<S> {
 				const operations = readAstOperations(this.#dialect, this.#source, this.ast(statement));
 				detachStrings(operations);
 				record.operations = operations;
+				record.isReadFromAst = true;
 				return operations;
 			} catch {
 				// The parse of the text alone reads the CST instead.
@@ -435,7 +438,7 @@ class DocumentInstance<S extends Statement> implements SqlDocument<S> {
 		const statement = record.statement;
 		return {
 			operations: this.#operationsOf(record),
-			isReliable: statement.errors.length === 0 && !statement.hasRepair,
+			isReliable: statement.errors.length === 0 && !statement.hasRepair && record.isReadFromAst === true,
 			text: this.#source.slice(record.base + record.textStart, record.base + record.textEnd),
 		};
 	}
@@ -510,7 +513,7 @@ class DocumentInstance<S extends Statement> implements SqlDocument<S> {
 	}
 
 	knowledgeAt(offset: number): DocumentKnowledge {
-		return this.#knowledgeWithout(wordRangeAt(this.#source, this.#text.tokens, offset, this.#dialect.completion.nameQuotes));
+		return this.#knowledgeWithout(wordRangeAt(this.#source, this.#text.tokens, offset, this.#dialect.completion.nameQuotes, this.#dialect.completion.wordTokenKinds));
 	}
 
 	expectedAt(offset: number): string[] {

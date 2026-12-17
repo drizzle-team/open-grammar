@@ -24,6 +24,7 @@ const view = new EditorView({
 import { postgresEditorDialect } from 'pg-parser/postgres';
 import { sqliteEditorDialect } from 'pg-parser/sqlite';
 import { libsqlEditorDialect } from 'pg-parser/sqlite/libsql';
+import { mysqlEditorDialect } from 'pg-parser/mysql';
 
 const sql = sqlEditor(sqliteEditorDialect, { schema });
 ```

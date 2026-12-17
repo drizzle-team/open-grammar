@@ -12,6 +12,10 @@ export type NamePosition =
 	| 'type'
 	| 'schema'
 	| 'name'
+	/** A label of a block or a loop of a stored program, after LEAVE and ITERATE. */
+	| 'label'
+	/** A variable: a local variable or a parameter of a stored program, a user variable or a system variable. */
+	| 'variable'
 	| SessionNameKind;
 
 /** A name that a statement creates for the session: a prepared statement, a cursor, a savepoint or a notification channel. */
@@ -60,6 +64,12 @@ export interface ScopeRelation extends TextRange {
 	readonly nameRange?: TextRange;
 }
 
+/** A name that a stored program defines for its body: a parameter, a local variable, a cursor or a label. */
+export interface LocalName {
+	readonly name: string;
+	readonly kind: 'parameter' | 'variable' | 'cursor' | 'label';
+}
+
 /** An alias of the select list: `total` in `SELECT price * 2 AS total`. */
 export interface SelectAlias {
 	readonly name: string;
@@ -91,6 +101,8 @@ export interface ScopeCompletion extends SyntaxCompletion {
 	 * FROM items after an ON of an outer join in SQLite. Absent when there are none.
 	 */
 	readonly hiddenRelations?: readonly ScopeRelation[];
+	/** The parameters, the local variables, the cursors and the labels of the stored program around the cursor. Absent outside of one. */
+	readonly localNames?: readonly LocalName[];
 }
 
 /** The relations to the left of a JOIN and those of the joined side, in source order. */
@@ -187,6 +199,10 @@ export type SuggestionKind =
 	| 'join'
 	/** The `*` of a select list. */
 	| 'allColumns'
+	/** A variable: a parameter or a local variable of a stored program, a user variable `@name` or a system variable `@@name`. */
+	| 'variable'
+	/** A label of a block or a loop of a stored program. */
+	| 'label'
 	| SessionNameKind;
 
 /**

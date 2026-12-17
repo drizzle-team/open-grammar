@@ -189,3 +189,34 @@ The parts of SQLite:
 - `rowid` is a column of each table in scope, but it is offered only when the prefix is its start, as in `ro`. A view, a subquery and a table with `hasSystemColumns: false` have none.
 - `INSERT` comes as `INSERT INTO` and `INSERT`, because `INSERT OR REPLACE` is valid too.
 - A name of a pragma, of a type and of a table option is a `keyword` or a `type` suggestion. At a value of a pragma, its values replace the keywords ON, DELETE and DEFAULT that the grammar takes for every pragma. DROP INDEX and DROP TRIGGER take a plain name, so they offer no tables.
+
+## MySQL
+
+The document of `pg-parser/mysql` gives the same completion with the rules of MySQL. All of this page holds, with these differences.
+
+A schema of the description is a database. Table, database and alias names compare by the option `lowerCaseTableNames`, and column names always compare without regard to case. A name gets backticks only when a supported version needs them: when one of 8.0, 8.4 and 9.7 reserves the word, when the name has other characters than letters, digits, `_` and `$`, or when the lexer reads it as a number, such as `123` or `1e5`. `1a` and a name with capitals need none. After a backtick, the names are inserted in backticks. With ANSI_QUOTES, `"` opens a name too. Without it, `"` opens a string, which gets no suggestion.
+
+Most keywords of MySQL are no reserved words, and the grammar takes them as names. Such a keyword is not offered where the grammar reads it as a name, so the select list offers `CASE` and `DISTINCT` but not `ACTION` or `COMMENT`. The words after SELECT, INSERT, REPLACE, UPDATE and DELETE are the ones that the statement still takes, in their order: `INSERT LOW_PRIORITY` offers `IGNORE` and not `DELAYED`.
+
+The relations in scope follow the rules of MySQL:
+
+- WHERE, the select list, GROUP BY, HAVING and ORDER BY see all FROM items of their query.
+- ON sees the two sides of its join. A join without ON or USING joins the tables before it with the left side of the join after it, so in `a join b join c on |`, ON sees `a`, `b` and `c`. In `a, b join c on |`, it sees `b` and `c`.
+- A derived table sees the items to its left only with LATERAL. A LATERAL derived table on the left of a RIGHT JOIN also sees the table on the right. JSON_TABLE sees the items to its left, and its columns are the columns of its relation.
+- An alias of the select list is a column in GROUP BY, HAVING and ORDER BY, also inside an expression, but not in WHERE and not in the select list itself.
+- UPDATE and DELETE of several tables see all their tables. INSERT sees its target in the column list, in VALUES and in ON DUPLICATE KEY UPDATE, and there the row alias of `AS new` names the new row, with its own column list or with the columns of the target. A query of INSERT ... SELECT sees only its own FROM items.
+- In the body of a trigger, the trigger table is visible as `NEW` and `OLD`. An INSERT trigger has no `OLD` row, and a DELETE trigger no `NEW` row.
+
+The facts of the text come from the AST, and from the CST for the statements whose AST is not built yet: ALTER TABLE (ADD, DROP, CHANGE, MODIFY and RENAME of a column, RENAME of the table), RENAME TABLE, DROP TABLE, DROP VIEW, CREATE VIEW and CREATE DATABASE. A definition that only the CST shows stops the proof of the name problems for the whole text, as a broken definition does.
+
+The parts of MySQL:
+
+- The built-in functions of the server, from the help topics of each version, are offered where a value goes, in the keyword case. The option `version` decides which functions a version has. An aggregate function has the detail `aggregate function`, and a window function `window function`. A called keyword, such as `LEFT`, `IF` or `VALUES`, is a function where a value goes.
+- A column definition, CAST and a parameter offer the type names as `type` suggestions. After the type come the attributes of a column, such as `NOT NULL`, `DEFAULT`, `AUTO_INCREMENT` and `PRIMARY KEY`.
+- ENGINE offers the engines, CHARACTER SET, CHARSET, SET NAMES and CONVERT ... USING offer the character sets, and COLLATE offers the collations, each as the servers list them.
+- After a table come the index hints `USE INDEX`, `FORCE INDEX` and `IGNORE INDEX`.
+- `@` offers the user variables that the text sets with SET, `:=` or INTO, with the kind `variable`. `@@` offers the system variables, and `@@global.` and `@@session.` the ones of that scope. SET offers the system variables of the session, and SET GLOBAL and SET PERSIST the global ones. `syntaxAt` gives the position `variable` after SET, INTO, LIMIT and `@@`.
+- SHOW offers its forms, and after GLOBAL, SESSION, FULL, EXTENDED or STORAGE only the forms that take the word. SHOW TABLES FROM and USE offer the databases.
+- GRANT and REVOKE offer the privileges of SHOW PRIVILEGES, also the dynamic ones such as `SYSTEM_VARIABLES_ADMIN`, and after ON the tables and the databases.
+- In the body of a procedure, a function, a trigger or an event, `scopeAt(offset).localNames` holds the parameters, the local variables and the cursors that the body declares before the cursor, and the labels of the blocks and loops around it. The parameters and the variables are offered with the kind `variable` where a value or a variable goes, the cursors after OPEN, CLOSE and FETCH, and the labels after LEAVE and ITERATE with the kind `label` and the position `label`. A body without its END gets the same names.
+- A text with DELIMITER lines is split as the mysql client splits it, so a body between `DELIMITER //` and `//` gets its suggestions.

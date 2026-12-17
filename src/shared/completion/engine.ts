@@ -39,6 +39,8 @@ export interface CompletionRules {
 	readonly dotKind: string;
 	/** The characters that open a quoted name, each with the character that closes it. */
 	readonly nameQuotes: Readonly<Record<string, string>>;
+	/** The kinds of the tokens besides names and keywords that are a word at the cursor, such as a user variable `@name` of MySQL. */
+	readonly wordTokenKinds?: ReadonlySet<string>;
 	/**
 	 * The name position when the grammar gives only `position` at the cursor, from the kinds of the two tokens before the cursor,
 	 * or from all tokens of the statement before them. Undefined keeps `position`.
@@ -49,12 +51,24 @@ export interface CompletionRules {
 	 * as names. A keyword gets the keyword case. With `replacesKeywords`, the words are all that fits, so the keywords of the
 	 * grammar are left out.
 	 */
-	wordsAt?(analysis: SyntaxAnalysis): { readonly words: readonly { readonly kind: 'keyword' | 'type'; readonly label: string }[]; readonly replacesKeywords: boolean };
+	wordsAt?(analysis: SyntaxAnalysis): {
+		readonly words: readonly { readonly kind: 'keyword' | 'type' | 'variable'; readonly label: string; readonly detail?: string }[];
+		readonly replacesKeywords: boolean;
+	};
+	/** The keywords of the grammar at the cursor without those that a grammar check rejects there, from the tokens before the cursor. */
+	keywordsAfter?(keywords: readonly string[], before: readonly LexToken[]): readonly string[];
+	/**
+	 * For a grammar whose type names are keywords only, as in MySQL: keywords that start a type. Where the grammar takes one
+	 * and no identifier, the marks of the state after it give the type position.
+	 */
+	readonly typeKeywordKinds?: readonly string[];
 	/** The built-in functions in lower case. They are offered where a value goes, in the keyword case. */
 	readonly builtInFunctions: {
 		readonly names: readonly string[];
 		/** True when every database has them, so that they stay in the list when the schema description names functions. */
 		readonly isInEveryDatabase: boolean;
+		/** The class of a function in lower case, such as `aggregate function`, which its suggestion shows as the detail. Also for a called keyword. */
+		readonly classes?: ReadonlyMap<string, string>;
 	};
 	/** The functions that stand where a relation goes. They are offered there with a typed letter. */
 	readonly tableFunctions: readonly string[];
@@ -150,11 +164,11 @@ function quotedNameRange(source: string, tokens: readonly LexToken[], token: Lex
 }
 
 /** The word that the offset touches, or an empty range at the offset. A quoted name is a word from its opening quote. */
-export function wordRangeAt(source: string, tokens: readonly LexToken[], offset: number, quotes: CompletionRules['nameQuotes']): TextRange {
+export function wordRangeAt(source: string, tokens: readonly LexToken[], offset: number, quotes: CompletionRules['nameQuotes'], wordKinds?: ReadonlySet<string>): TextRange {
 	// Only the token that ends last before the offset can touch it, and that is the token just before the first token at the offset.
 	const touching = tokens[tokenIndexAt(tokens, offset) - 1];
 	if (touching === undefined || touching.end < offset) return { start: offset, end: offset };
-	if (isWordToken(touching)) return { start: touching.start, end: touching.end };
+	if (isWordToken(touching) || wordKinds?.has(touching.kind) === true) return { start: touching.start, end: touching.end };
 	return quotedNameRange(source, tokens, touching, offset, quotes) ?? { start: offset, end: offset };
 }
 
@@ -162,17 +176,18 @@ export function wordRangeAt(source: string, tokens: readonly LexToken[], offset:
  * True when the offset is inside a string or a comment, where no suggestion helps. The end of a line comment, of an unclosed
  * block comment and of an unclosed string is inside them.
  */
-function isInText(source: string, tokens: readonly LexToken[], offset: number): boolean {
+function isInText(source: string, tokens: readonly LexToken[], offset: number, quotes: CompletionRules['nameQuotes']): boolean {
 	const token = tokens[tokenIndexAt(tokens, offset) - 1];
 	if (token === undefined || token.end < offset) return false;
 	const text = source.slice(token.start, token.end);
 	if (token.tokenClass === 'comment') return offset < token.end || text.startsWith('--') || !text.endsWith('*/');
 	if (token.tokenClass === 'string') return offset < token.end;
-	return token.tokenClass === 'invalid' && text.startsWith("'");
+	// A `"` that opens no name opens a string, as in MySQL without ANSI_QUOTES.
+	return token.tokenClass === 'invalid' && (text.startsWith("'") || (text.startsWith('"') && quotes['"'] === undefined));
 }
 
-function cursorAt(source: string, text: TokenizedText, offset: number, quotes: CompletionRules['nameQuotes']): Cursor {
-	const replace = wordRangeAt(source, text.tokens, offset, quotes);
+function cursorAt(source: string, text: TokenizedText, offset: number, quotes: CompletionRules['nameQuotes'], wordKinds?: ReadonlySet<string>): Cursor {
+	const replace = wordRangeAt(source, text.tokens, offset, quotes, wordKinds);
 	const statement = statementTokensAt(text, replace.start);
 	const before = statement.tokens.filter((token) => token.end <= replace.start);
 	const first = statement.tokens[0];
@@ -398,7 +413,7 @@ export class SyntaxEngine {
 		const tables = this.tables;
 		const states = stack.states.slice(0, stack.depth);
 		const depth = reduceBeforeShift(tables, states, stack.depth, this.identifierTerminal);
-		if (depth < 0) return [];
+		if (depth < 0) return this.#typePositionAt(stack);
 		const found = new Set<NamePosition>();
 		const gotos = nonterminalsWithGoto(tables, states[depth - 1]);
 		for (const { path, nonterminal, marks } of this.pathMarks) {
@@ -424,6 +439,18 @@ export class SyntaxEngine {
 		return [...found];
 	}
 
+	/** The type position of a state that takes a type keyword and no identifier. */
+	#typePositionAt(stack: Stack): NamePosition[] {
+		for (const kind of this.rules.typeKeywordKinds ?? []) {
+			const states = stack.states.slice(0, stack.depth);
+			const depth = reduceBeforeShift(this.tables, states, stack.depth, terminalOf(this.grammar, kind));
+			if (depth < 0) continue;
+			const isType = nonterminalsWithGoto(this.tables, states[depth - 1]).some((symbol) => this.rules.nameMarks[this.tables.symbolNames[symbol]]?.includes('type') === true);
+			if (isType) return ['type'];
+		}
+		return [];
+	}
+
 	/** Feeds the tokens before the cursor. A last token that waits for its next token in the filter is not fed. */
 	feedBefore(source: string, before: readonly LexToken[]): { stack: Stack; pendingKind: string | null } {
 		const last = before[before.length - 1];
@@ -434,10 +461,10 @@ export class SyntaxEngine {
 	/** The keywords and the kinds of name that the grammar accepts at the offset. Only the statement at the offset is parsed. */
 	analyze(source: string, text: TokenizedText, offset: number): SyntaxAnalysis {
 		const tables = this.tables;
-		const cursor = cursorAt(source, text, offset, this.rules.nameQuotes);
+		const cursor = cursorAt(source, text, offset, this.rules.nameQuotes, this.rules.wordTokenKinds);
 		const empty: SyntaxAnalysis = { cursor, replace: cursor.replace, prefix: cursor.prefix, qualifier: [], keywords: [], positions: [], phrases: new Map(), callKeywords: this.callKeywords };
 		// A dialect can quote a name like a string, as SQLite does after FROM. It is a name only where no value can stand.
-		const isInString = isInText(source, text.tokens, offset);
+		const isInString = isInText(source, text.tokens, offset, this.rules.nameQuotes);
 		const isStringName = isInString && cursor.replace.end > cursor.replace.start && this.rules.nameQuotes[source[cursor.replace.start]] !== undefined;
 		if (isInString && !isStringName) return empty;
 		const { stack, pendingKind } = this.feedBefore(source, cursor.before);
@@ -472,7 +499,7 @@ export class SyntaxEngine {
 			replace: cursor.replace,
 			prefix: cursor.prefix,
 			qualifier: qualifier.names,
-			keywords: [...found].sort(),
+			keywords: this.rules.keywordsAfter !== undefined ? [...this.rules.keywordsAfter([...found].sort(), cursor.before)] : [...found].sort(),
 			positions,
 			phrases,
 			callKeywords: this.callKeywords,

@@ -517,7 +517,7 @@ export function tokenize(source: string, mode: LexicalMode): LexResult {
 	return new Scanner(source, mode).run();
 }
 
-const predicateKeywords = new Set(['IN', 'BETWEEN', 'LIKE', 'REGEXP', 'RLIKE', 'MEMBER']);
+export const predicateKeywords: ReadonlySet<string> = new Set(['IN', 'BETWEEN', 'LIKE', 'REGEXP', 'RLIKE', 'MEMBER']);
 
 /**
  * NOT before IN, BETWEEN, LIKE, REGEXP or RLIKE binds like these keywords, and as a prefix it binds weaker, so it becomes

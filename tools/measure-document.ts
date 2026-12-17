@@ -1,9 +1,10 @@
 // Measures the document instance and the pure functions on texts of corpus statements.
 //
-// node --expose-gc tools/measure-document.ts [--baseline <dir>] [--dialect sqlite|libsql]
+// node --expose-gc tools/measure-document.ts [--baseline <dir>] [--dialect sqlite|libsql|mysql]
 //
 // With --dialect sqlite or libsql, it measures the document of that dialect on the statements of the SQLite corpus that SQLite accepts, without
-// the pure functions, which SQLite does not have. With --baseline, the pure functions come from another copy of the repository in which
+// the pure functions, which SQLite does not have. With --dialect mysql, it measures the document of MySQL on the ported statements
+// that MySQL 9.7.4 accepts with the default sql_mode, also without the pure functions. With --baseline, the pure functions come from another copy of the repository in which
 // `src/postgres/index.ts` exports `parse` and `highlightTokens`, and `src/postgres/completion/index.ts`
 // exports `suggest`, for example a `git archive` export of an older commit.
 
@@ -14,15 +15,27 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { ParseResult } from '../src/core/types.ts';
 import { createDocument as createPostgresDocument } from '../src/postgres/document.ts';
 import type { SqlDocument as SharedSqlDocument } from '../src/shared/sql-document.ts';
+import { createDocument as createMysqlDocument } from '../src/mysql/document.ts';
 import { createDocument as createSqliteDocument } from '../src/sqlite/document.ts';
 import { createDocument as createLibsqlDocument } from '../src/sqlite/libsql/document.ts';
 
 const repositoryDir = resolve(fileURLToPath(import.meta.url), '..', '..');
 const dialectName = process.argv.includes('--dialect') ? process.argv[process.argv.indexOf('--dialect') + 1] : 'postgres';
 const isSqlite = dialectName === 'sqlite' || dialectName === 'libsql';
+const isMysql = dialectName === 'mysql';
+/** True for a dialect without the pure functions of Postgres. */
+const isDocumentOnly = isSqlite || isMysql;
 type SqlDocument = Pick<SharedSqlDocument, 'source' | 'statements' | 'update' | 'suggest' | 'highlight' | 'ast'>;
-const createDocument: (source: string) => SqlDocument = dialectName === 'libsql' ? createLibsqlDocument : isSqlite ? createSqliteDocument : createPostgresDocument;
-const statements = isSqlite
+const createDocument: (source: string) => SqlDocument = dialectName === 'libsql' ? createLibsqlDocument : isSqlite ? createSqliteDocument : isMysql ? createMysqlDocument : createPostgresDocument;
+const mysqlStatements = (): string[] => {
+	const directory = join(repositoryDir, 'test', 'conformance', 'mysql');
+	const ported = JSON.parse(readFileSync(join(directory, 'ported.json'), 'utf8')) as { sql: string; sqlMode?: string }[];
+	const answers = JSON.parse(readFileSync(join(directory, 'ported-oracle.json'), 'utf8')) as Record<string, { accepted: boolean }>[];
+	return ported.filter((entry, index) => entry.sqlMode === undefined && answers[index]['9.7.4']?.accepted === true).map((entry) => entry.sql);
+};
+const statements = isMysql
+	? mysqlStatements()
+	: isSqlite
 	? Object.values(JSON.parse(readFileSync(join(repositoryDir, 'test', 'conformance-sqlite', 'corpus.json'), 'utf8')) as Record<string, [number, string, true | string][]>)
 			.flat()
 			.filter(([, , answer]) => answer === true)
@@ -126,7 +139,7 @@ const gc = (globalThis as { gc?: () => void }).gc;
 for (const count of [300, 5000]) {
 	const source = textOf(count);
 	console.log(`\n${count} statements, ${source.length} characters`);
-	const cold = execFileSync(process.execPath, [fileURLToPath(import.meta.url), '--cold', String(count), ...(isSqlite ? ['--dialect', dialectName] : [])], { encoding: 'utf8' }).trim();
+	const cold = execFileSync(process.execPath, [fileURLToPath(import.meta.url), '--cold', String(count), ...(isDocumentOnly ? ['--dialect', dialectName] : [])], { encoding: 'utf8' }).trim();
 	console.log(`createDocument, cold process: ${cold} ms`);
 	const createTimes: number[] = [];
 	const firstSuggestTimes: number[] = [];
@@ -154,7 +167,7 @@ for (const count of [300, 5000]) {
 			rows['suggest, second call'].push(timed(() => document.suggest(offsets[1])));
 			rows.highlight.push(timed(() => document.highlight()));
 
-			if (isSqlite) continue;
+			if (isDocumentOnly) continue;
 			let result: ParseResult | undefined;
 			pureRows.parse.push(timed(() => (result = pure.parse(edited))));
 			pureRows.highlightTokens.push(timed(() => pure.highlightTokens(result as ParseResult)));
@@ -166,7 +179,7 @@ for (const count of [300, 5000]) {
 				.map(([name, times]) => `${name} ${format(median(times))}`)
 				.join(', ');
 		console.log(`${edit.name}: instance: ${line(rows)} ms`);
-		if (!isSqlite) console.log(`${edit.name}: pure: ${line(pureRows)} ms`);
+		if (!isDocumentOnly) console.log(`${edit.name}: pure: ${line(pureRows)} ms`);
 	}
 }
 

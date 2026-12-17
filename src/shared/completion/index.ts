@@ -26,7 +26,7 @@ function findPlaceholder(root: CstElement, start: number, identifierKind: string
  * Parses the statement at the cursor with the placeholder in place of the word at the cursor, and reads its scope.
  * The ranges of the relations are offsets of `source`.
  */
-export function scopeOf(dialect: DocumentDialect, parser: DialectParser, source: string, replace: TextRange, statement: TextRange): Pick<ScopeCompletion, 'relations' | 'commonTableExpressions' | 'selectAliases' | 'usingJoins' | 'joinSides' | 'hiddenRelations'> {
+export function scopeOf(dialect: DocumentDialect, parser: DialectParser, source: string, replace: TextRange, statement: TextRange): Pick<ScopeCompletion, 'relations' | 'commonTableExpressions' | 'selectAliases' | 'usingJoins' | 'joinSides' | 'hiddenRelations' | 'localNames'> {
 	// The spaces keep the placeholder apart from a number or a word next to it.
 	const text = `${source.slice(statement.start, replace.start)} ${placeholder} ${source.slice(replace.end, statement.end)}`;
 	const before = replace.start - statement.start;
@@ -63,6 +63,7 @@ export function scopeOf(dialect: DocumentDialect, parser: DialectParser, source:
 			usingJoins,
 			...(sides !== undefined ? { joinSides: { left: sides.left.map(placed), right: sides.right.map(placed) } } : {}),
 			...(scope.hiddenRelations !== undefined ? { hiddenRelations: scope.hiddenRelations.map(placed) } : {}),
+			...(scope.localNames !== undefined ? { localNames: scope.localNames } : {}),
 		};
 	}
 	return { relations: [], commonTableExpressions: [], selectAliases: [], usingJoins: [] };

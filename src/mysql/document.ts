@@ -1,32 +1,25 @@
-import { DialectParser } from '../core/parse.ts';
 import { grammarOf } from '../core/parser.ts';
-import { AstBuildError, AstNotImplementedError } from '../shared/ast/errors.ts';
-import { readAstOperations } from '../shared/completion/document.ts';
-import type { SchemaDescription } from '../shared/completion/types.ts';
-import { findStatementProblems, ProblemContext, type NameProblem, type StatementDefinitions } from '../shared/name-problems.ts';
-import { createParseDocument, type ParseDocument } from '../shared/parse-document.ts';
+import type { DocumentDialect } from '../shared/dialect.ts';
+import { createSqlDocument, type DocumentOptions as SharedDocumentOptions, type EditorDialect, type SqlDocument as SharedSqlDocument } from '../shared/sql-document.ts';
+import type { SummaryWords } from '../shared/summary.ts';
 import { buildAst } from './ast/index.ts';
 import type { Statement } from './ast/types/statement.ts';
-import { createMysqlDialect, mysqlDialect, type MysqlOptions } from './dialect.ts';
+import { completionRulesOf } from './completion/marks.ts';
+import { readStatementNames, scopeAt } from './completion/scope.ts';
+import { createMysqlDialect, defaultVersion, mysqlDialect, type MysqlOptions } from './dialect.ts';
+import { highlightRules } from './highlight.ts';
+import { keywords } from './keywords.ts';
+import { unquote } from './ast/build/names.ts';
+import { lexicalModeOf } from './lexer.ts';
 import { nameDialectOf, problemRules, schemaForRules, type LowerCaseTableNames } from './name-rules.ts';
 
 /**
- * One MySQL SQL text with its statements, its errors, the AST of each statement and its name problems. The options of the
- * document decide what the text means: with ANSI_QUOTES `"x"` is a name, with PIPES_AS_CONCAT `||` joins strings.
- * The completion, the highlighting and the summary of MySQL are not part of it yet.
+ * One MySQL SQL text with all results about it. The options of the document decide what the text means: with ANSI_QUOTES
+ * `"x"` is a name, with PIPES_AS_CONCAT `||` joins strings.
  */
-export interface SqlDocument extends ParseDocument<Statement> {
-	readonly schema: SchemaDescription | undefined;
-	/**
-	 * The names that the server rejects: unknown and ambiguous columns and tables, in input order. They are never in `errors`.
-	 * Only what the schema description and the text prove is a problem. A statement with errors gives none.
-	 */
-	nameProblems(): readonly NameProblem[];
-}
+export interface SqlDocument extends SharedSqlDocument<Statement> {}
 
-export interface DocumentOptions extends MysqlOptions {
-	/** The description of the database. Its `searchPath` holds the current database. */
-	readonly schema?: SchemaDescription;
+export interface DocumentOptions extends SharedDocumentOptions, MysqlOptions {
 	/**
 	 * The value of lower_case_table_names of the server, which decides whether table names compare with their case. The
 	 * default is 1: names compare without their case, so that no name of a server with another value is reported by mistake.
@@ -36,61 +29,65 @@ export interface DocumentOptions extends MysqlOptions {
 
 const mysqlGrammar = grammarOf(mysqlDialect.tables);
 
-/** The statements whose AST defines a relation. */
-const definitionKinds: ReadonlySet<string> = new Set(['createTable', 'createTableAs', 'createTableLike']);
+/** The words that name a command. The other words of MySQL statements count as the command itself. */
+const summaryWords: SummaryWords = {
+	objectWords: new Set([
+		'DATABASE', 'EVENT', 'FUNCTION', 'GROUP', 'INDEX', 'INSTANCE', 'LIBRARY', 'POLICY', 'PROCEDURE', 'ROLE', 'SCHEMA', 'SERVER', 'SYSTEM', 'TABLE', 'TABLES',
+		'TABLESPACE', 'TRIGGER', 'USER', 'VIEW',
+	]),
+	modifiers: new Set(['OR', 'REPLACE', 'TEMPORARY', 'UNIQUE', 'FULLTEXT', 'SPATIAL', 'UNDO', 'EXTERNAL', 'AGGREGATE', 'MATERIALIZED', 'JSON', 'RELATIONAL', 'DUALITY']),
+	aliases: { VALUES: 'SELECT', TABLE: 'SELECT', REPLACE: 'INSERT', DESCRIBE: 'EXPLAIN', DESC: 'EXPLAIN' },
+	effectOf: () => null,
+};
+
+const dialects = new Map<string, DocumentDialect<Statement>>();
+
+/** The document dialect of the options. The dialects of the same options are one object, so that their caches are shared. */
+export function documentDialectOf(options: DocumentOptions): DocumentDialect<Statement> {
+	const sqlMode = options.sqlMode ?? '';
+	const version = options.version ?? defaultVersion;
+	const lowerCaseTableNames = options.lowerCaseTableNames ?? 1;
+	const key = `${sqlMode}\u0000${version}\u0000${lowerCaseTableNames}`;
+	const known = dialects.get(key);
+	if (known !== undefined) return known;
+	const dialect = options.sqlMode === undefined && options.version === undefined ? mysqlDialect : createMysqlDialect(options);
+	const recovery = dialect.recovery;
+	if (recovery === undefined) throw new TypeError('The MySQL dialect has no recovery costs.');
+	const mode = lexicalModeOf(sqlMode, version);
+	const documentDialect: DocumentDialect<Statement> = {
+		...dialect,
+		...nameDialectOf(lowerCaseTableNames),
+		recovery,
+		keywords: [...keywords].map((name) => ({ name: name.toLowerCase(), token: name })),
+		tokenValue(source, token) {
+			const text = source.slice(token.start, token.end);
+			if (token.tokenClass === 'string') return unquote(token.kind === 'NCHAR_STRING' ? text.slice(1) : text, !mode.hasNoBackslashEscapes);
+			return token.tokenClass === 'quoted_identifier' && text.length >= 2 ? unquote(text, false) : text;
+		},
+		buildAst: (source, statement) => buildAst(source, statement, options),
+		scopeAt,
+		readStatementNames,
+		completion: completionRulesOf(dialect.tables, mode, version),
+		highlight: highlightRules,
+		summary: summaryWords,
+	};
+	dialects.set(key, documentDialect);
+	return documentDialect;
+}
 
 /** Creates a document for a MySQL SQL text. */
 export function createDocument(source: string, options: DocumentOptions = {}): SqlDocument {
-	const dialect = options.sqlMode === undefined && options.version === undefined ? mysqlDialect : createMysqlDialect(options);
-	const document = createParseDocument(new DialectParser(dialect, mysqlGrammar), (text, statement) => buildAst(text, statement, options), source);
-	const nameDialect = nameDialectOf(options.lowerCaseTableNames ?? 1);
-	let problems: { readonly source: string; readonly list: readonly NameProblem[] } | undefined;
-	const astOf = (index: number): Statement | undefined => {
-		try {
-			return document.ast(index);
-		} catch (error) {
-			if (error instanceof AstBuildError || error instanceof AstNotImplementedError) return undefined;
-			throw error;
-		}
-	};
-	const findProblems = (): readonly NameProblem[] => {
-		const text = document.source;
-		const statements = document.statements.filter((statement) => statement.end > statement.start);
-		const asts = statements.map((statement) => astOf(statement.index));
-		// Only the definitions of definitionKinds give facts. Any other CREATE, ALTER or RENAME is unreliable, because the
-		// document does not read what it defines, and `brokenDefinition` then stops the proof for the whole text.
-		const definitions = statements.map((statement, index): StatementDefinitions => {
-			const ast = asts[index];
-			const statementText = text.slice(statement.start, statement.end);
-			if (ast === undefined || !definitionKinds.has(ast.kind)) return { operations: [], isReliable: ast !== undefined && !problemRules.brokenDefinition?.test(statementText), text: statementText };
-			try {
-				return { operations: readAstOperations(nameDialect, text, ast), isReliable: true, text: statementText };
-			} catch {
-				return { operations: [], isReliable: false, text: statementText };
-			}
-		});
-		const context = new ProblemContext(nameDialect, schemaForRules(options.schema, options.lowerCaseTableNames ?? 1), definitions);
-		return statements.flatMap((statement, index) => {
-			const ast = asts[index];
-			return ast === undefined ? [] : findStatementProblems(ast, context).map((problem) => ({ ...problem, statement: statement.index }));
-		});
-	};
-	return {
-		get source() {
-			return document.source;
-		},
-		get statements() {
-			return document.statements;
-		},
-		get errors() {
-			return document.errors;
-		},
-		schema: options.schema,
-		update: (text) => document.update(text),
-		ast: (statement) => document.ast(statement),
-		nameProblems() {
-			if (problems?.source !== document.source) problems = { source: document.source, list: findProblems() };
-			return problems.list;
-		},
-	};
+	const lowerCaseTableNames = options.lowerCaseTableNames ?? 1;
+	const document = createSqlDocument(documentDialectOf(options), mysqlGrammar, source, { ...options, schema: schemaForRules(options.schema, lowerCaseTableNames) });
+	const setSchema = document.setSchema.bind(document);
+	document.setSchema = (schema) => setSchema(schemaForRules(schema, lowerCaseTableNames));
+	return document;
 }
+
+/** What the editor extension of `pg-parser/codemirror` needs of MySQL with the default sql_mode. */
+export const mysqlEditorDialect: EditorDialect = {
+	createDocument,
+	nameQuotes: completionRulesOf(mysqlDialect.tables, lexicalModeOf('', defaultVersion), defaultVersion).nameQuotes,
+	defaultSearchPath: nameDialectOf(1).names.defaultSearchPath,
+	relationHint: problemRules.messages.relationHint,
+};

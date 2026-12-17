@@ -1,6 +1,7 @@
 import type { CstElement, CstNode, CstToken, Trivia } from '../core/types.ts';
 import { childrenOf, formatText as formatWith, innermost, isOfKind, LayoutBuilder, type FormatDialect, type FormatOptions as LayoutOptions, type FormatRules } from '../shared/format/format.ts';
 import { comment, concat, group, hardLine, indent, join, line, type Layout } from '../shared/format/layout.ts';
+import { highlightStatement, type HighlightToken } from '../shared/highlight.ts';
 import type { MysqlOptions } from './dialect.ts';
 import { highlightRules } from './highlight.ts';
 import { functionKeywords, spacedFunctionKeywords } from './keywords.ts';
@@ -146,7 +147,13 @@ class MysqlLayout extends LayoutBuilder {
 	constructor(...[rules, source, options, comments, statement, tokens]: ConstructorParameters<typeof LayoutBuilder>) {
 		super(rules, source, options, withVersionPartsMoved(source, comments, [...tokens, ...(statement.terminator !== undefined ? [statement.terminator] : [])]), statement, tokens);
 		this.namingExpressions = namingExpressionsOf(statement.cst);
-		if (options.keywordCase !== 'preserve') for (const token of optionWordsOf(source, statement.cst)) this.keywords.add(token.start);
+		if (options.keywordCase !== 'preserve') {
+			for (const token of optionWordsOf(source, statement.cst)) this.keywords.add(token.start);
+			// The names of the types are keyword tokens, so the keyword case changes them too.
+			const classes: HighlightToken[] = [];
+			highlightStatement(rules.highlight, source, statement, classes);
+			for (const token of classes) if (token.class === 'type' && this.tokensByStart.get(token.start)?.tokenClass === 'keyword') this.keywords.add(token.start);
+		}
 	}
 
 	/** The result expression that names its column, when the element is one or holds one as its only child. */
