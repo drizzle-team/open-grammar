@@ -337,9 +337,14 @@ export function isSameName(rules: NameRules, left: string | null, right: string 
 	return left === right || (left !== null && right !== null && rules.nameKey(left) === rules.nameKey(right));
 }
 
-/** The schemas that an unqualified relation name searches, in order, with the catalog schema first when the path does not name it. */
+/** The search path of the schema description, or the default path of the dialect for the schemas of the description. */
 export function searchPathOf(rules: NameRules, schema: SchemaDescription | undefined): readonly string[] {
-	const path = schema?.searchPath ?? rules.defaultSearchPath(schema?.schemas.map((namespace) => namespace.name) ?? []);
+	return schema?.searchPath ?? rules.defaultSearchPath(schema?.schemas.map((namespace) => namespace.name) ?? []);
+}
+
+/** The schemas that an unqualified relation name searches, in order, with the catalog schema first when the path does not name it. */
+function searchedSchemasOf(rules: NameRules, schema: SchemaDescription | undefined): readonly string[] {
+	const path = searchPathOf(rules, schema);
 	const catalog = rules.catalogSchema;
 	return catalog === null || path.some((name) => isSameName(rules, name, catalog)) ? path : [catalog, ...path];
 }
@@ -404,7 +409,7 @@ class Analysis implements NameAnalysis {
 		this.#rules = rules;
 		this.#schema = options.schema;
 		for (const namespace of options.schema?.schemas ?? []) this.#namespaces.set(rules.nameKey(namespace.name), namespace);
-		this.#searchPath = searchPathOf(rules, options.schema);
+		this.#searchPath = searchedSchemasOf(rules, options.schema);
 		walk(statement, {
 			enter: (node, path) => {
 				if (path.parent !== null) this.#parents.set(node, { parent: path.parent, field: path.field as string, index: path.index });
@@ -706,13 +711,13 @@ class Analysis implements NameAnalysis {
 				let base = schemaRelation === null ? unknownList : completeList(entriesOf(relation, names));
 				if (schemaRelation?.isPartial === true) base = { ...base, isComplete: false, prefix: 0 };
 				else if (schemaRelation?.isColumnOrderKnown === false) base = { ...base, prefix: 0 };
-				return node.kind === 'relation' ? renameColumns(base, node.alias !== null && 'columns' in node.alias ? node.alias.columns : [], relation) : base;
+				return node.kind === 'relation' ? renameColumns(base, aliasColumnsOf(node.alias), relation) : base;
 			}
 			case 'cte': {
 				const item = node as Relation;
 				const resolution = this.#resolveRelation(item);
 				const names = resolution.kind === 'cte' ? this.#commonTableExpressionColumns(resolution.definition) : unknownList;
-				return renameColumns(this.#asColumnsOf(relation, names), item.alias !== null && 'columns' in item.alias ? item.alias.columns : [], relation);
+				return renameColumns(this.#asColumnsOf(relation, names), aliasColumnsOf(item.alias), relation);
 			}
 			case 'subquery': {
 				const item = node as FromItem & { readonly kind: 'subquerySource' };
@@ -1373,7 +1378,7 @@ export function findRelation(rules: NameRules, name: QualifiedName, schema: Sche
 		return result(isComplete ? 'missing' : 'unknown', null);
 	}
 	let isCovered = isCatalogCovered;
-	for (const searched of searchPathOf(rules, schema)) {
+	for (const searched of searchedSchemasOf(rules, schema)) {
 		const namespace = namespaceOf(searched);
 		if (namespace === undefined) {
 			if (!isSameName(rules, searched, catalogSchema) || !isCatalogCovered) isCovered = false;

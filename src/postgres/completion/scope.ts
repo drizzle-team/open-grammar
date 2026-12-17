@@ -3,7 +3,9 @@ import { keywords } from '../generated/keywords.ts';
 import { tokenValue } from '../lexer.ts';
 import type { JoinSides, ScopeRelation, SelectAlias, TextRange, UsingJoin } from '../../shared/completion/types.ts';
 import type { Scope, StatementNames } from '../../shared/dialect.ts';
-import { childOfKind, descendantsOfKind, findFirst, hasMissingToken, hasTokenChild, pathTo, pushChildren, rangeOf, resolvedRelation, tokensOf } from '../../shared/completion/scope-tree.ts';
+import { hasToken } from '../../shared/ast/cst.ts';
+import { childOfKind, findFirst, hasMissingToken, pathTo, pushChildren, rangeOf, resolvedRelation } from '../../shared/completion/scope-tree.ts';
+import { findAll, tokensOf } from '../../shared/utils/cst.ts';
 
 type MutableRelation = { -readonly [K in keyof ScopeRelation]: ScopeRelation[K] };
 
@@ -197,7 +199,7 @@ class ScopeReader {
 				}
 				case 'joined_table': {
 					const qualifier = childOfKind(element, 'join_qual');
-					if (qualifier !== undefined && hasTokenChild(qualifier, 'USING')) this.usingJoins.push({ ...rangeOf(element), columns: this.nameList(childOfKind(qualifier, 'name_list')) ?? [] });
+					if (qualifier !== undefined && hasToken(qualifier, 'USING')) this.usingJoins.push({ ...rangeOf(element), columns: this.nameList(childOfKind(qualifier, 'name_list')) ?? [] });
 					children = element.children.filter((child) => child.type === 'node' && (child.kind === 'table_ref' || child.kind === 'joined_table'));
 					break;
 				}
@@ -242,7 +244,7 @@ class ScopeReader {
 			if (inner === undefined) return [];
 			if (current.kind === 'table_ref') {
 				if (inner.kind === 'joined_table') current = inner;
-				else if (inner.kind === 'select_with_parens') return hasTokenChild(current, 'LATERAL_P') ? [...visible] : [];
+				else if (inner.kind === 'select_with_parens') return hasToken(current, 'LATERAL_P') ? [...visible] : [];
 				// A function sees the items to its left. So do the name and the alias of a FROM item, for a consumer that relates a new table to them.
 				else return [...visible];
 				continue;
@@ -253,7 +255,7 @@ class ScopeReader {
 				current = inner;
 			} else if (inner === right) {
 				const joinType = childOfKind(current, 'join_type');
-				const isOuterRight = joinType !== undefined && (hasTokenChild(joinType, 'RIGHT') || hasTokenChild(joinType, 'FULL'));
+				const isOuterRight = joinType !== undefined && (hasToken(joinType, 'RIGHT') || hasToken(joinType, 'FULL'));
 				if (!isOuterRight && left !== undefined) {
 					const extended = [...visible];
 					this.fromItems(left, extended);
@@ -303,10 +305,31 @@ class ScopeReader {
 			case 'InsertStmt':
 				this.insertTarget(childOfKind(node, 'insert_target'), into);
 				return;
+			case 'CreateStmt':
+			case 'AlterTableStmt':
+			case 'RenameStmt': {
+				const written = this.writtenTable(node);
+				if (written !== undefined) into.push(written);
+				return;
+			}
 			case 'error':
 				this.errorRelations(node, into);
 				return;
 		}
+	}
+
+	/**
+	 * The table whose columns a column place of CREATE TABLE or ALTER TABLE names: the table after REFERENCES for the list
+	 * after it, else the table that the statement creates or changes.
+	 */
+	writtenTable(node: CstNode): ScopeRelation | undefined {
+		if (!this.path.has(node)) return undefined;
+		for (const element of this.path) {
+			if (element.type !== 'node' || !hasToken(element, 'REFERENCES')) continue;
+			const list = element.children.find((child) => child.type === 'node' && (child.kind === 'opt_column_list' || child.kind === 'opt_column_and_period_list'));
+			if (list !== undefined && this.path.has(list)) return this.table(element, childOfKind(element, 'qualified_name'), undefined);
+		}
+		return this.table(node, findFirst(node, 'qualified_name', subqueryKinds), undefined);
 	}
 
 	/** The relations of an error node. The parse stopped without a repair, so the children are the trees of the parse stack. */
@@ -443,7 +466,7 @@ export function scopeAt(source: string, root: CstNode, placeholder: CstToken): S
 		const nodes = commonTableExpressionsOf(withClause);
 		let visible = nodes;
 		const inside = nodes.findIndex((node) => onPath.has(node));
-		if (inside >= 0) visible = nodes.slice(0, hasTokenChild(withClause, 'RECURSIVE') ? inside + 1 : inside);
+		if (inside >= 0) visible = nodes.slice(0, hasToken(withClause, 'RECURSIVE') ? inside + 1 : inside);
 		reader.readExpressions(visible);
 	}
 	const commonTableExpressions = [...reader.expressions];
@@ -545,7 +568,7 @@ export function readStatementNames(source: string, root: CstNode): StatementName
 		if (reservedWords.has(name) || outputNames.has(name)) continue;
 		columns.push({ relation: level[0], name });
 	}
-	for (const reference of descendantsOfKind(root, 'columnref')) {
+	for (const reference of findAll(root, 'columnref')) {
 		const names = reader.dottedNames(reference);
 		if (names === undefined || names.length < 2 || names.length > 3) continue;
 		const qualifier = names[names.length - 2];
@@ -560,19 +583,19 @@ export function readStatementNames(source: string, root: CstNode): StatementName
 		const target = own.find(isReal);
 		if (target === undefined) continue;
 		for (const kind of ['insert_column_item', 'set_target']) {
-			for (const item of descendantsOfKind(node, kind)) {
+			for (const item of findAll(node, kind)) {
 				const name = reader.nameIn(childOfKind(item, 'ColId'));
 				if (name !== undefined) columns.push({ relation: target, name });
 			}
 		}
 	}
 
-	const create = descendantsOfKind(root, 'CreateStmt')[0];
+	const create = findAll(root, 'CreateStmt')[0];
 	const createdName = create !== undefined ? reader.table(create, childOfKind(create, 'qualified_name'), undefined) : undefined;
 	if (create === undefined || createdName === undefined) return { relations, columns };
 	const createdColumns: { name: string; type?: string }[] = [];
 	const elements = childOfKind(create, 'OptTableElementList');
-	for (const definition of elements !== undefined ? descendantsOfKind(elements, 'columnDef') : []) {
+	for (const definition of elements !== undefined ? findAll(elements, 'columnDef') : []) {
 		const name = reader.nameIn(childOfKind(definition, 'ColId'));
 		if (name === undefined) continue;
 		const typeNode = childOfKind(definition, 'Typename');

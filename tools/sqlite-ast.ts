@@ -8,7 +8,7 @@ import { parseArgs } from 'node:util';
 import { rightSideOfRule } from '../src/core/tables.ts';
 import type { CstElement, CstNode, CstToken, ParsedStatement } from '../src/core/types.ts';
 import { readProductionTexts } from '../src/shared/ast/cst.ts';
-import { explainKind } from '../src/sqlite/ast/builder.ts';
+import { statementKindOf } from '../src/sqlite/ast/builder.ts';
 import { AstNotImplementedError, sqliteAstBuilder } from '../src/sqlite/ast/index.ts';
 import { tables } from '../src/sqlite/generated/tables.ts';
 import { dequote } from '../src/sqlite/lexer.ts';
@@ -16,15 +16,6 @@ import { parse } from '../src/sqlite/parse.ts';
 import { addExample, checkShape, collectAstValues, pathOf, printGroups, take, type AstValue, type AuditExample } from './ast-audit.ts';
 
 const productionTexts = readProductionTexts(tables);
-
-/** The statement kind as the builder keys it: the production of `cmd`, or `explain cmdx`. Null for an empty statement. */
-function kindOf(statement: ParsedStatement): string | null {
-	const root = statement.cst;
-	const command = root.children.find((child): child is CstNode => child.type === 'node' && child.kind === 'cmdx');
-	if (command === undefined) return null;
-	if (root.children.length === 2) return explainKind;
-	return productionTexts[(command.children[0] as CstNode).production];
-}
 
 /** The SQL texts of the SQLite corpus. */
 export function corpusSources(): string[] {
@@ -43,7 +34,7 @@ export function acceptedStatements(sources: readonly string[]): SourceStatement[
 	for (const sql of sources) {
 		const parsed = parse(sql);
 		if (parsed.errors.length > 0) continue;
-		for (const statement of parsed.statements) if (kindOf(statement) !== null) result.push({ sql, statement });
+		for (const statement of parsed.statements) if (statementKindOf(productionTexts, statement.cst) !== null) result.push({ sql, statement });
 	}
 	return result;
 }
@@ -425,7 +416,7 @@ export function runSqliteAudit(statements: readonly SourceStatement[], checkKeyw
 	let shapeErrorCount = 0;
 	let keywordCount = 0;
 	for (const { sql, statement } of statements) {
-		const kind = kindOf(statement) as string;
+		const kind = statementKindOf(productionTexts, statement.cst) as string;
 		let ast: unknown;
 		try {
 			ast = sqliteAstBuilder.build(sql, statement);
@@ -471,7 +462,7 @@ function main(): void {
 	if (isAll || values.kinds) {
 		const kinds = new Map<string, number>();
 		for (const { statement } of statements) {
-			const kind = kindOf(statement) as string;
+			const kind = statementKindOf(productionTexts, statement.cst) as string;
 			kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
 		}
 		console.log('statement kinds (count, builder):');

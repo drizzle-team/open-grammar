@@ -28,6 +28,8 @@ export interface FormatRules {
 	readonly quantifiers: ReadonlySet<string>;
 	/** For each rule, a token that has no space on either side in it. */
 	readonly tightTokens: Readonly<Record<string, string>>;
+	/** The tokens that have no space on either side in any rule, such as `::` of Postgres. */
+	readonly unspacedTokens: ReadonlySet<string>;
 	/** The rules in which a `+` or `-` at the start, or after a word, is a sign. */
 	readonly signRules: ReadonlySet<string>;
 	readonly expressionRules: ReadonlySet<string>;
@@ -230,9 +232,9 @@ export abstract class LayoutBuilder {
 		if (previousToken === undefined || nextToken === undefined) return ' ';
 		const previous = this.kindOf(previousToken);
 		const next = this.kindOf(nextToken);
-		if (previous === '(' || previous === '[' || previous === '.' || previous === 'TYPECAST') return '';
-		if (next === ')' || next === ']' || next === ',' || next === ';' || next === '.' || next === 'TYPECAST') return '';
-		if (previous === ':' || next === ':') return '';
+		if (previous === '(' || previous === '[' || previous === '.') return '';
+		if (next === ')' || next === ']' || next === ',' || next === ';' || next === '.') return '';
+		if (this.rules.unspacedTokens.has(previous) || this.rules.unspacedTokens.has(next)) return '';
 		if (next === '[') return previous === ',' ? ' ' : '';
 		const tight = this.rules.tightTokens[parent.kind];
 		if (tight !== undefined && (previous === tight || next === tight)) return '';

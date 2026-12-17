@@ -65,12 +65,6 @@ const extensions = [
 ];
 ```
 
-These names were renamed when the extension stopped importing Postgres:
-
-- `postgresEditor(options)` is now `sqlEditor(dialect, options)`, and `PostgresEditor` is `SqlEditor`.
-- `updatePostgresOptions` is now `updateEditorOptions`.
-- `PostgresEditorOptions` and `PostgresEditorTexts` are now `SqlEditorOptions` and `SqlEditorTexts`.
-
 ## Options and the document
 
 - `schema`, `keywordCase`, `arrangeSuggestions`: as in `createDocument` (see [api.md](api.md) and [completion.md](completion.md)).

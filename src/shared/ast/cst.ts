@@ -43,8 +43,7 @@ export function buildStatementWith<C extends { readonly builders: Readonly<Recor
 /**
  * The right side of the production of the node as the grammar writes it, with one space between
  * the symbols, for example "a_expr AND a_expr" or "" for an empty production.
- * A list node takes the production of its last item, so use `childrenOfKind` of `cst-helpers.ts` for list nodes.
- * The other token and word helpers of Postgres, such as `wordOf`, `valueOf`, `integerOf` and `nodeAt`, are in `src/postgres/cst-helpers.ts`.
+ * A list node takes the production of its last item, so a builder reads the items of a list node with a list helper of its dialect.
  */
 export function productionOf(ctx: SourceContext, node: CstNode): string {
 	return ctx.productionTexts[node.production] ?? '';

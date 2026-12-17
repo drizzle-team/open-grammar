@@ -32,15 +32,15 @@ export function qualifiedName(ctx: BuildContext, name: CstNode, schemaPart: CstN
 	return schemaPart.children.length === 0 ? [first] : [first, nameOf(ctx, childOf(schemaPart, 'nm'))];
 }
 
-/** `fullname` and `nm DOT nm`: the names of the child `nm` nodes. */
-export function namesOf(ctx: BuildContext, node: CstNode): QualifiedName {
+/** `fullname`, `nm DOT nm` and `idlist`: the names of the child `nm` nodes. */
+export function namesOf(ctx: BuildContext, node: CstNode): string[] {
 	return childNodes(node, 'nm').map((part) => nameOf(ctx, part));
 }
 
-/** The child nodes of the kind, in the written order. */
-export function childNodes(node: CstNode, kind: string): CstNode[] {
+/** The child nodes, or the child nodes of the kind, in the written order. */
+export function childNodes(node: CstNode, kind?: string): CstNode[] {
 	const nodes: CstNode[] = [];
-	for (const child of node.children) if (child.type === 'node' && child.kind === kind) nodes.push(child);
+	for (const child of node.children) if (child.type === 'node' && (kind === undefined || child.kind === kind)) nodes.push(child);
 	return nodes;
 }
 
@@ -57,11 +57,6 @@ export function nestedLevels(node: CstNode, next: (level: CstNode) => CstNode | 
 /** The levels of a list that nests in a child of its own kind. */
 export function levelsOf(node: CstNode): CstNode[] {
 	return nestedLevels(node, (level) => findChild(level, node.kind));
-}
-
-/** The names of `idlist`. */
-export function idList(ctx: BuildContext, node: CstNode): string[] {
-	return childNodes(node, 'nm').map((item) => nameOf(ctx, item));
 }
 
 /** The names of `eidlist`. A grammar check rejects COLLATE, ASC and DESC in these lists. */

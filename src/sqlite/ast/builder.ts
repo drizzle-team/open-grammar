@@ -1,7 +1,7 @@
 import type { Tables } from '../../core/tables.ts';
 import type { CstElement, CstNode, ParsedStatement } from '../../core/types.ts';
 import type { AstBuilder } from '../../shared/ast/builder.ts';
-import { assertBuildable, buildStatementWith, childOf, findChild, productionOf, readProductionTexts } from '../../shared/ast/cst.ts';
+import { assertBuildable, buildStatementWith, childOf, findChild, readProductionTexts } from '../../shared/ast/cst.ts';
 import { AstBuildError } from '../../shared/ast/errors.ts';
 import type { BuildContext, BuildersByKind, ParameterNumber } from './cst.ts';
 import type { Statement } from './types/statement.ts';
@@ -44,6 +44,14 @@ function numberParameters(source: string, root: CstNode): Map<number, ParameterN
 	return parameters;
 }
 
+/** The statement kind as the builders key it: the production of `cmd`, or `explain cmdx`. Null for an empty statement. */
+export function statementKindOf(productionTexts: readonly string[], root: CstNode): string | null {
+	const command = findChild(root, 'cmdx');
+	if (command === null) return null;
+	if (findChild(root, 'explain') !== null) return explainKind;
+	return productionTexts[childOf(command, 'cmd').production] ?? '';
+}
+
 /** The AST build for the CSTs of SQLite tables. A statement kind is the production of `cmd`, or `explain cmdx`. */
 export function createAstBuilder(tables: Tables, builders: BuildersByKind): AstBuilder<Statement> {
 	const productionTexts = readProductionTexts(tables);
@@ -51,12 +59,11 @@ export function createAstBuilder(tables: Tables, builders: BuildersByKind): AstB
 		build(source, statement: ParsedStatement) {
 			assertBuildable(statement);
 			const root = statement.cst;
-			const command = findChild(root, 'cmdx');
-			if (command === null) throw new AstBuildError('The statement is empty, so it has no AST.');
+			const kind = statementKindOf(productionTexts, root);
+			if (kind === null) throw new AstBuildError('The statement is empty, so it has no AST.');
 			const ctx: BuildContext = { source, productionTexts, builders, parameters: numberParameters(source, root) };
-			if (findChild(root, 'explain') !== null) return buildStatementWith<BuildContext, Statement>(ctx, explainKind, root);
-			const node = childOf(command, 'cmd');
-			return buildStatementWith<BuildContext, Statement>(ctx, productionOf(ctx, node), node);
+			const node = kind === explainKind ? root : childOf(childOf(root, 'cmdx'), 'cmd');
+			return buildStatementWith<BuildContext, Statement>(ctx, kind, node);
 		},
 		hasBuilder(kind) {
 			return Object.hasOwn(builders, kind);

@@ -99,11 +99,13 @@ export function walk(element: CstElement, visitor: CstVisitor): void {
 /** The node itself and its descendant nodes with the rule name, in source order. */
 export function findAll(element: CstElement, ruleName: string): CstNode[] {
 	const found: CstNode[] = [];
-	walk(element, {
-		enter(current) {
-			if (current.type === 'node' && current.kind === ruleName) found.push(current);
-		},
-	});
+	const pending: CstElement[] = [element];
+	while (pending.length > 0) {
+		const current = pending.pop() as CstElement;
+		if (current.type === 'token') continue;
+		if (current.kind === ruleName) found.push(current);
+		for (let index = current.children.length - 1; index >= 0; index--) pending.push(current.children[index]);
+	}
 	return found;
 }
 
@@ -156,11 +158,15 @@ export function nodeAt(element: CstElement, offset: number): { readonly node: Cs
 /** The tokens of the element in source order, without the zero-width tokens that the recovery inserted. */
 export function tokensOf(element: CstElement): CstToken[] {
 	const tokens: CstToken[] = [];
-	walk(element, {
-		enter(current) {
-			if (current.type === 'token' && !current.isMissing) tokens.push(current);
-		},
-	});
+	const pending: CstElement[] = [element];
+	while (pending.length > 0) {
+		const current = pending.pop() as CstElement;
+		if (current.type === 'node') {
+			for (let index = current.children.length - 1; index >= 0; index--) pending.push(current.children[index]);
+		} else if (!current.isMissing) {
+			tokens.push(current);
+		}
+	}
 	return tokens;
 }
 

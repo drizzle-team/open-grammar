@@ -1,6 +1,7 @@
 import type { CheckError, GrammarCheck } from '../core/dialect.ts';
 import type { CstElement, CstNode } from '../core/types.ts';
-import { dequote } from './lexer.ts';
+import { textOf } from '../shared/utils/cst.ts';
+import { dequote, nameKey } from './lexer.ts';
 
 /**
  * SHA-256 hash of parse.y, after `normalizeSource` in generator/upstream-hash.ts. The checks follow the C code of its actions
@@ -22,10 +23,6 @@ function childNode(node: CstNode, kind: string): CstNode | undefined {
 
 function isEmpty(element: CstElement | undefined): boolean {
 	return element === undefined || (element.type === 'node' && element.children.length === 0);
-}
-
-function textOf(source: string, element: CstElement): string {
-	return source.slice(element.start, element.end);
 }
 
 function errorAt(element: CstElement, message: string): CheckError {
@@ -158,7 +155,7 @@ function hasOtherSchema(node: CstNode, source: string): boolean {
 	const parts = node.children.filter((child): child is CstNode => isNode(child, 'nm'));
 	const schemaPart = childNode(node, 'dbnm');
 	const isQualified = schemaPart === undefined ? parts.length === 2 : !isEmpty(schemaPart);
-	return isQualified && dequote(textOf(source, parts[0])).toLowerCase() !== 'temp';
+	return isQualified && nameKey(dequote(textOf(source, parts[0]))) !== 'temp';
 }
 
 /**
@@ -171,11 +168,11 @@ function checkTriggerSteps(node: CstNode, source: string): CheckError | undefine
 	const declaration = childNode(node, 'trigger_decl');
 	if (declaration === undefined || !isEmpty(childNode(declaration, 'temp'))) return undefined;
 	const isNamedQualified = !isEmpty(childNode(declaration, 'dbnm'));
-	const isOtherSchema = isNamedQualified ? hasOtherSchema(declaration, source) : hasOtherSchema(childNode(declaration, 'fullname')!, source);
+	const table = childNode(declaration, 'fullname');
+	const isOtherSchema = isNamedQualified ? hasOtherSchema(declaration, source) : table !== undefined && hasOtherSchema(table, source);
 	if (!isOtherSchema) return undefined;
 	const pending: CstElement[] = [...node.children];
-	while (pending.length > 0) {
-		const element = pending.shift()!;
+	for (let element = pending.shift(); element !== undefined; element = pending.shift()) {
 		if (element.type !== 'node') continue;
 		if (element.kind === 'trigger_cmd') {
 			const target = childNode(element, 'xfullname');
@@ -185,11 +182,6 @@ function checkTriggerSteps(node: CstNode, source: string): CheckError | undefine
 		if (element.kind === 'trigger_cmd_list') pending.unshift(...element.children);
 	}
 	return undefined;
-}
-
-/** SQLite compares names without regard to the case of ASCII letters. */
-function foldName(name: string): string {
-	return name.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
 }
 
 /** `sqlite3SrcListAppendFromTerm`: the first item of FROM cannot have ON or USING. */
@@ -226,7 +218,7 @@ function checkColumnNames(node: CstNode, source: string): CheckError | undefined
 		const names = new Set<string>();
 		for (let current: CstNode | undefined = inner; current !== undefined; current = childNode(current, 'columnlist')) {
 			const column = columnNameOf(current);
-			if (column !== undefined) names.add(foldName(dequote(textOf(source, column))));
+			if (column !== undefined) names.add(nameKey(dequote(textOf(source, column))));
 		}
 		entry = { owner: inner, names };
 	}
@@ -236,8 +228,8 @@ function checkColumnNames(node: CstNode, source: string): CheckError | undefined
 	const last = columnNameOf(node);
 	if (last === undefined) return undefined;
 	const name = dequote(textOf(source, last));
-	if (entry.names.has(foldName(name))) return errorAt(last, `duplicate column name: ${name}`);
-	entry.names.add(foldName(name));
+	if (entry.names.has(nameKey(name))) return errorAt(last, `duplicate column name: ${name}`);
+	entry.names.add(nameKey(name));
 	return undefined;
 }
 
@@ -263,8 +255,9 @@ function checkPrimaryKeys(node: CstNode, source: string): CheckError | undefined
 	const clauses: CstNode[] = [];
 	primaryKeyClauses(definition, clauses);
 	if (clauses.length < 2) return undefined;
-	const schema = childNode(table, 'dbnm')!;
-	const name = isEmpty(schema) ? childNode(table, 'nm')! : childNode(schema, 'nm')!;
+	const schema = childNode(table, 'dbnm');
+	const name = schema !== undefined && !isEmpty(schema) ? childNode(schema, 'nm') : childNode(table, 'nm');
+	if (name === undefined) return undefined;
 	return errorAt(clauses[1], `table "${dequote(textOf(source, name))}" has more than one primary key`);
 }
 

@@ -2,7 +2,7 @@ import type { CstNode, CstToken, ParsedStatement } from '../../../core/types.ts'
 import { childOf, createNode, createNodeAt, findChild, findFilledChild, hasToken } from '../../../shared/ast/cst.ts';
 import { createAstBuilder } from '../../ast/builder.ts';
 import { buildColumn, buildCreateIndex, buildCreateTable } from '../../ast/build/tables.ts';
-import { childNodes, firstToken, idList, nameOf, namesOf, valueOfToken } from '../../ast/build/names.ts';
+import { childNodes, firstToken, nameOf, namesOf, valueOfToken } from '../../ast/build/names.ts';
 import type { BuildContext, BuildersByKind } from '../../ast/cst.ts';
 import { queryBuilders } from '../../ast/statements/queries.ts';
 import { tableBuilders } from '../../ast/statements/tables.ts';
@@ -29,7 +29,7 @@ function buildLibsqlCreateTable(ctx: BuildContext, node: CstNode): Statement {
 
 function buildLibsqlCreateIndex(ctx: BuildContext, node: CstNode): CreateIndex {
 	const type = findChild(childOf(node, 'indextype'), 'idlist');
-	return createNode<CreateIndex>(node, { ...buildCreateIndex(ctx, node), indexType: type === null ? [] : idList(ctx, type) });
+	return createNode<CreateIndex>(node, { ...buildCreateIndex(ctx, node), indexType: type === null ? [] : namesOf(ctx, type) });
 }
 
 function buildCreateUserFunction(ctx: BuildContext, node: CstNode): CreateUserFunction {

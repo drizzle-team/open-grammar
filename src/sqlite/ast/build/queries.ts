@@ -4,7 +4,7 @@ import { createNodeOf, createNodeOfAt, type BuildContext } from '../cst.ts';
 import type { Expression, FrameBound, SortItem, WindowDefinition, WindowFrame, WindowSpecification } from '../types/expressions.ts';
 import type { Alias, CommonTableExpression, FromItem, IndexElement, Join, SelectStatement, Target, WithClause } from '../types/queries.ts';
 import { buildExpression, buildExpressionList } from './expressions.ts';
-import { childNodes, firstToken, idList, levelsOf, nameOf, nestedLevels, optionalEidList, qualifiedName, valueOfToken } from './names.ts';
+import { childNodes, firstToken, levelsOf, nameOf, namesOf, nestedLevels, optionalEidList, qualifiedName, valueOfToken } from './names.ts';
 
 /** The end of the last child before the index that holds a token. An empty node has the offset of the next token, so it does not count. */
 function endBefore(node: CstNode, index: number): number {
@@ -196,7 +196,7 @@ function buildJoinChain(ctx: BuildContext, node: CstNode): { readonly item: From
 			left: result,
 			right: item,
 			on: on === null ? null : buildExpression(ctx, on),
-			using: using === null ? [] : idList(ctx, using),
+			using: using === null ? [] : namesOf(ctx, using),
 			alias: null,
 		}) satisfies Join;
 	}

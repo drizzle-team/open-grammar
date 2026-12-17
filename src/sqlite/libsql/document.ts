@@ -18,7 +18,7 @@ const libsqlSummaryWords: SummaryWords = { ...summaryWords, objectWords: new Set
 /** One libSQL SQL text with all results about it. */
 export interface SqlDocument extends SharedSqlDocument<Statement> {}
 
-export const libsqlDocumentDialect: DocumentDialect<Statement> = documentDialectOf(libsqlDialect, libsqlKeywordTokens, buildAst, libsqlSummaryWords);
+const libsqlDocumentDialect: DocumentDialect<Statement> = documentDialectOf(libsqlDialect, libsqlKeywordTokens, buildAst, libsqlSummaryWords);
 
 /** Creates a document for a libSQL SQL text. */
 export function createDocument(source: string, options: DocumentOptions = {}): SqlDocument {

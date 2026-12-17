@@ -13,7 +13,7 @@ function problem(code: string, message: string): ProblemMessage {
 const droppedObjectWords: Readonly<Record<string, string>> = { table: 'table', view: 'view', materializedView: 'materialized view', foreignTable: 'foreign table', sequence: 'sequence' };
 
 /** The hint of an unknown relation with a close name. It is the only text of the name problems that Postgres does not give. */
-export function relationHint(name: string): string {
+function relationHint(name: string): string {
 	return `Perhaps you meant the relation ${quotedName(name)}.`;
 }
 
@@ -25,7 +25,6 @@ export const problemRules: ProblemRules = {
 	unnamedSubquery: 'unnamed_subquery',
 	isViewCheckedAtCreation: true,
 	isUnusedCommonTableExpressionChecked: true,
-	isIndexAndTriggerTableChecked: false,
 	relationNameTokens(node) {
 		const name = find(cstOf(node), 'qualified_name');
 		return name === null ? null : tokensOf(name);

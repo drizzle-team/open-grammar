@@ -4,6 +4,7 @@ import type { DialectEffect, SummaryWords } from '../shared/summary.ts';
 import type { AstNode } from './ast/types/nodes.ts';
 import type { Statement } from './ast/types/statement.ts';
 import type { Pragma } from './ast/types/utility.ts';
+import { nameKey } from './lexer.ts';
 
 // The pragma data comes from `PRAGMA pragma_list` and from running each form in node:sqlite of SQLite 3.53.3.
 
@@ -36,13 +37,8 @@ const rowsWithValue: ReadonlySet<string> = new Set([
 	'soft_heap_limit', 'threads', 'wal_autocheckpoint', 'wal_checkpoint',
 ]);
 
-/** SQLite compares names without regard to the case of ASCII letters. */
-function foldName(name: string): string {
-	return name.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
-}
-
 function pragmaEffect(pragma: Pragma): { readonly isRead: boolean; readonly returnsRows: boolean } {
-	const name = foldName(pragma.name[pragma.name.length - 1]);
+	const name = nameKey(pragma.name[pragma.name.length - 1]);
 	if (!knownPragmas.has(name)) return { isRead: false, returnsRows: false };
 	if (pragma.value === null) return { isRead: !actionPragmas.has(name), returnsRows: !noRowsWithoutValue.has(name) };
 	return { isRead: readsWithValue.has(name), returnsRows: rowsWithValue.has(name) };
@@ -57,7 +53,7 @@ function isOptimizeTable(node: AnyDialectNode): boolean {
 	if (node.kind === 'relation') name = node.name;
 	else if (node.kind === 'functionSource' && node.function.kind === 'functionCall') name = node.function.name;
 	else if (node.kind === 'inTable') name = node.table;
-	return name !== null && foldName(name[name.length - 1]) === 'pragma_optimize';
+	return name !== null && nameKey(name[name.length - 1]) === 'pragma_optimize';
 }
 
 /**

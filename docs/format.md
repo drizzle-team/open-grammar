@@ -45,5 +45,6 @@ where t.total > 20 and u.name like 'A%'
 - In CREATE TRIGGER, BEGIN and END stand on lines of their own, and each statement of the body is indented on its own line.
 - A keyword that the parser reads as a name, such as `key` in `select key from t`, keeps its case.
 - The words that the parser reads as names but a reader reads as keywords get the keyword case: STRICT and WITHOUT ROWID of a table, STORED and VIRTUAL of a generated column, and `true` and `false` in an expression.
+- SQLite names a result column without an alias by the text of its expression. So in CREATE VIEW without a column list and in CREATE TABLE ... AS, each result expression without an alias that is not a plain column keeps its text, also in a subquery or a CTE of the statement. Then the created view or table keeps its column names. In other statements the text changes, so the column headers of a plain SELECT can change, for example from `a+1` to `a + 1`.
 - `LIMIT 5, 10` stays on one line when it fits.
 - The arguments of a virtual table, as in `using fts5(a, b)`, are tokens like any others, so the space between them can change.

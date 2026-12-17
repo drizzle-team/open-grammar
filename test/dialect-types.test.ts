@@ -1,9 +1,9 @@
 // The type checks of this file run in `npm run typecheck`. Each `@ts-expect-error` line must fail to compile.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createDocument as createPostgresDocument, utils, type Statement as PostgresStatement } from '../src/postgres/index.ts';
+import { createDocument as createPostgresDocument, utils, type NameProblem as PostgresNameProblem, type Statement as PostgresStatement } from '../src/postgres/index.ts';
 import { createDocument as createLibsqlDocument, type Statement as LibsqlStatement } from '../src/sqlite/libsql/index.ts';
-import { createDocument as createSqliteDocument, utils as sqliteUtils, type Statement as SqliteStatement } from '../src/sqlite/index.ts';
+import { createDocument as createSqliteDocument, utils as sqliteUtils, type NameProblem as SqliteNameProblem, type Statement as SqliteStatement } from '../src/sqlite/index.ts';
 
 test('the AST of each entry point has the nodes of its dialect only', () => {
 	const postgres = createPostgresDocument('select a from t for update').ast(0);
@@ -58,4 +58,14 @@ test('the AST of ./sqlite/libsql has the libSQL nodes, which are no SQLite nodes
 	const sqliteAsLibsql: LibsqlStatement = sqlite;
 	assert.notEqual(libsqlAsSqlite, sqliteAsLibsql);
 	assert.equal(libsql.kind === 'createTable' && libsql.hasRandomRowid, true);
+});
+
+test('a name problem of ./postgres always has its SQLSTATE, and one of ./sqlite has no code', () => {
+	const [problem] = createPostgresDocument('select missing from (select 1 as a) s').nameProblems();
+	const postgresProblem: PostgresNameProblem = problem;
+	const code: string = postgresProblem.code;
+	assert.equal(code, '42703');
+	const [sqliteProblem] = createSqliteDocument('select missing from (select 1 as a) s').nameProblems();
+	const sqliteCode: SqliteNameProblem['code'] = sqliteProblem.code;
+	assert.equal(sqliteCode, undefined);
 });

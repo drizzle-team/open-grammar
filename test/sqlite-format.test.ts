@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { format as formatPostgres } from '../src/postgres/index.ts';
 import { formatText } from '../src/sqlite/format.ts';
-import { format, parse, tokenize, type FormatOptions } from '../src/sqlite/index.ts';
+import { createDocument, format, parse, tokenize, type FormatOptions } from '../src/sqlite/index.ts';
 
 /** Checks the result, and that a second run changes nothing. */
 function formatsTo(source: string, expected: string, options?: FormatOptions): void {
@@ -193,6 +194,20 @@ test('sqlite format: the keyword case changes the words that read as keywords, a
 	assert.equal(format('select a from t limit 5, 10'), 'select a\nfrom t\nlimit 5, 10');
 });
 
+test('sqlite format: a result expression without an alias keeps its text where it names a column of a view or a table', () => {
+	formatsTo(
+		'create view v as select a+1, cast(a as text), b, t.c, x+1 as y, * from t',
+		`
+		CREATE VIEW v AS
+		SELECT a+1, cast(a as text), b, t.c, x + 1 AS y, *
+		FROM t
+		`,
+		{ keywordCase: 'upper' },
+	);
+	formatsTo('create table c as select a+1 from (select a*2 a from t)', 'create table c as\nselect a+1\nfrom (select a * 2 a from t)');
+	formatsTo('select a+1, cast(a as text) from t', 'SELECT a + 1, CAST(a AS text)\nFROM t', { keywordCase: 'upper' });
+});
+
 test('sqlite format: a statement with an error keeps its text, and a text that is an expression is formatted as one', () => {
 	assert.equal(format('select  1;\nselect  from where  x;\nselect  2 from t'), 'select 1;\nselect  from where  x;\n\nselect 2\nfrom t');
 	assert.equal(format(''), '');
@@ -246,4 +261,70 @@ test('sqlite format: comments between the tokens of corpus statements are never 
 		if (parse(text).errors.length === 0) formatText(text, { lineWidth: 40, keywordCase: 'upper' }, () => kept.push(text));
 	});
 	assert.deepEqual(kept, []);
+});
+
+test('sqlite format: the views and the tables of a query in the corpus keep the column names that SQLite gives them', (context) => {
+	const corpus = JSON.parse(readFileSync(new URL('conformance-sqlite/corpus.json', import.meta.url), 'utf8')) as Record<string, [number, string, true | string][]>;
+	const quoted = (name: string): string => `"${name.replaceAll('"', '""')}"`;
+	/** The column names of the view or table that the statement creates, or the error of SQLite after `error: `. The database stays as it was. */
+	function createdColumns(database: DatabaseSync, sql: string, schema: string, name: string): string {
+		database.exec('savepoint created');
+		// The corpus keeps each text once, so the object can already exist from another statement.
+		for (const kind of ['view', 'table']) {
+			try {
+				database.exec(`drop ${kind} if exists ${quoted(schema)}.${quoted(name)}`);
+			} catch {
+				// The object has the other kind.
+			}
+		}
+		let columns: string;
+		try {
+			database.exec(sql);
+			// SQLite adds a number to a name that is already in the list, and from the fourth copy on the number is random.
+			columns = (database.prepare(`pragma ${quoted(schema)}.table_xinfo(${quoted(name)})`).all() as { name: string }[]).map((column) => column.name.replace(/:\d+$/, '')).join(', ');
+		} catch (error) {
+			columns = `error: ${(error as Error).message}`;
+		}
+		database.exec('rollback to created');
+		database.exec('release created');
+		return columns;
+	}
+	const changed: string[] = [];
+	let compared = 0;
+	let brokenFiles = 0;
+	for (const entries of Object.values(corpus)) {
+		const database = new DatabaseSync(':memory:', { enableDoubleQuotedStringLiterals: true });
+		for (const [, sql, answer] of entries) {
+			// Some test files damage the schema on purpose, and then a savepoint fails. The rest of such a file is not compared.
+			if (!database.isOpen) break;
+			if (answer !== true || parse(sql).errors.length > 0) continue;
+			const statement = createDocument(sql).ast(0);
+			if (statement.kind === 'createTableAs' || (statement.kind === 'createView' && statement.columns.length === 0)) {
+				const schema = statement.name.length === 2 ? statement.name[0] : statement.isTemporary ? 'temp' : 'main';
+				try {
+					const original = createdColumns(database, sql, schema, statement.name[statement.name.length - 1]);
+					for (const options of [{}, { keywordCase: 'upper' }, { keywordCase: 'lower', lineWidth: 20 }] as const) {
+						const formatted = createdColumns(database, format(sql, options), schema, statement.name[statement.name.length - 1]);
+						if (formatted !== original) changed.push(`${sql.slice(0, 200)}\n  ${original.slice(0, 200)}\n  ${formatted.slice(0, 200)}`);
+					}
+					if (!original.startsWith('error: ')) compared++;
+				} catch {
+					brokenFiles++;
+					database.close();
+					break;
+				}
+			}
+			if (/^\s*create\b/i.test(sql)) {
+				try {
+					database.exec(sql);
+				} catch {
+					// The statement needs an object that the corpus does not create.
+				}
+			}
+		}
+		if (database.isOpen) database.close();
+	}
+	context.diagnostic(`${compared} statements create their view or table, ${brokenFiles} files stopped at a damaged schema`);
+	assert.ok(compared > 250, `only ${compared} statements create their view or table`);
+	assert.deepEqual(changed.slice(0, 20), []);
 });

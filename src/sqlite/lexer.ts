@@ -296,6 +296,11 @@ export function createTokenFilter(fallbackTokens: ReadonlySet<string>): (source:
 	};
 }
 
+/** SQLite compares names without regard to the case of ASCII letters, as `sqlite3StrICmp` does. Other letters keep their case. */
+export function nameKey(name: string): string {
+	return /[A-Z]/.test(name) ? name.replace(/[A-Z]+/g, (letters) => letters.toLowerCase()) : name;
+}
+
 /** `sqlite3Dequote`: the name without its quotes, with a doubled quote as one. */
 export function dequote(text: string): string {
 	const quote = text[0] === '[' ? ']' : text[0];

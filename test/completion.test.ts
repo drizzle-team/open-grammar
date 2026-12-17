@@ -488,6 +488,32 @@ test('schema: a place that takes only a column name gets only columns', () => {
 	for (const text of ['CREATE TABLE t (a int, PRIMARY KEY (|))', 'CREATE TABLE t (a int REFERENCES users (|))']) assert.deepEqual(labels(suggestAt(text, schema), 'function'), [], text);
 });
 
+test('schema: the column places of CREATE TABLE and ALTER TABLE get the columns of their table', () => {
+	const users = ['id', 'name', 'Email', 'user'];
+	const columns = (text: string): string[] => labels(suggestAt(text, schema), 'column');
+	assert.deepEqual(columns('CREATE TABLE t (id int, name text, PRIMARY KEY (|))'), ['id', 'name']);
+	assert.deepEqual(columns('CREATE TABLE t (id int, UNIQUE (|), name text)'), ['id', 'name']);
+	assert.deepEqual(columns('CREATE TABLE s.t (id int, FOREIGN KEY (|) REFERENCES users (id), name text)'), ['id', 'name']);
+	assert.deepEqual(columns('CREATE TABLE t (id int, name text, FOREIGN KEY (id, |) REFERENCES users (id))'), ['id', 'name']);
+	assert.deepEqual(columns('CREATE TABLE t (uid int REFERENCES users (|))'), users);
+	assert.deepEqual(columns('CREATE TABLE t (uid int, FOREIGN KEY (uid) REFERENCES users (id, |))'), users);
+	const check = suggestAt('CREATE TABLE t (id int, CHECK (|), name text)', schema);
+	assert.deepEqual(labels(check, 'column'), ['id', 'name']);
+	includesAll(labels(check), ['NOT', 'CASE', 'now']);
+	for (const text of ['ALTER TABLE users RENAME COLUMN |', 'ALTER TABLE users DROP COLUMN |', 'ALTER TABLE users ALTER COLUMN |']) assert.deepEqual(columns(text), users, text);
+	assert.deepEqual(columns('ALTER TABLE users RENAME COLUMN id TO |'), []);
+	assert.deepEqual(columns('ALTER TABLE users ADD COLUMN |'), []);
+});
+
+test('schema: a SET target of MERGE names its relation in the detail when the source has a column of the same name', () => {
+	const entries = (list: SuggestionList, label: string) => list.suggestions.filter((suggestion) => suggestion.label === label).map(({ detail, insertText, relation }) => ({ detail, insertText, relation }));
+	assert.deepEqual(entries(suggestAt('MERGE INTO users u USING orders o ON true WHEN MATCHED THEN UPDATE SET i|d = 1', schema), 'id'), [
+		{ detail: 'integer, in u', insertText: undefined, relation: { name: 'users', schema: 'public' } },
+	]);
+	const text = 'CREATE TABLE a (id int, balance int); CREATE TABLE b (balance int); MERGE INTO a USING b ON true WHEN MATCHED THEN UPDATE SET ba|lance = 1';
+	assert.deepEqual(entries(suggestAt(text), 'balance'), [{ detail: 'int, defined in this text, in a', insertText: undefined, relation: { name: 'a' } }]);
+});
+
 test('schema: a correlated subquery offers the columns of both queries', () => {
 	const found = labels(suggestAt('SELECT * FROM users u WHERE EXISTS (SELECT 1 FROM orders o WHERE o.user_id = |)', schema), 'column');
 	includesAll(found, ['user_id', 'total', 'name', 'Email']);

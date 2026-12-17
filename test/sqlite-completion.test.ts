@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { createDocument, type SchemaDescription, type ScopeRelation, type SuggestionList } from '../src/sqlite/index.ts';
+import { createDocument as createLibsqlDocument } from '../src/sqlite/libsql/index.ts';
 
 /** Splits a text with one "|" into the source and the cursor offset. */
 function cursor(text: string): [string, number] {
@@ -183,6 +184,12 @@ test('scope: WHERE, GROUP BY and ORDER BY see the FROM clause, and a correlated 
 	assert.deepEqual(relationNames(scopeAt('SELECT * FROM users u WHERE EXISTS (SELECT 1 FROM orders o WHERE o.user_id = u.|)').relations), ['table:o', 'table:u']);
 });
 
+test('scope: a misspelled FROM gives no alias of the select list', () => {
+	assert.deepEqual(scopeAt('select * frm users where |').selectAliases, []);
+	includesNone(labels(suggestAt('select * frm users where |', schema), 'column'), ['users']);
+	assert.deepEqual(scopeAt('select a, b c from users where |').selectAliases.map((alias) => alias.name), ['c']);
+});
+
 test('scope: by the rule of SQLite, ON and a table function see every item of their list, and a subquery in FROM none', () => {
 	const names = (text: string) => relationNames(scopeAt(text).relations);
 	assert.deepEqual(names('SELECT * FROM a JOIN b ON | JOIN c ON 1'), ['table:a', 'table:b', 'table:c']);
@@ -239,6 +246,32 @@ test('schema: a column position gets the star, the columns, the alias and the ke
 	assert.ok(found.indexOf('u') < found.indexOf('DISTINCT'));
 	assert.ok(found.indexOf('DISTINCT') < found.indexOf('COUNT'));
 	includesAll(labels(createDocument('select  from users', { schema, keywordCase: 'lower' }).suggest(7), 'function'), ['count', 'json_extract', 'cast']);
+});
+
+test('schema: the column places of CREATE TABLE and ALTER TABLE get the columns of their table, in SQLite and libSQL', () => {
+	const users = ['id', 'name', 'Email', 'order'];
+	for (const create of [createDocument, createLibsqlDocument]) {
+		const suggestIn = (text: string): SuggestionList => create(cursor(text)[0], { schema }).suggest(cursor(text)[1]);
+		const columns = (text: string): string[] => labels(suggestIn(text), 'column');
+		assert.deepEqual(columns('create table t (id integer, name text, primary key (|))'), ['id', 'name']);
+		assert.deepEqual(columns('create table t (id integer, name text, unique (|))'), ['id', 'name']);
+		// SQLite takes no column after a table constraint, so only a column constraint has columns after it.
+		assert.deepEqual(columns('create table t (id integer check (|), name text)'), ['id', 'name']);
+		assert.deepEqual(columns('create table t (id integer, name text, foreign key (|) references users (id))'), ['id', 'name']);
+		assert.deepEqual(columns('create table t (id integer, name text, foreign key (id, |) references users (id))'), ['id', 'name']);
+		assert.deepEqual(columns('create table t (uid integer references users (|))'), users);
+		assert.deepEqual(columns('create table t (uid integer, foreign key (uid) references users (id, |))'), users);
+		const check = suggestIn('create table t (id integer, name text, check (|))');
+		assert.deepEqual(labels(check, 'column'), ['id', 'name']);
+		includesAll(labels(check), ['NOT', 'CASE', 'COALESCE']);
+		assert.deepEqual(columns('alter table users rename column |'), users);
+		assert.deepEqual(columns('alter table users drop column |'), users);
+		assert.deepEqual(columns('alter table users rename column id to |'), []);
+		assert.deepEqual(columns('alter table users add column |'), []);
+		const query = cursor('create table t as select id, | from users');
+		assert.deepEqual(relationNames(create(query[0]).scopeAt(query[1]).relations), ['table:users']);
+	}
+	assert.deepEqual(labels(createLibsqlDocument('alter table users alter column ', { schema }).suggest(31), 'column'), users);
 });
 
 test('schema: a name is quoted only when SQLite needs the quotes', () => {

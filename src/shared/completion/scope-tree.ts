@@ -1,4 +1,5 @@
 import type { CstElement, CstNode, CstToken } from '../../core/types.ts';
+import { findChild } from '../ast/cst.ts';
 import type { ScopeRelation, TextRange } from './types.ts';
 
 /** The path from the root to the token, or false if the token is not in the tree. */
@@ -29,29 +30,13 @@ export function pushChildren(pending: CstElement[], node: CstNode): void {
 	for (let index = node.children.length - 1; index >= 0; index--) pending.push(node.children[index]);
 }
 
+/** The first child node of the kind, or undefined. The scope readers test for undefined. */
 export function childOfKind(node: CstNode, kind: string): CstNode | undefined {
-	for (const child of node.children) if (child.type === 'node' && child.kind === kind) return child;
-	return undefined;
-}
-
-export function hasTokenChild(node: CstNode, kind: string): boolean {
-	return node.children.some((child) => child.type === 'token' && child.kind === kind);
+	return findChild(node, kind) ?? undefined;
 }
 
 export function rangeOf(element: CstElement): TextRange {
 	return { start: element.start, end: element.end };
-}
-
-/** The tokens of the element in source order, without the zero-width tokens that the recovery inserted. */
-export function tokensOf(root: CstElement): CstToken[] {
-	const tokens: CstToken[] = [];
-	const pending: CstElement[] = [root];
-	while (pending.length > 0) {
-		const element = pending.pop() as CstElement;
-		if (element.type === 'node') pushChildren(pending, element);
-		else if (!element.isMissing) tokens.push(element);
-	}
-	return tokens;
 }
 
 /** The first node of the kind in the subtree, without a look into the subtrees of the stop kinds. */
@@ -77,19 +62,6 @@ export function hasMissingToken(root: CstElement): boolean {
 		else if (element.isMissing === true) return true;
 	}
 	return false;
-}
-
-/** The nodes of the kind in the subtree, the root included, in source order. */
-export function descendantsOfKind(root: CstElement, kind: string): CstNode[] {
-	const found: CstNode[] = [];
-	const pending: CstElement[] = [root];
-	while (pending.length > 0) {
-		const element = pending.pop() as CstElement;
-		if (element.type === 'token') continue;
-		if (element.kind === kind) found.push(element);
-		pushChildren(pending, element);
-	}
-	return found;
 }
 
 /**

@@ -23,6 +23,7 @@ const rules: FormatRules = {
 	separateWords: new Set(['FOR', 'COLUMNS', 'WHEN', 'AS', ',']),
 	quantifiers: new Set(['ANY', 'SOME', 'ALL']),
 	tightTokens: { func_type: '%' },
+	unspacedTokens: new Set(['TYPECAST', ':']),
 	signRules: new Set(['a_expr', 'b_expr', 'NumericOnly', 'SignedIconst']),
 	expressionRules: new Set(['a_expr', 'b_expr']),
 	breakingOperators: new Set(['+', '-', '*', '/', '%', '^', 'Op']),

@@ -1,5 +1,6 @@
 import type { LexToken } from '../../core/types.ts';
 import type { DocumentDialect } from '../dialect.ts';
+import { searchPathOf } from '../utils/names.ts';
 import type { SyntaxAnalysis } from './engine.ts';
 import type {
 	DocumentKnowledge,
@@ -277,7 +278,7 @@ export class SchemaIndex {
 		this.schemas = nameMapsOf(this.description.schemas);
 		this.relations = new Map(this.description.schemas.map((schema) => [schema, nameMapsOf(schema.relations)]));
 		const { catalogSchema } = dialect.names;
-		const named = this.description.searchPath ?? dialect.names.defaultSearchPath(this.description.schemas.map((schema) => schema.name));
+		const named = searchPathOf(dialect.names, this.description);
 		const namedSchemas: SchemaNamespace[] = [];
 		for (const name of named) {
 			const schema = findByName(this.schemas, name);
@@ -560,10 +561,17 @@ class Catalog {
 
 /**
  * The columns of the relations in scope. A name that two sources give is ambiguous, so it gets one entry per relation:
- * the relation in the detail, and the insert text qualified with its alias or name. A source is a relation,
+ * the relation in the detail, and with `isQualified` the insert text qualified with its alias or name. A source is a relation,
  * or the outermost USING join that merges the name for the relations inside it.
  */
-function qualifyAmbiguous(needsQuotes: DocumentDialect['needsQuotes'], key: NameKey, scope: ScopeCompletion, columnLists: readonly Suggestion[][], hiddenLists: readonly Suggestion[][]): Suggestion[] {
+function qualifyAmbiguous(
+	needsQuotes: DocumentDialect['needsQuotes'],
+	key: NameKey,
+	scope: ScopeCompletion,
+	columnLists: readonly Suggestion[][],
+	hiddenLists: readonly Suggestion[][],
+	isQualified: boolean,
+): Suggestion[] {
 	const sourceOf = (index: number, name: string): string => {
 		const relation = scope.relations[index];
 		let source = `relation ${index}`;
@@ -597,7 +605,7 @@ function qualifyAmbiguous(needsQuotes: DocumentDialect['needsQuotes'], key: Name
 			}
 			const name = column.insertText ?? column.label;
 			const detail = column.detail !== undefined && column.detail !== qualifier ? `${column.detail}, in ${qualifier}` : `in ${qualifier}`;
-			result.push({ ...column, insertText: `${needsQuotes(qualifier) ? quoted(qualifier) : qualifier}.${name}`, detail });
+			result.push(isQualified ? { ...column, insertText: `${needsQuotes(qualifier) ? quoted(qualifier) : qualifier}.${name}`, detail } : { ...column, detail });
 		}
 	}
 	return result;
@@ -677,9 +685,8 @@ export function buildSuggestions(scope: ScopeCompletion, analysis: SyntaxAnalysi
 		const columnLists = scope.relations.map((relation) => catalog.scopeColumnsOf(relation));
 		// A place without a function position takes a plain column name, which has no qualifier.
 		const isExpression = has(positions, 'function');
-		const columns = isExpression
-			? qualifyAmbiguous(catalog.needsQuotes, catalog.key, scope, columnLists, hiddenLists)
-			: columnLists.flat().filter((suggestion, index, all) => all.findIndex((other) => catalog.key(other.label) === catalog.key(suggestion.label)) === index);
+		const qualified = qualifyAmbiguous(catalog.needsQuotes, catalog.key, scope, columnLists, hiddenLists, isExpression);
+		const columns = isExpression ? qualified : qualified.filter((suggestion, index, all) => all.findIndex((other) => catalog.key(other.label) === catalog.key(suggestion.label)) === index);
 		const columnNames = new Set(columns.map((suggestion) => suggestion.label));
 		for (const { name } of scope.selectAliases) {
 			if (!columnNames.has(name)) result.push(nameSuggestion(catalog.needsQuotes, 'column', name, 'statement', 'alias in the select list'));

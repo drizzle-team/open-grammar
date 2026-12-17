@@ -6,7 +6,7 @@ import type { SchemaDescription, SchemaNamespace, SchemaRelation, TextRange } fr
 import type { NameDialect } from './dialect.ts';
 import { walk, type AstNode } from './utils/ast.ts';
 import { cstOf, tokensOf } from './utils/cst.ts';
-import { analyze, findRelation, isSameName, type NameAnalysis, type NameRules, type QueryScope, type VisibleRelation } from './utils/names.ts';
+import { analyze, findRelation, isSameName, searchPathOf, type NameAnalysis, type NameRules, type QueryScope, type VisibleRelation } from './utils/names.ts';
 
 /**
  * `unknownColumn` and `unknownRelation` name something that does not exist. `ambiguousColumn` is a column name
@@ -99,10 +99,11 @@ export interface ProblemRules {
 	/** True when the names of a CTE count also when no query uses the CTE. */
 	readonly isUnusedCommonTableExpressionChecked: boolean;
 	/**
-	 * True when CREATE INDEX fails for a missing table or column and CREATE TRIGGER for a missing table. The message names the
-	 * schema in which the statement creates an object that is not temporary.
+	 * The name of the missing table in the message of CREATE INDEX or CREATE TRIGGER, from the statement and the schema in which
+	 * the statement creates its object. Absent when CREATE INDEX does not fail for a missing table or column, and CREATE TRIGGER
+	 * not for a missing table.
 	 */
-	readonly isIndexAndTriggerTableChecked: boolean;
+	definitionTableName?(statement: Extract<Statement, { kind: 'createIndex' | 'createTrigger' }>, creationSchema: string): QualifiedName;
 	/** The tokens of the written name of a relation, or of the table of CREATE INDEX, CREATE TRIGGER and `x IN table`, or null. The last token is the relation name. */
 	relationNameTokens(node: AstNode): readonly CstToken[] | null;
 	readonly messages: ProblemMessages;
@@ -332,7 +333,7 @@ function mergeRelations(
 	const hasColumnlessSequence = databaseSchema?.schemas.some((namespace) => namespace.relations.some(isColumnlessSequence)) ?? false;
 	if (relations.size === 0 && functions.size === 0 && !hasColumnlessSequence) return databaseSchema;
 	const rules = dialect.names;
-	const searchPath = databaseSchema?.searchPath ?? rules.defaultSearchPath(databaseSchema?.schemas.map((namespace) => namespace.name) ?? []);
+	const searchPath = searchPathOf(rules, databaseSchema);
 	const namespaces = new Map<string, Omit<SchemaNamespace, 'relations'> & { relations: SchemaRelation[] }>();
 	// A function of the text can take a row, so `t.name` can call it. Its schema does not matter for that.
 	for (const namespace of databaseSchema?.schemas ?? []) {
@@ -615,25 +616,19 @@ class StatementChecker {
 			this.#checkRelation(statement.relation);
 		} else if (statement.kind === 'drop' && !statement.hasIfExists && droppedRelationTypes.has(statement.objectType)) {
 			for (const object of statement.objects) if (object.kind === 'objectName') this.#checkDrop(statement.objectType, object.name, object);
-		} else if ((statement.kind === 'createIndex' || statement.kind === 'createTrigger') && this.#rules.isIndexAndTriggerTableChecked) {
-			this.#checkDefinitionTable(statement);
+		} else if ((statement.kind === 'createIndex' || statement.kind === 'createTrigger') && this.#rules.definitionTableName !== undefined) {
+			this.#checkDefinitionTable(statement, this.#rules.definitionTableName);
 		}
 		return this.problems;
 	}
 
-	/**
-	 * The table of CREATE INDEX or CREATE TRIGGER, and the columns of the index. A missing table is named with the schema in
-	 * which the statement creates the object.
-	 */
-	#checkDefinitionTable(statement: Extract<Statement, { kind: 'createIndex' | 'createTrigger' }>): void {
+	/** The table of CREATE INDEX or CREATE TRIGGER, and the columns of the index. `tableName` gives the name of a missing table in the message. */
+	#checkDefinitionTable(statement: Extract<Statement, { kind: 'createIndex' | 'createTrigger' }>, tableName: NonNullable<ProblemRules['definitionTableName']>): void {
 		const rules = this.#context.dialect.names;
 		const name = statement.table;
 		const result = findRelation(rules, name, this.#context.schema);
 		if (result.status === 'missing' && this.#context.isMissingProven(name)) {
-			const searchPath = this.#context.schema?.searchPath ?? rules.defaultSearchPath(this.#context.schema?.schemas.map((namespace) => namespace.name) ?? []);
-			// SQLite names the schema only for an object that is not temporary.
-			const isTemporary = 'isTemporary' in statement && statement.isTemporary === true;
-			const written = name.length >= 2 || isTemporary ? name : [rules.creationSchemaOf(searchPath), ...name];
+			const written = tableName(statement, rules.creationSchemaOf(searchPathOf(rules, this.#context.schema)));
 			this.#addMissingRelation(name, this.#rules.relationNameTokens(statement) ?? [], this.#messages.unknownRelation(written.join('.')));
 			return;
 		}
@@ -874,7 +869,7 @@ class StatementChecker {
 		if (schema === undefined) return null;
 		const written = name[name.length - 1];
 		const rules = this.#context.dialect.names;
-		const schemas = name.length === 2 ? [name[0]] : schema.isSearchPathKnown === false ? schema.schemas.map((namespace) => namespace.name) : (schema.searchPath ?? rules.defaultSearchPath(schema.schemas.map((namespace) => namespace.name)));
+		const schemas = name.length === 2 ? [name[0]] : schema.isSearchPathKnown === false ? schema.schemas.map((namespace) => namespace.name) : searchPathOf(rules, schema);
 		const relations = schemas.flatMap((schemaName) => schema.schemas.find((namespace) => this.#isSame(namespace.name, schemaName))?.relations ?? []);
 		const half = Math.floor(byteLength(written) / 2);
 		let best = maxFuzzyDistance + 1;

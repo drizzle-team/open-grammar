@@ -5,11 +5,7 @@ import type { ProblemMessage, ProblemRules } from '../shared/name-problems.ts';
 import type { NameRules } from '../shared/utils/names.ts';
 import { cstOf, find, tokensOf } from '../shared/utils/cst.ts';
 import { nameFallbackTokensOf } from './create-dialect.ts';
-
-/** SQLite compares names without regard to the case of ASCII letters, as `sqlite3StrICmp` does. Other letters keep their case. */
-function nameKey(name: string): string {
-	return /[A-Z]/.test(name) ? name.replace(/[A-Z]+/g, (letters) => letters.toLowerCase()) : name;
-}
+import { nameKey } from './lexer.ts';
 
 /**
  * True for a name that a dialect on parse.y reads back as another name or a keyword without quotes. `keywords` maps each keyword
@@ -68,7 +64,8 @@ export const problemRules: ProblemRules = {
 	unnamedSubquery: 'subquery',
 	isViewCheckedAtCreation: false,
 	isUnusedCommonTableExpressionChecked: false,
-	isIndexAndTriggerTableChecked: true,
+	// SQLite names the schema only for an object that is not temporary.
+	definitionTableName: (statement, creationSchema) => (statement.table.length >= 2 || ('isTemporary' in statement && statement.isTemporary) ? statement.table : [creationSchema, ...statement.table]),
 	/**
 	 * The name is `nm dbnm` in a FROM item, the names before AS in the target of UPDATE and DELETE, the names after ON in
 	 * CREATE INDEX, `fullname` in CREATE TRIGGER, and the names after IN in `x IN table`.

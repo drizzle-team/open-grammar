@@ -15,7 +15,7 @@ export type { DocumentOptions } from '../shared/sql-document.ts';
 /** One SQLite SQL text with all results about it. */
 export interface SqlDocument extends SharedSqlDocument<Statement> {}
 
-export const sqliteDocumentDialect: DocumentDialect<Statement> = documentDialectOf(sqliteDialect, keywordTokens, buildAst, summaryWords);
+const sqliteDocumentDialect: DocumentDialect<Statement> = documentDialectOf(sqliteDialect, keywordTokens, buildAst, summaryWords);
 
 /** Creates a document for a SQLite SQL text. */
 export function createDocument(source: string, options: DocumentOptions = {}): SqlDocument {

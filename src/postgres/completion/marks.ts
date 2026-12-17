@@ -105,9 +105,11 @@ export const completionRules: CompletionRules = {
 	lookaheadKind,
 	dotKind: '.',
 	nameQuotes: { '"': '"' },
-	positionAfter(position, beforeLast, last) {
+	positionAfter(position, beforeLast, last, before) {
 		if (position === 'name' && last !== undefined && schemaKeywordTokens.has(last)) return 'schema';
 		if (position === 'cursor' && last === 'DECLARE') return 'name';
+		// ALTER TABLE names an existing column after RENAME COLUMN, DROP COLUMN and ALTER COLUMN.
+		if (position === 'name' && last === 'COLUMN' && before[0]?.kind === 'ALTER' && (beforeLast === 'RENAME' || beforeLast === 'DROP' || beforeLast === 'ALTER')) return 'column';
 		if (position === 'name') return sessionNameKindAfter(beforeLast, last);
 		return undefined;
 	},

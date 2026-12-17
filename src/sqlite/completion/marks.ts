@@ -1,7 +1,7 @@
 import type { LexToken } from '../../core/types.ts';
 import type { CompletionRules, SyntaxAnalysis } from '../../shared/completion/engine.ts';
 import type { NamePosition } from '../../shared/completion/types.ts';
-import { dequote } from '../lexer.ts';
+import { dequote, nameKey } from '../lexer.ts';
 import { knownPragmas, readsWithValue } from '../summary.ts';
 import { builtInFunctions, tableFunctions } from './functions.ts';
 
@@ -28,6 +28,11 @@ const nameMarks: Readonly<Record<string, readonly NamePosition[]>> = {
 	'KEY LP sortlist COMMA expr': ['column'],
 	'UNIQUE LP sortlist': ['column'],
 	'UNIQUE LP sortlist COMMA expr': ['column'],
+	// The columns of FOREIGN KEY, and the columns after the table of REFERENCES.
+	'KEY LP eidlist': ['column'],
+	'KEY LP eidlist COMMA nm': ['column'],
+	'REFERENCES nm LP eidlist': ['column'],
+	'REFERENCES nm LP eidlist COMMA nm': ['column'],
 
 	typetoken: ['type'],
 	typename: ['type'],
@@ -80,7 +85,7 @@ function pragmaAt(source: string, before: readonly LexToken[]): { readonly part:
 	if (rest.length === 0 || (rest.length === 2 && rest[1] === 'DOT')) return { part: 'name' };
 	const last = rest[rest.length - 1];
 	const nameToken = before[before.length - 2];
-	if ((last === 'EQ' || last === 'LP') && (rest.length === 2 || (rest.length === 4 && rest[1] === 'DOT'))) return { part: 'value', name: dequote(source.slice(nameToken.start, nameToken.end)).toLowerCase() };
+	if ((last === 'EQ' || last === 'LP') && (rest.length === 2 || (rest.length === 4 && rest[1] === 'DOT'))) return { part: 'value', name: nameKey(dequote(source.slice(nameToken.start, nameToken.end))) };
 	return undefined;
 }
 
@@ -109,9 +114,11 @@ export const completionRules: CompletionRules = {
 	lookaheadSources: {},
 	lookaheadForms: { WINDOW: ['WINDOW', 'ID'], OVER: ['OVER', 'ID'], FILTER: ['FILTER', 'ID'] },
 	lookaheadKind,
-	positionAfter(position, _beforeLast, last, before, source) {
+	positionAfter(position, beforeLast, last, before, source) {
 		// DROP INDEX and DROP TRIGGER name an index and a trigger with `fullname`.
 		if (position === 'relation' && before[0]?.kind === 'DROP' && (before[1]?.kind === 'INDEX' || before[1]?.kind === 'TRIGGER')) return 'name';
+		// ALTER TABLE names an existing column after RENAME COLUMN, DROP COLUMN and the ALTER COLUMN of libSQL.
+		if (position === 'name' && last === 'COLUMNKW' && before[0]?.kind === 'ALTER' && (beforeLast === 'RENAME' || beforeLast === 'DROP' || beforeLast === 'ALTER')) return 'column';
 		if (position !== 'name' || last !== 'LP') return undefined;
 		const pragma = pragmaAt(source, before);
 		return pragma?.part === 'value' && tablePragmas.has(pragma.name as string) ? 'relation' : undefined;

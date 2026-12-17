@@ -1,5 +1,6 @@
 import { grammarOf } from '../core/parser.ts';
 import type { DocumentDialect } from '../shared/dialect.ts';
+import type { NameProblem as SharedNameProblem } from '../shared/name-problems.ts';
 import type { SummaryWords } from '../shared/summary.ts';
 import { createSqlDocument, type DocumentOptions, type EditorDialect, type SqlDocument as SharedSqlDocument } from '../shared/sql-document.ts';
 import { buildAst } from './ast/index.ts';
@@ -16,8 +17,15 @@ import { nameRules } from './name-rules.ts';
 
 export type { DocumentOptions } from '../shared/sql-document.ts';
 
+/** A name of a statement that Postgres rejects, with its SQLSTATE: 42703, 42P01, 42702 or 42P09. */
+export interface NameProblem extends SharedNameProblem {
+	readonly code: string;
+}
+
 /** One Postgres SQL text with all results about it. */
-export interface SqlDocument extends SharedSqlDocument<Statement> {}
+export interface SqlDocument extends SharedSqlDocument<Statement> {
+	nameProblems(): readonly NameProblem[];
+}
 
 /** Keywords that cannot be a table or column name without quotes. */
 const quotedKeywords = new Set(keywords.filter((keyword) => keyword.category === 'reserved' || keyword.category === 'type_function_name').map((keyword) => keyword.name));
@@ -62,7 +70,8 @@ export const postgresDocumentDialect: DocumentDialect<Statement> = documentDiale
 
 /** Creates a document for a Postgres SQL text. */
 export function createDocument(source: string, options: DocumentOptions = {}): SqlDocument {
-	return createSqlDocument(postgresDocumentDialect, postgresGrammar, source, options);
+	// Each message of `problemRules` gives a code, so each problem has one.
+	return createSqlDocument(postgresDocumentDialect, postgresGrammar, source, options) as SqlDocument;
 }
 
 /**
@@ -71,7 +80,7 @@ export function createDocument(source: string, options: DocumentOptions = {}): S
  */
 export function createDocumentWith(dialect: PostgresDialect, source: string, options: DocumentOptions = {}): SqlDocument {
 	if (dialect === postgresDialect) return createDocument(source, options);
-	return createSqlDocument(documentDialectOf(dialect), grammarOf(dialect.tables), source, options);
+	return createSqlDocument(documentDialectOf(dialect), grammarOf(dialect.tables), source, options) as SqlDocument;
 }
 
 /** What the editor extension of `pg-parser/codemirror` needs of Postgres. */

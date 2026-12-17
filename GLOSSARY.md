@@ -1,11 +1,11 @@
 # pg-parser
 
-A Postgres SQL lexer and parser library for JS/TS runtimes, used by drizzle-kit and drizzle-studio.
+A SQL lexer and parser library for JS/TS runtimes with the dialects Postgres, SQLite and libSQL, used by drizzle-kit and drizzle-studio.
 
 ## Language
 
 **CST**:
-The concrete syntax tree. It holds every token, comment and whitespace of the input with start and end offsets, and its node kinds are the rule names of the Postgres grammar.
+The concrete syntax tree. It holds every token, comment and whitespace of the input with start and end offsets, and its node kinds are the rule names of the grammar of its dialect.
 _Avoid_: lossless tree, parse tree, green tree
 
 **AST**:

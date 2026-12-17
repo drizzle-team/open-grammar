@@ -21,7 +21,7 @@ import type {
 } from '../types/tables.ts';
 import { buildDelete, buildInsert, buildUpdate, optionalConflictAction } from './dml.ts';
 import { buildExpression, buildNumber, buildOptionalExpression, buildTerm, buildTypeName } from './expressions.ts';
-import { childNodes, eidList, firstToken, idList, levelsOf, nameOf, namesOf, optionalEidList, qualifiedName, valueOfToken } from './names.ts';
+import { childNodes, eidList, firstToken, levelsOf, nameOf, namesOf, optionalEidList, qualifiedName, valueOfToken } from './names.ts';
 import { buildIndexElements, buildSelectStatement } from './queries.ts';
 
 const referentialActions: Readonly<Record<string, ReferentialAction>> = {
@@ -344,7 +344,7 @@ export function buildCreateTrigger(ctx: BuildContext, node: CstNode): CreateTrig
 		name: qualifiedName(ctx, childOf(declaration, 'nm'), childOf(declaration, 'dbnm')),
 		timing: timing === null ? 'before' : triggerTimings[firstToken(timing).kind],
 		event: triggerEvents[firstToken(event).kind],
-		updateColumns: columns === null ? [] : idList(ctx, columns),
+		updateColumns: columns === null ? [] : namesOf(ctx, columns),
 		table: namesOf(ctx, childOf(declaration, 'fullname')),
 		when: buildOptionalExpression(ctx, childOf(declaration, 'when_clause')),
 		steps: levelsOf(childOf(node, 'trigger_cmd_list')).map((level) => buildTriggerStep(ctx, childOf(level, 'trigger_cmd'))),
