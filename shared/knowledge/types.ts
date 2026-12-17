@@ -54,7 +54,7 @@ export interface KnownColumn {
 	readonly origin: KnowledgeOrigin;
 }
 
-/** A relation that the text defines or uses. Each name is the identifier as Postgres sees it. */
+/** A relation that the text defines or uses. Each name is the identifier as the dialect reads it. */
 export interface KnownRelation {
 	readonly name: string;
 	/** Absent when the text names the relation without a schema. */

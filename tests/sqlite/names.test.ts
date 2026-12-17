@@ -192,3 +192,26 @@ test('x IN table checks the table', () => {
 	assert.deepEqual(messagesOf('with ids as (select id from users) select * from orders where user_id in ids'), []);
 	assert.deepEqual(messagesOf('select * from orders where user_id in json_each()'), []);
 });
+
+// The expected messages are the answers of SQLite 3.55.0 to prepare with the same tables.
+test('ALTER TABLE checks its table, and DROP COLUMN and RENAME COLUMN check the column', () => {
+	assert.deepEqual(messagesOf('alter table nosuch rename to z'), ['no such table: nosuch']);
+	assert.deepEqual(messagesOf('alter table main.nosuch add column c'), ['no such table: main.nosuch']);
+	assert.deepEqual(messagesOf('alter table users drop column nosuch'), ['no such column: "nosuch"']);
+	assert.deepEqual(messagesOf('alter table users rename column nosuch to z'), ['no such column: "nosuch"']);
+	assert.deepEqual(messagesOf('alter table users rename nosuch to z'), ['no such column: "nosuch"']);
+	assert.deepEqual(messagesOf('alter table users drop column EMAIL'), []);
+	assert.deepEqual(messagesOf('alter table users rename to z'), []);
+	assert.deepEqual(messagesOf('create table c (x); alter table c drop column x'), []);
+	assert.deepEqual(messagesOf('alter table users add column nick; alter table users rename column nick to n'), []);
+	const [problem] = createDocument('alter table users drop column nosuch', { schema }).nameProblems();
+	assert.deepEqual([problem.start, problem.end], [30, 36]);
+});
+
+test('ANALYZE, REINDEX, PRAGMA and REFERENCES give no problems, because SQLite does not check them or they can name an index', () => {
+	assert.deepEqual(messagesOf('analyze nosuch'), []);
+	assert.deepEqual(messagesOf('reindex nosuch'), []);
+	assert.deepEqual(messagesOf('pragma table_info(nosuch)'), []);
+	assert.deepEqual(messagesOf('create table c (x references nosuch (y))'), []);
+	assert.deepEqual(messagesOf('drop index nosuch'), []);
+});

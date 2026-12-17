@@ -64,7 +64,7 @@ test('the build reads only the TypeScript rules: it works in a copy without the 
 		const grammars = ['postgres', 'sqlite', 'libsql', 'mysql'].map((dialect) => `dialects/${dialect}/grammar`);
 		for (const path of ['package.json', 'generator', 'shared/parser', ...grammars]) cpSync(join(repositoryDir, path), join(dir, path), { recursive: true });
 		assert.ok(!existsSync(join(dir, 'dialects', 'postgres', 'upstream')) && !existsSync(join(dir, 'dialects', 'sqlite', 'upstream')));
-		execFileSync(process.execPath, [join(dir, 'generator', 'main.ts')], { cwd: dir, stdio: 'pipe' });
+		execFileSync(process.execPath, [join(dir, 'generator', 'main.ts'), '--grammar', 'dialects/postgres/grammar/index.ts', '--output', 'dialects/postgres/src/generated'], { cwd: dir, stdio: 'pipe' });
 		const query = ['--grammar', 'dialects/postgres/grammar/query.ts', '--output', 'dialects/postgres/src/query/generated'];
 		execFileSync(process.execPath, [join(dir, 'generator', 'main.ts'), ...query], { cwd: dir, stdio: 'pipe' });
 		execFileSync(process.execPath, [join(dir, 'generator', 'main.ts'), '--grammar', 'dialects/sqlite/grammar/index.ts', '--output', 'dialects/sqlite/src/generated'], { cwd: dir, stdio: 'pipe' });

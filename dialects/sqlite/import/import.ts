@@ -507,6 +507,11 @@ export function renderSqliteGrammar(parseText: string): string {
 		'\tfallbacks,',
 		`\twildcard: ${wildcard},`,
 		"\tconflictRules: 'lemon',",
+		// A keyword that can be a name falls back to ID, as the %fallback line of parse.y does it for the keywords of SQLite.
+		'\tkeywordCategories: {',
+		`\t\tunreserved: { 'bare label': [ID], 'as label': [ID] },`,
+		"\t\treserved: { 'bare label': [], 'as label': [] },",
+		'\t},',
 		'});',
 		'',
 	].join('\n');

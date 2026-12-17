@@ -40,7 +40,7 @@ export interface SyntaxCompletion {
 /** The grammar result plus the names that the statement text makes visible at the cursor. */
 export interface ScopeCompletion extends SyntaxCompletion {
 	/**
-	 * The relations that a name at the cursor can see, by the rule of Postgres: the query at the cursor first, then its enclosing queries.
+	 * The relations that a name at the cursor can see: the query at the cursor first, then its enclosing queries.
 	 * Inside one query, they are in source order. In ON or USING, only the two sides of that join are visible,
 	 * and a LATERAL subquery or a function in FROM sees only the items to its left.
 	 */
@@ -48,8 +48,8 @@ export interface ScopeCompletion extends SyntaxCompletion {
 	/** The names of the CTEs that are visible at the cursor. */
 	readonly commonTableExpressions: readonly ScopeRelation[];
 	/**
-	 * The aliases of the select list that the word at the cursor can name. Postgres takes them only as a whole item
-	 * of ORDER BY or GROUP BY, so the list is empty everywhere else.
+	 * The aliases of the select list that the word at the cursor can name. A dialect such as Postgres takes them only as a
+	 * whole item of ORDER BY or GROUP BY, and then the list is empty everywhere else.
 	 */
 	readonly selectAliases: readonly SelectAlias[];
 	/** The USING joins whose relations are in scope. Each column of `columns` is a single column of the join, so the name alone does not name two of its relations. */

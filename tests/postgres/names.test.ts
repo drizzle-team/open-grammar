@@ -862,3 +862,112 @@ test('the name problems of a seeded generated set agree with Postgres', async ()
 	if (counts.hintsDifferent.length > 0) console.log(counts.hintsDifferent.slice(0, 20).join('\n'));
 	assert.deepEqual(counts.failures.slice(0, 20), []);
 });
+
+/** Statements outside queries that name relations and columns, each run in a transaction that rolls back. */
+const definitionStatements = [
+	'alter table nosuch add column z int',
+	'alter table if exists nosuch add column z int',
+	'alter table t drop column nosuch',
+	'alter table t drop column if exists nosuch',
+	'alter table t alter column nosuch type bigint',
+	'alter table t alter column nosuch set default 1',
+	'alter table t alter column a set default 1',
+	'alter table t add column z int, alter column z set default 1',
+	'alter table t rename column nosuch to z',
+	'alter table t rename column a to z',
+	'alter view nosuch rename to z',
+	'alter view tv rename column nosuch to z',
+	'alter materialized view nosuch rename to z',
+	'alter table t add constraint k foreign key (a) references nosuch',
+	'alter table t add constraint k foreign key (a) references u (nosuch)',
+	'alter table t add constraint k foreign key (a) references u (id)',
+	'alter table t inherit nosuch',
+	'alter table t add column z int references nosuch',
+	'comment on table nosuch is $$x$$',
+	'comment on column t.nosuch is $$x$$',
+	'comment on column nosuch.a is $$x$$',
+	'comment on column t.a is $$x$$',
+	'comment on view nosuch is $$x$$',
+	'grant select on nosuch to public',
+	'grant select on table t, nosuch to public',
+	'grant select (nosuch) on t to public',
+	'grant update (a, nosuch) on t to public',
+	'grant select (a) on t to public',
+	'revoke select on nosuch from public',
+	'grant select on all tables in schema public to public',
+	'create index on nosuch (a)',
+	'create index on t (nosuch)',
+	'create index on t ((nosuch + 1))',
+	'create index on t (a) where nosuch > 0',
+	'create unique index on t (a) include (nosuch)',
+	'create index on t (a, (b || c::text)) where id > 0',
+	'create trigger tr after insert on nosuch for each row execute function nosuchf()',
+	'create table c (x int references nosuch)',
+	'create table c (x int references t (nosuch))',
+	'create table c (x int references t (id))',
+	'create table c (x int, foreign key (x) references nosuch)',
+	'create table c (x int, foreign key (x) references u (nosuch))',
+	'create table c (like nosuch)',
+	'create type pr as (x int); create table c (like pr)',
+	'create index on t ((t))',
+	'grant select (ctid, a) on t to public',
+	'comment on column pair.x is $$x$$',
+	'create table c (like t)',
+	'create table c () inherits (nosuch)',
+	'create table c () inherits (t)',
+	'create table c (x int references c (x) primary key)',
+	'create policy p on nosuch using (true)',
+	'create policy p on t using (nosuch > 0)',
+	'create policy p on t using (a > 0)',
+	'create policy p on t using (a > (select max(d) from u where u.id = t.id))',
+	'create policy p on t using (ctid is not null)',
+	'create rule r as on insert to nosuch do nothing',
+	'create statistics s on a, b from nosuch',
+	'create statistics s on a, nosuch from t',
+	'create statistics s on a, b from t',
+	'reindex table nosuch',
+	'cluster nosuch',
+	'create sequence s owned by nosuch.a',
+	'create sequence s owned by t.nosuch',
+	'create sequence s owned by t.a',
+	'analyze t (nosuch)',
+	'analyze t (a)',
+	'vacuum (analyze) t (nosuch)',
+	'copy t (nosuch) to stdout',
+	'copy t (a) to stdout',
+	'drop table if exists nosuch',
+	'create table nosuch2 (z int); alter table nosuch2 drop column z',
+	'create temporary table tt (z int); alter table tt drop column z',
+];
+
+test('the name problems of the statements outside queries agree with Postgres', async () => {
+	// LIKE and COMMENT ON COLUMN take a composite type too, so their relation is missing only when the description lists the types.
+	const types = await db.query<{ schema: string; name: string }>(`select n.nspname as schema, t.typname as name from pg_type t join pg_namespace n on n.oid = t.typnamespace where n.nspname in ('public', 'other')`);
+	const withTypes: SchemaDescription = { ...description, schemas: description.schemas.map((namespace) => ({ ...namespace, types: types.rows.filter((row) => row.schema === namespace.name).map((row) => row.name) })) };
+	const failures: string[] = [];
+	let matched = 0;
+	for (const sql of definitionStatements) {
+		let error: { code: string; message: string } | null = null;
+		try {
+			await db.exec(`begin; ${sql}; rollback;`);
+		} catch (caught) {
+			error = caught as { code: string; message: string };
+			await db.exec('rollback');
+		}
+		const messages = createDocument(sql, { schema: withTypes })
+			.nameProblems()
+			.map((problem) => problem.message);
+		if (error === null) {
+			if (messages.length > 0) failures.push(`Postgres accepts ${sql}, but: ${messages.join('; ')}`);
+		} else if (['42703', '42P01'].includes(error.code)) {
+			if (messages.includes(error.message)) matched++;
+			else failures.push(`${sql}: Postgres says ${error.message}, we say ${messages.join('; ') || 'nothing'}`);
+		}
+	}
+	assert.deepEqual(failures, []);
+	assert.ok(matched >= 40, `${matched} matched`);
+	// The description holds no indexes, ALTER TABLE can rename an index, and the text can create the relation in another schema of the search path.
+	for (const sql of ['alter index nosuch rename to z', 'alter table nosuch rename to z', 'comment on index nosuch is $$x$$', 'reindex index nosuch', 'alter table nosuch set schema other']) {
+		assert.deepEqual(createDocument(sql, { schema: description }).nameProblems(), [], sql);
+	}
+});

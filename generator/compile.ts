@@ -1,5 +1,4 @@
 import type { Grammar, KeywordDeclaration, Precedence, Production } from './grammar-reader.ts';
-import { bareLabelRule, keywordCategoryRules } from './keywords.ts';
 import {
 	isChange,
 	isRule,
@@ -18,7 +17,7 @@ import {
 	type RulePart,
 	type Token,
 } from './rules.ts';
-import { restrictGrammar, type SubsetOptions, type SubsetReport } from './subset.ts';
+import { restrictGrammar, type SubsetOptions, type SubsetReport, type SubsetRules } from './subset.ts';
 
 export interface CompiledGrammar {
 	readonly grammar: Grammar;
@@ -244,6 +243,7 @@ function precedenceSymbols(level: PrecedenceLevel, expander: Expander): string[]
 }
 
 interface BaseResult {
+	readonly definition: BaseGrammar;
 	readonly grammar: Grammar;
 	readonly names: Names;
 	readonly alternativesOf: Map<string, Alternative[]>;
@@ -336,7 +336,7 @@ function compileBase(base: BaseGrammar): BaseResult {
 		epilogueLine: 0,
 		sourceName: base.start.location.file,
 	};
-	return { grammar, names, alternativesOf };
+	return { definition: base, grammar, names, alternativesOf };
 }
 
 interface NamedChange {
@@ -363,11 +363,11 @@ function listAlternatives(ruleName: string, alternatives: readonly Alternative[]
  * - added alternatives of base rules follow the base productions, sorted by rule name and then by text,
  *   and the productions of new rules follow them, by rule name and in the order of each rule;
  * - the precedence levels of each change come above all base levels. The changes are sorted by the text of their levels.
- * A keyword token adds itself to the rule of its category, and to `bare_label_keyword` for a bare label.
+ * A keyword token stands where `keywordCategories` of the base puts its category and label.
  * An exported `fallback` map adds fallbacks for tokens that have none.
  */
 function applyChanges(baseResult: BaseResult, changeModules: readonly GrammarModule[]): Omit<CompiledGrammar, 'subsetReport'> {
-	const { grammar: base, names, alternativesOf } = baseResult;
+	const { definition, grammar: base, names, alternativesOf } = baseResult;
 	const baseRuleNames = new Set(base.nonterminals);
 	const baseRules = new Map([...names.rulesByName].filter(([name]) => baseRuleNames.has(name)));
 	const baseTokens = new Map(names.tokensByName);
@@ -422,8 +422,19 @@ function applyChanges(baseResult: BaseResult, changeModules: readonly GrammarMod
 			keywordPlaces.set(key, where(token.location));
 		}
 		keywords.push({ name: keyword.text, token: token.name, category: keyword.category, isBareLabel: keyword.isBareLabel, line: token.location.line });
-		for (const ruleName of [keywordCategoryRules[keyword.category], ...(keyword.isBareLabel ? [bareLabelRule] : [])]) {
-			if (!baseRuleNames.has(ruleName)) throw new Error(`The keyword ${keyword.text} of ${where(token.location)} needs the rule ${ruleName}, but the base grammar has no such rule.`);
+		const places = definition.keywordCategories?.[keyword.category]?.[keyword.isBareLabel ? 'bare label' : 'as label'];
+		if (places === undefined) {
+			const categories = Object.keys(definition.keywordCategories ?? {});
+			throw new Error(`The keyword ${keyword.text} of ${where(token.location)} has the category ${keyword.category}, which the base grammar does not have. ${categories.length === 0 ? 'The base grammar takes no new keywords.' : `Use one of ${categories.join(', ')}.`}`);
+		}
+		for (const place of places) {
+			if (isToken(place)) {
+				if (fallbacks.has(token.name)) throw new Error(`The keyword ${keyword.text} of ${where(token.location)} gets a fallback from its category, but it already has one.`);
+				fallbacks.set(token.name, place.name);
+				usedTokens.add(place.name);
+				continue;
+			}
+			const ruleName = names.ruleName(place);
 			additions.push({ ruleName, alternative: { symbols: [token.name], precedenceSymbol: undefined }, location: token.location, origin: where(token.location) });
 			markChanged(ruleName, token.location);
 		}
@@ -633,6 +644,17 @@ export function compileGrammar(definition: BaseGrammar | DerivedGrammar, subset?
 			? { statements: definition.statements.map((item) => base.names.ruleName(item)), modes: (definition.modes ?? []).map((item) => item.name) }
 			: undefined);
 	if (statements === undefined) return changed;
-	const restricted = restrictGrammar(changed.grammar, statements);
+	const { definition: baseDefinition, names } = base;
+	const rules: SubsetRules = {
+		statementRules: (baseDefinition.statementRules ?? []).map((item) => names.ruleName(item)),
+		modes: (baseDefinition.modes ?? []).map((item) => item.name),
+		keywordRules: new Set(
+			Object.values(baseDefinition.keywordCategories ?? {})
+				.flatMap((places) => [...places['bare label'], ...places['as label']])
+				.filter(isRule)
+				.map((item) => names.ruleName(item)),
+		),
+	};
+	const restricted = restrictGrammar(changed.grammar, rules, statements);
 	return { ...changed, grammar: restricted.grammar, subsetReport: restricted.report };
 }

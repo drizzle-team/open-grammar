@@ -348,50 +348,59 @@ of which 1,956 run.
 
 `tests/mysql/conformance/names.ts` compares the name problems of the document with the server. It takes the statements of
 `ported.json`, `extra.sql.json`, `definition.sql.json`, `programs.sql.json` and `names.sql.json` that parse without
-errors to an AST of a query, INSERT, REPLACE, UPDATE, DELETE or CREATE TABLE ... SELECT. The corpus has no schema, so
-the tool builds the tables that each statement needs. A table of the statement gets each column that the statement
-qualifies with its name or alias, and the first table of the statement gets each column without a qualifier. A name that
-the statement itself defines gets no column: an alias of a select list, and a column of a CTE, of a derived table, of
-JSON_TABLE and of a row alias. The names of USING go to the first table of each side. A CTE name and a name of a system
-database give no table. The statements of `names.sql.json` share fixed tables instead, `t (a, b, c)`, `u (a, d)`,
-`T (z)`, `n1 (k, x)` and `n2 (k, y)` and `q.t (a, e)`, so that two tables have columns of the same name.
+errors to an AST of a query, INSERT, REPLACE, UPDATE, DELETE or CREATE TABLE ... SELECT, or of a statement that names
+tables or columns outside a query: ALTER TABLE, CREATE INDEX, CREATE TABLE, CREATE TABLE ... LIKE, CREATE TRIGGER, CREATE
+VIEW, ALTER VIEW, RENAME TABLE, TRUNCATE, DROP TABLE, DROP VIEW, DROP INDEX, LOCK TABLES, HANDLER ... OPEN, LOAD DATA,
+ANALYZE, CHECK, CHECKSUM, OPTIMIZE and REPAIR TABLE, SHOW, SHOW CREATE, DESCRIBE, FLUSH TABLES with tables, CACHE INDEX,
+LOAD INDEX, SET of user variables and DO. A statement of the second group that names a system database is left out, and
+so are GRANT and REVOKE, which change the accounts of the server, and CALL, which needs a procedure. The corpus has no
+schema, so the tool builds the tables that each statement needs. A table of the statement gets each column that the
+statement qualifies with its name or alias, and the first table of the statement gets each column without a qualifier.
+A name that the statement itself defines gets no column: an alias of a select list, and a column of a CTE, of a derived
+table, of JSON_TABLE and of a row alias. The names of USING go to the first table of each side. A CTE name and a name of
+a system database give no table. The tables and columns that the statement names outside a query, as `statementNames`
+of the dialect gives them, get a table and a column too, but not the table that CREATE TABLE creates. The statements of
+`names.sql.json` share fixed tables instead, `t (a, b, c)`, `u (a, d)`, `T (z)`, `n1 (k, x)` and `n2 (k, y)` and
+`q.t (a, e)`, so that two tables have columns of the same name.
 
 For each statement, the tool creates the tables with `varchar(64)` columns in empty databases on 9.7.4, with the current
-database `sql_names` and lower_case_table_names 0, and asks PREPARE, which resolves the names and runs nothing. It asks
-a second time with the same tables, each with only one column `sql_names_filler`. The columns of the first variant come
-from the AST, so a name that the AST takes for a column by mistake gets a column there and can never be a false problem.
-In the second variant the server alone decides which names are columns. The tool writes the tables and both answers of
-each statement to `names-oracle.json`. `tests/mysql/conformance/names.test.ts` gives the same tables to the document as
-its schema description, with `lowerCaseTableNames: 0`, and compares both variants without a server.
+database `sql_names` and lower_case_table_names 0. It asks PREPARE for a query, which resolves the names and runs
+nothing. PREPARE does not resolve the names of the second group, so the tool runs those statements in the empty
+databases, and then opens a new session, so that no transaction, lock or handler stays open. ANALYZE, CHECK, OPTIMIZE and
+REPAIR TABLE, CACHE INDEX and LOAD INDEX report a missing table in a row of their result, which counts as error 1146. It
+asks a second time with the same tables, each with only one column `sql_names_filler`. The columns of the first variant
+come from the AST, so a name that the AST takes for a column by mistake gets a column there and can never be a false
+problem. In the second variant the server alone decides which names are columns. The tool writes the tables and both
+answers of each statement to `names-oracle.json`. `tests/mysql/conformance/names.test.ts` gives the same tables to the
+document as its schema description, with `lowerCaseTableNames: 0`, and compares both variants without a server.
 
-The answer sorts each statement. PREPARE succeeds: the server resolves the statement, and each name problem is false.
-Errors 1054, 1052, 1146 and 1051 are errors of names: a statement without a problem is a miss, and a statement whose
-problems do not include the message of the server has another message. Every other error, such as a missing function
-(1305) or ONLY_FULL_GROUP_BY (1055), counts in neither group. PREPARE stops at the first error, so such a statement can
-also hide an error of a name.
+The answer sorts each statement. The server resolves the statement: each name problem is false. Errors 1054, 1052,
+1146, 1051, 1091 (DROP COLUMN), 1072 (a column of a key) and 1824 (the table of a foreign key) are errors of names: a
+statement without a problem is a miss, and a statement whose problems do not include the message of the server has
+another message. Every other error, such as a missing function (1305) or ONLY_FULL_GROUP_BY (1055), counts in neither
+group. The server stops at the first error, so such a statement can also hide an error of a name.
 
-Of 2,789 statements, the server resolves 2,183 with the columns of the statements, and 1,451 with only the filler
-column. The document reports no problem on any of them. The server rejects 295 and 1,123 of them for a name. With the
-columns of the statements, the document gives the same message for 272 and no problem for 23. With only the filler
-column, it gives the same message for 1,087, no problem for 26, and another message for 10. The misses have these
-causes, with the counts of both variants:
+Of 5,292 statements, the server resolves 3,898 with the columns of the statements, and 2,965 with only the filler
+column. The document reports no problem on any of them. The server rejects 383 and 1,504 of them for a name. With the
+columns of the statements, the document gives no problem for 108, and the same message for the others. With only the
+filler column, it gives no problem for 153 and another message for 11. The misses have these causes:
 
-- The names of USING that one side does not have (2 and 12). The document does not check them.
-- HAVING sees only the columns of GROUP BY, of the select list and of the aggregates (6 and 0). The document does not
-  check this limit.
+- The name of an index, a primary key or a foreign key of DROP INDEX and ALTER TABLE, which the description does not hold.
+- A table or a column of a statement that the document does not check: the table of ALTER VIEW, which the knowledge
+  takes for a definition of the view, the table of REFERENCES of a column, which only some versions check, the columns
+  of a CHECK constraint and of partitions, whose message names a constraint, and DROP TEMPORARY TABLE of a table that
+  exists but is no temporary table.
+- The names of USING that one side does not have. The document does not check them.
+- HAVING sees only the columns of GROUP BY, of the select list and of the aggregates. The document does not check this
+  limit.
 - A name with a database before the table, such as `a.b.c`, `a.b.*` and `dev.v.1`, whose database and table the FROM
-  list does not have (9 and 9). The document proves no such qualifier.
-- An output column without an alias that is not a column has the text of its expression as its name, such as `1` (5
-  and 4).
-- A column of a table of `information_schema`, which the description does not hold (1 and 1).
+  list does not have. The document proves no such qualifier.
+- An output column without an alias that is not a column has the text of its expression as its name, such as `1`.
+- A column of a table of `information_schema`, which the description does not hold.
 
-The 10 other messages: the server checks USING first and stops there, and the document reports the names after it (9).
-`t.a` of two tables named `t`, where neither has `a`, is an unknown column for the server and ambiguous for the
-document (1).
-
-A local run of the variant with the columns of the statements on 8.0.46 and 8.4.13 gave no false problem either. On 8.0.46, one statement got
-another message, because the version comment `/*!401011 from*/` holds SQL for that version and the document reads the
-text as 9.7.4 does.
+Most other messages come from USING: the server checks it first and stops there, and the document reports the names
+after it. `t.a` of two tables named `t`, where neither has `a`, is an unknown column for the server and ambiguous for
+the document. For ALTER JSON DUALITY VIEW of a missing view, the server reports the view first.
 
 ```sh
 node tests/mysql/conformance/names.ts --oracle

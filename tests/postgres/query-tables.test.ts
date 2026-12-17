@@ -7,7 +7,7 @@ import { bisonPath, runBison } from '../../generator/bison/bison.ts';
 import { compareWithBisonReport } from '../../generator/bison/compare.ts';
 import { grammarPath } from '../../dialects/postgres/import/bison.ts';
 import { compileGrammar } from '../../generator/compile.ts';
-import { buildTables, defaultSubsetModes } from '../../generator/main.ts';
+import { buildTables } from '../../generator/main.ts';
 import { grammar as queryGrammar } from '../../dialects/postgres/grammar/query.ts';
 import { grammarOf } from '../../shared/parser/parser.ts';
 import { rightSideOfRule, type Tables } from '../../shared/parser/tables.ts';
@@ -37,12 +37,15 @@ function keepAlternatives(text: string, rule: string, keep: (alternative: string
 	return `${text.slice(0, start)}${rule}:\n\t\t\t${kept.join('\n\t\t\t| ')}${text.slice(end)}`;
 }
 
+/** The modes of the query dialect. */
+const queryModes = ['MODE_TYPE_NAME'];
+
 /** The gram.y text with only the statement kinds and modes of the query dialect. Bison removes the rules that are no longer used. */
 function queryGrammarText(): string {
 	let text = readFileSync(grammarPath, 'utf8');
 	text = keepAlternatives(text, 'stmt', (alternative) => alternative.startsWith('/*EMPTY*/') || statements.includes(alternative.split(/\s/)[0]));
 	text = keepAlternatives(text, 'toplevel_stmt', (alternative) => !alternative.startsWith('TransactionStmtLegacy'));
-	return keepAlternatives(text, 'parse_toplevel', (alternative) => !alternative.startsWith('MODE_') || defaultSubsetModes.includes(alternative.split(/\s/)[0]));
+	return keepAlternatives(text, 'parse_toplevel', (alternative) => !alternative.startsWith('MODE_') || queryModes.includes(alternative.split(/\s/)[0]));
 }
 
 function ruleText(tables: Tables, rule: number): string {
@@ -106,7 +109,7 @@ const buildQuery = (): ReturnType<typeof buildTables> => buildTables(compileGram
 test('the query definition keeps the statements and the modes that the Bison comparison removes from gram.y', () => {
 	const kept = compileGrammar(queryGrammar).grammar.productions.filter((production) => production.ruleName === 'stmt' && production.symbols.length === 1).map((production) => production.symbols[0]);
 	assert.deepEqual(kept.sort(), [...statements].sort());
-	assert.deepEqual(queryGrammar.modes?.map((item) => item.name), defaultSubsetModes);
+	assert.deepEqual(queryGrammar.modes?.map((item) => item.name), queryModes);
 });
 
 test('the committed query tables equal a fresh build of the query definition', () => {

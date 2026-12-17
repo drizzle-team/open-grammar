@@ -35,20 +35,16 @@ export interface Production {
  */
 export type ConflictRules = 'bison' | 'lemon';
 
-export type KeywordCategory = 'unreserved' | 'column_name' | 'type_function_name' | 'reserved';
-
 /** A keyword that a `%keyword name TOKEN category bare-label|as-label` line declares. */
 export interface KeywordDeclaration {
 	/** The keyword in lower case, as the lexer matches it. */
 	readonly name: string;
 	readonly token: string;
-	readonly category: KeywordCategory;
+	readonly category: string;
 	readonly isBareLabel: boolean;
 	/** The source line of the `%keyword` line. */
 	readonly line?: number;
 }
-
-const keywordCategories: readonly string[] = ['unreserved', 'column_name', 'type_function_name', 'reserved'];
 
 export interface Grammar {
 	/** The terminals in the order of their first appearance as a token, without `$end`, `error` and `$undefined`. */
@@ -365,17 +361,14 @@ export function readGrammar(source: string): Grammar {
 				advance();
 			}
 			const [name, keywordToken, category, label] = parts;
-			if (parts.length !== 4 || !/^[a-z_]+$/.test(name) || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(keywordToken)) {
-				tokenizer.fail('A %keyword line must be "%keyword name TOKEN category bare-label|as-label", with the name in lower case.');
-			}
-			if (!keywordCategories.includes(category)) {
-				tokenizer.fail(`The keyword category ${category} is unknown. Use one of ${keywordCategories.join(', ')}.`);
+			if (parts.length !== 4 || !/^[a-z_]+$/.test(name) || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(keywordToken) || !/^[a-z_]+$/.test(category)) {
+				tokenizer.fail('A %keyword line must be "%keyword name TOKEN category bare-label|as-label", with the name and the category in lower case.');
 			}
 			if (label !== 'bare-label' && label !== 'as-label') {
 				tokenizer.fail(`The keyword label ${label} is unknown. Use bare-label or as-label.`);
 			}
 			addTerminal(keywordToken);
-			keywords.push({ name, token: keywordToken, category: category as KeywordCategory, isBareLabel: label === 'bare-label', line });
+			keywords.push({ name, token: keywordToken, category, isBareLabel: label === 'bare-label', line });
 		} else if (directive === '%nterm') {
 			while (isArgument()) {
 				if (token.kind === 'identifier') {

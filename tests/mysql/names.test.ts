@@ -228,3 +228,87 @@ test('the columns of VALUES are column_0, column_1 and so on', () => {
 	assert.deepEqual(messagesOf('select * from (values row(1, 2)) as d where column_1 = 2'), []);
 	assert.deepEqual(messagesOf('select * from (values row(1, 2)) as d where column2 = 2'), ["Unknown column 'column2' in 'where clause'"]);
 });
+
+// The expected messages are the answers of MySQL 9.7.4, which ran each statement in a database with the same tables.
+test('the statements that name a table outside a query check it, as the server runs them', () => {
+	const missing = "Table 'p.nosuch' doesn't exist";
+	for (const sql of [
+		"load data infile 'f' into table nosuch",
+		'handler nosuch open',
+		'show columns from nosuch',
+		'show index from nosuch',
+		'show create table nosuch',
+		'lock tables t read, nosuch write',
+		'describe nosuch',
+		'alter table nosuch add c int',
+		'create index i on nosuch (a)',
+		'create table c like nosuch',
+		'grant select on nosuch to u',
+		'create trigger tr before insert on nosuch for each row set @x = 1',
+		'rename table nosuch to z',
+		'truncate table nosuch',
+		'drop index i on nosuch',
+		'flush tables nosuch with read lock',
+		// The server reports these in a row of the result.
+		'optimize table t, nosuch',
+		'analyze table nosuch',
+		'cache index nosuch in default',
+	]) {
+		assert.deepEqual(messagesOf(sql), [missing], sql);
+	}
+	assert.deepEqual(messagesOf('drop table nosuch'), ["Unknown table 'p.nosuch'"]);
+	assert.deepEqual(messagesOf('create table c (x int, foreign key (x) references nosuch (a))'), ["Failed to open the referenced table 'nosuch'"]);
+});
+
+test('the statements that name a column outside a query check it, with the message of each statement', () => {
+	assert.deepEqual(messagesOf("load data infile 'f' into table t (a, @v, nosuch)"), ["Unknown column 'nosuch' in 'field list'"]);
+	assert.deepEqual(messagesOf('alter table t drop column nosuch'), ["Can't DROP 'nosuch'; check that column/key exists"]);
+	assert.deepEqual(messagesOf('alter table t rename column nosuch to z'), ["Unknown column 'nosuch' in 't'"]);
+	assert.deepEqual(messagesOf('alter table t change nosuch z int'), ["Unknown column 'nosuch' in 't'"]);
+	assert.deepEqual(messagesOf('alter table t modify nosuch int'), ["Unknown column 'nosuch' in 't'"]);
+	assert.deepEqual(messagesOf('alter table t alter column nosuch set default 1'), ["Unknown column 'nosuch' in 't'"]);
+	assert.deepEqual(messagesOf('alter table t add index (a), add index (nosuch)'), ["Key column 'nosuch' doesn't exist in table"]);
+	assert.deepEqual(messagesOf('create index i on t (nosuch)'), ["Key column 'nosuch' doesn't exist in table"]);
+	assert.deepEqual(messagesOf('create index i on t ((nosuch + 1))'), ["Unknown column 'nosuch' in 'functional index'"]);
+	assert.deepEqual(messagesOf('grant select (a, nosuch) on t to u'), ["Unknown column 'nosuch' in 't'"]);
+	assert.deepEqual(messagesOf('set @x = (select nosuch from t)'), ["Unknown column 'nosuch' in 'field list'"]);
+	assert.deepEqual(messagesOf('do (select nosuch from t)'), ["Unknown column 'nosuch' in 'field list'"]);
+	assert.deepEqual(messagesOf('alter view v as select nosuch from t'), ["Unknown column 'nosuch' in 'field list'"]);
+	const [problem] = createDocument('alter table t drop column nosuch', caseSensitive).nameProblems();
+	assert.deepEqual([problem.start, problem.end], [26, 32]);
+});
+
+test('IF EXISTS, a table of the text, a grant of CREATE and the objects that the description lacks give no problem', () => {
+	for (const sql of [
+		'drop table if exists nosuch',
+		'create table nosuch (a int); alter table nosuch drop column a',
+		'alter table t add column z int, add index (z)',
+		'grant create on nosuch to u',
+		'grant all on p.nosuch to u',
+		'revoke select on nosuch from u',
+		'checksum table nosuch',
+		'flush tables nosuch',
+		'show columns from t like \'nosuch\'',
+		'drop index nosuch on t',
+		'create table c (x int, foreign key (x) references nosuch (a)) engine = myisam',
+		'create temporary table tt (a int); select a from tt',
+		'call p()',
+		'handler nosuch read first',
+		'select nosuch from information_schema.tables',
+	]) {
+		assert.deepEqual(messagesOf(sql), [], sql);
+	}
+});
+
+test('the keys of CREATE TABLE, AFTER, EXCHANGE PARTITION, SET of LOAD DATA and the rows of a trigger name columns', () => {
+	assert.deepEqual(messagesOf('create table c (x int, primary key (nosuch))'), ["Key column 'nosuch' doesn't exist in table"]);
+	assert.deepEqual(messagesOf('create table c (x int, foreign key (nosuch) references t (a))'), ["Key column 'nosuch' doesn't exist in table"]);
+	assert.deepEqual(messagesOf('create table c (x int, key (x), unique (x))'), []);
+	assert.deepEqual(messagesOf('alter table t add column z int after nosuch'), ["Unknown column 'nosuch' in 't'"]);
+	assert.deepEqual(messagesOf('alter table t add foreign key (nosuch) references t (a)'), ["Key column 'nosuch' doesn't exist in table"]);
+	assert.deepEqual(messagesOf('alter table t add index (b, (nosuch + 1))'), ["Unknown column 'nosuch' in 'functional index'"]);
+	assert.deepEqual(messagesOf('alter table t exchange partition p with table nosuch'), ["Table 'p.nosuch' doesn't exist"]);
+	assert.deepEqual(messagesOf("load data infile 'f' into table t set nosuch = 1"), ["Unknown column 'nosuch' in 'field list'"]);
+	assert.deepEqual(messagesOf('create trigger tr before update on t for each row begin if new.nosuch > 0 then set @y = OLD.nosuch; end if; end'), ["Unknown column 'nosuch' in 'NEW'", "Unknown column 'nosuch' in 'OLD'"]);
+	assert.deepEqual(messagesOf('create trigger tr before insert on t for each row begin if old.nosuch > 0 then set @y = new.a; end if; end'), []);
+});

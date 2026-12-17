@@ -2,7 +2,7 @@ import type { DialectNodes, NodeBase, QualifiedName } from './node.ts';
 
 export interface IntegerLiteral extends NodeBase {
 	readonly kind: 'integerLiteral';
-	/** The value. Postgres makes an integer that does not fit 32 bits a numeric literal. */
+	/** The value. A dialect can make an integer that does not fit 32 bits a numeric literal, as Postgres does. */
 	readonly value: number;
 }
 
@@ -27,7 +27,7 @@ export interface NullLiteral extends NodeBase {
 	readonly kind: 'nullLiteral';
 }
 
-/** A column, such as `a`, `t.a` or `s.t.a`. In Postgres, subscripts after the name make an `indirection` node around it. */
+/** A column, such as `a`, `t.a` or `s.t.a`. In a dialect with subscripts, such as Postgres, subscripts after the name make an `indirection` node around it. */
 export interface ColumnReference extends NodeBase {
 	readonly kind: 'columnReference';
 	readonly name: QualifiedName;

@@ -5,7 +5,7 @@ import { completionRules } from '../../sqlite/src/completion/marks.ts';
 import { readStatementNames, scopeAt } from '../../sqlite/src/completion/scope.ts';
 import { highlightRulesOf } from '../../sqlite/src/highlight.ts';
 import { tokenValue } from '../../sqlite/src/lexer.ts';
-import { nameDialectOf, nameRules, problemRules } from '../../sqlite/src/names.ts';
+import { nameDialectOf, nameRules } from '../../sqlite/src/names.ts';
 import { summaryWords } from '../../sqlite/src/summary.ts';
 import { recoveryCostsOf } from '../../sqlite/src/token-filter.ts';
 import { buildAst } from './ast/index.ts';
@@ -13,6 +13,7 @@ import type { Statement } from './ast/types/nodes.ts';
 import { libsqlDialect, libsqlGrammar } from './dialect.ts';
 import { tables } from './generated/tables.ts';
 import { libsqlKeywordTokens } from './keywords.ts';
+import { problemRules } from './names.ts';
 
 export type { DocumentOptions } from '../../../shared/document/sql-document.ts';
 
@@ -24,6 +25,7 @@ export interface SqlDocument extends SharedSqlDocument<Statement> {}
 const libsqlDocumentDialect: DocumentDialect<Statement> = {
 	...libsqlDialect,
 	...nameDialectOf(tables, libsqlKeywordTokens),
+	problems: problemRules,
 	recovery: recoveryCostsOf(libsqlKeywordTokens),
 	keywords: [...libsqlKeywordTokens].map(([name, token]) => ({ name, token })),
 	tokenValue,

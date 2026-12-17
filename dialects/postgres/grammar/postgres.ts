@@ -6348,4 +6348,12 @@ export const postgresGrammar: BaseGrammar = baseGrammar({
 	start: parse_toplevel,
 	precedence,
 	expectedConflicts: 0,
+	keywordCategories: {
+		unreserved: { 'bare label': [unreserved_keyword, bare_label_keyword], 'as label': [unreserved_keyword] },
+		column_name: { 'bare label': [col_name_keyword, bare_label_keyword], 'as label': [col_name_keyword] },
+		type_function_name: { 'bare label': [type_func_name_keyword, bare_label_keyword], 'as label': [type_func_name_keyword] },
+		reserved: { 'bare label': [reserved_keyword, bare_label_keyword], 'as label': [reserved_keyword] },
+	},
+	statementRules: [toplevel_stmt, stmt],
+	modes: [MODE_TYPE_NAME, MODE_PLPGSQL_EXPR, MODE_PLPGSQL_ASSIGN1, MODE_PLPGSQL_ASSIGN2, MODE_PLPGSQL_ASSIGN3],
 });

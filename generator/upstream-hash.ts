@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 
 /**
  * Removes C comments and whitespace, so that a hash changes only when code changes.
- * String and character literals stay as they are, because `scan.l` has "/*" inside strings.
+ * String and character literals stay as they are, because a lex file can have "/*" inside a string, as `scan.l` of Postgres has.
  * A quote that does not close on the same line is a plain character, as in the lex patterns `'` and `[^"]`.
  */
 export function normalizeSource(text: string): string {

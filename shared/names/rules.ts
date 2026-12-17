@@ -1,4 +1,4 @@
-import type { Expression } from '../ast/dialects.ts';
+import type { Expression, SelectStatement } from '../ast/dialects.ts';
 
 /**
  * The name rules of a dialect. Every comparison of two names goes through `nameKey`, with `isSameName` or with keys in a map,
@@ -74,18 +74,20 @@ export interface NameRules {
 	/** True when an unqualified system column of a join means the system column of the one table of the join that has it. */
 	readonly areSystemColumnsVisibleThroughJoins: boolean;
 	/**
-	 * True when an output column without an alias, other than a column, has the text of its expression as its name, such as
-	 * `count(*)`. The analysis does not see the text, so a list with such a column is not complete.
+	 * The statement kinds besides the queries whose nested queries see no names besides their own. The queries of other
+	 * statements may see more, such as the parameters of a function or the rows of a rule.
 	 */
-	readonly isOutputNameFromText: boolean;
+	readonly transparentStatements: ReadonlySet<string>;
 	/** True when a database is a schema, so that CREATE DATABASE and DROP DATABASE create and drop a schema. */
 	readonly isDatabaseSchema: boolean;
-	/** The name of an output column whose expression gives no name. */
-	readonly unnamedColumn: string;
 	/** The name of the column of VALUES at the index from 0. */
 	valuesColumnName(index: number): string;
-	/** The column name that an expression gives by its kind alone, such as `coalesce` for COALESCE, or undefined. */
-	expressionName(expression: Expression): string | undefined;
+	/**
+	 * The name of an output column without an alias, or undefined when the expression does not show it, as for a database
+	 * that names the column by the text of its expression, such as `count(*)`. Then a list with the column is not complete.
+	 * `firstOutputName` gives the name of the first output column of a query.
+	 */
+	outputName(expression: Expression, firstOutputName: (query: SelectStatement) => string | undefined): string | undefined;
 }
 
 /** True when the dialect takes the two names as one name. */

@@ -32,3 +32,11 @@ test('the document finds the name problems of SQLite, and knows the columns and 
 	assert.equal(functions("CREATE FUNCTION wasm_add LANGUAGE wasm AS 'x'; SELECT wa|"), 1);
 	assert.equal(functions("CREATE FUNCTION wasm_add LANGUAGE wasm AS 'x'; DROP FUNCTION wasm_add; SELECT wa|"), 0);
 });
+
+test('ALTER TABLE checks its table and the column of DROP COLUMN, and CREATE FUNCTION names no table', () => {
+	const schema = { schemas: [{ name: 'main', relations: [{ name: 't', kind: 'table' as const, columns: [{ name: 'a' }] }] }, { name: 'temp', relations: [] }] };
+	const messagesOf = (sql: string): string[] => createDocument(sql, { schema }).nameProblems().map((problem) => problem.message);
+	assert.deepEqual(messagesOf('alter table nosuch alter column a to a integer'), ['no such table: nosuch']);
+	assert.deepEqual(messagesOf('alter table t drop column nosuch'), ['no such column: "nosuch"']);
+	assert.deepEqual(messagesOf("create function f language wasm as 'x'"), []);
+});

@@ -9,6 +9,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createDocument, utils, type AstNode, type SchemaDescription, type Statement } from '../../../dialects/mysql/src/index.ts';
+import { problemRules } from '../../../dialects/mysql/src/names.ts';
 import { dataDir } from './conformance.ts';
 import { servers, startServer } from './servers.ts';
 
@@ -32,12 +33,34 @@ const ownTables: Tables = {
 	q: { t: ['a', 'e'] },
 };
 
+/** The statements that PREPARE resolves without running them. */
 const queryKinds: ReadonlySet<string> = new Set(['select', 'values', 'setOperation', 'parenthesizedQuery', 'insert', 'update', 'delete', 'createTableAs']);
+
+/**
+ * The statements that name tables or columns outside a query, and that do no harm when they run in the empty databases of
+ * the tool. GRANT changes the accounts of the server and CALL needs a procedure, so they are left out.
+ */
+const runKinds: ReadonlySet<string> = new Set([
+	'createView', 'alterView', 'alterTable', 'createIndex', 'createTable', 'createTableLike', 'createTrigger', 'renameTables', 'truncate', 'drop', 'dropIndex',
+	'lockTables', 'handlerOpen', 'loadData', 'maintenance', 'show', 'showCreate', 'describe', 'flushTables', 'cacheIndex', 'loadIndex', 'setVariables', 'doExpressions',
+]);
+
+/** A statement that runs only when it names no system database, sets only user variables, and locks or drops only tables. */
+function isHarmless(statement: Statement, sql: string): boolean {
+	if (/\b(?:mysql|sys|performance_schema|information_schema)\s*\.|`(?:mysql|sys|performance_schema|information_schema)`/i.test(sql)) return false;
+	if (statement.kind === 'setVariables') return statement.assignments.every((item) => item.kind === 'variableSetting' && item.variable.kind === 'userVariable');
+	if (statement.kind === 'drop') return statement.objectType === 'table' || statement.objectType === 'view';
+	if (statement.kind === 'flushTables') return statement.tables.length > 0;
+	return true;
+}
 
 const systemDatabases: ReadonlySet<string> = new Set(['information_schema', 'mysql', 'performance_schema', 'sys']);
 
-/** The errors of names that the name problems cover: 1054 unknown column, 1052 ambiguous column, 1146 missing table and 1051 unknown table. */
-const nameCodes: ReadonlySet<number> = new Set([1054, 1052, 1146, 1051]);
+/**
+ * The errors of names that the name problems cover: 1054 unknown column, 1052 ambiguous column, 1146 missing table, 1051
+ * unknown table, 1091 a column of DROP COLUMN, 1072 a column of an index and 1824 the table of a foreign key.
+ */
+const nameCodes: ReadonlySet<number> = new Set([1054, 1052, 1146, 1051, 1091, 1072, 1824]);
 
 /** The tables of a statement: database name, then table name, then the column names. */
 export type Tables = Record<string, Record<string, string[]>>;
@@ -47,6 +70,8 @@ export type NameAnswer = { readonly accepted: true } | { readonly accepted: fals
 export interface NameOracleEntry {
 	readonly sql: string;
 	readonly sqlMode?: string;
+	/** True for a statement that the server runs, because PREPARE does not resolve its names. */
+	readonly isRun?: boolean;
 	readonly tables: Tables;
 	readonly answer: NameAnswer;
 	/** The answer when each table has only the filler column. */
@@ -85,9 +110,9 @@ export interface NameComparison {
  * The queries and writes of the corpus files that parse without errors and have an AST, each text with a sql_mode once,
  * with the tables that the server gets for them.
  */
-export function readNameCorpus(): { readonly sql: string; readonly sqlMode?: string; readonly tables: Tables }[] {
+export function readNameCorpus(): { readonly sql: string; readonly sqlMode?: string; readonly isRun?: boolean; readonly tables: Tables }[] {
 	const seen = new Set<string>();
-	const statements: { sql: string; sqlMode?: string; tables: Tables }[] = [];
+	const statements: { sql: string; sqlMode?: string; isRun?: boolean; tables: Tables }[] = [];
 	for (const file of corpusFiles) {
 		for (const entry of JSON.parse(readFileSync(join(dataDir, file), 'utf8')) as { sql: string; sqlMode?: string }[]) {
 			const key = JSON.stringify([entry.sql, entry.sqlMode ?? '']);
@@ -101,7 +126,8 @@ export function readNameCorpus(): { readonly sql: string; readonly sqlMode?: str
 			} catch {
 				continue;
 			}
-			if (queryKinds.has(ast.kind)) statements.push({ sql: entry.sql, ...(entry.sqlMode === undefined ? {} : { sqlMode: entry.sqlMode }), tables: file === 'names.sql.json' ? ownTables : tablesOf(ast) });
+			const isRun = runKinds.has(ast.kind) && isHarmless(ast, entry.sql);
+			if (queryKinds.has(ast.kind) || isRun) statements.push({ sql: entry.sql, ...(entry.sqlMode === undefined ? {} : { sqlMode: entry.sqlMode }), ...(isRun ? { isRun } : {}), tables: file === 'names.sql.json' ? ownTables : tablesOf(ast) });
 		}
 	}
 	return statements;
@@ -132,6 +158,14 @@ export function tablesOf(statement: Statement): Tables {
 		return table;
 	};
 	const relationTables = new Map<AstNode, (typeof tables)[number]>();
+	// The tables and columns that the statement names outside a query.
+	const outsideColumns = new Map<(typeof tables)[number], string[]>();
+	for (const relation of problemRules.statementNames(statement).relations) {
+		// CREATE TABLE checks the keys of the new table, which the server must not have before.
+		if (statement.kind === 'createTable' && relation.name.join('.') === statement.name.join('.')) continue;
+		const table = tableOf(relation.name, null);
+		if (table !== undefined) outsideColumns.set(table, (relation.columns ?? []).map((column) => column.name));
+	}
 	utils.ast.walk(node, {
 		enter(child) {
 			if (child.kind === 'relation') {
@@ -165,6 +199,7 @@ export function tablesOf(statement: Statement): Tables {
 			else if (child.kind === 'join') for (const name of child.using) for (const side of [child.left, child.right]) firstTable(side)?.columns.add(name);
 		},
 	});
+	for (const [table, columns] of outsideColumns) for (const column of columns) table.columns.add(column);
 	const result: Tables = {};
 	for (const table of tables) {
 		const database = (result[table.database] ??= {});
@@ -192,10 +227,10 @@ async function askServer(): Promise<void> {
 	const server = servers.find((item) => item.version === nameServerVersion);
 	if (server === undefined) throw new Error(`No server ${nameServerVersion} in servers.ts.`);
 	const running = await startServer(server);
-	const connection = await running.connect();
+	let connection = await running.connect();
 	const entries: NameOracleEntry[] = [];
 	try {
-		const ask = async (statement: { readonly sql: string; readonly sqlMode?: string }, tables: Tables): Promise<NameAnswer> => {
+		const ask = async (statement: { readonly sql: string; readonly sqlMode?: string; readonly isRun?: boolean }, tables: Tables): Promise<NameAnswer> => {
 			const databases = [...new Set([currentDatabase, ...Object.keys(tables)])];
 			await connection.query("SET SESSION sql_mode = ''");
 			for (const database of databases) {
@@ -210,22 +245,34 @@ async function askServer(): Promise<void> {
 			await connection.query('SET SESSION sql_mode = ?', [statement.sqlMode ?? 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION']);
 			let answer: NameAnswer;
 			try {
-				await connection.query(`SET @sql_names_text = CONVERT(X'${Buffer.from(statement.sql, 'utf8').toString('hex')}' USING utf8mb4)`);
-				await connection.query('PREPARE sql_names_statement FROM @sql_names_text');
-				await connection.query('DEALLOCATE PREPARE sql_names_statement');
-				answer = { accepted: true };
+				if (statement.isRun === true) {
+					const [rows] = await connection.query(statement.sql);
+					// ANALYZE, CHECK, OPTIMIZE and REPAIR TABLE, CACHE INDEX and LOAD INDEX report a missing table in a row.
+					const missing = Array.isArray(rows) ? (rows as Record<string, unknown>[]).find((row) => String(row.Msg_type).toLowerCase() === 'error' && /^Table '.*' doesn't exist$/.test(String(row.Msg_text))) : undefined;
+					answer = missing === undefined ? { accepted: true } : { accepted: false, code: 1146, message: String(missing.Msg_text) };
+				} else {
+					await connection.query(`SET @sql_names_text = CONVERT(X'${Buffer.from(statement.sql, 'utf8').toString('hex')}' USING utf8mb4)`);
+					await connection.query('PREPARE sql_names_statement FROM @sql_names_text');
+					await connection.query('DEALLOCATE PREPARE sql_names_statement');
+					answer = { accepted: true };
+				}
 			} catch (error) {
 				const { errno, sqlMessage } = error as { errno: number; sqlMessage: string };
 				answer = { accepted: false, code: errno, message: sqlMessage };
 			}
+			if (statement.isRun === true) {
+				// A statement that runs can leave a transaction, a lock or a handler open, which the next session does not have.
+				await connection.end();
+				connection = await running.connect();
+			}
 			await connection.query("SET SESSION sql_mode = ''");
-			for (const database of databases) await connection.query(`DROP DATABASE ${quoted(database)}`);
+			for (const database of databases) await connection.query(`DROP DATABASE IF EXISTS ${quoted(database)}`);
 			return answer;
 		};
 		for (const statement of readNameCorpus()) {
 			const answer = await ask(statement, statement.tables);
 			const fillerAnswer = await ask(statement, fillerTablesOf(statement.tables));
-			entries.push({ sql: statement.sql, ...(statement.sqlMode === undefined ? {} : { sqlMode: statement.sqlMode }), tables: statement.tables, answer, fillerAnswer });
+			entries.push({ sql: statement.sql, ...(statement.sqlMode === undefined ? {} : { sqlMode: statement.sqlMode }), ...(statement.isRun === true ? { isRun: true } : {}), tables: statement.tables, answer, fillerAnswer });
 		}
 	} finally {
 		await connection.end();

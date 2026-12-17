@@ -1,11 +1,20 @@
 import type { Tables } from '../../../shared/parser/tables.ts';
 import type { CstToken } from '../../../shared/parser/types.ts';
-import type { NameDialect, ProblemMessage, ProblemRules } from '../../../shared/problems/name-problems.ts';
+import type { NamedColumn, NamedRelation, NameDialect, ProblemMessage, ProblemRules, StatementNames } from '../../../shared/problems/name-problems.ts';
+import type { AstNode } from '../../../shared/ast/dialects.ts';
+import type { QualifiedName } from '../../../shared/ast/node.ts';
+import type { Statement } from './ast/types/statement.ts';
 import type { NameRules } from '../../../shared/names/index.ts';
 import { cstOf, find } from '../../../shared/ast/cst-walk.ts';
 import { tokensOf } from '../../../shared/ast/cst.ts';
 import { nameFallbackTokensOf } from './token-filter.ts';
 import { nameKey } from './lexer.ts';
+
+/** A statement whose names the database does not check, or that names nothing that the schema description holds. */
+export const noNames: StatementNames = { hasQueries: false, relations: [] };
+
+/** A statement whose names count where the name analysis places them in a query. */
+export const queryNames: StatementNames = { hasQueries: true, relations: [] };
 
 /**
  * True for a name that a dialect on parse.y reads back as another name or a keyword without quotes. `keywords` maps each keyword
@@ -52,15 +61,119 @@ export const nameRules: NameRules = {
 	canOutputNameBeAmbiguous: false,
 	isSetOperationOrderLimitedToOutputs: false,
 	areSystemColumnsVisibleThroughJoins: true,
-	isOutputNameFromText: true,
+	transparentStatements: new Set(['explain', 'createView', 'createTableAs']),
 	isDatabaseSchema: false,
-	unnamedColumn: '',
 	valuesColumnName: (index) => `column${index + 1}`,
-	expressionName: () => undefined,
+	// The database names an output column by the text of its expression, which the analysis does not see.
+	outputName: (expression) => (expression.kind === 'columnReference' ? expression.name[expression.name.length - 1] : undefined),
 };
 
 function problem(message: string): ProblemMessage {
 	return { message };
+}
+
+/** The table of CREATE INDEX or CREATE TRIGGER. SQLite names the schema in the message only for an object that is not temporary. */
+function definitionTable(statement: { readonly table: QualifiedName; readonly isTemporary?: boolean } & AstNode): NamedRelation {
+	const { table } = statement;
+	return {
+		name: table,
+		tokens: problemRules.relationNameTokens(statement) ?? [],
+		message: (_schema, creationSchema) => problemRules.messages.unknownRelation((table.length >= 2 || statement.isTemporary === true ? table : [creationSchema, ...table]).join('.'), null),
+	};
+}
+
+/** The index elements that name a column. A name in double quotes that no column has is a string, so it stays out. */
+function indexColumns(elements: readonly AstNode[]): NamedColumn[] {
+	const columns: NamedColumn[] = [];
+	for (const element of elements) {
+		if (element.kind !== 'indexElement' || element.column === null || element.expression !== null) continue;
+		// The CST of an element is the list up to the element, so the token of the name is the one at the start of the element.
+		const token = tokensOf(cstOf(element)).find((item) => item.start === element.start);
+		if (token !== undefined && token.tokenClass !== 'quoted_identifier') columns.push({ name: element.column, start: token.start, end: token.end, message: problem(`no such column: ${element.column}`) });
+	}
+	return columns;
+}
+
+/**
+ * ALTER TABLE: the table, and the column of DROP COLUMN, RENAME COLUMN, and ALTER COLUMN of libSQL. The column is the
+ * first `nm` of the statement after the table name.
+ */
+export function alterTableNames(statement: { readonly name: QualifiedName; readonly actions: readonly AstNode[] } & AstNode): StatementNames {
+	const cst = cstOf(statement);
+	const columns: NamedColumn[] = [];
+	for (const action of statement.actions) {
+		if (action.kind !== 'dropColumn' && action.kind !== 'renameColumn' && action.kind !== 'alterColumn') continue;
+		const name = cst.type === 'node' ? cst.children.find((child) => child.type === 'node' && child.kind === 'nm') : undefined;
+		const token = name === undefined ? undefined : tokensOf(name)[0];
+		if (token !== undefined && action.kind !== 'alterColumn') columns.push({ name: action.column, start: token.start, end: token.end, message: problem(`no such column: "${action.column}"`) });
+	}
+	const name = find(cst, 'fullname');
+	return { hasQueries: false, relations: [{ name: statement.name, tokens: name === null ? [] : tokensOf(name), columns }] };
+}
+
+/** DROP TABLE and DROP VIEW without IF EXISTS. An index and a trigger are not in the schema description. */
+export function dropNames(statement: { readonly objectType: string; readonly hasIfExists: boolean; readonly objects: readonly AstNode[] }): StatementNames {
+	if (statement.hasIfExists || (statement.objectType !== 'table' && statement.objectType !== 'view')) return noNames;
+	const relations: NamedRelation[] = [];
+	for (const object of statement.objects) {
+		if (object.kind !== 'objectName') continue;
+		const written = object.name.join('.');
+		relations.push({ name: object.name, tokens: tokensOf(cstOf(object)), message: () => problemRules.messages.unknownDroppedRelation(statement.objectType, written, null) });
+	}
+	return { hasQueries: false, relations };
+}
+
+/** Shared with the statements of the same kind in libSQL. */
+export function createIndexNames(statement: Extract<AstNode, { kind: 'createIndex' }>): StatementNames {
+	return { hasQueries: false, relations: [{ ...definitionTable(statement), columns: indexColumns(statement.elements), expressions: [statement] }] };
+}
+
+export function createTriggerNames(statement: Extract<AstNode, { kind: 'createTrigger' }> & { readonly isTemporary: boolean }): StatementNames {
+	return { hasQueries: false, relations: [definitionTable(statement)] };
+}
+
+/**
+ * The names that SQLite checks when it prepares a statement. A view is checked only when a statement uses it. ANALYZE and
+ * REINDEX can name an index or a collation, which the schema description does not hold. SQLite does not check the
+ * table of REFERENCES, and a virtual table gets its columns from its module.
+ */
+function statementNames(statement: Statement): StatementNames {
+	switch (statement.kind) {
+		case 'select':
+		case 'values':
+		case 'setOperation':
+		case 'insert':
+		case 'update':
+		case 'delete':
+		case 'explain':
+			return queryNames;
+		case 'createTableAs':
+			return statement.hasIfNotExists ? noNames : queryNames;
+		case 'createIndex':
+			return createIndexNames(statement);
+		case 'createTrigger':
+			return createTriggerNames(statement);
+		case 'alterTable':
+			return alterTableNames(statement);
+		case 'drop':
+			return dropNames(statement);
+		case 'createView':
+		case 'createTable':
+		case 'createVirtualTable':
+		case 'analyze':
+		case 'reindex':
+		case 'pragma':
+		case 'vacuum':
+		case 'attach':
+		case 'detach':
+		case 'beginTransaction':
+		case 'commitTransaction':
+		case 'rollbackTransaction':
+		case 'savepoint':
+		case 'releaseSavepoint':
+		case 'rollbackToSavepoint':
+			return noNames;
+	}
 }
 
 /** The messages of SQLite. SQLite has no error codes and gives no hints. */
@@ -73,10 +186,8 @@ export const problemRules: ProblemRules = {
 	brokenDefinition: /^(?:create\s+(?:temp\s+|temporary\s+)?(?:table|view|virtual)|alter)\b/i,
 	unnamedSubquery: 'subquery',
 	nameQuote: '"',
-	isViewCheckedAtCreation: false,
 	isUnusedCommonTableExpressionChecked: false,
-	// SQLite names the schema only for an object that is not temporary.
-	definitionTableName: (statement, creationSchema) => (statement.table.length >= 2 || ('isTemporary' in statement && statement.isTemporary) ? statement.table : [creationSchema, ...statement.table]),
+	statementNames,
 	/**
 	 * The name is `nm dbnm` in a FROM item, the names before AS in the target of UPDATE and DELETE, the names after ON in
 	 * CREATE INDEX, `fullname` in CREATE TRIGGER, and the names after IN in `x IN table`.

@@ -98,8 +98,7 @@ class AstReader {
 	readonly commonTableExpressionColumns = new Set<string>();
 	/** The knowledge leaves out the calls of the functions of this schema. */
 	readonly catalogSchema: string | null;
-	/** True when an output column without an alias, other than a column, has the text of its expression as its name. */
-	readonly isOutputNameFromText: boolean;
+	readonly outputName: NameRules['outputName'];
 	readonly isDatabaseSchema: boolean;
 	readonly key: NameRules['nameKey'];
 	readonly systemColumns: ReadonlySet<string>;
@@ -108,7 +107,7 @@ class AstReader {
 	constructor(text: string, names: NameRules) {
 		this.text = text;
 		this.catalogSchema = names.catalogSchema;
-		this.isOutputNameFromText = names.isOutputNameFromText;
+		this.outputName = names.outputName;
 		this.isDatabaseSchema = names.isDatabaseSchema;
 		this.key = names.nameKey;
 		this.systemColumns = names.systemColumns;
@@ -478,7 +477,7 @@ class AstReader {
 				}
 				continue;
 			}
-			const name = this.isOutputNameFromText && expression.kind !== 'columnReference' ? undefined : outputNameOf(expression as unknown as AnyNode);
+			const name = this.outputName(expression, () => undefined);
 			if (name === undefined) isComplete = false;
 			else columns.push({ name });
 		}
@@ -661,7 +660,7 @@ class AstReader {
 				// Only ORDER BY and GROUP BY can name an output column. An alias that repeats the name of the column it selects stays a column.
 				const outputNames = new Set<string>();
 				for (const target of value.targets as readonly { alias: string | null; expression: AnyNode }[]) {
-					if (target.alias !== null && !(target.expression.kind === 'columnReference' && outputNameOf(target.expression) === target.alias)) outputNames.add(this.key(target.alias));
+					if (target.alias !== null && !(target.expression.kind === 'columnReference' && (target.expression.name as QualifiedName).at(-1) === target.alias)) outputNames.add(this.key(target.alias));
 				}
 				const ordered = [{ ...level, outputNames }, ...levels];
 				this.walk(value.groupBy, ordered);
@@ -771,20 +770,6 @@ class AstReader {
 			}
 		}
 	}
-}
-
-/** The name that Postgres gives an output column without an alias, as far as the expression shows it. */
-function outputNameOf(expression: AnyNode): string | undefined {
-	// A cast takes the name of its operand, or else the name of its type. The innermost cast with a type name decides.
-	let typeName: string | undefined;
-	while (expression.kind === 'cast') {
-		const written = (expression.type as TypeName).name;
-		typeName = (typeof written === 'string' ? written : written.at(-1)) ?? typeName;
-		expression = expression.expression as AnyNode;
-	}
-	if (expression.kind !== 'columnReference' && expression.kind !== 'functionCall') return typeName;
-	const name = expression.name as QualifiedName;
-	return name[name.length - 1];
 }
 
 /** Reads the facts of a statement that has no AST, from its CST. */

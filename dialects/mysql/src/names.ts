@@ -1,10 +1,21 @@
 import type { NameRules, SchemaDescription } from '../../../shared/names/index.ts';
-import type { NameClause, NameDialect, ProblemMessage, ProblemRules } from '../../../shared/problems/name-problems.ts';
-import { cstOf, find } from '../../../shared/ast/cst-walk.ts';
+import type { NameClause, NamedColumn, NamedRelation, NameDialect, ProblemMessage, ProblemRules, StatementNames } from '../../../shared/problems/name-problems.ts';
+import type { QualifiedName } from '../../../shared/ast/node.ts';
+import type { CstToken } from '../../../shared/parser/types.ts';
+import { cstOf, find, findAll } from '../../../shared/ast/cst-walk.ts';
+import { walk } from '../../../shared/ast/walk.ts';
+import type { AstNode } from './ast/types/nodes.ts';
+import type { Statement } from './ast/types/statement.ts';
 import { tokensOf } from '../../../shared/ast/cst.ts';
 import { lexicalModeOfOptions } from './dialect.ts';
 import { reservedKeywords } from './keywords.ts';
 import { tokenize } from './lexer.ts';
+
+/** A statement whose names the database does not check, or that names nothing that the schema description holds. */
+const noNames: StatementNames = { hasQueries: false, relations: [] };
+
+/** A statement whose names count where the name analysis places them in a query. */
+const queryNames: StatementNames = { hasQueries: true, relations: [] };
 
 /**
  * The value of the server variable lower_case_table_names. With 0, database, table and alias names and CTE names compare with
@@ -54,11 +65,12 @@ export function nameRulesOf(lowerCaseTableNames: LowerCaseTableNames): NameRules
 		canOutputNameBeAmbiguous: true,
 		isSetOperationOrderLimitedToOutputs: true,
 		areSystemColumnsVisibleThroughJoins: false,
-		isOutputNameFromText: true,
+		// Outside a stored program, a query of SET, DO and CALL sees no variables of a program.
+		transparentStatements: new Set(['explain', 'createView', 'createTableAs', 'alterView', 'setVariables', 'doExpressions', 'call']),
 		isDatabaseSchema: true,
-		unnamedColumn: '',
 		valuesColumnName: (index) => `column_${index}`,
-		expressionName: () => undefined,
+		// The database names an output column by the text of its expression, which the analysis does not see.
+		outputName: (expression) => (expression.kind === 'columnReference' ? expression.name[expression.name.length - 1] : undefined),
 		areTargetColumnsVisibleInInsertValues: true,
 		insertValueFunctionName: 'values',
 	};
@@ -105,6 +117,299 @@ function qualifiedName(name: string, schema: string | null): string {
 	return schema === null ? name : `${schema}.${name}`;
 }
 
+/** The tokens of the first table name of the node. */
+function nameTokens(node: AstNode): CstToken[] | null {
+	const name = find(cstOf(node), 'qualified_name');
+	return name === null ? null : tokensOf(name);
+}
+
+/** The tokens of the first identifier of the node, such as the column of an action of ALTER TABLE. */
+function identifierTokens(node: AstNode): CstToken[] {
+	const name = find(cstOf(node), 'identifier');
+	return name === null ? [] : tokensOf(name);
+}
+
+function columnAt(name: string, tokens: readonly CstToken[], message: ProblemMessage): NamedColumn[] {
+	const [first] = tokens;
+	const last = tokens[tokens.length - 1];
+	return first === undefined ? [] : [{ name, start: first.start, end: last.end, message }];
+}
+
+/** Error 1054 of a column of a table outside a query, such as RENAME COLUMN and the columns of GRANT. */
+function unknownTableColumn(name: string, table: QualifiedName): ProblemMessage {
+	return problem('42S22', `Unknown column '${name}' in '${table[table.length - 1]}'`);
+}
+
+/** Error 1072 of a column of an index. */
+function unknownKeyColumn(name: string): ProblemMessage {
+	return problem('42000', `Key column '${name}' doesn't exist in table`);
+}
+
+/** The tables of the node, each with the tokens of the qualified name at the same place. */
+function tablesOf(node: AstNode, tables: readonly QualifiedName[]): NamedRelation[] {
+	const names = findAll(cstOf(node), 'qualified_name');
+	return tables.flatMap((name, index) => (names[index] === undefined ? [] : [{ name, tokens: tokensOf(names[index]) }]));
+}
+
+function relations(...list: NamedRelation[]): StatementNames {
+	return { hasQueries: false, relations: list };
+}
+
+function tableOf(node: AstNode, name: QualifiedName): NamedRelation {
+	return { name, tokens: nameTokens(node) ?? [] };
+}
+
+function functionalIndexMessage(reference: QualifiedName): ProblemMessage {
+	return problem('42S22', `Unknown column '${reference[reference.length - 1]}' in 'functional index'`);
+}
+
+/** The columns of the parts of a key, and the expressions of a functional key. */
+function keyNames(elements: readonly AstNode[]): { readonly columns: NamedColumn[]; readonly expressions: AstNode[] } {
+	return {
+		columns: elements.flatMap((element) => (element.kind === 'indexElement' && element.column !== null ? columnAt(element.column, identifierTokens(element), unknownKeyColumn(element.column)) : [])),
+		expressions: elements.flatMap((element) => (element.kind === 'indexElement' && element.expression !== null ? [element.expression] : [])),
+	};
+}
+
+/** The table of an index, the columns of its key and its expressions. */
+function indexNames(node: AstNode, table: QualifiedName, elements: readonly AstNode[]): NamedRelation {
+	return { ...tableOf(node, table), ...keyNames(elements), expressionMessage: functionalIndexMessage };
+}
+
+/**
+ * The table of CREATE TRIGGER, and the columns of the rows NEW and OLD in its body, which the server checks when it creates
+ * the trigger. An INSERT trigger has no OLD row and a DELETE trigger no NEW row, which is another error.
+ */
+function triggerNames(statement: Extract<Statement, { kind: 'createTrigger' }>): StatementNames {
+	const rows = new Set(statement.event === 'insert' ? ['new'] : statement.event === 'delete' ? ['old'] : ['new', 'old']);
+	const columns: NamedColumn[] = [];
+	walk(statement.body, {
+		enter(node) {
+			if (node.kind === 'columnReference' && node.name.length === 2 && rows.has(node.name[0].toLowerCase())) {
+				columns.push({ name: node.name[1], start: node.start, end: node.end, message: problem('42S22', `Unknown column '${node.name[1]}' in '${node.name[0].toUpperCase()}'`) });
+			}
+		},
+	});
+	return relations(...tablesOf(statement, [statement.name, statement.table]).slice(1).map((table) => ({ ...table, columns })));
+}
+
+/**
+ * ALTER TABLE: the table, and the columns that the actions name. A column that an action of the statement adds can be in an
+ * index of another action, so then the columns of the indexes are not checked.
+ */
+function alterTableNames(statement: Extract<Statement, { kind: 'alterTable' }>): StatementNames {
+	const { name } = statement;
+	const columns: NamedColumn[] = [];
+	const addsColumns = statement.actions.some((action) => action.kind === 'addColumn' || action.kind === 'addColumns' || action.kind === 'changeColumn' || action.kind === 'renameColumn');
+	const expressions: AstNode[] = [];
+	const others: NamedRelation[] = [];
+	for (const action of statement.actions) {
+		if (action.kind === 'dropColumn') columns.push(...columnAt(action.column, identifierTokens(action), problem('42000', `Can't DROP '${action.column}'; check that column/key exists`)));
+		else if (action.kind === 'renameColumn' || action.kind === 'changeColumn' || action.kind === 'alterColumnAttribute') columns.push(...columnAt(action.column, identifierTokens(action), unknownTableColumn(action.column, name)));
+		else if (action.kind === 'modifyColumn') columns.push(...columnAt(action.definition.name, identifierTokens(action), unknownTableColumn(action.definition.name, name)));
+		else if (action.kind === 'addConstraint' && !addsColumns && action.constraint.kind !== 'checkConstraint') {
+			const own = keyNames(action.constraint.columns);
+			columns.push(...own.columns);
+			expressions.push(...own.expressions);
+		} else if (action.kind === 'exchangePartition') {
+			others.push(tableOf(action, action.table));
+		}
+		if ((action.kind === 'addColumn' || action.kind === 'changeColumn' || action.kind === 'modifyColumn') && action.position?.after != null) {
+			columns.push(...columnAt(action.position.after, identifierTokens(action.position), unknownTableColumn(action.position.after, name)));
+		}
+	}
+	return relations({ name, tokens: nameTokens(statement) ?? [], columns, expressions, expressionMessage: functionalIndexMessage }, ...others);
+}
+
+/**
+ * CREATE TABLE: the columns of its keys, and the referenced tables of FOREIGN KEY. InnoDB opens them when it creates the
+ * table, and MyISAM ignores foreign keys. The missing columns of a referenced table are not checked, because the message
+ * names the constraint name that the server makes.
+ */
+function createTableNames(statement: Extract<Statement, { kind: 'createTable' }>): StatementNames {
+	if (statement.hasIfNotExists) return noNames;
+	// The keys name columns of the new table, which the text defines.
+	const own = keyNames(statement.elements.flatMap((element) => (element.kind === 'columnDefinition' || element.kind === 'checkConstraint' ? [] : element.columns)));
+	const table: NamedRelation = { name: statement.name, tokens: nameTokens(statement) ?? [], columns: own.columns, expressions: own.expressions, expressionMessage: functionalIndexMessage };
+	const engine = statement.options.find((option) => option.name.toLowerCase() === 'engine');
+	const engineName = engine?.value?.kind === 'optionWord' ? engine.value.word : engine?.value?.kind === 'stringLiteral' ? engine.value.value : undefined;
+	if (statement.isTemporary || (engine !== undefined && engineName?.toLowerCase() !== 'innodb')) return relations(table);
+	const list: NamedRelation[] = [table];
+	for (const element of statement.elements) {
+		if (element.kind !== 'foreignKeyConstraint') continue;
+		const referenced = element.referencedTable;
+		list.push({ name: referenced, tokens: nameTokens(element) ?? [], message: () => problem('HY000', `Failed to open the referenced table '${referenced[referenced.length - 1]}'`) });
+	}
+	return relations(...list);
+}
+
+/** GRANT of privileges on a table. A grant of CREATE or ALL can name a table that does not exist yet. */
+function grantNames(statement: Extract<Statement, { kind: 'grantPrivileges' }>): StatementNames {
+	const { target } = statement;
+	if (target.level !== 'object' || (target.objectType !== null && target.objectType !== 'table') || target.name === null) return noNames;
+	if (statement.privileges.some((privilege) => ['CREATE', 'ALL', 'ALL PRIVILEGES'].includes(privilege.name.toUpperCase()))) return noNames;
+	const name = target.database === null ? [target.name] : [target.database, target.name];
+	const level = find(cstOf(target), 'privilege_level');
+	const columns = statement.privileges.flatMap((privilege) => {
+		const names = findAll(cstOf(privilege), 'identifier');
+		return privilege.columns.flatMap((column, index) => (names[index] === undefined ? [] : columnAt(column, tokensOf(names[index]), unknownTableColumn(column, name))));
+	});
+	return relations({ name, tokens: level === null ? [] : tokensOf(level), columns });
+}
+
+/**
+ * The names that MySQL checks when it prepares or runs a statement. The bodies of stored programs, events and triggers are
+ * checked when they run. A procedure, an index, a handler and a grant are not in the schema description. REVOKE fails for a
+ * missing grant, not for a missing table. ANALYZE, CHECK, OPTIMIZE and REPAIR TABLE, CACHE INDEX and LOAD INDEX report a missing
+ * table in a row of their result.
+ */
+function statementNames(statement: Statement): StatementNames {
+	switch (statement.kind) {
+		case 'select':
+		case 'values':
+		case 'setOperation':
+		case 'parenthesizedQuery':
+		case 'insert':
+		case 'update':
+		case 'delete':
+		case 'explain':
+		case 'createView':
+		// The knowledge takes ALTER VIEW for a definition of the view, so the view itself is not checked.
+		case 'alterView':
+		case 'setVariables':
+		case 'doExpressions':
+		case 'call':
+			return queryNames;
+		case 'createTableAs':
+			return statement.hasIfNotExists ? noNames : queryNames;
+		case 'alterTable':
+			return alterTableNames(statement);
+		case 'createTable':
+			return createTableNames(statement);
+		case 'createIndex':
+			return relations(indexNames(statement, statement.table, statement.elements));
+		case 'createTableLike':
+			return relations(...tablesOf(statement, [statement.name, statement.table]).slice(1));
+		case 'createTrigger':
+			return triggerNames(statement);
+		case 'drop': {
+			if (statement.hasIfExists || (statement.objectType !== 'table' && statement.objectType !== 'view')) return noNames;
+			const objectType = statement.objectType;
+			return relations(...statement.objects.map((object) => ({ name: object.name, tokens: tokensOf(cstOf(object)), message: (schema: string | null) => problemRules.messages.unknownDroppedRelation(objectType, object.name.join('.'), schema) })));
+		}
+		case 'dropIndex':
+		case 'truncate':
+		case 'describe':
+		case 'handlerOpen':
+			return relations(tableOf(statement, statement.table));
+		case 'loadData':
+			return relations({
+				...tableOf(statement, statement.table),
+				columns: [
+					...statement.columns.flatMap((column) => (column.kind === 'columnReference' && column.name.length === 1 ? [{ name: column.name[0], start: column.start, end: column.end, message: unknownColumn(column.name, 'other') }] : [])),
+					...statement.assignments.flatMap((item) => (item.kind === 'assignment' && item.target.qualifier.length === 0 ? [{ name: item.target.name, start: item.target.start, end: item.target.end, message: unknownColumn([item.target.name], 'set') }] : [])),
+				],
+			});
+		case 'renameTables':
+			return relations(...statement.renames.map((rename) => tableOf(rename, rename.name)));
+		case 'lockTables':
+			return relations(...statement.tables.map((lock) => tableOf(lock, lock.table)));
+		case 'maintenance':
+			return statement.operation === 'checksum' ? noNames : relations(...tablesOf(statement, statement.tables));
+		case 'flushTables':
+			return statement.mode === null ? noNames : relations(...tablesOf(statement, statement.tables));
+		case 'cacheIndex':
+		case 'loadIndex':
+			return relations(...statement.tables.map((table) => tableOf(table, table.table)));
+		case 'show':
+			if ((statement.object !== 'columns' && statement.object !== 'indexes') || statement.name === null) return noNames;
+			return relations(tableOf(statement, statement.database === null ? statement.name : [statement.database, statement.name[statement.name.length - 1]]));
+		case 'showCreate':
+			return (statement.objectType === 'table' || statement.objectType === 'view') && statement.name !== null ? relations(tableOf(statement, statement.name)) : noNames;
+		case 'grantPrivileges':
+			return grantNames(statement);
+		case 'revokePrivileges':
+		case 'handlerRead':
+		case 'handlerClose':
+		case 'createProcedure':
+		case 'createStoredFunction':
+		case 'createLoadableFunction':
+		case 'createEvent':
+		case 'alterEvent':
+		case 'alterRoutine':
+		case 'prepare':
+		case 'execute':
+		case 'deallocate':
+		case 'importTable':
+		case 'explainConnection':
+		case 'alterDatabase':
+		case 'alterInstance':
+		case 'alterLibrary':
+		case 'alterResourceGroup':
+		case 'alterServer':
+		case 'alterTablespace':
+		case 'alterUser':
+		case 'alterUserDefaultRole':
+		case 'beginTransaction':
+		case 'binlog':
+		case 'changeReplication':
+		case 'cloneInstance':
+		case 'cloneLocal':
+		case 'commitTransaction':
+		case 'createDatabase':
+		case 'createLibrary':
+		case 'createMaskingPolicy':
+		case 'createResourceGroup':
+		case 'createRole':
+		case 'createServer':
+		case 'createSpatialReferenceSystem':
+		case 'createTablespace':
+		case 'createUser':
+		case 'dropAccount':
+		case 'dropSpatialReferenceSystem':
+		case 'flush':
+		case 'getDiagnostics':
+		case 'grantProxy':
+		case 'grantRoles':
+		case 'groupReplication':
+		case 'help':
+		case 'install':
+		case 'kill':
+		case 'lockInstance':
+		case 'logfileGroup':
+		case 'purgeBinaryLogs':
+		case 'releaseSavepoint':
+		case 'renameUser':
+		case 'resetPersist':
+		case 'resetReplication':
+		case 'resignal':
+		case 'revokeProxy':
+		case 'revokeRoles':
+		case 'rollbackToSavepoint':
+		case 'rollbackTransaction':
+		case 'savepoint':
+		case 'serverCommand':
+		case 'setDefaultRole':
+		case 'setPassword':
+		case 'setResourceGroup':
+		case 'setRole':
+		case 'setTransaction':
+		case 'showDiagnostics':
+		case 'showEngine':
+		case 'showGrants':
+		case 'showLogEvents':
+		case 'showProfile':
+		case 'signal':
+		case 'startReplica':
+		case 'stopReplica':
+		case 'uninstall':
+		case 'unlock':
+		case 'use':
+		case 'xa':
+			return noNames;
+	}
+}
+
 /** The messages and the SQLSTATE codes of MySQL. MySQL gives no hints. */
 export const problemRules: ProblemRules = {
 	sequenceColumns: [],
@@ -114,12 +419,9 @@ export const problemRules: ProblemRules = {
 	brokenDefinition: /^(?:create|alter|rename)\b/i,
 	unnamedSubquery: '',
 	nameQuote: '`',
-	isViewCheckedAtCreation: true,
 	isUnusedCommonTableExpressionChecked: false,
-	relationNameTokens(node) {
-		const name = find(cstOf(node), 'qualified_name');
-		return name === null ? null : tokensOf(name);
-	},
+	statementNames,
+	relationNameTokens: nameTokens,
 	messages: {
 		ambiguousOutputColumn: (clause, name) => ambiguousColumn([name], clause),
 		ambiguousColumn: (_name, reference, clause) => ambiguousColumn(reference, clause),

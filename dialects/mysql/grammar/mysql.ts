@@ -34,4 +34,9 @@ export const mysqlGrammar = baseGrammar({
 		...queries.queryPrecedence,
 	],
 	expectedConflicts: 0,
+	// alias_keyword is part of non_reserved_keyword, so a keyword that can be an alias stands only there.
+	keywordCategories: {
+		unreserved: { 'bare label': [keywords.alias_keyword], 'as label': [keywords.non_reserved_keyword] },
+		reserved: { 'bare label': [], 'as label': [] },
+	},
 });

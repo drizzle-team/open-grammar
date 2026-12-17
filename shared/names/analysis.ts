@@ -4,7 +4,7 @@ import { walk, type NodeLike, type NodeOfKind } from '../ast/walk.ts';
 import { isSameName, type NameRules } from './rules.ts';
 import { findRelation, searchedSchemasOf, type SchemaDescription, type SchemaNamespace, type SchemaRelation } from './schema.ts';
 
-/** A node that is one level of name lookup in Postgres. */
+/** A node that is one level of name lookup. */
 export type QueryNode<N extends NodeLike = AstNode> = NodeOfKind<'select' | 'values' | 'setOperation' | 'parenthesizedQuery' | 'insert' | 'update' | 'delete' | 'merge', N>;
 
 /**
@@ -47,7 +47,7 @@ export interface QueryScope<N extends NodeLike = AstNode> {
 
 /**
  * What a column reference means. `unknown` means that the statement and the schema do not give enough information,
- * for example a relation whose columns are not known. `unresolved` means that Postgres rejects the reference.
+ * for example a relation whose columns are not known. `unresolved` means that the database rejects the reference.
  */
 export type ColumnResolution<N extends NodeLike = AstNode> =
 	| {
@@ -66,13 +66,13 @@ export type ColumnResolution<N extends NodeLike = AstNode> =
 	/** A name in ORDER BY, GROUP BY or DISTINCT ON that means an output column of the query. */
 	| { readonly kind: 'output'; readonly query: QueryNode<N>; readonly column: string; readonly target: NodeOfKind<'target', N> | null }
 	| { readonly kind: 'ambiguous'; readonly candidates: readonly VisibleRelation<N>[]; readonly targets: readonly NodeOfKind<'target', N>[] }
-	/** `relation` is the relation that the name qualifies, when Postgres finds it. */
+	/** `relation` is the relation that the name qualifies, when the database finds it. */
 	| { readonly kind: 'unresolved'; readonly relation: VisibleRelation<N> | null }
 	| { readonly kind: 'unknown'; readonly candidates: readonly VisibleRelation<N>[] };
 
 /**
  * What a relation name means. `found` and `missing` come from the schema description.
- * `unknown` means that no schema is given, or that the description does not cover the schemas that Postgres searches.
+ * `unknown` means that no schema is given, or that the description does not cover the schemas that the database searches.
  */
 export type RelationResolution<N extends NodeLike = AstNode> =
 	| { readonly kind: 'cte'; readonly definition: NodeOfKind<'commonTableExpression' | 'createView', N> }
@@ -125,8 +125,6 @@ export interface NameAnalysis<N extends NodeLike = AstNode> {
 
 const queryKinds: ReadonlySet<string> = new Set(['select', 'values', 'setOperation', 'parenthesizedQuery', 'insert', 'update', 'delete', 'merge']);
 
-/** Statements whose nested queries see no names besides their own. The queries of other statements may see more, such as function parameters or the rows of a rule. */
-const transparentKinds: ReadonlySet<string> = new Set([...queryKinds, 'explain', 'prepare', 'declareCursor', 'createView', 'createMaterializedView', 'createTableAs', 'createSchema']);
 
 
 interface Entry {
@@ -151,7 +149,7 @@ const unknownList: ColumnList = { entries: [], isComplete: false, prefix: 0 };
 /** The relation of an output column of a query. A FROM item that uses the query replaces it with itself. */
 const outputRelation = undefined as unknown as RelationInstance;
 
-/** A namespace item of Postgres: a relation with the visibility of its name and of its columns. */
+/** A namespace item: a relation with the visibility of its name and of its columns. */
 interface Item {
 	readonly relation: RelationInstance;
 	readonly isNameVisible: boolean;
@@ -336,7 +334,7 @@ class Analysis implements NameAnalysis {
 				if (path.parent !== null) this.#parents.set(node, { parent: path.parent, field: path.field as string, index: path.index });
 			},
 		});
-		const isOpaque = !transparentKinds.has(statement.kind);
+		const isOpaque = !queryKinds.has(statement.kind) && !rules.transparentStatements.has(statement.kind);
 		const commonTableExpressions: CommonTableExpressionEntry[] = statement.kind === 'createView' && 'isRecursive' in statement && statement.isRecursive ? [{ name: lastOf(statement.name), definition: statement }] : [];
 		const chain = isOpaque || commonTableExpressions.length > 0 ? { level: { query: null, items: [], commonTableExpressions, isOpaque }, outer: null } : null;
 		this.#contexts.set(statement, { kind: 'expression', chain });
@@ -542,7 +540,7 @@ class Analysis implements NameAnalysis {
 				relation = new RelationInstance(this, { kind: 'subquery', role, name: null, schema: null, alias, referenceName: alias, node: item });
 				break;
 			case 'functionSource': {
-				const name = item.function.kind === 'functionCall' ? lastOf(item.function.name) : this.#outputName(item.function);
+				const name = item.function.kind === 'functionCall' ? lastOf(item.function.name) : (this.#outputName(item.function) ?? null);
 				relation = new RelationInstance(this, { kind: 'function', role, name, schema: item.function.kind === 'functionCall' && item.function.name.length > 1 ? item.function.name[item.function.name.length - 2] : null, alias, referenceName: alias ?? name, node: item });
 				break;
 			}
@@ -651,7 +649,7 @@ class Analysis implements NameAnalysis {
 		return items;
 	}
 
-	/** `excluded`, `old` or `new`: a row of the target. The columns of `excluded` are visible without its name, as in Postgres. */
+	/** `excluded`, `old` or `new`: a row of the target. */
 	#rowItem(query: Insert | Update | Delete | Merge, kind: 'excluded' | 'old' | 'new', name: string): Item {
 		const key = `${kind}:${name}:${query.start}:${query.end}`;
 		let relation = this.#rowRelations.get(key);
@@ -772,7 +770,7 @@ class Analysis implements NameAnalysis {
 		if (using === null) {
 			list = unknownList;
 		} else {
-			// Postgres rejects a USING name that one side does not have, so such a name gives no column.
+			// The database rejects a USING name that one side does not have, so such a name gives no column.
 			const usable = using.filter((name) => (!left.isComplete || left.entries.some((entry) => this.#isSameColumn(entry.name, name))) && (!right.isComplete || right.entries.some((entry) => this.#isSameColumn(entry.name, name))));
 			const usingNames = new Set(usable.map((name) => this.#rules.columnKey(name)));
 			const merged = usable.map((name): Entry => {
@@ -877,10 +875,10 @@ class Analysis implements NameAnalysis {
 				}
 			} else if (expression.kind === 'indirection' && expression.path[expression.path.length - 1]?.kind === 'allFieldsSelection') {
 				markIncomplete();
-			} else if (target.alias === null && expression.kind !== 'columnReference' && this.#rules.isOutputNameFromText) {
-				markIncomplete();
 			} else {
-				entries.push({ name: target.alias ?? this.#outputName(expression), relation: outputRelation, column: '', mergedWith: [], target });
+				const name = target.alias ?? this.#outputName(expression);
+				if (name === undefined) markIncomplete();
+				else entries.push({ name, relation: outputRelation, column: '', mergedWith: [], target });
 			}
 		}
 		return { entries, isComplete, prefix: isComplete ? (orderedLength >= 0 ? orderedLength : entries.length) : prefix };
@@ -892,46 +890,8 @@ class Analysis implements NameAnalysis {
 		return found.kind === 'item' ? [found.item] : null;
 	}
 
-	#outputName(expression: Expression): string {
-		return this.#figureName(expression)[0] ?? this.#rules.unnamedColumn;
-	}
-
-	/** The column name that Postgres gives to an expression, with the strength of the choice as in `FigureColnameInternal`. */
-	#figureName(expression: Expression): [string | null, number] {
-		switch (expression.kind) {
-			case 'columnReference':
-				return [lastOf(expression.name), 2];
-			case 'allColumns':
-				return expression.qualifier.length > 0 ? [lastOf(expression.qualifier), 2] : [null, 0];
-			case 'indirection':
-				for (let index = expression.path.length - 1; index >= 0; index--) {
-					const step = expression.path[index];
-					if (step.kind === 'fieldSelection') return [step.name, 2];
-				}
-				return this.#figureName(expression.base);
-			case 'functionCall':
-				return [lastOf(expression.name), 2];
-			case 'cast': {
-				const inner = this.#figureName(expression.expression);
-				return inner[1] <= 1 ? [typeof expression.type.name === 'string' ? expression.type.name : lastOf(expression.type.name), 1] : inner;
-			}
-			case 'treat':
-				return [lastOf(expression.type.name), 2];
-			case 'collate':
-				return this.#figureName(expression.expression);
-			case 'case': {
-				const inner: [string | null, number] = expression.defaultResult === null ? [null, 0] : this.#figureName(expression.defaultResult);
-				return inner[1] <= 1 ? ['case', 1] : inner;
-			}
-			case 'scalarSubquery': {
-				const first = this.#outputsOf(expression.query).entries[0];
-				return first === undefined ? [null, 0] : [first.name, 2];
-			}
-			default: {
-				const name = this.#rules.expressionName(expression);
-				return name === undefined ? [null, 0] : [name, 2];
-			}
-		}
+	#outputName(expression: Expression): string | undefined {
+		return this.#rules.outputName(expression, (query) => this.#outputsOf(query).entries[0]?.name);
 	}
 
 	// Lookup.

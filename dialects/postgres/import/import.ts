@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { findCalls, skipBraces, skipComment, skipQuoted, splitFunctions, type CFunction } from '../../../generator/c-text.ts';
 import { readGrammar, type Grammar, type KeywordDeclaration, type Production } from '../../../generator/grammar-reader.ts';
-import { readKeywords } from './keywords.ts';
+import { bareLabelRule, keywordCategories, readKeywords } from './keywords.ts';
 import { punctuationWords } from '../../../generator/rules.ts';
 import { upstreamHash } from '../../../generator/upstream-hash.ts';
 import {
@@ -275,6 +275,9 @@ function renderGrammarFile({ grammar, source, keywords, operatorTexts }: FilePar
 		alternativesOf.set(production.ruleName, list);
 	}
 	const isTerminal = (name: string): boolean => !alternativesOf.has(name);
+	const statementRules = ['toplevel_stmt', 'stmt'].filter((name) => alternativesOf.has(name));
+	// The modes of the parse are the alternatives of the start rule that begin with a token, such as MODE_TYPE_NAME.
+	const modes = [...new Set((alternativesOf.get(grammar.startSymbol) ?? []).map((production) => production.symbols[0]).filter((name) => name !== undefined && isTerminal(name)))];
 	const usedHelpers = new Set<string>(['rule', 'baseGrammar']);
 	const symbol = (name: string): string => {
 		if (!isTerminal(name)) return name;
@@ -366,6 +369,14 @@ function renderGrammarFile({ grammar, source, keywords, operatorTexts }: FilePar
 		`\tstart: ${grammar.startSymbol},`,
 		'\tprecedence,',
 		`\texpectedConflicts: ${grammar.expectedConflicts ?? 0},`,
+		'\tkeywordCategories: {',
+		...Object.values(keywordCategories).map(({ name, rule }) => {
+			const ruleName = exportNames.get(rule) ?? rule;
+			return `\t\t${name}: { 'bare label': [${ruleName}, ${exportNames.get(bareLabelRule) ?? bareLabelRule}], 'as label': [${ruleName}] },`;
+		}),
+		'\t},',
+		`\tstatementRules: [${statementRules.map((name) => exportNames.get(name) ?? name).join(', ')}],`,
+		`\tmodes: [${modes.map((name) => exportNames.get(name) ?? name).join(', ')}],`,
 		'});',
 		'',
 	].join('\n');

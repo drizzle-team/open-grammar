@@ -42,7 +42,7 @@ export interface NameComparison {
 }
 
 /** The messages of SQLite for a name that the name problems cover. */
-const nameMessage = /^(no such (table|column): |ambiguous column name: |table \S+ has no column named )/;
+const nameMessage = /^(no such (table|column|view): |ambiguous column name: |table \S+ has no column named )/;
 
 const createStatement = /^\s*create\s+(?!.*\bas\s+select\b)/is;
 

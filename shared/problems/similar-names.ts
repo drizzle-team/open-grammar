@@ -1,7 +1,7 @@
 import type { AstNode, FromItem } from '../ast/dialects.ts';
 import type { NameAnalysis, NameRules, QueryScope, SchemaRelation, VisibleRelation } from '../names/index.ts';
 
-/** Postgres gives no hint after this distance. */
+/** No name is close after this distance. */
 const maxFuzzyDistance = 3;
 
 function levenshtein(left: readonly string[], right: readonly string[]): number {
@@ -20,7 +20,7 @@ function distance(left: string, right: string): number {
 	return levenshtein([...left], [...right]);
 }
 
-/** The length in UTF-8 bytes, as `strlen` of Postgres counts it. */
+/** The length in UTF-8 bytes. */
 function byteLength(text: string): number {
 	let length = 0;
 	for (const character of text) {
@@ -67,9 +67,9 @@ function isInPlainSubquery(items: readonly FromItem[], node: AstNode): boolean {
 }
 
 /**
- * The range table entries of Postgres for a name error: the relations of the query level of the node and of the levels around it.
- * Inside a FROM list, Postgres knows only the items before the node. `isComplete` is false when an entry has columns
- * that are not all known, or a level has entries that the analysis does not list, because Postgres could then find another name.
+ * The relations that a close name can come from: the relations of the query level of the node and of the levels around it.
+ * Inside a FROM list, only the items before the node count. `isComplete` is false when an entry has columns that are not
+ * all known, or a level has entries that the analysis does not list, because a closer name could then exist.
  */
 export function rangeTableOf(analysis: NameAnalysis, node: AstNode, unnamedSubquery: string): { readonly candidates: readonly Candidate[]; readonly isComplete: boolean } {
 	const candidates: Candidate[] = [];
@@ -96,9 +96,10 @@ export interface FuzzyMatch {
 }
 
 /**
- * The closest columns as Postgres finds them in `searchRangeTableForCol`: the Levenshtein distance with all costs 1,
- * at most 3, at most half the length of the written name in bytes, plus the distance of the qualifier to the entry name.
- * Two matches at the best distance give two hints, and three give none. `exact` holds the entries that have the name itself.
+ * The closest columns, by our rule for every dialect: the Levenshtein distance with all costs 1, at most 3, at most half the
+ * length of the written name in UTF-8 bytes, plus the distance of the qualifier to the entry name. Two matches at the best
+ * distance give two names, and three give none. The rule is the one of the hints of Postgres, so a dialect whose database
+ * gives such hints, such as Postgres, gets the same hint. `exact` holds the entries that have the name itself.
  */
 export function closestColumns(rules: NameRules, candidates: readonly Candidate[], qualifier: string | null, written: string, hasSystemColumns: (relation: VisibleRelation) => boolean = () => false): { readonly matches: FuzzyMatch[]; readonly exact: Candidate[] } {
 	let best = maxFuzzyDistance + 1;

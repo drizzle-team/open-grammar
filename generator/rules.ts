@@ -1,6 +1,6 @@
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Associativity, ConflictRules, KeywordCategory } from './grammar-reader.ts';
+import type { Associativity, ConflictRules } from './grammar-reader.ts';
 
 /**
  * The helpers in which the grammar rules of every dialect are written. A rule is data: the generator expands it into
@@ -22,12 +22,14 @@ export interface Location {
 	readonly line: number;
 }
 
+/** `bare label` for a keyword that can be an alias without AS. */
 export type BareLabel = 'bare label' | 'as label';
 
 export interface KeywordInfo {
 	/** The keyword in lower case, as the lexer matches it. */
 	readonly text: string;
-	readonly category: KeywordCategory;
+	/** A category of `keywordCategories` of the grammar. */
+	readonly category: string;
 	readonly isBareLabel: boolean;
 }
 
@@ -175,13 +177,14 @@ export function precedenceName(name: string): Token {
 
 /**
  * Declares a keyword token. Its name in the tables is the keyword in upper case, unless `tokenName` gives another one.
+ * `category` is a key of `keywordCategories` of the grammar, which says where a new keyword can stand.
  * The category says where the word can still be a name, and the label says if it can be an alias without AS.
  *
  * @example
  * export const ARCHIVE = keyword('archive', 'unreserved', 'bare label'); // create table archive (...) stays valid
  * export const NULL = keyword('null', 'reserved', 'bare label', 'NULL_P');
  */
-export function keyword(text: string, category: KeywordCategory, label: BareLabel, tokenName = text.toUpperCase()): Token {
+export function keyword(text: string, category: string, label: BareLabel, tokenName = text.toUpperCase()): Token {
 	return { kind: 'token', name: tokenName, keyword: { text, category, isBareLabel: label === 'bare label' }, literal: undefined, isPrecedenceName: false, location: callerLocation() };
 }
 
@@ -325,7 +328,7 @@ export function nonAssociative(...tokens: (Token | Punctuation)[]): PrecedenceLe
 export type GrammarModule = Readonly<Record<string, unknown>>;
 
 /**
- * The complete grammar of one dialect, imported from its database or written by hand: Postgres, MySQL and SQLite have one each.
+ * The complete grammar of one dialect, imported from its database or written by hand.
  * It is the base that a `DerivedGrammar` changes.
  */
 export interface BaseGrammar {
@@ -346,6 +349,19 @@ export interface BaseGrammar {
 	readonly wildcard?: Token;
 	/** Whose way of resolving conflicts the grammar was written for. The default is `bison`. See `ConflictRules` in grammar-reader.ts. */
 	readonly conflictRules?: ConflictRules;
+	/**
+	 * For each keyword category of the dialect and each label: where a new keyword of a change set can stand. The keyword
+	 * becomes an alternative of each rule, and a token gives the keyword a fallback to that token. A grammar without
+	 * the field takes no new keywords.
+	 */
+	readonly keywordCategories?: Readonly<Record<string, Readonly<Record<BareLabel, readonly (Rule | Token)[]>>>>;
+	/**
+	 * The rules whose alternatives are the statement kinds, from the outer to the inner rule. An alternative of one rule
+	 * of the list is no kind. A grammar that keeps only some statement kinds needs the field.
+	 */
+	readonly statementRules?: readonly Rule[];
+	/** The tokens that start an alternative of the start rule for a mode of the parse, such as the parse of one type name. */
+	readonly modes?: readonly Token[];
 }
 
 /**
@@ -364,9 +380,9 @@ export interface DerivedGrammar {
 	readonly base: BaseGrammar;
 	/** The change sets. Each is a module whose exported changes, rules and keywords are added to the base. */
 	readonly changes: readonly GrammarModule[];
-	/** Only for Postgres: the alternatives of its rule `stmt` to keep. Undefined keeps all. */
+	/** The statement kinds to keep: alternatives of the `statementRules` of the base. Undefined keeps all. */
 	readonly statements: readonly Rule[] | undefined;
-	/** Only for Postgres: the `MODE_` tokens of its rule `parse_toplevel` to keep, with `statements`. */
+	/** The `modes` of the base to keep, with `statements`. */
 	readonly modes: readonly Token[] | undefined;
 }
 

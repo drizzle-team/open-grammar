@@ -106,19 +106,49 @@ export interface ProblemRules {
 	readonly unnamedSubquery: string;
 	/** The character that quotes a name in a replacement. A quote in the name is written twice. */
 	readonly nameQuote: string;
-	/** True when CREATE VIEW fails for a name of its query. Else the names count only when a statement uses the view. */
-	readonly isViewCheckedAtCreation: boolean;
 	/** True when the names of a CTE count also when no query uses the CTE. */
 	readonly isUnusedCommonTableExpressionChecked: boolean;
-	/**
-	 * The name of the missing table in the message of CREATE INDEX or CREATE TRIGGER, from the statement and the schema in which
-	 * the statement creates its object. Absent when CREATE INDEX does not fail for a missing table or column, and CREATE TRIGGER
-	 * not for a missing table.
-	 */
-	definitionTableName?(statement: Extract<Statement, { kind: 'createIndex' | 'createTrigger' }>, creationSchema: string): QualifiedName;
-	/** The tokens of the written name of a relation, or of the table of CREATE INDEX, CREATE TRIGGER and `x IN table`, or null. The last token is the relation name. */
+	/** What the name problems check in a statement. Each dialect decides it for each of its statement kinds. */
+	statementNames(statement: Statement): StatementNames;
+	/** The tokens of the written name of a relation or of the table of `x IN table`, or null. The last token is the relation name. */
 	relationNameTokens(node: AstNode): readonly CstToken[] | null;
 	readonly messages: ProblemMessages;
+}
+
+/** A column that a statement names in a relation, and that must exist there. */
+export interface NamedColumn extends TextRange {
+	readonly name: string;
+	readonly message: ProblemMessage;
+}
+
+/** A relation that a statement names and that must exist, with the names in it that must exist too. */
+export interface NamedRelation {
+	readonly name: QualifiedName;
+	/** The tokens of the written name. The last one is the relation name. */
+	readonly tokens: readonly CstToken[];
+	/**
+	 * The message for a missing relation, from the first schema that an unqualified name searches, or null for a qualified
+	 * name, and the schema in which the statement creates its object. The default is `unknownRelation`.
+	 */
+	readonly message?: (searchSchema: string | null, creationSchema: string) => ProblemMessage;
+	readonly columns?: readonly NamedColumn[];
+	/** True when the name can also be a composite type, as for LIKE and COMMENT ON COLUMN. Then a missing relation needs proof that no such type exists. */
+	readonly canBeType?: boolean;
+	/** True when the columns can name system columns of the dialect, such as `ctid` in GRANT of Postgres. */
+	readonly canNameSystemColumns?: boolean;
+	/** Expressions whose column references, unqualified or with the name of the relation, name columns of the relation. */
+	readonly expressions?: readonly AstNode[];
+	/** The message for a column of `expressions`. The default is `unknownColumn` or `unknownQualifiedColumn` in `other`. */
+	readonly expressionMessage?: (reference: QualifiedName) => ProblemMessage;
+}
+
+/**
+ * What the name problems check in a statement: the names of its queries, as the name analysis places them, and the
+ * relations and columns that the statement names outside a query.
+ */
+export interface StatementNames {
+	readonly hasQueries: boolean;
+	readonly relations: readonly NamedRelation[];
 }
 
 /** The part of a document dialect that the name problems read. */
@@ -218,7 +248,10 @@ export class ProblemContext {
 	readonly #hasDatabaseSchema: boolean;
 	/** True when the text can change the meaning of unqualified names, or can create relations that it does not name. */
 	readonly #isRelationSetUncertain: boolean;
-	readonly #textRelationNames = new Map<string, (string | undefined)[]>();
+	/** For each relation name of the text: its schemas, and whether the text defines the relation or renames another one to it. */
+	readonly #textRelationNames = new Map<string, { readonly schema: string | undefined; readonly isDefined: boolean }[]>();
+	readonly #databaseSchema: SchemaDescription | undefined;
+	readonly #textTypeNames = new Set<string>();
 	readonly #textSchemas = new Set<string>();
 
 	constructor(dialect: NameDialect, databaseSchema: SchemaDescription | undefined, statements: Iterable<StatementDefinitions>) {
@@ -284,6 +317,7 @@ export class ProblemContext {
 							for (const name of [...(known ?? []), ...operation.attributes.map((attribute) => ('name' in attribute ? attribute.name : ''))]) names.add(name);
 						}
 						types.set(keyOf(rules, operation.target), names !== null && names.size > 0 ? names : null);
+						this.#textTypeNames.add(rules.nameKey(operation.target.name));
 						break;
 					}
 					case 'defineSchema':
@@ -301,11 +335,12 @@ export class ProblemContext {
 		this.#isRelationSetUncertain = changesSearchPath || hasHiddenDefinitions;
 		for (const relation of relations.values()) {
 			const names = this.#textRelationNames.get(rules.nameKey(relation.name)) ?? [];
-			names.push(relation.schema);
+			names.push({ schema: relation.schema, isDefined: relation.isDefined || relation.copies.length > 0 });
 			this.#textRelationNames.set(rules.nameKey(relation.name), names);
 		}
 		// After a change of the search path, an unqualified name can mean a relation of any schema, so only the text decides.
 		const base = changesSearchPath ? undefined : databaseSchema;
+		this.#databaseSchema = base;
 		this.schema = mergeRelations(dialect, base, relations, types, functions);
 	}
 
@@ -326,17 +361,38 @@ export class ProblemContext {
 	 * True when the text does not prevent the proof that no relation has the name. The schema description gives the rest
 	 * of the proof, through `findRelation`.
 	 */
-	isMissingProven(name: QualifiedName): boolean {
+	isMissingProven(name: QualifiedName, isChangeIgnored = false): boolean {
 		if (!this.#hasDatabaseSchema || this.#isRelationSetUncertain || name.length > 2) return false;
 		const rules = this.dialect.names;
 		const relationName = name[name.length - 1];
 		const schemaName = name.length === 2 ? name[0] : undefined;
 		if (schemaName !== undefined && this.#textSchemas.has(rules.nameKey(schemaName))) return false;
 		// The text can create the relation in another schema of the search path than the one that it names.
-		for (const textSchema of this.#textRelationNames.get(rules.nameKey(relationName)) ?? []) {
+		for (const { schema: textSchema, isDefined } of this.#textRelationNames.get(rules.nameKey(relationName)) ?? []) {
+			if (isChangeIgnored && !isDefined) continue;
 			if (schemaName === undefined || textSchema === undefined || isSameName(rules, textSchema, schemaName)) return false;
 		}
 		return true;
+	}
+
+	/** True when a composite type can have the name: the text defines one, or the description does not list the types of a schema that the name searches. */
+	mayBeType(name: QualifiedName): boolean {
+		const rules = this.dialect.names;
+		const typeName = name[name.length - 1];
+		if (this.#textTypeNames.has(rules.nameKey(typeName))) return true;
+		const schemaNames = name.length === 2 ? [name[0]] : searchPathOf(rules, this.#databaseSchema);
+		return schemaNames.some((schemaName) => {
+			const namespace = this.#databaseSchema?.schemas.find((item) => isSameName(rules, item.name, schemaName));
+			return namespace?.types === undefined || namespace.types.some((item) => isSameName(rules, item, typeName));
+		});
+	}
+
+	/**
+	 * True when the relation is missing although the text changes it: the description lacks it, and no statement defines it or
+	 * renames another relation to it. A statement that changes a relation does not create it.
+	 */
+	isMissingDespiteChanges(name: QualifiedName): boolean {
+		return this.isMissingProven(name, true) && findRelation(this.dialect.names, name, this.#databaseSchema).status === 'missing';
 	}
 }
 
@@ -440,9 +496,6 @@ function mergeRelations(
 /** A problem with offsets of the statement text, before the document places it. */
 export type StatementProblem = Omit<NameProblem, 'statement'>;
 
-/** The statements whose names Postgres resolves when it runs or prepares them. */
-const queryStatementKinds: ReadonlySet<string> = new Set(['select', 'values', 'setOperation', 'parenthesizedQuery', 'insert', 'update', 'delete', 'merge', 'explain', 'prepare', 'declareCursor', 'createView', 'createMaterializedView', 'createTableAs', 'copy']);
-
 /** The nodes that are one level of name lookup. */
 const queryKinds: ReadonlySet<string> = new Set(['select', 'values', 'setOperation', 'parenthesizedQuery', 'insert', 'update', 'delete', 'merge']);
 
@@ -458,9 +511,6 @@ const clauseFields: Readonly<Record<string, NameClause>> = {
 	columns: 'set',
 	rows: 'values',
 };
-
-/** The object types of DROP whose relation must exist. */
-const droppedRelationTypes: ReadonlySet<string> = new Set(['table', 'view', 'materializedView', 'foreignTable', 'sequence']);
 
 function hintOf(hint: string | undefined): { readonly hint?: string } {
 	return hint === undefined ? {} : { hint };
@@ -529,62 +579,59 @@ class StatementChecker {
 	}
 
 	run(): StatementProblem[] {
-		const statement = this.#statement;
-		if (queryStatementKinds.has(statement.kind)) {
-			if ((statement.kind === 'createTableAs' || statement.kind === 'createMaterializedView') && statement.hasIfNotExists) return this.problems;
-			if (statement.kind === 'createView' && !this.#rules.isViewCheckedAtCreation) return this.problems;
-			walk(statement, {
+		const names = this.#rules.statementNames(this.#statement);
+		if (names.hasQueries) {
+			walk(this.#statement, {
 				enter: (node, path) => {
 					if (node.kind === 'commonTableExpression' && !this.#rules.isUnusedCommonTableExpressionChecked && this.#analysis.referencesTo(node).length === 0) return 'skip';
 					this.#check(node, path.parent);
 					return undefined;
 				},
 			});
-			if (statement.kind === 'copy' && statement.relation !== null) this.#checkRelation(statement.relation);
-		} else if (statement.kind === 'truncate' || statement.kind === 'lock') {
-			if ('relations' in statement) for (const relation of statement.relations) this.#checkRelation(relation);
-		} else if (statement.kind === 'vacuum' || statement.kind === 'analyze') {
-			if ('relations' in statement) for (const item of statement.relations) this.#checkRelation(item.relation);
-		} else if (statement.kind === 'refreshMaterializedView') {
-			this.#checkRelation(statement.relation);
-		} else if (statement.kind === 'drop' && !statement.hasIfExists && droppedRelationTypes.has(statement.objectType)) {
-			for (const object of statement.objects) if (object.kind === 'objectName') this.#checkDrop(statement.objectType, object.name, object);
-		} else if ((statement.kind === 'createIndex' || statement.kind === 'createTrigger') && this.#rules.definitionTableName !== undefined) {
-			this.#checkDefinitionTable(statement, this.#rules.definitionTableName);
 		}
+		for (const relation of names.relations) this.#checkNamedRelation(relation);
 		return this.problems;
 	}
 
-	/** The table of CREATE INDEX or CREATE TRIGGER, and the columns of the index. `tableName` gives the name of a missing table in the message. */
-	#checkDefinitionTable(statement: Extract<Statement, { kind: 'createIndex' | 'createTrigger' }>, tableName: NonNullable<ProblemRules['definitionTableName']>): void {
+	/** A relation that the statement names outside a query, and the names of its columns. */
+	#checkNamedRelation(named: NamedRelation): void {
 		const rules = this.#context.dialect.names;
-		const name = statement.table;
+		const { name } = named;
 		const result = findRelation(rules, name, this.#context.schema);
-		if (result.status === 'missing' && this.#context.isMissingProven(name)) {
-			const written = tableName(statement, rules.creationSchemaOf(searchPathOf(rules, this.#context.schema)));
-			this.#addMissingRelation(name, this.#rules.relationNameTokens(statement) ?? [], this.#messages.unknownRelation(written.join('.'), null));
+		if (result.status === 'missing' || this.#context.isMissingDespiteChanges(name)) {
+			if (!this.#context.isMissingProven(name, true) || (named.canBeType === true && this.#context.mayBeType(name))) return;
+			const message = named.message?.(this.#searchSchemaOf(name), rules.creationSchemaOf(searchPathOf(rules, this.#context.schema)));
+			this.#addMissingRelation(name, named.tokens, message);
 			return;
 		}
 		const table = result.relation;
-		if (statement.kind !== 'createIndex' || result.status !== 'found' || table === null || table.isPartial === true) return;
-		// An index cannot hold a system column.
+		if (result.status !== 'found' || table === null || table.isPartial === true) return;
+		const names = this.#context.dialect.names;
 		const hasColumn = (column: string): boolean => table.columns.some((item) => this.#isSameColumn(item.name, column));
-		walk(statement, {
-			enter: (node) => {
-				if (node.kind === 'indexElement' && node.column !== null && node.expression === null && !hasColumn(node.column)) {
-					const token = tokensOf(cstOf(node))[0];
-					// A name in double quotes that no column has is a string.
-					if (token !== undefined && token.tokenClass !== 'quoted_identifier') this.#add({ kind: 'unknownColumn', ...this.#messages.unknownColumn(node.column, 'other'), start: token.start, end: token.end });
-				}
-				if (node.kind !== 'columnReference' || node.name.length > 2 || ('withoutColumn' in node && node.withoutColumn !== null)) return undefined;
-				const column = node.name[node.name.length - 1];
-				const isOwnQualifier = node.name.length === 1 || this.#isSame(node.name[0], name[name.length - 1]);
-				if (isOwnQualifier && hasColumn(column)) return undefined;
-				const message = node.name.length === 1 ? this.#messages.unknownColumn(column, 'other') : this.#messages.unknownQualifiedColumn(node.name[0], column, node.name, 'other');
-				this.#add({ kind: 'unknownColumn', ...message, start: node.start, end: node.end });
-				return undefined;
-			},
-		});
+		const isSystemColumn = (column: string): boolean => table.kind !== 'view' && table.hasSystemColumns !== false && names.systemColumns.has(names.columnKey(column));
+		const first = this.problems.length;
+		for (const column of named.columns ?? []) {
+			if (!hasColumn(column.name) && !(named.canNameSystemColumns === true && isSystemColumn(column.name))) this.#add({ kind: 'unknownColumn', ...column.message, start: column.start, end: column.end });
+		}
+		for (const expression of named.expressions ?? []) {
+			walk(expression, {
+				enter: (node) => {
+					// A subquery names the columns of its own relations.
+					if (queryKinds.has(node.kind)) return 'skip';
+					if (node.kind !== 'columnReference' || node.name.length > 2 || ('withoutColumn' in node && node.withoutColumn !== null)) return undefined;
+					const column = node.name[node.name.length - 1];
+					const isOwnQualifier = node.name.length === 1 || this.#isSame(node.name[0], name[name.length - 1]);
+					if (isOwnQualifier && (hasColumn(column) || (named.canNameSystemColumns === true && isSystemColumn(column)))) return undefined;
+					// The name of the relation alone is its whole row.
+					if (node.name.length === 1 && names.hasWholeRowReferences && this.#isSame(column, name[name.length - 1])) return undefined;
+					const message =
+						named.expressionMessage?.(node.name) ?? (node.name.length === 1 ? this.#messages.unknownColumn(column, 'other') : this.#messages.unknownQualifiedColumn(node.name[0], column, node.name, 'other'));
+					this.#add({ kind: 'unknownColumn', ...message, start: node.start, end: node.end });
+					return undefined;
+				},
+			});
+		}
+		this.problems.splice(first, Infinity, ...this.problems.slice(first).sort((left, right) => left.start - right.start));
 	}
 
 	/** `x IN table`: a table that is not a CTE of the statement. */
@@ -688,8 +735,7 @@ class StatementChecker {
 		} else if (exact.length > 1) {
 			if (qualifier === null) hint = this.#messages.qualifyColumnHint;
 		} else if (exact.length === 1) {
-			// Postgres also gives a hint when the column is visible with a qualifier, which the analysis does not show.
-			// Postgres also gives a hint for a column that a qualifier makes visible. The analysis shows it only for a system column through a join.
+			// A database can also give a hint for a column that a qualifier makes visible. The analysis shows it only for a system column through a join.
 			if (exact[0].needsLateral) hint = this.#messages.lateralColumnHint;
 			else if (qualifier === null && this.#context.dialect.names.systemColumns.has(this.#context.dialect.names.columnKey(written))) hint = this.#messages.qualifySystemColumnHint;
 		} else if (isComplete && matches.every((match) => match.candidate.name !== null)) {
@@ -709,12 +755,12 @@ class StatementChecker {
 	}
 
 	/**
-	 * A qualifier that no visible relation has, as `errorMissingRTE` of Postgres reports it. When a relation of the query
-	 * has that name but cannot be seen here, Postgres says "invalid reference".
+	 * A qualifier that no visible relation has. When a relation of the query has that name but cannot be seen here, the
+	 * message is `invalidEntry`, as "invalid reference" of Postgres.
 	 */
 	#addMissingEntry(node: ColumnReference | AllColumns, qualifier: string, reference: QualifiedName, schemaName?: string): void {
 		const { candidates } = rangeTableOf(this.#analysis, node, this.#rules.unnamedSubquery);
-		// Postgres also finds the entry of the table that the name means, under any alias.
+		// The entry of the table that the name means counts too, under any alias.
 		const tableSchema = schemaName ?? this.#context.schemaOf([qualifier]);
 		const isTableMatch = (relation: VisibleRelation): boolean => relation.kind === 'table' && this.#isSame(relation.name, qualifier) && tableSchema !== null && this.#isSame(relation.schema, tableSchema);
 		const match =
@@ -807,7 +853,7 @@ class StatementChecker {
 		});
 	}
 
-	/** The closest relation name of the schemas that the name searches, by the rule of the column hints. Postgres gives no hint here. */
+	/** The closest relation name of the schemas that the name searches, by the rule of the column hints. No database gives a hint here. */
 	#closestRelation(name: QualifiedName): string | null {
 		const schema = this.#context.schema;
 		if (schema === undefined) return null;
@@ -818,12 +864,6 @@ class StatementChecker {
 		return closestRelationName(rules, relations, written);
 	}
 
-	#checkDrop(objectType: string, name: QualifiedName, node: AstNode): void {
-		// A relation of another kind gives another error.
-		if (!this.#context.isMissingProven(name) || findRelation(this.#context.dialect.names, name, this.#context.schema).status !== 'missing') return;
-		this.#addMissingRelation(name, tokensOf(cstOf(node)), this.#messages.unknownDroppedRelation(objectType, name.join('.'), this.#searchSchemaOf(name)));
-	}
-
 	/** The first schema that an unqualified name searches, or null for a qualified name. */
 	#searchSchemaOf(name: QualifiedName): string | null {
 		return name.length > 1 ? null : (searchPathOf(this.#context.dialect.names, this.#context.schema)[0] ?? null);
@@ -832,7 +872,7 @@ class StatementChecker {
 
 /** The name problems of one statement that has an AST, with the offsets of the AST. */
 export function findStatementProblems(statement: Statement, context: ProblemContext): StatementProblem[] {
-	if (statement.kind === 'createSchema' || !context.isProofPossible) return [];
+	if (!context.isProofPossible) return [];
 	return new StatementChecker(statement, context).run();
 }
 

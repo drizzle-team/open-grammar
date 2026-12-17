@@ -1208,4 +1208,8 @@ export const sqliteGrammar: BaseGrammar = baseGrammar({
 	fallbacks,
 	wildcard: ANY,
 	conflictRules: 'lemon',
+	keywordCategories: {
+		unreserved: { 'bare label': [ID], 'as label': [ID] },
+		reserved: { 'bare label': [], 'as label': [] },
+	},
 });

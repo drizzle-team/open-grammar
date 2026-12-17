@@ -50,7 +50,8 @@
 	"sideEffects": false,
 	"scripts": {
 		"build": "tsc -p tsconfig.build.json",
-		"generate": "node generator/main.ts && npm run generate:query && npm run generate:sqlite && npm run generate:libsql && npm run generate:mysql",
+		"generate": "npm run generate:postgres && npm run generate:query && npm run generate:sqlite && npm run generate:libsql && npm run generate:mysql",
+		"generate:postgres": "node generator/main.ts --grammar dialects/postgres/grammar/index.ts --output dialects/postgres/src/generated",
 		"generate:query": "node generator/main.ts --grammar dialects/postgres/grammar/query.ts --output dialects/postgres/src/query/generated",
 		"generate:sqlite": "node generator/main.ts --grammar dialects/sqlite/grammar/index.ts --output dialects/sqlite/src/generated",
 		"generate:libsql": "node generator/main.ts --grammar dialects/libsql/grammar/index.ts --output dialects/libsql/src/generated",

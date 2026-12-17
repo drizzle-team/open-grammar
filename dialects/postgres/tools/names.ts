@@ -126,6 +126,7 @@ interface Totals {
 	statements: number;
 	accepted: number;
 	rejectedByName: number;
+	liveMisses: number;
 	liveProblems: number;
 	liveFalseAlarms: string[];
 	liveMatched: number;
@@ -135,7 +136,7 @@ interface Totals {
 	textStatementsChecked: number;
 }
 
-const totals: Totals = { files: 0, statements: 0, accepted: 0, rejectedByName: 0, liveProblems: 0, liveFalseAlarms: [], liveMatched: 0, liveDifferent: [], textProblems: 0, textFalseAlarms: [], textStatementsChecked: 0 };
+const totals: Totals = { files: 0, statements: 0, accepted: 0, rejectedByName: 0, liveMisses: 0, liveProblems: 0, liveFalseAlarms: [], liveMatched: 0, liveDifferent: [], textProblems: 0, textFalseAlarms: [], textStatementsChecked: 0 };
 
 function describeProblem(problem: NameProblem): string {
 	return `${problem.code} ${problem.message}`;
@@ -168,7 +169,7 @@ if (childFile === undefined) {
 	};
 	await Promise.all(Array.from({ length: 6 }, worker));
 	const rate = (count: number, total: number): string => `${count} of ${total} (${total === 0 ? 0 : ((100 * count) / total).toFixed(3)}%)`;
-	console.log(`Files: ${totals.files}. Crashed or stopped after 5 minutes: ${crashed.length} (${crashed.join(', ')}). Statements run: ${totals.statements}. Accepted: ${totals.accepted}. Rejected for a name: ${totals.rejectedByName}.`);
+	console.log(`Files: ${totals.files}. Crashed or stopped after 5 minutes: ${crashed.length} (${crashed.join(', ')}). Statements run: ${totals.statements}. Accepted: ${totals.accepted}. Rejected for a name: ${totals.rejectedByName}, with no problem: ${totals.liveMisses}.`);
 	console.log(`Live: ${totals.liveProblems} problems. False alarms: ${rate(totals.liveFalseAlarms.length, totals.accepted)} accepted statements. Same message as Postgres: ${totals.liveMatched}. Different message: ${totals.liveDifferent.length}.`);
 	console.log(`Text: ${totals.textProblems} problems. False alarms: ${rate(totals.textFalseAlarms.length, totals.textStatementsChecked)} accepted statements.`);
 	for (const line of totals.liveFalseAlarms) console.log(`live false alarm: ${line}`);
@@ -193,9 +194,14 @@ for (const [file, list] of byFile) {
 		totals.statements++;
 		let problems = createDocument(entry.sql, { schema }).nameProblems();
 		if (problems.length > 0 && isSchemaStale) {
-			schema = await describe(db);
-			isSchemaStale = false;
-			problems = createDocument(entry.sql, { schema }).nameProblems();
+			try {
+				schema = await describe(db);
+				isSchemaStale = false;
+				problems = createDocument(entry.sql, { schema }).nameProblems();
+			} catch {
+				// The catalog cannot be read, for example in a failed transaction, so the problems of the statement are not compared.
+				problems = [];
+			}
 		}
 		totals.liveProblems += problems.length;
 		let error: { code?: string; message: string; position?: string } | null = null;
@@ -215,6 +221,7 @@ for (const [file, list] of byFile) {
 		outcomes.push('rejected');
 		if (['42703', '42702', '42P01', '42P09'].includes(error.code ?? '')) {
 			totals.rejectedByName++;
+			if (problems.length === 0) totals.liveMisses++;
 			const position = error.position === undefined ? null : Number(error.position) - 1;
 			const same = problems.find((problem) => (position === null ? problem.message === error.message : problem.start === position));
 			if (same !== undefined) {
