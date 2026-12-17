@@ -36,7 +36,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const sqliteCorpusDir = join(root, 'test', 'conformance-sqlite');
 export const sqliteCorpusPath = join(sqliteCorpusDir, 'corpus.json');
 export const differencesPath = join(sqliteCorpusDir, 'differences.json');
-const sqliteVersion = '3.53.3';
+export const sqliteVersion = '3.53.3';
 
 /** The messages of SQLite for text that no token or no rule accepts. */
 const syntaxMessage = /^(near ".*": syntax error|incomplete input|unrecognized token: ".*")$/s;

@@ -1,0 +1,91 @@
+import type { CstToken } from '../core/types.ts';
+import type { NameDialect } from '../shared/dialect.ts';
+import type { ProblemMessage, ProblemRules } from '../shared/name-problems.ts';
+import type { NameRules } from '../shared/utils/names.ts';
+import { cstOf, tokensOf } from '../shared/utils/cst.ts';
+import { keywordTokens } from './keywords.ts';
+
+/** SQLite compares names without regard to the case of ASCII letters, as `sqlite3StrICmp` does. Other letters keep their case. */
+function nameKey(name: string): string {
+	return /[A-Z]/.test(name) ? name.replace(/[A-Z]+/g, (letters) => letters.toLowerCase()) : name;
+}
+
+/** A name that the lexer of SQLite reads back as the same identifier without quotes. */
+function needsQuotes(name: string): boolean {
+	return !/^[A-Za-z_\u0080-￿][A-Za-z0-9_$\u0080-￿]*$/.test(name) || keywordTokens.has(nameKey(name));
+}
+
+/**
+ * The name rules of SQLite, as `lookupName` in resolve.c applies them. An unqualified name searches `temp`, then `main`,
+ * then the attached databases in their order. The tables `sqlite_schema` and `sqlite_master`, the pragma functions such as
+ * `pragma_table_list`, the JSON table functions and `dbstat` exist in every database, so their names are never missing.
+ */
+export const nameRules: NameRules = {
+	nameKey,
+	catalogSchema: null,
+	catalogRelationName: /^(?:sqlite_|pragma_|(?:json_each|json_tree|jsonb_each|jsonb_tree|dbstat)$)/,
+	defaultSearchPath: (schemaNames) => ['temp', 'main', ...schemaNames.filter((name) => nameKey(name) !== 'temp' && nameKey(name) !== 'main')],
+	creationSchemaOf: () => 'main',
+	systemColumns: new Set(['rowid', 'oid', '_rowid_']),
+	canCallFunctionWithRow: false,
+	rowFunctionNames: new Set(),
+	hasWholeRowReferences: false,
+	hasReturningRows: false,
+	areExcludedColumnsVisible: false,
+	isEveryCommonTableExpressionVisible: true,
+	isOutputNameVisibleInExpressions: true,
+	canOutputNameBeAmbiguous: false,
+	isSetOperationOrderLimitedToOutputs: false,
+	areSystemColumnsVisibleThroughJoins: true,
+	isOutputNameFromText: true,
+	unnamedColumn: '',
+	expressionName: () => undefined,
+};
+
+function problem(message: string): ProblemMessage {
+	return { message };
+}
+
+/** The messages of SQLite. SQLite has no error codes and gives no hints. */
+export const problemRules: ProblemRules = {
+	sequenceColumns: [],
+	// A database that ATTACH adds is searched for an unqualified name, and the description may not hold it.
+	searchPathChange: /^attach\b/i,
+	// A virtual table gets its columns from its module, which the text does not show.
+	hiddenDefinition: /^create\s+virtual\b/i,
+	unnamedSubquery: 'subquery',
+	isViewCheckedAtCreation: false,
+	isUnusedCommonTableExpressionChecked: false,
+	/** The name is `nm dbnm` in a FROM item, and the names before AS in the target of UPDATE and DELETE. */
+	relationNameTokens(node) {
+		const cst = cstOf(node);
+		if (cst.type !== 'node') return null;
+		const tokens: CstToken[] = [];
+		for (const child of cst.children) {
+			if (child.type === 'token' && child.kind === 'AS') break;
+			if (child.type === 'token' ? child.kind === 'DOT' : child.kind === 'nm' || child.kind === 'dbnm') tokens.push(...tokensOf(child));
+		}
+		return tokens.length > 0 ? tokens : null;
+	},
+	messages: {
+		ambiguousOutputColumn: (_clause, name) => problem(`ambiguous column name: ${name}`),
+		ambiguousColumn: (_name, reference) => problem(`ambiguous column name: ${reference.join('.')}`),
+		ambiguousRelation: (_name, reference) => problem(`ambiguous column name: ${reference.join('.')}`),
+		unknownColumn: (name) => problem(`no such column: ${name}`),
+		unknownQualifiedColumn: (_qualifier, _name, reference) => problem(`no such column: ${reference.join('.')}`),
+		unknownTargetColumn: (name, relation, statement) => problem(statement === 'insert' ? `table ${relation} has no column named ${name}` : `no such column: ${name}`),
+		missingEntry: (qualifier, reference) => problem(reference.length === 1 ? `no such table: ${qualifier}` : `no such column: ${reference.join('.')}`),
+		invalidEntry: (qualifier, reference) => problem(reference.length === 1 ? `no such table: ${qualifier}` : `no such column: ${reference.join('.')}`),
+		unknownRelation: (name) => problem(`no such table: ${name}`),
+		unknownDroppedRelation: (objectType, name) => problem(`no such ${objectType === 'view' ? 'view' : 'table'}: ${name}`),
+		qualifyColumnHint: undefined,
+		qualifySystemColumnHint: undefined,
+		lateralColumnHint: undefined,
+		lateralTableHint: undefined,
+		aliasHint: () => undefined,
+		columnHint: () => undefined,
+		relationHint: () => undefined,
+	},
+};
+
+export const sqliteNameDialect: NameDialect = { names: nameRules, problems: problemRules, needsQuotes };

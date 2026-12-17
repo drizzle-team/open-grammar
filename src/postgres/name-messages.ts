@@ -1,5 +1,5 @@
 import type { ProblemMessage, ProblemRules } from '../shared/name-problems.ts';
-import { cstOf, find } from '../shared/utils/cst.ts';
+import { cstOf, find, tokensOf } from '../shared/utils/cst.ts';
 
 /** `"name"` with quotes, as the messages of Postgres write an identifier. */
 function quotedName(name: string): string {
@@ -23,8 +23,11 @@ export const problemRules: ProblemRules = {
 	searchPathChange: /search_path|^set\s+(?:(?:session|local)\s+)?schema\b/i,
 	hiddenDefinition: /^(?:do|call|create\s+extension|alter\s+extension|import\s+foreign\s+schema)\b/i,
 	unnamedSubquery: 'unnamed_subquery',
-	relationNameOf(node) {
-		return find(cstOf(node), 'qualified_name');
+	isViewCheckedAtCreation: true,
+	isUnusedCommonTableExpressionChecked: true,
+	relationNameTokens(node) {
+		const name = find(cstOf(node), 'qualified_name');
+		return name === null ? null : tokensOf(name);
 	},
 	messages: {
 		ambiguousOutputColumn: (clause, name) => problem('42702', `${clause} ${quotedName(name)} is ambiguous`),

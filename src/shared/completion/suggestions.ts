@@ -265,17 +265,17 @@ export class SchemaIndex {
 		this.description = description ?? { schemas: [] };
 		this.schemas = nameMapsOf(this.description.schemas);
 		this.relations = new Map(this.description.schemas.map((schema) => [schema, nameMapsOf(schema.relations)]));
-		const { catalogSchema, defaultSchema } = dialect.names;
-		const named = this.description.searchPath ?? [defaultSchema];
+		const { catalogSchema } = dialect.names;
+		const named = this.description.searchPath ?? dialect.names.defaultSearchPath(this.description.schemas.map((schema) => schema.name));
 		const namedSchemas: SchemaNamespace[] = [];
 		for (const name of named) {
 			const schema = findByName(this.schemas, name);
 			if (schema !== undefined) namedSchemas.push(schema);
 		}
 		// The catalog schema is searched first when the search path does not name it. Its relations still come last in the list.
-		const catalog = this.schemas.exact.get(catalogSchema);
+		const catalog = catalogSchema === null ? undefined : this.schemas.exact.get(catalogSchema);
 		const isCatalogImplicit = catalog !== undefined && !namedSchemas.includes(catalog);
-		this.searchPath = isCatalogImplicit ? [catalogSchema, ...named] : named;
+		this.searchPath = isCatalogImplicit ? [catalog.name, ...named] : named;
 		this.searchPathSchemas = isCatalogImplicit ? [catalog, ...namedSchemas] : namedSchemas;
 		this.relationListSchemas = isCatalogImplicit ? [...namedSchemas, catalog] : namedSchemas;
 	}

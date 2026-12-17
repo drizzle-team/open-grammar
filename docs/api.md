@@ -101,7 +101,7 @@ document.nameProblems();
 Each problem has these fields:
 
 - `kind`: `unknownColumn`, `unknownRelation`, `ambiguousColumn` or `ambiguousRelation`.
-- `message` and `code`: the message and the SQLSTATE of Postgres. The messages are `column "x" does not exist`, `column t.x does not exist`, `column "x" of relation "t" does not exist`, `relation "x" does not exist`, `table "x" does not exist` (and `view`, `sequence` and the other kinds of DROP), `missing FROM-clause entry for table "x"`, `invalid reference to FROM-clause entry for table "x"`, `column reference "x" is ambiguous`, `ORDER BY "x" is ambiguous` (and `GROUP BY`, `DISTINCT ON`) and `table reference "x" is ambiguous`. The codes are 42703, 42P01, 42702 and 42P09.
+- `message` and `code`: the message and the SQLSTATE of Postgres. SQLite has no codes, so its problems have no `code`. The messages are `column "x" does not exist`, `column t.x does not exist`, `column "x" of relation "t" does not exist`, `relation "x" does not exist`, `table "x" does not exist` (and `view`, `sequence` and the other kinds of DROP), `missing FROM-clause entry for table "x"`, `invalid reference to FROM-clause entry for table "x"`, `column reference "x" is ambiguous`, `ORDER BY "x" is ambiguous` (and `GROUP BY`, `DISTINCT ON`) and `table reference "x" is ambiguous`. The codes are 42703, 42P01, 42702 and 42P09.
 - `start` and `end`: the range of the name. `start` is the position that Postgres reports.
 - `statement`: the index of the statement.
 - `hint`: the hint of Postgres, when there is one. The hint of an unknown relation is the one text that does not come from Postgres (see below).
@@ -150,6 +150,8 @@ const schema: SchemaDescription = {
 
 - `SchemaRelation.isPartial`: the relation can have more columns than `columns` lists. No column of it is unknown, and no column hint is given while it is in the query, because the closest column could be one that the list lacks. An unqualified column that it lists is not proven ambiguous either.
 - `SchemaRelation.isColumnOrderKnown: false`: `columns` lists all columns, but not in their order. A column alias list on the relation gives unknown columns. The document sets it for a relation that the text defines more than once or changes.
+- The lists of a description are read-only. Replace a list to change it. The name lookup keeps a map of each list of relations, and it builds the map again only when the length of the list changes.
+- `SchemaRelation.hasSystemColumns: false`: the table has none of the system columns of the dialect. A SQLite table WITHOUT ROWID has no `rowid`, `oid` and `_rowid_`, and a consumer reads this from the column `wr` of `PRAGMA table_list`. A view never has system columns, so it needs no flag. The document sets the flag for a table WITHOUT ROWID of the text.
 - `SchemaNamespace.isPartial`: the schema can have more relations than `relations` lists. A relation name that the lookup searches in it is never missing.
 - `SchemaDescription.isPartial`: the database can have more schemas. A schema that the description does not hold proves nothing in any case, so this flag matters only where the lookup does not name its schemas: with `isSearchPathKnown: false`, an unqualified name that no schema has is missing only when the description is not partial.
 - `SchemaDescription.isSearchPathKnown: false`: the search path of the session can differ from `searchPath`, for example through a setting of the role or of the database. An unqualified relation name that one schema of the description has means that relation, also when its schema is not on `searchPath`. A name that more than one schema has is unknown, so its columns give no problem. A name that no schema has is missing only when the description and all its schemas are complete.
@@ -171,7 +173,7 @@ Against the regression scripts of Postgres (`node tools/names-corpus.ts`), each 
 
 - `pg-parser/postgres`: `createDocument`, `createDocumentWith`, all public types, `AstBuildError` and `AstNotImplementedError`, `createPostgresDialect` and `postgresDialect`, the stateless token helpers `tokenize` and `tokenValue`, and `highlightFragment`. A consumer needs the helpers for the text of a token.
 - `pg-parser/postgres/query`: `createQueryDocument` for queries and view definitions, the core types, the AST types of these statements, `AstBuildError` and `tokenValue`. See below.
-- `pg-parser/sqlite`: `createDocument` with the AST and the summary of SQLite, the types `StatementSummary` and `StatementWrite`, `parse`, `tokenize` and `format` for SQLite SQL, with the results of the same shape as for Postgres, the core types, the AST types of SQLite, `utils` with `utils.ast`, `AstBuildError`, `AstNotImplementedError`, and `sqliteDialect` for `parseWith`. See below.
+- `pg-parser/sqlite`: `createDocument` with the AST, the summary and the name problems of SQLite, the types `StatementSummary` and `StatementWrite`, the types of the schema description and of the name problems, `parse`, `tokenize` and `format` for SQLite SQL, with the results of the same shape as for Postgres, the core types, the AST types of SQLite, `utils` with `utils.ast`, `AstBuildError`, `AstNotImplementedError`, and `sqliteDialect` for `parseWith`. See below.
 - `pg-parser/core`: the dialect-neutral parts: the types, `lineColumnAt`, `cstText`, the `Dialect` interface, `parseWith` and the parser runtime for a dialect author.
 
 `createDocumentWith(dialect, source, options)` makes a document for a dialect from `createPostgresDialect`. The parse, the highlighting, the expected set and the keywords of the completion use that dialect. The AST builders and the knowledge cover the rules of `gram.y` only.
@@ -220,7 +222,7 @@ createDocument('select a from t').ast(0); // { kind: 'select', targets: [...], f
 
 - `parse(source)` gives a `ParseResult`: one CST per statement and the errors. The root of a CST is `input`, and its terminator `;` is apart from it, as in Postgres. A syntax error has the message of SQLite and the range of the token that it names. A lexical error says `unrecognized token: "<text>"`. A check error comes from a check of the C code of parse.y, such as `unknown table option: x` or `LIMIT clause should come after UNION not before`. SQLite has no error codes, so the errors have no `code`. The parse repairs a statement after a syntax error, as the Postgres document does.
 - `tokenize(source)` gives the tokens with the kinds of parse.y, such as `SELECT`, `ID`, `STRING` and `LP`, including whitespace and comments.
-- `createDocument(source)` gives a `SqlDocument` with `source`, `update(source)`, `statements`, `errors`, `ast(statement)` and `summary(statement)`. `update` parses the whole text again. `ast` gives the AST of every statement of SQLite. It throws `AstBuildError` for a statement with errors and for a statement that SQLite rejects in a way that the AST cannot hold. `ast-design.md` describes the nodes.
+- `createDocument(source, { schema })` gives a `SqlDocument` with `source`, `update(source)`, `statements`, `errors`, `ast(statement)`, `summary(statement)`, `schema`, `setSchema(schema)` and `nameProblems()`. `update` parses the whole text again. `ast` gives the AST of every statement of SQLite. It throws `AstBuildError` for a statement with errors and for a statement that SQLite rejects in a way that the AST cannot hold. `ast-design.md` describes the nodes.
 - `summary(statement)` gives the `StatementSummary` of the Postgres document: the command, the writes and `returnsRows`. A statement without an AST has `writes` undefined, so it never looks like a read.
 
 The summary of SQLite counts as a write every statement but a query, EXPLAIN and a PRAGMA that only reads. BEGIN, SAVEPOINT, ATTACH, DETACH, VACUUM, REINDEX, ANALYZE and the DDL write. The rules of PRAGMA come from SQLite 3.53.3:
@@ -234,8 +236,41 @@ The summary of SQLite counts as a write every statement but a query, EXPLAIN and
 
 A function that a query calls, such as `load_extension` or the `writefile` of the shell, can still write, and the summary does not see it. A test compares the summary with the authorizer of SQLite on the corpus: no statement that SQLite prepares with a write action has a summary without writes.
 
-The completion, the highlighting and the name problems of SQLite do not exist yet, so the document has no members for them. The size of the bundle with esbuild, measured with `node tools/measure-entry.ts`:
+The completion and the highlighting of SQLite do not exist yet, so the document has no members for them. The size of the bundle with esbuild, measured with `node tools/measure-entry.ts`:
 
 | Entry point | Raw | gzip -9 | brotli -q 11 | Of it, the tables (brotli) |
 | --- | ---: | ---: | ---: | ---: |
-| `pg-parser/sqlite` | 133,972 | 43,022 | 36,557 | 10,780 |
+| `pg-parser/sqlite` | 192,572 | 60,193 | 51,421 | 10,823 |
+
+The name problems take about 14,900 bytes brotli of it.
+
+### Name problems of SQLite
+
+`nameProblems()` follows the rules of [Name problems](#name-problems), with the name rules of SQLite. The messages are the ones of SQLite: `no such column: x`, `no such column: t.x`, `no such table: x`, `ambiguous column name: x` and `table t has no column named x`. A name keeps the spelling of the text in the message. The problems have no `code` and no `hint`, because SQLite gives neither. A replacement quotes a name with `"` when the lexer of SQLite would read it as something else, such as `"first name"` or the keyword `"order"`.
+
+```ts
+const document = createDocument('select emial from Users', { schema });
+document.nameProblems();
+// [{ kind: 'unknownColumn', message: 'no such column: emial', start: 7, end: 12, statement: 0,
+//    replacements: [{ start: 7, end: 12, text: 'email', label: 'Users.email' }] }]
+```
+
+The description holds the schemas `main` and `temp`, and each attached database, with the names that `PRAGMA database_list` gives. `PRAGMA table_list` and `PRAGMA table_xinfo` give the relations and their columns. A relation is missing only when every schema that the name searches is described, so describe `temp` too, also when it is empty. Without `searchPath`, an unqualified name searches `temp`, then `main`, then the other schemas of the description in their order.
+
+The rules of SQLite that differ from Postgres:
+
+- Names compare without regard to the case of ASCII letters, also in quotes. `Users`, `USERS` and `"users"` are one name.
+- `rowid`, `oid` and `_rowid_` are columns of every table, except a table WITHOUT ROWID (`hasSystemColumns: false`) and a table that has a column of that name, which hides only that name. A view and a subquery have no `rowid`. An unqualified `rowid` of a join is the `rowid` of the one table of the join that has it, and ambiguous when more tables have it.
+- A name in double quotes that no column has is a string, and `true` and `false` are booleans when no column has the name. This is the setting of the default build of SQLite. A database with double-quoted strings off rejects such a name, and the document does not report it.
+- An alias of the select list counts in WHERE, HAVING, ON, GROUP BY and ORDER BY, also inside an expression, when no column has the name. When two output columns have the name, ORDER BY takes the first one.
+- A CTE sees every CTE of its WITH clause, also without RECURSIVE. SQLite does not look at the names of a CTE that no query uses.
+- The ORDER BY of a compound select can name a column of any of its selects, or repeat the expression of one, so its names are never a problem.
+- A table name alone is no value, `t.name` never calls a function, RETURNING has no `old` and `new`, and the columns of `excluded` need the qualifier.
+- An output column without an alias that is not a column has the text of its expression as its name, such as `count(*)`. The document does not see that text, so a subquery or a CREATE TABLE AS with such a column has unknown columns.
+- CREATE VIEW does not check the names of its query. SQLite checks them when a statement uses the view.
+- `sqlite_schema`, `sqlite_master`, the other `sqlite_` tables, the `pragma_` functions, `json_each`, `json_tree`, `jsonb_each`, `jsonb_tree` and `dbstat` exist in every database, so their names are never missing.
+- ATTACH in the text makes every unqualified name uncertain. CREATE VIRTUAL TABLE in the text makes every relation uncertain, because its module gives its columns.
+- With a CREATE TABLE, CREATE VIEW, CREATE VIRTUAL TABLE or ALTER TABLE that has errors in the text, the document gives no name problems, because it cannot read what the statement defines.
+- The names of queries, INSERT, UPDATE, DELETE and EXPLAIN are checked, and the table of DROP TABLE and DROP VIEW without IF EXISTS. CREATE INDEX, CREATE TRIGGER and its steps, ALTER TABLE, PRAGMA, a table-valued function in FROM and `x IN t` give no problems.
+
+`test/conformance-sqlite/names.test.ts` compares the problems with SQLite on the statements of its test files (see the README there).

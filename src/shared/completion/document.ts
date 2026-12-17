@@ -20,7 +20,7 @@ type Category = 'relation' | 'type' | 'function';
 
 /** One fact of a statement. The facts of all statements are applied in text order. Facts hold no offsets. */
 export type Operation =
-	| { readonly kind: 'defineRelation'; readonly target: Reference; readonly relationKind: SchemaRelation['kind']; readonly columns: readonly ColumnSource[]; readonly isComplete: boolean }
+	| { readonly kind: 'defineRelation'; readonly target: Reference; readonly relationKind: SchemaRelation['kind']; readonly columns: readonly ColumnSource[]; readonly isComplete: boolean; readonly hasSystemColumns?: false }
 	| { readonly kind: 'useRelation'; readonly target: Reference; readonly columns: readonly string[] }
 	| { readonly kind: 'addColumn'; readonly target: Reference; readonly name: string; readonly type?: string }
 	| { readonly kind: 'dropColumn'; readonly target: Reference; readonly name: string }
@@ -97,12 +97,15 @@ class AstReader {
 	/** The column names of the CTEs. An unqualified column with one of these names can belong to a CTE. */
 	readonly commonTableExpressionColumns = new Set<string>();
 	/** The knowledge leaves out the calls of the functions of this schema. */
-	readonly catalogSchema: string;
+	readonly catalogSchema: string | null;
+	/** True when an output column without an alias, other than a column, has the text of its expression as its name. */
+	readonly isOutputNameFromText: boolean;
 	isInRoutine = false;
 
-	constructor(text: string, catalogSchema: string) {
+	constructor(text: string, catalogSchema: string | null, isOutputNameFromText: boolean) {
 		this.text = text;
 		this.catalogSchema = catalogSchema;
+		this.isOutputNameFromText = isOutputNameFromText;
 	}
 
 	textOf(node: { readonly start: number; readonly end: number }): string {
@@ -143,7 +146,7 @@ class AstReader {
 	statement(node: Statement, defaultSchema?: string): void {
 		switch (node.kind) {
 			case 'createTable':
-				this.createTable(node.name, 'table', node.elements, 'inherits' in node ? node.inherits : [], 'partitionOf' in node ? node.partitionOf : null, 'ofType' in node ? node.ofType : null, defaultSchema);
+				this.createTable(node.name, 'table', node.elements, 'inherits' in node ? node.inherits : [], 'partitionOf' in node ? node.partitionOf : null, 'ofType' in node ? node.ofType : null, defaultSchema, !('hasRowid' in node) || node.hasRowid);
 				return;
 			case 'createForeignTable':
 				this.createTable(node.name, 'foreign table', node.elements, node.inherits, node.partitionOf, null, defaultSchema);
@@ -345,6 +348,7 @@ class AstReader {
 		partitionOf: QualifiedName | null,
 		ofType: QualifiedName | null,
 		defaultSchema?: string,
+		hasSystemColumns = true,
 	): void {
 		const target = referenceOf(name, defaultSchema);
 		if (target === undefined) return;
@@ -362,7 +366,7 @@ class AstReader {
 				if (copy !== undefined) columns.push({ copy, from: 'relation' });
 			}
 		}
-		this.operations.push({ kind: 'defineRelation', target, relationKind, columns, isComplete: true });
+		this.operations.push({ kind: 'defineRelation', target, relationKind, columns, isComplete: true, ...(hasSystemColumns ? {} : { hasSystemColumns }) });
 		this.foreignKeys(elements);
 	}
 
@@ -420,7 +424,7 @@ class AstReader {
 				}
 				continue;
 			}
-			const name = outputNameOf(expression as unknown as AnyNode);
+			const name = this.isOutputNameFromText && expression.kind !== 'columnReference' ? undefined : outputNameOf(expression as unknown as AnyNode);
 			if (name === undefined) isComplete = false;
 			else columns.push({ name });
 		}
@@ -440,6 +444,12 @@ class AstReader {
 					break;
 				case 'dropColumn':
 					this.operations.push({ kind: 'dropColumn', target, name: action.column });
+					break;
+				case 'renameColumn':
+					this.operations.push({ kind: 'renameColumn', target, name: action.column, newName: action.newName });
+					break;
+				case 'renameTable':
+					this.operations.push({ kind: 'rename', category: 'relation', target, newName: action.newName });
 					break;
 				case 'alterColumnType':
 					this.use(target, [action.column]);
@@ -688,8 +698,8 @@ function cstOperations(dialect: DocumentDialect, text: string, statement: Parsed
 }
 
 /** The facts of a statement from its AST. `source` is the text that the offsets of the AST point into. */
-export function readAstOperations(dialect: DocumentDialect, source: string, ast: Statement): Operation[] {
-	const reader = new AstReader(source, dialect.names.catalogSchema);
+export function readAstOperations(dialect: Pick<DocumentDialect, 'names'>, source: string, ast: Statement): Operation[] {
+	const reader = new AstReader(source, dialect.names.catalogSchema, dialect.names.isOutputNameFromText);
 	reader.collectCommonTableExpressions(ast);
 	reader.statement(ast);
 	return reader.operations;

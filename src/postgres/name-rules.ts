@@ -75,11 +75,23 @@ const fixedNames: Readonly<Record<string, string>> = {
 };
 
 export const nameRules: NameRules = {
+	nameKey: (name) => name,
 	catalogSchema: 'pg_catalog',
-	catalogRelationPrefix: 'pg_',
-	defaultSchema: 'public',
+	catalogRelationName: /^pg_/,
+	defaultSearchPath: () => ['public'],
+	creationSchemaOf: (searchPath) => searchPath.find((name) => name !== 'pg_catalog') ?? 'public',
 	systemColumns,
+	canCallFunctionWithRow: true,
 	rowFunctionNames,
+	hasWholeRowReferences: true,
+	hasReturningRows: true,
+	areExcludedColumnsVisible: true,
+	isEveryCommonTableExpressionVisible: false,
+	isOutputNameVisibleInExpressions: false,
+	canOutputNameBeAmbiguous: true,
+	isSetOperationOrderLimitedToOutputs: true,
+	areSystemColumnsVisibleThroughJoins: false,
+	isOutputNameFromText: false,
 	unnamedColumn: '?column?',
 	expressionName(expression: Expression) {
 		switch (expression.kind) {

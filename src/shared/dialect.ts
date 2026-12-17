@@ -51,3 +51,6 @@ export interface DocumentDialect<S extends Statement = Statement> extends Dialec
 	readonly names: NameRules;
 	readonly problems: ProblemRules;
 }
+
+/** The part of a document dialect that the name problems read. */
+export type NameDialect = Pick<DocumentDialect, 'names' | 'problems' | 'needsQuotes'>;

@@ -124,6 +124,11 @@ export interface SchemaRelation {
 	readonly isPartial?: boolean;
 	/** False when `columns` lists all columns, but not in the order of the table. A column alias list then gives unknown columns. The default is true. */
 	readonly isColumnOrderKnown?: boolean;
+	/**
+	 * False when the table has none of the system columns of the dialect, such as a SQLite table WITHOUT ROWID, which has no
+	 * `rowid`. The default is true. A view never has system columns.
+	 */
+	readonly hasSystemColumns?: boolean;
 }
 
 export interface SchemaFunction {
@@ -146,7 +151,7 @@ export interface SchemaNamespace {
  */
 export interface SchemaDescription {
 	readonly schemas: readonly SchemaNamespace[];
-	/** The schemas whose objects need no qualifier. The default is ["public"]. */
+	/** The schemas whose objects need no qualifier, in the order of the search. The default is ["public"] in Postgres, and in SQLite `temp`, `main` and then the other schemas of `schemas`. */
 	readonly searchPath?: readonly string[];
 	/** True when the database can have schemas that `schemas` does not list. */
 	readonly isPartial?: boolean;
