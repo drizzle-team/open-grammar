@@ -1,6 +1,7 @@
 # Conformance corpus
 
 The corpus measures the parser against the raw parser of Postgres 19.0.
+The MySQL data and its oracle are described in `mysql/README.md`.
 
 ## Files
 

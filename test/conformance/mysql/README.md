@@ -1,0 +1,233 @@
+# MySQL conformance data
+
+Real MySQL servers decide which statements are valid. The data here holds
+statements and the answer of each supported server version. A later
+conformance test compares the MySQL parser with these answers.
+
+## Servers
+
+`tools/corpus/mysql/servers.ts` pins one official `mysql` image per version
+by tag and digest: 8.0.46, 8.4.13 and 9.7.4. The tools start a container
+named `sql-oracle-mysql-<version>`, bound to 127.0.0.1, with its data in
+memory. They start one version at a time and remove the container at the
+end. A container with that name that is already running is used and left
+running.
+
+## Files
+
+- `ported.json` holds the input statements of the parser tests of Dolt,
+  TiDB and Vitess. Each entry is `{ file, line, sql, sqlMode? }`. `file` is
+  the repository and the path, and `line` is the line of the statement in
+  that file.
+- `sources.json` names the commit, the SHA-256 hash and the copyright of
+  each source file, with the counts below.
+- `extra.sql.json` holds statements of our own, as `{ family, sql, sqlMode? }`.
+- `ported-oracle.json` and `extra-oracle.json` hold one object per statement,
+  in the same order, with one answer per server version.
+- `keywords.json` holds the words of `INFORMATION_SCHEMA.KEYWORDS`, as
+  `{ word, reserved }`. `reserved` has one flag for each version that knows
+  the word.
+- `structure.json` holds expressions and the text that each version printed
+  for them, as `{ expression, sqlMode?, printed }`.
+- `NOTICE` holds the notices of the ported files.
+
+An answer is `{ "accepted": true }` or
+`{ "accepted": false, "code", "message", "position" }`. The `code` is the
+MySQL error number. The `position` is a UTF-16 offset from 0 into `sql`, or
+`null` if the message gives none or gives more than one. A statement
+without `sqlMode` was checked with the default sql_mode of these versions,
+`ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION`.
+No flag of it changes the grammar.
+
+## How the oracle decides
+
+`tools/corpus/mysql/oracle.ts` never runs a statement. It works as a user
+that may only read one empty database, and that database is the default
+database of the session. Only errors that the parser raises count as
+rejections. For each statement:
+
+1. `PREPARE` parses the text as a statement at the top level and then
+   resolves its names. It never runs it. The text goes in through a hex
+   literal, so that no sql_mode changes its quoting.
+2. If `PREPARE` succeeds, or answers 1295 ("not supported in the prepared
+   statement protocol"), the statement is accepted. The oracle proves that
+   both answers come after a complete parse: the same text with an invalid
+   tail gives 1064 every time.
+3. 1064 is a syntax error. The statement is rejected.
+4. Any other error came either from the parser or from a later step, such as
+   a missing table. Two controls sort it:
+   - The same text with an invalid tail. If the error stays, the parser
+     raised it before it reached the end.
+   - A wrapper, `CREATE PROCEDURE sql_oracle_missing.p() <statement>`. The
+     server parses the body of a procedure but does not resolve its names,
+     and the database does not exist. If the wrapper fails only on that
+     database, the parse passed. If it gives the same error, the parser
+     raised the error.
+5. A few statements fit neither control, for example a statement that a
+   procedure body cannot hold. `parserCodes` in the oracle decides them. Each
+   code in that list was proven by a control on the ported suites.
+
+Three details come on top:
+
+- `PREPARE` allows `?` placeholders, and a statement at the top level does
+  not. For a text with `?`, the wrapper gives the answer at the top level.
+- The parser checks some privileges, for example the PROCESS privilege for
+  `SHOW PROCESSLIST`. When the answer is such an error, the statement is
+  checked again as root. `PREPARE` as root does not run anything either.
+- For some statements, such as `SET GLOBAL`, `PREPARE` answers OK and keeps
+  no statement. The invalid tail shows that the parse passed.
+
+Before and after a run, the oracle checks a list of statements with known
+answers, for each method above. It also compares the global variables, the
+databases, the accounts, the routines, the events, the tables and the
+number of prepared statements of the server. A difference stops the run.
+
+### Errors that the parser raises
+
+Besides 1064, the parser raised these errors on the ported suites, our own
+statements and mysql-test: 1044, 1054, 1059, 1065, 1066, 1067, 1074, 1101,
+1105, 1109, 1115, 1128, 1193, 1221, 1225, 1234, 1235, 1248, 1253, 1273,
+1286, 1300, 1302, 1310, 1313, 1314, 1319, 1327, 1330, 1338, 1363, 1407,
+1413, 1415, 1426, 1427, 1470, 1480, 1492, 1504, 1525, 1564, 1582, 1584,
+1653, 1657, 1791, 1800, 1801, 3554, 3566, 3708, 3709, 3770, 3854, 3953,
+3980, 6006 and 6513.
+
+Most of them are checks in grammar actions: a wrong number of arguments to a built-in
+function (1582), an unknown system variable (1193), an unknown collation
+(1273), an unknown storage engine (1286) or a label that does not match
+(1310). Some of them depend on the server and not on the text:
+
+- 1193 and 1286 depend on the plugins and the build of the server, for
+  example `debug` exists only in debug builds.
+- 1049 for `EXPLAIN FOR SCHEMA name` depends on the databases that exist.
+- 1227 and 1044 can depend on the privileges of the user, so the oracle
+  checks them again as root. 1044 for `information_schema` stays for root.
+
+The answers keep the code, so a test can treat these codes as it chooses.
+
+### Positions
+
+A 1064 message ends with `near '<text>' at line <n>`. The text is the rest
+of the statement from the token that failed, cut at 80 bytes. The server
+drops white space at the start, and white space and semicolons at the end,
+before it parses, and its line numbers count from the first character that
+it keeps. If the text is shorter than the cut, it is the end of the
+statement and gives the position. Otherwise the text must be found once on
+that line. All 1064 answers of the ported suites have a position.
+
+## Structure
+
+`tools/corpus/mysql/structure.ts` creates a view for each expression over
+the varchar columns `a`, `b`, `c` and `d`, and reads `SHOW CREATE VIEW`. The
+server prints every operator in parentheses. It also writes a column in a
+boolean context as `(0 <> a)` and `NOT a` as `(0 = a)`. Each bare form is
+listed with its two groupings, and in every case it prints the same as one
+of them. The three versions print the same text for every case. The text
+shows these facts:
+
+- `a or b and c` groups as `a or (b and c)`.
+- `not a = b` is `not (a = b)`. With `HIGH_NOT_PRECEDENCE` it is
+  `(not a) = b`.
+- `!a = b` is `(!a) = b` in both modes.
+- `a between b and c and d` is `(a between b and c) and d`.
+- `a || b` is `or`. With `PIPES_AS_CONCAT` it is `concat(a, b)` and binds
+  tighter than `=`.
+- `- a ^ b` is `(- a) ^ b`, and `a * b ^ c` is `a * (b ^ c)`.
+- `a = b collate x` is `a = (b collate x)`, and `- a collate x` is
+  `- (a collate x)`.
+- `interval 1 day + a` prints as `a + interval 1 day`, so the view does not
+  keep the order of the operands. `a + interval b + 1 day` is
+  `a + interval (b + 1) day`.
+
+## Ported suites
+
+`tools/corpus/mysql/port.ts` reads the files at a pinned commit and takes
+the input texts only:
+
+- Dolt and Vitess: the values of `input:` and `query:`, and the statement
+  lists `queries` (Dolt) and `validSQL` (Vitess).
+- TiDB: the first string of each case of the form `{"sql", true, ...}` or
+  `{"sql", false, ...}`.
+
+Values that are not made only of string literals, format templates and
+lists of single words are not taken. The cases of the Dolt lists for
+ANSI_QUOTES and PIPES_AS_CONCAT get that sql_mode. Vitess
+`select_cases.txt` is not ported, because some of its statements come from
+mysql-test.
+
+A statement that also appears in mysql-test (`.test` and `.inc` files of
+`mysql-9.7.4`) is removed. Two statements are the same when they differ
+only in white space, letter case and a final semicolon. A statement of at
+most 20 characters after this normalization stays, because such statements
+are too generic to come from one source, for example `select 1` or
+`drop table t1`.
+
+| Suite | Cases | Distinct | Also in mysql-test | Kept as generic | Kept |
+|---|---|---|---|---|---|
+| Dolt | 2,667 | 2,620 | 131 | 71 | 2,560 |
+| TiDB | 4,449 | 4,369 | 190 | 89 | 4,268 |
+| Vitess | 1,979 | 1,953 | 110 | 65 | 1,908 |
+
+Accepted statements per version:
+
+| Suite | 8.0.46 | 8.4.13 | 9.7.4 |
+|---|---|---|---|
+| Dolt | 1,716 | 1,712 | 1,718 |
+| TiDB | 2,177 | 2,178 | 2,183 |
+| Vitess | 1,519 | 1,513 | 1,514 |
+
+33 ported statements get different answers from different versions.
+
+## Statements of our own
+
+`extra.sql.json` covers families that the ported suites have few statements
+for: stored functions, procedures, triggers, events, XA, HANDLER, spatial
+types and reference systems, partitions, roles, replication, optimizer
+hints, version comments, sql_mode, and the additions of 8.4 and 9.x
+(`VECTOR`, JavaScript routines and libraries, JSON duality views, masking
+policies, `GROUPING SETS`, `QUALIFY`, `TABLESAMPLE`, `EXPLAIN ... INTO`).
+The statements were written from the syntax descriptions of the MySQL
+manual, with names and values of our own. Some of them are invalid on
+purpose. None of them is in mysql-test, except statements that are made
+only of keywords and names that the server defines, such as
+`ALTER INSTANCE ROTATE INNODB MASTER KEY`, and statements of at most 20
+characters. 364 statements: 281 accepted by 8.0.46, 291 by 8.4.13 and 311 by
+9.7.4. 42 get different answers from different versions.
+
+## mysql-test
+
+mysql-test is GPL-2.0. Nothing of it is in this repository: no statement,
+no answer and no example. `tools/corpus/mysql/mysql-test.ts` downloads the
+`.test` and `.inc` files of the tag `mysql-9.7.4` with a sparse Git checkout,
+extracts the statements of the `.test` files, runs the oracle and writes the
+answers next to the download. The directory must be outside of the
+repository, and the tool refuses one inside it. The default is
+`~/.cache/pg-parser-mysql-test`.
+
+The extraction reads the mysqltest language: `#` lines are comments, `--`
+lines are commands, and everything else ends at the current delimiter. It
+skips and counts the statements under a delimiter other than `;`, the
+statements after `--error`, and the `eval` statements whose variables have
+no constant value from `let`. No script of the download is run.
+
+On `mysql-9.7.4`: 547,689 statements, of which 7,446 are under another
+delimiter, 36,200 expect an error and 6,399 have unresolved variables.
+173,343 distinct statements remain. 8.0.46 accepts 164,677 of them, 8.4.13
+164,957 and 9.7.4 165,673. 1,002 get different answers from different
+versions. Most rejections by 9.7.4 are 1193 (5,497, mostly variables of
+debug builds and plugins that are not loaded) and 1286 (1,725, storage
+engines that are not loaded). 218 are 1064.
+
+## Regenerate
+
+```sh
+node tools/corpus/mysql/port.ts [download directory]
+node tools/corpus/mysql/oracle.ts test/conformance/mysql/ported.json test/conformance/mysql/ported-oracle.json
+node tools/corpus/mysql/oracle.ts test/conformance/mysql/extra.sql.json test/conformance/mysql/extra-oracle.json
+node tools/corpus/mysql/keywords.ts
+node tools/corpus/mysql/structure.ts
+node tools/corpus/mysql/mysql-test.ts [download directory]
+```
+
+The port needs the mysql-test download, because it removes the statements
+that mysql-test has.

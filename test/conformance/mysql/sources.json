@@ -1,0 +1,44 @@
+[
+	{
+		"suite": "dolt",
+		"repository": "dolthub/vitess",
+		"commit": "fab100f61921ebc64586b07dcf68a3384713e026",
+		"path": "go/vt/sqlparser/parse_test.go",
+		"sha256": "b4f52d929d3c856aa4e690faac6d5a5d2acf8375e647e5e9846194587361b242",
+		"license": "Apache-2.0",
+		"copyright": "Copyright 2019 The Vitess Authors.",
+		"cases": 2667,
+		"distinct": 2620,
+		"alsoInMysqlTest": 131,
+		"keptAsGeneric": 71,
+		"kept": 2560
+	},
+	{
+		"suite": "tidb",
+		"repository": "pingcap/tidb",
+		"commit": "66b8c14d1487a54c6d647ad7b8f4021f2cb9143c",
+		"path": "pkg/parser/parser_test.go",
+		"sha256": "b2f55d643ccb2a25c6ef5bcf04c5934c4b0b8626e26810a5ca348fa0b2ef073e",
+		"license": "Apache-2.0",
+		"copyright": "Copyright 2015 PingCAP, Inc.",
+		"cases": 4449,
+		"distinct": 4369,
+		"alsoInMysqlTest": 190,
+		"keptAsGeneric": 89,
+		"kept": 4268
+	},
+	{
+		"suite": "vitess",
+		"repository": "vitessio/vitess",
+		"commit": "08b60b625e34897a9783f196c6bc826e56fdbe14",
+		"path": "go/vt/sqlparser/parse_test.go",
+		"sha256": "03e10ae42a47780faaefbff6e8ea3b59338044ef3a1459bb0e8e7f62d083c28a",
+		"license": "Apache-2.0",
+		"copyright": "Copyright 2019 The Vitess Authors.",
+		"cases": 1979,
+		"distinct": 1953,
+		"alsoInMysqlTest": 110,
+		"keptAsGeneric": 65,
+		"kept": 1908
+	}
+]

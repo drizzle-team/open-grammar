@@ -1,0 +1,23 @@
+The file ported.json holds input statements of the parser tests of three
+projects. The statements were extracted from the files below, and their
+expected results were left out. Statements that also appear in the
+mysql-test suite of MySQL were removed. No other change was made to the
+text of a statement. sources.json gives the commit and the SHA-256 hash of
+each file.
+
+None of the three repositories has a NOTICE file. Each file carries the
+Apache License, Version 2.0. A copy of that license is in the LICENSE file
+at the root of this repository, and it is also at
+http://www.apache.org/licenses/LICENSE-2.0.
+
+Dolt: dolthub/vitess, go/vt/sqlparser/parse_test.go
+    Copyright 2019 The Vitess Authors.
+    Licensed under the Apache License, Version 2.0.
+
+TiDB: pingcap/tidb, pkg/parser/parser_test.go
+    Copyright 2015 PingCAP, Inc.
+    Licensed under the Apache License, Version 2.0.
+
+Vitess: vitessio/vitess, go/vt/sqlparser/parse_test.go
+    Copyright 2019 The Vitess Authors.
+    Licensed under the Apache License, Version 2.0.
