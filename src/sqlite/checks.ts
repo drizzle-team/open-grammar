@@ -223,13 +223,18 @@ function checkColumnNames(node: CstNode, source: string): CheckError | undefined
 }
 
 /** The PRIMARY KEY clauses of the columns and of the constraints of a table, in the order of the text. */
-function primaryKeyClauses(element: CstElement, into: CstNode[]): void {
-	if (element.type !== 'node') return;
-	if ((element.kind === 'ccons' || element.kind === 'tcons') && element.children[0]?.type === 'token' && element.children[0].kind === 'PRIMARY') {
-		into.push(element);
-		return;
+function primaryKeyClauses(root: CstElement, into: CstNode[]): void {
+	// The walk uses its own stack, because the column list nests once per column.
+	const pending: CstElement[] = [root];
+	while (pending.length > 0) {
+		const element = pending.pop() as CstElement;
+		if (element.type !== 'node') continue;
+		if ((element.kind === 'ccons' || element.kind === 'tcons') && element.children[0]?.type === 'token' && element.children[0].kind === 'PRIMARY') {
+			into.push(element);
+			continue;
+		}
+		for (let index = element.children.length - 1; index >= 0; index--) pending.push(element.children[index]);
 	}
-	for (const child of element.children) primaryKeyClauses(child, into);
 }
 
 /** `sqlite3AddPrimaryKey`: a table has one PRIMARY KEY. The message names the table as the second part of a schema-qualified name. */

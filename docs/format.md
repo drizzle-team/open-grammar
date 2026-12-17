@@ -13,6 +13,8 @@ join order_totals t on t.user_id = u.id
 where t.total > 20 and u.name like 'A%'
 ```
 
+`format` of `pg-parser/sqlite` formats SQLite SQL with the same options and the same rules. The parts below hold for both dialects.
+
 ## Options
 
 - `lineWidth`: the width that a line should not exceed, 80 by default. A long name, string or comment can exceed it.
@@ -35,3 +37,11 @@ where t.total > 20 and u.name like 'A%'
 - Parentheses, CASE and long expressions follow the same rule: one line when they fit, otherwise one item per line. A subquery that fits stays on one line.
 - The columns of CREATE TABLE always get one line each, and so do the options of CREATE FUNCTION.
 - An empty line between two statements stays. A statement of several lines always gets one before and after it.
+
+## SQLite
+
+- A construct that SQLite shares with Postgres gets the same layout: clauses, joins, CTEs, CASE, window definitions, VALUES lists and the upsert clauses `ON CONFLICT ... DO`.
+- The columns and the table constraints of CREATE TABLE get one line each, also a constraint without a comma before it.
+- In CREATE TRIGGER, BEGIN and END stand on lines of their own, and each statement of the body is indented on its own line.
+- A keyword that the parser reads as a name, such as `key` in `select key from t`, keeps its case.
+- The arguments of a virtual table, as in `using fts5(a, b)`, are tokens like any others, so the space between them can change.
