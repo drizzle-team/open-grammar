@@ -2,7 +2,7 @@ import type { Diagnostic } from '@codemirror/lint';
 import { StateEffect, StateField, type EditorState, type TransactionSpec } from '@codemirror/state';
 import { ViewPlugin, type EditorView, type ViewUpdate } from '@codemirror/view';
 import type { NameProblem, NameReplacement, TextRange } from '../postgres/index.ts';
-import { relationHint } from '../postgres/name-problems.ts';
+import { relationHint } from '../postgres/name-messages.ts';
 import { diagnosticBox, documentField, positionText, sqlDocumentOf, textsOf } from './document.ts';
 
 /** The class of the underline of a name problem, next to the class `cm-lintRange-warning` of the lint package. */

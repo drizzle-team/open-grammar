@@ -1,0 +1,50 @@
+import type { Dialect, RecoveryCosts } from '../core/dialect.ts';
+import type { CstNode, CstToken, LexToken, ParsedStatement } from '../core/types.ts';
+import type { Statement } from '../postgres/ast/types/statement.ts';
+import type { CompletionRules } from './completion/engine.ts';
+import type { JoinSides, ScopeRelation, SelectAlias, UsingJoin } from './completion/types.ts';
+import type { HighlightRules } from './highlight.ts';
+import type { ProblemRules } from './name-problems.ts';
+import type { SummaryWords } from './summary.ts';
+import type { NameRules } from './utils/names.ts';
+
+/** The relations and CTEs that the statement makes visible at one token. */
+export interface Scope {
+	readonly relations: ScopeRelation[];
+	readonly commonTableExpressions: ScopeRelation[];
+	readonly selectAliases: SelectAlias[];
+	readonly usingJoins: UsingJoin[];
+	readonly joinSides?: JoinSides;
+}
+
+/** What a statement CST shows about the database, for a statement that has no AST. */
+export interface StatementNames {
+	/** The real tables that the statement names. CTEs, subqueries and functions are not in the list. */
+	readonly relations: readonly ScopeRelation[];
+	/** The columns that the statement ties to one of its relations. */
+	readonly columns: readonly { readonly relation: ScopeRelation; readonly name: string }[];
+	/** The table and its columns, for CREATE TABLE. */
+	readonly created?: { readonly relation: ScopeRelation; readonly columns: readonly { readonly name: string; readonly type?: string }[] };
+}
+
+/** A dialect with all that the document, the completion, the highlighting and the name problems need beyond the parse. */
+export interface DocumentDialect extends Dialect {
+	readonly recovery: RecoveryCosts;
+	/** All keywords of the grammar: the SQL word and the token kind. */
+	readonly keywords: readonly { readonly name: string; readonly token: string }[];
+	/** The value of an identifier or a string token, without quotes and escapes. */
+	tokenValue(source: string, token: LexToken): string;
+	/** The AST of a statement without errors. Throws for a statement kind without an AST builder. */
+	buildAst(source: string, statement: ParsedStatement): Statement;
+	/** True when a name must be quoted to be read back as the same name. */
+	needsQuotes(name: string): boolean;
+	/** The relations, CTEs and aliases that the statement makes visible at the placeholder token. */
+	scopeAt(source: string, root: CstNode, placeholder: CstToken): Scope;
+	/** The names that the CST of a statement without an AST shows. */
+	readStatementNames(source: string, root: CstNode): StatementNames;
+	readonly completion: CompletionRules;
+	readonly highlight: HighlightRules;
+	readonly summary: SummaryWords;
+	readonly names: NameRules;
+	readonly problems: ProblemRules;
+}

@@ -4,28 +4,35 @@ import { advanceStates, terminalOf, type Grammar } from '../../core/parser.ts';
 import { advanceWithRepairs, repairCostsOf, type RepairCosts } from '../../core/recovery.ts';
 import { actionFor, endSymbol, errorAction, nonterminalsWithGoto, rightSideOfRule, type Tables } from '../../core/tables.ts';
 import type { LexToken } from '../../core/types.ts';
-import { postgresDialect, type PostgresDialect } from '../dialect.ts';
-import { postgresGrammar } from '../grammar.ts';
-import { tokenValue } from '../lexer.ts';
-import { lookaheadKind } from '../token-filter.ts';
-import { keywordCategoryRules, nameMarks, schemaKeywordTokens, sessionNameKindAfter } from './marks.ts';
+import type { DocumentDialect } from '../dialect.ts';
 import type { NamePosition, SyntaxCompletion, TextRange } from './types.ts';
 
+/** What the completion engine reads from the grammar of a dialect. */
+export interface CompletionRules {
+	/** The token kind of a plain identifier. */
+	readonly identifierKind: string;
+	/** The kinds of name that a nonterminal stands for. A name position exists at the cursor when the parser state there has a goto on one of these nonterminals. */
+	readonly nameMarks: Readonly<Record<string, readonly NamePosition[]>>;
+	/** The rules that turn a keyword into a name. A keyword that the grammar accepts only through one of them is no construct of its own at that position. */
+	readonly keywordCategoryRules: ReadonlySet<string>;
+	/** The rules whose productions of the form `KEYWORD ( ... )` are calls. */
+	readonly callRules: ReadonlySet<string>;
+	/** The keywords outside these rules that are called like a function. */
+	readonly callKeywords: readonly string[];
+	/** The lookahead tokens of the token filter, each with the source token kind that it comes from. */
+	readonly lookaheadSources: Readonly<Record<string, string>>;
+	/** The grammar token that the filter makes of a source token of `pendingKind` before a token of `nextKind`. */
+	lookaheadKind(pendingKind: string, nextKind: string | undefined): string;
+	/**
+	 * The name position when the grammar gives only `position` at the cursor, from the kinds of the two tokens before the cursor.
+	 * Undefined keeps `position`.
+	 */
+	positionAfter(position: NamePosition, beforeLast: string | undefined, last: string | undefined): NamePosition | undefined;
+	/** The schemas of the system. Their relations come last, and their schemas and relations are not listed without a qualifier. */
+	readonly systemSchemas: ReadonlySet<string>;
+}
+
 const maxRepairs = 5;
-
-/** The rules whose productions of the form `KEYWORD ( ... )` are calls. EXISTS is the one call that `c_expr` holds. */
-const callRules: ReadonlySet<string> = new Set(['func_expr_common_subexpr', 'json_aggregate_func', 'xmltable', 'json_table']);
-
-/** The source token kinds whose grammar token the filter decides from the next token. */
-const pendingKinds: ReadonlySet<string> = new Set(['FORMAT', 'NOT', 'NULLS_P', 'WITH', 'WITHOUT']);
-/** The lookahead tokens of the filter and the source token that they come from. */
-const lookaheadSources: Readonly<Record<string, string>> = {
-	FORMAT_LA: 'FORMAT',
-	NOT_LA: 'NOT',
-	NULLS_LA: 'NULLS_P',
-	WITH_LA: 'WITH',
-	WITHOUT_LA: 'WITHOUT',
-};
 
 /** The tokens of a text and its statements. The completion reads the text through them and never lexes it again. */
 export interface TokenizedText {
@@ -143,7 +150,7 @@ interface Expected {
 }
 
 /** The dotted names directly before the cursor, and the index of the first of them in `before`. */
-function qualifierOf(cursor: Cursor): { names: string[]; start: number } {
+function qualifierOf(cursor: Cursor, tokenValue: DocumentDialect['tokenValue']): { names: string[]; start: number } {
 	const before = cursor.before;
 	const names: string[] = [];
 	let index = before.length;
@@ -164,7 +171,8 @@ export interface SyntaxAnalysis extends SyntaxCompletion {
 
 /** The grammar part of the completion for one dialect. It keeps a cache of table facts, so one caller owns it. */
 export class SyntaxEngine {
-	readonly dialect: PostgresDialect;
+	readonly dialect: DocumentDialect;
+	readonly rules: CompletionRules;
 	readonly tables: Tables;
 	readonly grammar: Grammar;
 	readonly costs: RepairCosts;
@@ -176,17 +184,22 @@ export class SyntaxEngine {
 	readonly forcedKeywords = new Map<number, readonly string[]>();
 	readonly callKeywords: ReadonlySet<string>;
 
-	constructor(dialect: PostgresDialect, grammar: Grammar) {
+	/** The source token kinds whose grammar token the filter decides from the next token. */
+	readonly pendingKinds: ReadonlySet<string>;
+
+	constructor(dialect: DocumentDialect, grammar: Grammar) {
 		this.dialect = dialect;
+		this.rules = dialect.completion;
+		this.pendingKinds = new Set(Object.values(this.rules.lookaheadSources));
 		this.tables = dialect.tables;
 		this.grammar = grammar;
-		this.costs = repairCostsOf(dialect.tables, dialect.recovery as NonNullable<PostgresDialect['recovery']>);
-		this.identifierTerminal = terminalOf(grammar, 'IDENT');
+		this.costs = repairCostsOf(dialect.tables, dialect.recovery);
+		this.identifierTerminal = terminalOf(grammar, this.rules.identifierKind);
 		this.keywordTexts = new Map(dialect.keywords.map((keyword) => [keyword.token, keyword.name.toUpperCase()]));
-		const callKeywords = new Set(['EXISTS']);
+		const callKeywords = new Set(this.rules.callKeywords);
 		const otherKeywords = new Set<string>();
 		for (let rule = 1; rule <= this.tables.ruleCount; rule++) {
-			if (!callRules.has(this.tables.symbolNames[this.tables.r1[rule]])) continue;
+			if (!this.rules.callRules.has(this.tables.symbolNames[this.tables.r1[rule]])) continue;
 			const [first, second] = [...rightSideOfRule(this.tables, rule)].map((symbol) => this.tables.symbolNames[symbol]);
 			const keyword = this.keywordTexts.get(first);
 			if (keyword !== undefined) (second === '(' ? callKeywords : otherKeywords).add(keyword);
@@ -216,6 +229,7 @@ export class SyntaxEngine {
 		const tables = this.tables;
 		if (pendingKind === null) return expectedTerminals(tables, stack.states, stack.depth).map((terminal) => ({ terminal, stack }));
 		const result: Expected[] = [];
+		const { lookaheadSources, lookaheadKind } = this.rules;
 		const forms = new Set([pendingKind, ...Object.keys(lookaheadSources).filter((kind) => lookaheadSources[kind] === pendingKind)]);
 		for (const form of forms) {
 			const after = this.shift(stack, form);
@@ -236,7 +250,7 @@ export class SyntaxEngine {
 			for (let terminal = 0; terminal < tables.terminalCount && result; terminal++) {
 				const action = actionFor(tables, state, terminal);
 				if (action === errorAction) continue;
-				if (action > 0 || !keywordCategoryRules.has(tables.symbolNames[tables.r1[-action]])) result = false;
+				if (action > 0 || !this.rules.keywordCategoryRules.has(tables.symbolNames[tables.r1[-action]])) result = false;
 			}
 			this.categoryOnlyStates.set(state, result);
 		}
@@ -294,15 +308,13 @@ export class SyntaxEngine {
 		if (depth < 0) return [];
 		const found = new Set<NamePosition>();
 		for (const symbol of nonterminalsWithGoto(tables, states[depth - 1])) {
-			const marks = nameMarks[tables.symbolNames[symbol]];
+			const marks = this.rules.nameMarks[tables.symbolNames[symbol]];
 			if (marks !== undefined) for (const mark of marks) found.add(mark);
 		}
 		if (found.size > 1) found.delete('name');
-		if (found.size === 1 && found.has('name') && previousKind !== undefined && schemaKeywordTokens.has(previousKind)) return ['schema'];
-		if (found.size === 1 && found.has('cursor') && previousKind === 'DECLARE') return ['name'];
-		if (found.size === 1 && found.has('name')) {
-			const session = sessionNameKindAfter(beforePreviousKind, previousKind);
-			if (session !== undefined) return [session];
+		if (found.size === 1) {
+			const position = this.rules.positionAfter([...found][0], beforePreviousKind, previousKind);
+			if (position !== undefined) return [position];
 		}
 		return [...found];
 	}
@@ -310,7 +322,7 @@ export class SyntaxEngine {
 	/** Feeds the tokens before the cursor. A last token that waits for its next token in the filter is not fed. */
 	feedBefore(source: string, before: readonly LexToken[]): { stack: Stack; pendingKind: string | null } {
 		const last = before[before.length - 1];
-		if (last !== undefined && pendingKinds.has(last.kind)) return { stack: this.feed(source, before.slice(0, -1)), pendingKind: last.kind };
+		if (last !== undefined && this.pendingKinds.has(last.kind)) return { stack: this.feed(source, before.slice(0, -1)), pendingKind: last.kind };
 		return { stack: this.feed(source, before), pendingKind: null };
 	}
 
@@ -319,17 +331,18 @@ export class SyntaxEngine {
 		const tables = this.tables;
 		const cursor = cursorAt(source, text, offset);
 		const { stack, pendingKind } = this.feedBefore(source, cursor.before);
-		const qualifier = qualifierOf(cursor);
+		const qualifier = qualifierOf(cursor, this.dialect.tokenValue);
 
 		let positionStack: Stack | null = stack;
 		if (qualifier.names.length > 0) positionStack = this.feed(source, cursor.before.slice(0, qualifier.start));
-		else if (pendingKind !== null) positionStack = this.shift(stack, lookaheadKind(pendingKind, 'IDENT'));
+		else if (pendingKind !== null) positionStack = this.shift(stack, this.rules.lookaheadKind(pendingKind, this.rules.identifierKind));
 		const previousIndex = qualifier.names.length > 0 ? qualifier.start - 1 : cursor.before.length - 1;
 		const positions = positionStack === null ? [] : this.positionsAt(positionStack, cursor.before[previousIndex]?.kind, cursor.before[previousIndex - 1]?.kind);
 
 		const found = new Set<string>();
 		const phrases = new Map<string, string>();
 		const textAfter = source.slice(cursor.replace.end, cursor.statement.end);
+		const lookaheadSources = this.rules.lookaheadSources;
 		for (const expected of this.expectedAtCursor(stack, pendingKind)) {
 			const name = tables.symbolNames[expected.terminal];
 			const isLookahead = lookaheadSources[name] !== undefined;
@@ -366,6 +379,7 @@ export class SyntaxEngine {
 			statement.tokens.filter((token) => token.end <= offset),
 		);
 		const found = new Set<number>();
+		const lookaheadSources = this.rules.lookaheadSources;
 		for (const expected of this.expectedAtCursor(stack, pendingKind)) {
 			const name = tables.symbolNames[expected.terminal];
 			const terminal = lookaheadSources[name] !== undefined ? terminalOf(this.grammar, lookaheadSources[name]) : expected.terminal;
@@ -374,26 +388,4 @@ export class SyntaxEngine {
 		}
 		return [...found].sort((left, right) => left - right).map((terminal) => tables.symbolNames[terminal]);
 	}
-}
-
-/** The engine of the Postgres dialect for a call without an instance. Each call gets its own engine. */
-function postgresEngine(): SyntaxEngine {
-	return new SyntaxEngine(postgresDialect, postgresGrammar);
-}
-
-function tokenizedText(engine: SyntaxEngine, source: string): TokenizedText {
-	const tokens = engine.dialect.tokenize(source).tokens;
-	return { tokens, ranges: engine.dialect.splitStatements(tokens) };
-}
-
-/** The grammar at the offset of a Postgres text. */
-export function analyzeSyntax(source: string, offset: number): SyntaxAnalysis {
-	const engine = postgresEngine();
-	return engine.analyze(source, tokenizedText(engine, source), offset);
-}
-
-/** The expected set at the offset of a Postgres text. See `SyntaxEngine.expectedAt`. */
-export function expectedAt(source: string, offset: number): string[] {
-	const engine = postgresEngine();
-	return engine.expectedAt(source, tokenizedText(engine, source), offset);
 }

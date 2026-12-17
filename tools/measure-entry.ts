@@ -55,7 +55,7 @@ function partOf(path: string): Part {
 	if (path.startsWith('src/core/')) return 'core runtime';
 	if (path === 'src/postgres/checks.ts' || path === 'src/postgres/statement-checks.ts') return 'checks';
 	if (path.startsWith('src/postgres/ast/') || path === 'src/postgres/cst-helpers.ts') return 'AST builders';
-	if (path.startsWith('src/postgres/completion/') || path === 'src/postgres/highlight.ts' || path === 'src/postgres/sql-document.ts') return 'completion and highlighting';
+	if (/^src\/(postgres|shared)\/(completion\/|highlight\.ts$)|^src\/postgres\/document\.ts$|^src\/shared\/sql-document\.ts$/.test(path)) return 'completion and highlighting';
 	return 'other';
 }
 
@@ -150,9 +150,10 @@ function bundle(entry: string, dir: string): Bundle {
 
 /** The files that the query entry point must not hold. */
 const forbiddenFiles = [
-	/^src\/postgres\/completion\//,
-	/^src\/postgres\/highlight\.ts$/,
-	/^src\/postgres\/sql-document\.ts$/,
+	/^src\/(postgres|shared)\/completion\//,
+	/^src\/(postgres|shared)\/highlight\.ts$/,
+	/^src\/postgres\/document\.ts$/,
+	/^src\/shared\/sql-document\.ts$/,
 	/^src\/core\/(recovery|expected)\.ts$/,
 	/^src\/postgres\/generated\/tables\.ts$/,
 	/^src\/postgres\/ast\/statements\//,

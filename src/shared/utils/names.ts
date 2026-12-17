@@ -5,8 +5,8 @@ import type {
 	WindowDefinition,
 	WindowReference,
 	WindowSpecification,
-} from '../ast/types/expressions.ts';
-import type { QualifiedName } from '../ast/types/node.ts';
+} from '../../postgres/ast/types/expressions.ts';
+import type { QualifiedName } from '../../postgres/ast/types/node.ts';
 import type {
 	AssignmentTarget,
 	CommonTableExpression,
@@ -25,8 +25,8 @@ import type {
 	Target,
 	Update,
 	Values,
-} from '../ast/types/queries.ts';
-import type { CreateView } from '../ast/types/tables.ts';
+} from '../../postgres/ast/types/queries.ts';
+import type { CreateView } from '../../postgres/ast/types/tables.ts';
 import type { SchemaDescription, SchemaNamespace, SchemaRelation } from '../completion/types.ts';
 import { walk, type AstNode } from './ast.ts';
 
@@ -154,78 +154,23 @@ const queryKinds: ReadonlySet<string> = new Set(['select', 'values', 'setOperati
 /** Statements whose nested queries see no names besides their own. The queries of other statements may see more, such as function parameters or the rows of a rule. */
 const transparentKinds: ReadonlySet<string> = new Set([...queryKinds, 'explain', 'prepare', 'declareCursor', 'createView', 'createMaterializedView', 'createTableAs', 'createSchema']);
 
-const systemColumns: ReadonlySet<string> = new Set(['ctid', 'xmin', 'cmin', 'xmax', 'cmax', 'tableoid']);
-
-/**
- * The functions of `pg_catalog` in Postgres 19 that accept a table row, so that `t.name` calls `name(t)` when `t` has no column `name`.
- * The list comes from a test of every function name of `pg_catalog` against Postgres.
- */
-const rowFunctionNames: ReadonlySet<string> = new Set([
-	'any_out', 'any_value', 'anycompatible_out', 'anycompatiblenonarray_out', 'anyelement_out', 'anynonarray_out', 'array_agg', 'concat', 'count',
-	'error_on_null', 'hash_record', 'json_agg', 'json_agg_strict', 'json_build_array', 'json_build_object', 'jsonb_agg', 'jsonb_agg_strict',
-	'jsonb_build_array', 'jsonb_build_object', 'max', 'min', 'num_nonnulls', 'num_nulls', 'pg_collation_for', 'pg_column_compression',
-	'pg_column_size', 'pg_column_toast_chunk_id', 'pg_restore_attribute_stats', 'pg_restore_extended_stats', 'pg_restore_relation_stats',
-	'pg_typeof', 'quote_literal', 'quote_nullable', 'record_out', 'record_send', 'row_to_json', 'to_json', 'to_jsonb',
-]);
-
-const sqlValueFunctionNames: Readonly<Record<string, string>> = {
-	currentDate: 'current_date',
-	currentTime: 'current_time',
-	currentTimestamp: 'current_timestamp',
-	localTime: 'localtime',
-	localTimestamp: 'localtimestamp',
-	currentRole: 'current_role',
-	currentUser: 'current_user',
-	user: 'user',
-	sessionUser: 'session_user',
-	systemUser: 'system_user',
-	currentCatalog: 'current_catalog',
-	currentSchema: 'current_schema',
-};
-
-/** The column names that Postgres gives to these expressions. */
-const fixedNames: Readonly<Record<string, string>> = {
-	arrayConstructor: 'array',
-	arraySubquery: 'array',
-	row: 'row',
-	exists: 'exists',
-	coalesce: 'coalesce',
-	greatest: 'greatest',
-	least: 'least',
-	nullIf: 'nullif',
-	grouping: 'grouping',
-	mergeAction: 'merge_action',
-	extract: 'extract',
-	overlay: 'overlay',
-	position: 'position',
-	substring: 'substring',
-	substringSimilar: 'substring',
-	normalize: 'normalize',
-	collationFor: 'pg_collation_for',
-	atTimeZone: 'timezone',
-	atLocal: 'timezone',
-	normalizedTest: 'is_normalized',
-	overlaps: 'overlaps',
-	xmlConcat: 'xmlconcat',
-	xmlElement: 'xmlelement',
-	xmlExists: 'xmlexists',
-	xmlForest: 'xmlforest',
-	xmlParse: 'xmlparse',
-	xmlProcessingInstruction: 'xmlpi',
-	xmlRoot: 'xmlroot',
-	xmlSerialize: 'xmlserialize',
-	jsonObject: 'json_object',
-	jsonArray: 'json_array',
-	jsonArrayQuery: 'json_array',
-	jsonParse: 'json',
-	jsonScalar: 'json_scalar',
-	jsonSerialize: 'json_serialize',
-	jsonQuery: 'json_query',
-	jsonValue: 'json_value',
-	jsonExists: 'json_exists',
-	jsonObjectAggregate: 'json_objectagg',
-	jsonArrayAggregate: 'json_arrayagg',
-};
+/** The name rules of a dialect. */
+export interface NameRules {
+	/** The schema that every search path holds. The search path starts with it when the path does not name it. */
+	readonly catalogSchema: string;
+	/** The start of the relation names of the catalog schema. */
+	readonly catalogRelationPrefix: string;
+	/** The schema of the search path when the schema description gives none. */
+	readonly defaultSchema: string;
+	/** The columns that every table has without a definition. */
+	readonly systemColumns: ReadonlySet<string>;
+	/** The functions of the catalog schema that accept a table row, so that `t.name` calls `name(t)` when `t` has no column `name`. */
+	readonly rowFunctionNames: ReadonlySet<string>;
+	/** The name of an output column whose expression gives no name. */
+	readonly unnamedColumn: string;
+	/** The column name that an expression gives by its kind alone, such as `coalesce` for COALESCE, or undefined. */
+	expressionName(expression: Expression): string | undefined;
+}
 
 interface Entry {
 	readonly name: string;
@@ -379,6 +324,7 @@ function withoutPositions(key: string, value: unknown): unknown {
 
 class Analysis implements NameAnalysis {
 	readonly statement: AstNode;
+	readonly #rules: NameRules;
 	readonly #schema: SchemaDescription | undefined;
 	readonly #namespaces = new Map<string, SchemaNamespace>();
 	readonly #searchPath: readonly string[];
@@ -398,12 +344,13 @@ class Analysis implements NameAnalysis {
 	readonly #schemaLookups = new Map<string, RelationResolution & { readonly kind: 'relation' }>();
 	#usages: readonly RelationUsage[] | undefined;
 
-	constructor(statement: AstNode, options: AnalyzeOptions) {
+	constructor(rules: NameRules, statement: AstNode, options: AnalyzeOptions) {
 		this.statement = statement;
+		this.#rules = rules;
 		this.#schema = options.schema;
 		for (const namespace of options.schema?.schemas ?? []) this.#namespaces.set(namespace.name, namespace);
-		const searchPath = options.schema?.searchPath ?? ['public'];
-		this.#searchPath = searchPath.includes('pg_catalog') ? searchPath : ['pg_catalog', ...searchPath];
+		const searchPath = options.schema?.searchPath ?? [rules.defaultSchema];
+		this.#searchPath = searchPath.includes(rules.catalogSchema) ? searchPath : [rules.catalogSchema, ...searchPath];
 		walk(statement, {
 			enter: (node, path) => {
 				if (path.parent !== null) this.#parents.set(node, { parent: path.parent, field: path.field as string, index: path.index });
@@ -870,7 +817,7 @@ class Analysis implements NameAnalysis {
 	}
 
 	#outputName(expression: Expression): string {
-		return this.#figureName(expression)[0] ?? '?column?';
+		return this.#figureName(expression)[0] ?? this.#rules.unnamedColumn;
 	}
 
 	/** The column name that Postgres gives to an expression, with the strength of the choice as in `FigureColnameInternal`. */
@@ -900,16 +847,12 @@ class Analysis implements NameAnalysis {
 				const inner: [string | null, number] = expression.defaultResult === null ? [null, 0] : this.#figureName(expression.defaultResult);
 				return inner[1] <= 1 ? ['case', 1] : inner;
 			}
-			case 'sqlValueFunction':
-				return [sqlValueFunctionNames[expression.function], 2];
-			case 'trim':
-				return [expression.side === 'both' ? 'btrim' : expression.side === 'leading' ? 'ltrim' : 'rtrim', 2];
 			case 'scalarSubquery': {
 				const first = this.#outputsOf(expression.query).entries[0];
 				return first === undefined ? [null, 0] : [first.name, 2];
 			}
 			default: {
-				const name = fixedNames[expression.kind];
+				const name = this.#rules.expressionName(expression);
 				return name === undefined ? [null, 0] : [name, 2];
 			}
 		}
@@ -919,7 +862,7 @@ class Analysis implements NameAnalysis {
 
 	/** A table has system columns, and so do the rows `old` and `new` of a table. A view, a join and `excluded` have none. */
 	#isSystemColumnOf(relation: RelationInstance, name: string): boolean {
-		if (!systemColumns.has(name)) return false;
+		if (!this.#rules.systemColumns.has(name)) return false;
 		const table = relation.kind === 'old' || relation.kind === 'new' ? this.#targetRelation(relation.node as Insert | Update | Delete | Merge) : relation;
 		return table.kind === 'table' && table.schemaRelation !== null && table.schemaRelation.kind !== 'view';
 	}
@@ -930,7 +873,7 @@ class Analysis implements NameAnalysis {
 		for (const schemaName of this.#searchPath) {
 			const namespace = this.#namespaces.get(schemaName);
 			if (namespace === undefined) {
-				if (schemaName === 'pg_catalog' ? rowFunctionNames.has(name) : true) return true;
+				if (schemaName === this.#rules.catalogSchema ? this.#rules.rowFunctionNames.has(name) : true) return true;
 			} else if (namespace.functions === undefined || namespace.functions.some((schemaFunction) => schemaFunction.name === name)) {
 				return true;
 			}
@@ -1159,7 +1102,7 @@ class Analysis implements NameAnalysis {
 		const key = name.join('\u0000');
 		const known = this.#schemaLookups.get(key);
 		if (known !== undefined) return known;
-		const result = findRelation(name, this.#schema);
+		const result = findRelation(this.#rules, name, this.#schema);
 		this.#schemaLookups.set(key, result);
 		return result;
 	}
@@ -1285,11 +1228,11 @@ class Analysis implements NameAnalysis {
 }
 
 /**
- * Looks up a relation name in the schema description, as Postgres does for a table name.
+ * Looks up a relation name in the schema description, as the dialect does for a table name.
  * The result is `missing` only when the description proves it: every schema that the lookup searches is described and complete.
  * A schema that the description does not hold is not proof, and neither is a name with a database, such as `db.public.users`.
  */
-export function findRelation(name: QualifiedName, schema: SchemaDescription | undefined): RelationResolution & { readonly kind: 'relation' } {
+export function findRelation(rules: NameRules, name: QualifiedName, schema: SchemaDescription | undefined): RelationResolution & { readonly kind: 'relation' } {
 	const relationName = lastOf(name);
 	const schemaName = name.length >= 2 ? name[name.length - 2] : null;
 	const result = (status: 'found' | 'missing' | 'unknown', resultSchema: string | null, relation: SchemaRelation | null = null) => ({ kind: 'relation' as const, status, schema: resultSchema, name: relationName, relation });
@@ -1301,20 +1244,21 @@ export function findRelation(name: QualifiedName, schema: SchemaDescription | un
 		if (relation !== undefined) return result('found', schemaName, relation);
 		return result(namespace === undefined || namespace.isPartial === true ? 'unknown' : 'missing', schemaName);
 	}
-	// Postgres searches pg_catalog first. Its relation names start with `pg_`, so a description without it covers the other names.
-	const isCatalogCovered = relationName.startsWith('pg_') ? schema.schemas.some((item) => item.name === 'pg_catalog') : true;
+	// The catalog schema is searched first. Its relation names have a prefix, so a description without it covers the other names.
+	const { catalogSchema } = rules;
+	const isCatalogCovered = relationName.startsWith(rules.catalogRelationPrefix) ? schema.schemas.some((item) => item.name === catalogSchema) : true;
 	if (schema.isSearchPathKnown === false) {
 		const found = schema.schemas.filter((namespace) => relationIn(namespace) !== undefined);
 		if (found.length === 1) return result('found', found[0].name, relationIn(found[0]) as SchemaRelation);
 		const isComplete = found.length === 0 && isCatalogCovered && schema.isPartial !== true && schema.schemas.every((namespace) => namespace.isPartial !== true);
 		return result(isComplete ? 'missing' : 'unknown', null);
 	}
-	const searchPath = schema.searchPath ?? ['public'];
+	const searchPath = schema.searchPath ?? [rules.defaultSchema];
 	let isCovered = true;
-	for (const searched of searchPath.includes('pg_catalog') ? searchPath : ['pg_catalog', ...searchPath]) {
+	for (const searched of searchPath.includes(catalogSchema) ? searchPath : [catalogSchema, ...searchPath]) {
 		const namespace = schema.schemas.find((item) => item.name === searched);
 		if (namespace === undefined) {
-			if (searched !== 'pg_catalog' || !isCatalogCovered) isCovered = false;
+			if (searched !== catalogSchema || !isCatalogCovered) isCovered = false;
 			continue;
 		}
 		const relation = relationIn(namespace);
@@ -1325,10 +1269,10 @@ export function findRelation(name: QualifiedName, schema: SchemaDescription | un
 }
 
 /**
- * Reads what the names of a statement mean, with the rules of Postgres. The schema description gives the columns of the tables.
+ * Reads what the names of a statement mean, with the name rules of the dialect. The schema description gives the columns of the tables.
  * Without it, a name that depends on the columns of a table gives `unknown`. A statement of any kind works.
  * For a statement that is no query or view, the result covers the queries inside it.
  */
-export function analyze(statement: AstNode, options: AnalyzeOptions = {}): NameAnalysis {
-	return new Analysis(statement, options);
+export function analyze(rules: NameRules, statement: AstNode, options: AnalyzeOptions = {}): NameAnalysis {
+	return new Analysis(rules, statement, options);
 }

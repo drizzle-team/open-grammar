@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { ParseResult } from '../src/core/types.ts';
-import { createDocument, type SqlDocument } from '../src/postgres/sql-document.ts';
+import { createDocument, type SqlDocument } from '../src/postgres/document.ts';
 
 const repositoryDir = resolve(fileURLToPath(import.meta.url), '..', '..');
 const statements = (JSON.parse(readFileSync(join(repositoryDir, 'test', 'conformance', 'corpus.json'), 'utf8')) as { sql: string }[]).map((item) => item.sql);
@@ -47,7 +47,7 @@ async function loadPure(): Promise<PureFunctions> {
 	}
 	const { parse } = await import('../src/postgres/parse.ts');
 	const { highlightTokens } = await import('../src/postgres/highlight.ts');
-	const { suggest } = await import('../src/postgres/completion/index.ts');
+	const { suggest } = await import('../src/postgres/completion/complete.ts');
 	return { parse, highlightTokens, suggest };
 }
 

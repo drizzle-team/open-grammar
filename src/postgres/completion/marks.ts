@@ -1,10 +1,12 @@
-import type { NamePosition, SessionNameKind } from './types.ts';
+import type { CompletionRules } from '../../shared/completion/engine.ts';
+import type { NamePosition, SessionNameKind } from '../../shared/completion/types.ts';
+import { lookaheadKind } from '../token-filter.ts';
 
 /**
  * The kinds of name that a nonterminal of gram.y stands for. A name position exists at the cursor
  * when the parser state there has a goto on one of these nonterminals.
  */
-export const nameMarks: Readonly<Record<string, readonly NamePosition[]>> = {
+const nameMarks: Readonly<Record<string, readonly NamePosition[]>> = {
 	qualified_name: ['relation'],
 	relation_expr: ['relation'],
 	table_ref: ['relation'],
@@ -20,7 +22,7 @@ export const nameMarks: Readonly<Record<string, readonly NamePosition[]>> = {
 	b_expr: ['column', 'function'],
 	c_expr: ['column', 'function'],
 
-	// DECLARE defines a cursor name, so the engine turns this position back into a plain name there.
+	// DECLARE defines a cursor name, so `positionAfter` turns this position back into a plain name there.
 	cursor_name: ['cursor'],
 
 	func_name: ['function'],
@@ -41,7 +43,7 @@ export const nameMarks: Readonly<Record<string, readonly NamePosition[]>> = {
  * The rules that turn a keyword into a name. A keyword that the grammar accepts only through
  * one of them is no construct of its own at that position.
  */
-export const keywordCategoryRules: ReadonlySet<string> = new Set([
+const keywordCategoryRules: ReadonlySet<string> = new Set([
 	'unreserved_keyword',
 	'col_name_keyword',
 	'type_func_name_keyword',
@@ -54,7 +56,7 @@ export const keywordCategoryRules: ReadonlySet<string> = new Set([
  * gram.y has no nonterminal for a schema name: it writes `SCHEMA name` and `SCHEMA name_list`.
  * A plain name position after one of these keyword tokens is a schema position.
  */
-export const schemaKeywordTokens: ReadonlySet<string> = new Set(['SCHEMA', 'SCHEMAS']);
+const schemaKeywordTokens: ReadonlySet<string> = new Set(['SCHEMA', 'SCHEMAS']);
 
 /**
  * gram.y writes the names of prepared statements, savepoints and channels as a plain `name` or `ColId`.
@@ -77,7 +79,31 @@ const sessionNameTokens: Readonly<Record<string, SessionNameKind>> = {
 };
 
 /** The session names that a plain name position takes after the two tokens before the cursor. */
-export function sessionNameKindAfter(beforeLast: string | undefined, last: string | undefined): SessionNameKind | undefined {
+function sessionNameKindAfter(beforeLast: string | undefined, last: string | undefined): SessionNameKind | undefined {
 	if (last === undefined) return undefined;
 	return (beforeLast !== undefined ? sessionNameTokens[`${beforeLast} ${last}`] : undefined) ?? sessionNameTokens[last];
 }
+
+export const completionRules: CompletionRules = {
+	identifierKind: 'IDENT',
+	nameMarks,
+	keywordCategoryRules,
+	callRules: new Set(['func_expr_common_subexpr', 'json_aggregate_func', 'xmltable', 'json_table']),
+	// EXISTS is the one call that `c_expr` holds.
+	callKeywords: ['EXISTS'],
+	lookaheadSources: {
+		FORMAT_LA: 'FORMAT',
+		NOT_LA: 'NOT',
+		NULLS_LA: 'NULLS_P',
+		WITH_LA: 'WITH',
+		WITHOUT_LA: 'WITHOUT',
+	},
+	lookaheadKind,
+	positionAfter(position, beforeLast, last) {
+		if (position === 'name' && last !== undefined && schemaKeywordTokens.has(last)) return 'schema';
+		if (position === 'cursor' && last === 'DECLARE') return 'name';
+		if (position === 'name') return sessionNameKindAfter(beforeLast, last);
+		return undefined;
+	},
+	systemSchemas: new Set(['pg_catalog', 'information_schema']),
+};

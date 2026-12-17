@@ -3,12 +3,11 @@ import { test } from 'node:test';
 import corpus from './conformance/corpus.json' with { type: 'json' };
 import { AstBuildError } from '../src/postgres/ast/errors.ts';
 import { buildAst } from '../src/postgres/ast/index.ts';
-import { completeScope, readDocument, suggest } from '../src/postgres/completion/index.ts';
-import { expectedAt } from '../src/postgres/completion/engine.ts';
-import type { ArrangeSuggestions, SchemaDescription, Suggestion, SuggestionContext } from '../src/postgres/completion/types.ts';
+import { completeScope, expectedAt, readDocument, suggest } from '../src/postgres/completion/complete.ts';
+import type { ArrangeSuggestions, SchemaDescription, Suggestion, SuggestionContext } from '../src/shared/completion/types.ts';
 import { highlightTokens } from '../src/postgres/highlight.ts';
 import { parse } from '../src/postgres/parse.ts';
-import { createDocument, type SqlDocument } from '../src/postgres/sql-document.ts';
+import { createDocument, type SqlDocument } from '../src/postgres/document.ts';
 
 const schema: SchemaDescription = {
 	schemas: [

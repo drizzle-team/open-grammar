@@ -17,7 +17,7 @@ import { archiveOnly, purgeOnly } from './fixtures/changes/dialects.ts';
 import { parseWith, type CstElement, type CstNode, type Dialect, type ParseResult, type Tables } from '../src/core/index.ts';
 import { tables as postgresTables } from '../src/postgres/generated/tables.ts';
 import { createPostgresDialect, type Keyword, type PostgresDialect } from '../src/postgres/index.ts';
-import { createDocument, createDocumentWith } from '../src/postgres/sql-document.ts';
+import { createDocument, createDocumentWith } from '../src/postgres/document.ts';
 import { parse } from '../src/postgres/parse.ts';
 import { tokenValue } from '../src/postgres/lexer.ts';
 

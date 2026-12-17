@@ -1,16 +1,8 @@
 import type { CstElement, CstNode, CstToken } from '../../core/types.ts';
 import { keywords } from '../generated/keywords.ts';
 import { tokenValue } from '../lexer.ts';
-import type { JoinSides, ScopeRelation, SelectAlias, TextRange, UsingJoin } from './types.ts';
-
-/** The relations and CTEs that the statement makes visible at one token. */
-export interface Scope {
-	readonly relations: ScopeRelation[];
-	readonly commonTableExpressions: ScopeRelation[];
-	readonly selectAliases: SelectAlias[];
-	readonly usingJoins: UsingJoin[];
-	readonly joinSides?: JoinSides;
-}
+import type { JoinSides, ScopeRelation, SelectAlias, TextRange, UsingJoin } from '../../shared/completion/types.ts';
+import type { Scope, StatementNames } from '../../shared/dialect.ts';
 
 /** The path from the root to the token, or false if the token is not in the tree. */
 function pathTo(root: CstElement, target: CstToken, path: CstElement[]): boolean {
@@ -549,16 +541,6 @@ export function scopeAt(source: string, root: CstNode, placeholder: CstToken): S
 	const usingJoins = reader.usingJoins.filter((join) => relations.some((relation) => relation.start >= join.start && relation.end <= join.end));
 	const joinSides = joinSidesOf(reader, ancestors, placeholder, innermost);
 	return { relations, commonTableExpressions, selectAliases: aliasQuery !== undefined ? reader.selectAliases(aliasQuery) : [], usingJoins, ...(joinSides !== undefined ? { joinSides } : {}) };
-}
-
-/** What a statement CST shows about the database, for a statement that has no AST. */
-export interface StatementNames {
-	/** The real tables that the statement names. CTEs, subqueries and functions are not in the list. */
-	readonly relations: readonly ScopeRelation[];
-	/** The columns that the statement ties to one of its relations. */
-	readonly columns: readonly { readonly relation: ScopeRelation; readonly name: string }[];
-	/** The table and its columns, for CREATE TABLE. */
-	readonly created?: { readonly relation: ScopeRelation; readonly columns: readonly { readonly name: string; readonly type?: string }[] };
 }
 
 /** A reserved keyword is never a relation name without quotes, so a broken statement that gives one has read a keyword. */

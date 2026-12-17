@@ -1,7 +1,8 @@
 import type { CstElement, CstNode, CstToken, ParsedStatement, ParseResult, Trivia } from '../../core/types.ts';
-import { firstNode, highlightStatement, isReading, type HighlightToken } from '../highlight.ts';
+import { comment, concat, group, hardLine, indent, join, line, print, softLine, type Layout } from '../../shared/format/layout.ts';
+import { highlightStatement, type HighlightToken } from '../../shared/highlight.ts';
+import { firstNode, highlightRules, isReading } from '../highlight.ts';
 import { parse, tokenize } from '../parse.ts';
-import { comment, concat, group, hardLine, indent, join, line, print, softLine, type Layout } from './layout.ts';
 
 export interface FormatOptions {
 	/** The width that a line should not exceed. A long name or string can exceed it. The default is 80. */
@@ -151,7 +152,7 @@ class LayoutBuilder {
 			this.tokensByEnd.set(token.end, token);
 		}
 		const classes: HighlightToken[] = [];
-		if (options.keywordCase !== 'preserve') highlightStatement(statement, classes);
+		if (options.keywordCase !== 'preserve') highlightStatement(highlightRules, statement, classes);
 		for (const token of classes) if (token.class === 'keyword' || token.class === 'boolean' || token.class === 'null') this.keywords.add(token.start);
 	}
 

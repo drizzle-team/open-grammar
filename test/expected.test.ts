@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { advanceStates, expectedTerminals, grammarOf, terminalOf } from '../src/core/index.ts';
-import { completeSyntax } from '../src/postgres/completion/index.ts';
+import { completeSyntax, expectedAt } from '../src/postgres/completion/complete.ts';
 import { tables } from '../src/postgres/generated/tables.ts';
-import { expectedAt } from '../src/postgres/completion/engine.ts';
 import { parse } from '../src/postgres/parse.ts';
 
 function keywordsAt(text: string): readonly string[] {

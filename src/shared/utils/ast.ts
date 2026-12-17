@@ -1,5 +1,5 @@
-import type { AstNode } from '../ast/types/nodes.ts';
-import type { Statement } from '../ast/types/statement.ts';
+import type { AstNode } from '../../postgres/ast/types/nodes.ts';
+import type { Statement } from '../../postgres/ast/types/statement.ts';
 
 export type { AstNode };
 

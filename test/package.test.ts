@@ -60,7 +60,7 @@ test('the query entry point imports no completion, highlight, recovery, expected
 	}
 	const names = [...reached].map((file) => file.slice(distDir.length + 1)).sort();
 	assert.ok(names.includes('postgres/query/generated/tables.js') && names.includes('postgres/ast/build/views.js'), names.join(', '));
-	const forbidden = [/^postgres\/completion\//, /^postgres\/(highlight|sql-document)\.js$/, /^core\/(recovery|expected)\.js$/, /^postgres\/generated\/tables\.js$/, /^postgres\/ast\/statements\//, /^postgres\/statement-checks\.js$/];
+	const forbidden = [/^postgres\/completion\//, /^shared\/completion\//, /^postgres\/(highlight|document)\.js$/, /^shared\/(highlight|sql-document)\.js$/, /^core\/(recovery|expected)\.js$/, /^postgres\/generated\/tables\.js$/, /^postgres\/ast\/statements\//, /^postgres\/statement-checks\.js$/];
 	assert.deepEqual(
 		names.filter((name) => forbidden.some((pattern) => pattern.test(name))),
 		[],
@@ -96,13 +96,13 @@ test('a consumer that does not use utils bundles none of it, and a consumer of u
 	}
 	assert.ok(plain.includes('src/postgres/ast/build/views.ts'), plain.join(', '));
 	assert.deepEqual(
-		plain.filter((file) => file.startsWith('src/postgres/utils/')),
+		plain.filter((file) => file.startsWith('src/postgres/utils/') || file.startsWith('src/shared/utils/') || file === 'src/postgres/names.ts'),
 		[],
 	);
 	const withUtils = bundledFiles(`import { createQueryDocument, utils } from ${JSON.stringify(entry)};\nutils.ast.walk(createQueryDocument('select 1').ast(0), {});\n`) ?? [];
-	assert.ok(withUtils.includes('src/postgres/utils/ast.ts'), withUtils.join(', '));
+	assert.ok(withUtils.includes('src/shared/utils/ast.ts'), withUtils.join(', '));
 	assert.deepEqual(
-		withUtils.filter((file) => /^src\/postgres\/(completion\/|highlight\.ts|sql-document\.ts|generated\/tables\.ts|ast\/statements\/)|^src\/core\/(recovery|expected)\.ts/.test(file)),
+		withUtils.filter((file) => /^src\/postgres\/(completion\/|highlight\.ts|document\.ts|generated\/tables\.ts|ast\/statements\/)|^src\/shared\/(completion\/|highlight\.ts|sql-document\.ts)|^src\/core\/(recovery|expected)\.ts/.test(file)),
 		[],
 	);
 });

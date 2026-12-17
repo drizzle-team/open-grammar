@@ -1,5 +1,5 @@
 import type { CstElement, CstNode, CstToken, TriviaKind } from '../../core/types.ts';
-import type { NodeBase } from '../ast/types/node.ts';
+import type { NodeBase } from '../../postgres/ast/types/node.ts';
 
 /** Where an element is in the CST. A path stays valid after the walk. */
 export interface CstPath<T extends CstElement = CstElement> {

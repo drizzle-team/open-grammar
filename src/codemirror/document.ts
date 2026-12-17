@@ -4,7 +4,7 @@ import { Decoration, type DecorationSet, type EditorView } from '@codemirror/vie
 import { tags, type Tag } from '@lezer/highlight';
 import { lineColumnAt } from '../core/index.ts';
 import { createDocument, type ArrangeSuggestions, type HighlightClass, type KeywordCase, type ParseErrorKind, type SchemaDescription, type SqlDocument, type SuggestionList } from '../postgres/index.ts';
-import { relationHint } from '../postgres/name-problems.ts';
+import { relationHint } from '../postgres/name-messages.ts';
 import type { SuggestionCard } from './cards.ts';
 
 /** The place of a parse error or a name problem, for the line under its message. */

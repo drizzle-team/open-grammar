@@ -1,6 +1,5 @@
-import { DialectParser } from '../../core/parse.ts';
+import type { DialectParser } from '../../core/parse.ts';
 import type { ParsedStatement } from '../../core/types.ts';
-import { buildAst } from '../ast/index.ts';
 import type {
 	ColumnDefinition,
 	FromItem,
@@ -13,10 +12,8 @@ import type {
 	TableConstraint,
 	TableElement,
 	TypeName,
-} from '../ast/index.ts';
-import { postgresDialect } from '../dialect.ts';
-import { postgresGrammar } from '../grammar.ts';
-import { readStatementNames } from './scope.ts';
+} from '../../postgres/ast/types/index.ts';
+import type { DocumentDialect } from '../dialect.ts';
 import type { DocumentKnowledge, KnowledgeOrigin, KnownColumn, KnownFunction, KnownRelation, KnownSchema, KnownType, SchemaRelation, SessionNameKind, TextRange } from './types.ts';
 
 /** An identifier that stands for the word at the cursor. A fact with this name is never kept. */
@@ -100,10 +97,13 @@ class AstReader {
 	readonly commonTableExpressions = new Set<string>();
 	/** The column names of the CTEs. An unqualified column with one of these names can belong to a CTE. */
 	readonly commonTableExpressionColumns = new Set<string>();
+	/** The knowledge leaves out the calls of the functions of this schema. */
+	readonly catalogSchema: string;
 	isInRoutine = false;
 
-	constructor(text: string) {
+	constructor(text: string, catalogSchema: string) {
 		this.text = text;
+		this.catalogSchema = catalogSchema;
 	}
 
 	textOf(node: { readonly start: number; readonly end: number }): string {
@@ -525,7 +525,7 @@ class AstReader {
 				return;
 			case 'functionCall': {
 				const name = value.name as QualifiedName;
-				if (name.length >= 2 && name[name.length - 2] !== 'pg_catalog') {
+				if (name.length >= 2 && name[name.length - 2] !== this.catalogSchema) {
 					const target = referenceOf(name);
 					if (target !== undefined) this.operations.push({ kind: 'useFunction', target });
 				}
@@ -666,8 +666,8 @@ function outputNameOf(expression: AnyNode): string | undefined {
 }
 
 /** Reads the facts of a statement that has no AST, from its CST. */
-function cstOperations(text: string, statement: ParsedStatement): Operation[] {
-	const names = readStatementNames(text, statement.cst);
+function cstOperations(dialect: DocumentDialect, text: string, statement: ParsedStatement): Operation[] {
+	const names = dialect.readStatementNames(text, statement.cst);
 	const operations: Operation[] = [];
 	const referenceOfRelation = (relation: { readonly schema?: string; readonly name?: string }): Reference | undefined =>
 		relation.name === undefined ? undefined : relation.schema !== undefined ? { schema: relation.schema, name: relation.name } : { name: relation.name };
@@ -687,28 +687,28 @@ function cstOperations(text: string, statement: ParsedStatement): Operation[] {
 }
 
 /** The facts of a statement from its AST. `source` is the text that the offsets of the AST point into. */
-export function readAstOperations(source: string, ast: Statement): Operation[] {
-	const reader = new AstReader(source);
+export function readAstOperations(dialect: DocumentDialect, source: string, ast: Statement): Operation[] {
+	const reader = new AstReader(source, dialect.names.catalogSchema);
 	reader.collectCommonTableExpressions(ast);
 	reader.statement(ast);
 	return reader.operations;
 }
 
 /** The facts of one statement text. A statement that gives nothing, or that fails to give anything, has no facts. */
-export function readStatement(parser: DialectParser, text: string): readonly Operation[] {
+export function readStatement(dialect: DocumentDialect, parser: DialectParser, text: string): readonly Operation[] {
 	const operations: Operation[] = [];
 	for (const statement of parser.parse(text).statements) {
 		if (statement.end <= statement.start) continue;
 		if (statement.errors.length === 0 && !statement.hasRepair) {
 			try {
-				operations.push(...readAstOperations(text, buildAst(text, statement)));
+				operations.push(...readAstOperations(dialect, text, dialect.buildAst(text, statement)));
 				continue;
 			} catch {
 				// A statement kind without an AST builder still has a CST to read.
 			}
 		}
 		try {
-			operations.push(...cstOperations(text, statement));
+			operations.push(...cstOperations(dialect, text, statement));
 		} catch {
 			// A statement that the reader cannot read gives no facts.
 		}
@@ -1005,13 +1005,12 @@ export function placeholderText(text: string, start: number, ignore: TextRange):
  * The optional range is the word at the cursor. A name in this range is not read, so that the word being typed
  * does not suggest itself.
  */
-export function readDocument(source: string, ignore?: TextRange): DocumentKnowledge {
+export function readDocument(dialect: DocumentDialect, parser: DialectParser, source: string, ignore?: TextRange): DocumentKnowledge {
 	const isPlaced = isPlaceholderPlaced(source, ignore);
-	const parser = new DialectParser(postgresDialect, postgresGrammar);
-	const tokens = postgresDialect.tokenize(source).tokens;
+	const tokens = dialect.tokenize(source).tokens;
 	const operationLists: (readonly Operation[])[] = [];
 	let isPlaceholderUsed = false;
-	for (const range of postgresDialect.splitStatements(tokens)) {
+	for (const range of dialect.splitStatements(tokens)) {
 		if (range.end <= range.start) continue;
 		const start = tokens[range.start].start;
 		const end = tokens[range.end - 1].end;
@@ -1020,7 +1019,7 @@ export function readDocument(source: string, ignore?: TextRange): DocumentKnowle
 			isPlaceholderUsed = true;
 			text = placeholderText(text, start, ignore);
 		}
-		operationLists.push(readStatement(parser, text));
+		operationLists.push(readStatement(dialect, parser, text));
 	}
 	return foldKnowledge(operationLists);
 }

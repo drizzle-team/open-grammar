@@ -10,8 +10,8 @@ import {
 	type SchemaDescription,
 	type ScopeRelation,
 	type SuggestionList,
-} from '../src/postgres/completion/index.ts';
-import { createDocument } from '../src/postgres/sql-document.ts';
+} from '../src/postgres/completion/complete.ts';
+import { createDocument } from '../src/postgres/document.ts';
 
 /** Splits a text with one "|" into the source and the cursor offset. */
 function cursor(text: string): [string, number] {

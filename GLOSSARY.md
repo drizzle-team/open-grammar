@@ -67,3 +67,11 @@ _Avoid_: semantic error, validation error
 **Expected set**:
 The tokens that the grammar allows at one position of the input.
 _Avoid_: expected tokens list, follow set
+
+**Shared part**:
+A part of the library above the parse runtime that every dialect uses: the document, the name logic, the document knowledge, the completion engine and its suggestions, the tree helpers and the layout printer. The shared parts live in `src/shared/`. They get what differs between dialects from the document dialect.
+_Avoid_: common code, generic layer
+
+**Document dialect**:
+The object that a dialect gives to the shared parts: the parse dialect plus the AST builder, the rule names of its CST, the name rules, the quoting and the messages.
+_Avoid_: dialect support, language service

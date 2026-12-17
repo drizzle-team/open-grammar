@@ -1,15 +1,13 @@
 import { DialectParser, trailingTrivia, type SplitText } from '../core/parse.ts';
-import { grammarOf } from '../core/parser.ts';
+import type { Grammar } from '../core/parser.ts';
 import type { CstElement, ParsedStatement, ParseError, Trivia } from '../core/types.ts';
-import { buildAst } from './ast/index.ts';
-import type { Statement } from './ast/index.ts';
+import type { Statement } from '../postgres/ast/types/statement.ts';
 import { foldKnowledge, isPlaceholderIn, isPlaceholderPlaced, placeholderText, readAstOperations, readStatement, type Operation } from './completion/document.ts';
 import { SyntaxEngine, wordRangeAt, type TokenizedText } from './completion/engine.ts';
 import { scopeOf, syntaxOf } from './completion/index.ts';
 import { buildSuggestions, keywordCaseAt, SchemaIndex } from './completion/suggestions.ts';
 import type { ArrangeSuggestions, DocumentKnowledge, KeywordCase, SchemaDescription, ScopeCompletion, SuggestionContext, SuggestionList, SyntaxCompletion, TextRange } from './completion/types.ts';
-import { postgresDialect, type PostgresDialect } from './dialect.ts';
-import { postgresGrammar } from './grammar.ts';
+import type { DocumentDialect } from './dialect.ts';
 import { highlightStatement, highlightTrailing, type HighlightToken } from './highlight.ts';
 import { definitionKeyOf, findStatementProblems, ProblemContext, type NameProblem, type StatementDefinitions, type StatementProblem } from './name-problems.ts';
 import { summarize, type StatementSummary } from './summary.ts';
@@ -47,7 +45,7 @@ export interface SqlDocument {
 	/** All lexical, syntax and check errors of all statements, in input order. */
 	readonly errors: readonly ParseError[];
 	/**
-	 * The names that Postgres rejects: unknown and ambiguous columns and relations, in input order. They are never in `errors`.
+	 * The names that the database rejects: unknown and ambiguous columns and relations, in input order. They are never in `errors`.
 	 * Only what the schema description and the text prove is a problem. A statement with errors gives none.
 	 */
 	nameProblems(): readonly NameProblem[];
@@ -173,7 +171,7 @@ function shiftError(error: ParseError, delta: number, statement: number): ParseE
 }
 
 class DocumentInstance implements SqlDocument {
-	readonly #dialect: PostgresDialect;
+	readonly #dialect: DocumentDialect;
 	readonly #parser: DialectParser;
 	readonly #engine: SyntaxEngine;
 	#source = '';
@@ -193,8 +191,7 @@ class DocumentInstance implements SqlDocument {
 	#problemContextCount = 0;
 	#nameProblems: readonly NameProblem[] | undefined;
 
-	constructor(dialect: PostgresDialect, source: string, options: DocumentOptions) {
-		const grammar = dialect === postgresDialect ? postgresGrammar : grammarOf(dialect.tables);
+	constructor(dialect: DocumentDialect, grammar: Grammar, source: string, options: DocumentOptions) {
 		this.#dialect = dialect;
 		this.#parser = new DialectParser(dialect, grammar);
 		this.#engine = new SyntaxEngine(dialect, grammar);
@@ -331,7 +328,7 @@ class DocumentInstance implements SqlDocument {
 	ast(statement: ParsedStatement | number): Statement {
 		const record = this.#recordOf(statement);
 		if (record.ast === undefined) {
-			const ast = buildAst(this.#source, record.statement);
+			const ast = this.#dialect.buildAst(this.#source, record.statement);
 			detachStrings(ast);
 			record.ast = ast;
 			record.astBase = record.base;
@@ -344,7 +341,7 @@ class DocumentInstance implements SqlDocument {
 
 	summary(statement: ParsedStatement | number): StatementSummary {
 		const parsed = this.#recordOf(statement).statement;
-		return summarize(this.#source, parsed, parsed.errors.length > 0 || parsed.hasRepair ? undefined : this.ast(statement));
+		return summarize(this.#dialect.summary, this.#source, parsed, parsed.errors.length > 0 || parsed.hasRepair ? undefined : this.ast(statement));
 	}
 
 	statementAt(offset: number): ParsedStatement | undefined {
@@ -365,7 +362,7 @@ class DocumentInstance implements SqlDocument {
 		for (const record of this.#records) {
 			if (record.highlight === undefined) {
 				record.highlight = [];
-				highlightStatement(record.statement, record.highlight);
+				highlightStatement(this.#dialect.highlight, record.statement, record.highlight);
 				record.highlightBase = record.base;
 			} else if (record.highlightBase !== record.base) {
 				const delta = record.base - record.highlightBase;
@@ -388,7 +385,7 @@ class DocumentInstance implements SqlDocument {
 		// A statement without errors parses to the same tree alone, so its own AST gives the same facts as a parse of its text.
 		if (statement.errors.length === 0 && !statement.hasRepair) {
 			try {
-				const operations = readAstOperations(this.#source, this.ast(statement));
+				const operations = readAstOperations(this.#dialect, this.#source, this.ast(statement));
 				detachStrings(operations);
 				record.operations = operations;
 				return operations;
@@ -396,7 +393,7 @@ class DocumentInstance implements SqlDocument {
 				// The parse of the text alone reads the CST instead.
 			}
 		}
-		const operations = readStatement(this.#parser, this.#source.slice(record.base + record.textStart, record.base + record.textEnd));
+		const operations = readStatement(this.#dialect, this.#parser, this.#source.slice(record.base + record.textStart, record.base + record.textEnd));
 		detachStrings(operations);
 		record.operations = operations;
 		return operations;
@@ -419,11 +416,11 @@ class DocumentInstance implements SqlDocument {
 	nameProblems(): readonly NameProblem[] {
 		if (this.#nameProblems !== undefined) return this.#nameProblems;
 		const records = this.#records.filter((record) => record.textStart >= 0);
-		for (const record of records) record.definitionKey ??= definitionKeyOf(this.#definitionsOf(record));
+		for (const record of records) record.definitionKey ??= definitionKeyOf(this.#dialect.problems, this.#definitionsOf(record));
 		const key = records.map((record) => record.definitionKey).join('\u0001');
 		let current = this.#problemContext;
 		if (current === undefined || current.schema !== this.#schema || current.key !== key) {
-			current = { schema: this.#schema, key, context: new ProblemContext(this.#schema, records.map((record) => this.#definitionsOf(record))), version: ++this.#problemContextCount };
+			current = { schema: this.#schema, key, context: new ProblemContext(this.#dialect, this.#schema, records.map((record) => this.#definitionsOf(record))), version: ++this.#problemContextCount };
 			this.#problemContext = current;
 		}
 		const output: NameProblem[] = [];
@@ -479,7 +476,7 @@ class DocumentInstance implements SqlDocument {
 		const text = placeholderText(source.slice(start, record.base + record.textEnd), start, ignore);
 		const cached = this.#cursorKnowledge;
 		if (cached !== undefined && cached.index === index && cached.text === text) return cached.knowledge;
-		const operations = readStatement(this.#parser, text);
+		const operations = readStatement(this.#dialect, this.#parser, text);
 		const knowledge = foldKnowledge(records.filter((other) => other.textStart >= 0).map((other) => (other === record ? operations : this.#operationsOf(other))));
 		this.#cursorKnowledge = { index, text, knowledge };
 		return knowledge;
@@ -499,13 +496,13 @@ class DocumentInstance implements SqlDocument {
 
 	scopeAt(offset: number): ScopeCompletion {
 		const analysis = this.#engine.analyze(this.#source, this.#text, offset);
-		return { ...syntaxOf(analysis), ...scopeOf(this.#parser, this.#source, analysis.replace, analysis.cursor.statement) };
+		return { ...syntaxOf(analysis), ...scopeOf(this.#dialect, this.#parser, this.#source, analysis.replace, analysis.cursor.statement) };
 	}
 
 	suggest(offset: number): SuggestionList {
 		const analysis = this.#engine.analyze(this.#source, this.#text, offset);
-		const scope: ScopeCompletion = { ...syntaxOf(analysis), ...scopeOf(this.#parser, this.#source, analysis.replace, analysis.cursor.statement) };
-		this.#schemaIndex ??= new SchemaIndex(this.#schema);
+		const scope: ScopeCompletion = { ...syntaxOf(analysis), ...scopeOf(this.#dialect, this.#parser, this.#source, analysis.replace, analysis.cursor.statement) };
+		this.#schemaIndex ??= new SchemaIndex(this.#dialect, this.#schema);
 		const list = buildSuggestions(scope, analysis, this.#knowledgeWithout(analysis.replace), this.#schemaIndex, keywordCaseAt(this.#keywordCase, this.#source, this.#text.tokens, scope));
 		const arrange = this.#arrangeSuggestions;
 		if (arrange === undefined) return list;
@@ -514,15 +511,7 @@ class DocumentInstance implements SqlDocument {
 	}
 }
 
-/** Creates a document for a Postgres SQL text. */
-export function createDocument(source: string, options: DocumentOptions = {}): SqlDocument {
-	return new DocumentInstance(postgresDialect, source, options);
-}
-
-/**
- * Creates a document for a text of a dialect from `createPostgresDialect`. The parse, the highlighting,
- * the expected set and the keywords of the completion use the dialect. The AST and the knowledge cover the rules of gram.y.
- */
-export function createDocumentWith(dialect: PostgresDialect, source: string, options: DocumentOptions = {}): SqlDocument {
-	return new DocumentInstance(dialect, source, options);
+/** Creates a document for a text of the dialect. `grammar` is the grammar of the tables of the dialect. */
+export function createSqlDocument(dialect: DocumentDialect, grammar: Grammar, source: string, options: DocumentOptions = {}): SqlDocument {
+	return new DocumentInstance(dialect, grammar, source, options);
 }
