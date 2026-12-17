@@ -3,8 +3,10 @@ import { Facet, StateEffect, StateField, type EditorState, type Range, type Tran
 import { Decoration, type DecorationSet, type EditorView } from '@codemirror/view';
 import { tags, type Tag } from '@lezer/highlight';
 import { lineColumnAt } from '../core/index.ts';
-import { createDocument, type ArrangeSuggestions, type HighlightClass, type KeywordCase, type ParseErrorKind, type SchemaDescription, type SqlDocument, type SuggestionList } from '../postgres/index.ts';
-import { relationHint } from '../postgres/name-messages.ts';
+import type { ParseErrorKind } from '../core/types.ts';
+import type { ArrangeSuggestions, KeywordCase, SchemaDescription, SuggestionList } from '../shared/completion/types.ts';
+import type { HighlightClass } from '../shared/highlight.ts';
+import type { EditorDialect, SqlDocument } from '../shared/sql-document.ts';
 import type { SuggestionCard } from './cards.ts';
 
 /** The place of a parse error or a name problem, for the line under its message. */
@@ -18,9 +20,9 @@ export interface DiagnosticPlace {
 	readonly column: number;
 }
 
-/** The texts of the editor that do not come from Postgres, for example for a translation. The messages, details and hints of Postgres stay as they are. */
-export interface PostgresEditorTexts {
-	/** The line under the message, with the SQLSTATE and the position. `false` leaves the line out. */
+/** The texts of the editor that do not come from the dialect, for example for a translation. The messages, details and hints of the dialect stay as they are. */
+export interface SqlEditorTexts {
+	/** The line under the message, with the error code and the position. `false` leaves the line out. */
 	readonly position?: ((place: DiagnosticPlace) => string) | false;
 	/** The word before the detail of a parse error. */
 	readonly detail?: string;
@@ -28,11 +30,11 @@ export interface PostgresEditorTexts {
 	readonly hint?: string;
 	/** The name of the action that puts the closest name in place. `label` is the name as the hint writes it, for example `users.email`. */
 	readonly replacement?: (label: string) => string;
-	/** The hint of an unknown relation with a close name. Postgres gives no hint there. */
+	/** The hint of an unknown relation with a close name, in the place of the hint of the dialect. A dialect without such a hint gets none. */
 	readonly relationHint?: (name: string) => string;
 }
 
-export interface PostgresEditorOptions {
+export interface SqlEditorOptions {
 	/** The description of the database for the completion. */
 	readonly schema?: SchemaDescription;
 	/** The case of the keyword suggestions. The default is `upper`. */
@@ -49,19 +51,21 @@ export interface PostgresEditorOptions {
 	/** Draws the card next to the selected entry of the popup. The default is a title with a line per row. */
 	readonly renderCard?: (card: SuggestionCard, view: EditorView) => Node;
 	/** The texts that replace the English texts of the editor. A text that the object does not name keeps its default, see `defaultTexts`. */
-	readonly texts?: PostgresEditorTexts;
+	readonly texts?: SqlEditorTexts;
 }
 
-export const defaultTexts: Required<PostgresEditorTexts> = {
-	position: ({ code, kind, line, column }) => `SQLSTATE ${code ?? 'none'}, ${kind === 'name' ? 'name problem' : `${kind} error`}, line ${line}, column ${column}`,
+/** The texts of the editor. Without `relationHint`, a name problem keeps the hint of the dialect. */
+export type EditorTexts = Required<Omit<SqlEditorTexts, 'relationHint'>> & Pick<SqlEditorTexts, 'relationHint'>;
+
+export const defaultTexts: EditorTexts = {
+	position: ({ code, kind, line, column }) => `${code !== undefined ? `SQLSTATE ${code}, ` : ''}${kind === 'name' ? 'name problem' : `${kind} error`}, line ${line}, column ${column}`,
 	detail: 'Detail',
 	hint: 'Hint',
 	replacement: (label) => `Use ${label}`,
-	relationHint,
 };
 
 /** The line under the message of a diagnostic, or null when the texts leave it out. */
-export function positionText(texts: Required<PostgresEditorTexts>, source: string, start: number, code: string | undefined, kind: ParseErrorKind | 'name'): string | null {
+export function positionText(texts: EditorTexts, source: string, start: number, code: string | undefined, kind: ParseErrorKind | 'name'): string | null {
 	if (texts.position === false) return null;
 	const { line, column } = lineColumnAt(source, start);
 	return texts.position({ code, kind, line, column });
@@ -77,7 +81,7 @@ export function diagnosticBox(view: EditorView, message: string, position: strin
 }
 
 /** The texts of the options, with the defaults for the texts that they do not name. */
-export function textsOf(options: PostgresEditorOptions): Required<PostgresEditorTexts> {
+export function textsOf(options: SqlEditorOptions): EditorTexts {
 	return options.texts === undefined ? defaultTexts : { ...defaultTexts, ...options.texts };
 }
 
@@ -135,12 +139,22 @@ export function classesOf(state: EditorState): Record<HighlightClass, string> {
 	) as Record<HighlightClass, string>;
 }
 
-export const optionsFacet = Facet.define<PostgresEditorOptions, PostgresEditorOptions>({
+export const optionsFacet = Facet.define<SqlEditorOptions, SqlEditorOptions>({
 	combine: (values) => values[values.length - 1] ?? {},
 });
 
+export const dialectFacet = Facet.define<EditorDialect, EditorDialect | undefined>({
+	combine: (values) => values[values.length - 1],
+});
+
+function dialectOf(state: EditorState): EditorDialect {
+	const dialect = state.facet(dialectFacet);
+	if (dialect === undefined) throw new TypeError('The editor has no dialect. Add an extension of sqlEditor(dialect) to the editor.');
+	return dialect;
+}
+
 /** Changes the given options of a live editor. An option that the object does not name keeps its value. */
-export const updateOptionsEffect = StateEffect.define<PostgresEditorOptions>();
+export const updateOptionsEffect = StateEffect.define<SqlEditorOptions>();
 
 /** Runs the parse that a slow parse put off. */
 export const reparseEffect = StateEffect.define<null>();
@@ -153,9 +167,10 @@ const SLOW_PARSE_MILLISECONDS = 30;
  * so every read first brings the document to the text and the options of its own state.
  */
 export class EditorParse {
+	readonly dialect: EditorDialect;
 	readonly document: SqlDocument;
 	readonly source: string;
-	readonly options: PostgresEditorOptions;
+	readonly options: SqlEditorOptions;
 	/** The time of the last parse and highlight, in milliseconds. */
 	readonly parseMilliseconds: number;
 	readonly decorations: DecorationSet;
@@ -165,7 +180,8 @@ export class EditorParse {
 	readonly isStale: boolean;
 	#suggestions: { readonly offset: number; readonly list: SuggestionList } | undefined;
 
-	constructor(document: SqlDocument, source: string, options: PostgresEditorOptions, parseMilliseconds: number, decorations: DecorationSet, classes: Record<HighlightClass, string>, isStale: boolean) {
+	constructor(dialect: EditorDialect, document: SqlDocument, source: string, options: SqlEditorOptions, parseMilliseconds: number, decorations: DecorationSet, classes: Record<HighlightClass, string>, isStale: boolean) {
+		this.dialect = dialect;
 		this.document = document;
 		this.source = source;
 		this.options = options;
@@ -195,12 +211,12 @@ export class EditorParse {
 		return list;
 	}
 
-	withOptions(options: PostgresEditorOptions): EditorParse {
-		return new EditorParse(this.document, this.source, options, this.parseMilliseconds, this.decorations, this.classes, this.isStale);
+	withOptions(options: SqlEditorOptions): EditorParse {
+		return new EditorParse(this.dialect, this.document, this.source, options, this.parseMilliseconds, this.decorations, this.classes, this.isStale);
 	}
 }
 
-function parse(document: SqlDocument, source: string, options: PostgresEditorOptions, classes: Record<HighlightClass, string>): EditorParse {
+function parse(dialect: EditorDialect, document: SqlDocument, source: string, options: SqlEditorOptions, classes: Record<HighlightClass, string>): EditorParse {
 	const startTime = performance.now();
 	document.update(source);
 	const marks = Object.fromEntries(Object.entries(classes).map(([tokenClass, name]) => [tokenClass, Decoration.mark({ class: name })])) as Record<HighlightClass, Decoration>;
@@ -208,12 +224,12 @@ function parse(document: SqlDocument, source: string, options: PostgresEditorOpt
 	for (const token of document.highlight()) {
 		if (token.end > token.start && token.class !== 'whitespace') ranges.push(marks[token.class].range(token.start, token.end));
 	}
-	const value = new EditorParse(document, source, options, performance.now() - startTime, Decoration.set(ranges, true), classes, false);
+	const value = new EditorParse(dialect, document, source, options, performance.now() - startTime, Decoration.set(ranges, true), classes, false);
 	value.current();
 	return value;
 }
 
-function optionsAfter(value: EditorParse, transaction: Transaction): PostgresEditorOptions {
+function optionsAfter(value: EditorParse, transaction: Transaction): SqlEditorOptions {
 	let options = value.options;
 	const facet = transaction.state.facet(optionsFacet);
 	if (facet !== transaction.startState.facet(optionsFacet)) options = facet;
@@ -226,18 +242,22 @@ function optionsAfter(value: EditorParse, transaction: Transaction): PostgresEdi
 export const documentField = StateField.define<EditorParse>({
 	create(state) {
 		const options = state.facet(optionsFacet);
-		return parse(createDocument('', options), state.doc.toString(), options, classesOf(state));
+		const dialect = dialectOf(state);
+		return parse(dialect, dialect.createDocument('', options), state.doc.toString(), options, classesOf(state));
 	},
 	update(value, transaction) {
 		const options = optionsAfter(value, transaction);
+		const dialect = dialectOf(transaction.state);
+		// A reconfigure can bring another dialect, whose document must read the whole text again.
+		if (dialect !== value.dialect) return parse(dialect, dialect.createDocument('', options), transaction.state.doc.toString(), options, classesOf(transaction.state));
 		const isReparse = transaction.effects.some((effect) => effect.is(reparseEffect));
 		const classes = transaction.reconfigured ? classesOf(transaction.state) : value.classes;
 		const isRestyled = transaction.reconfigured && JSON.stringify(classes) !== JSON.stringify(value.classes);
 		if (isReparse || isRestyled || (transaction.docChanged && value.parseMilliseconds <= SLOW_PARSE_MILLISECONDS)) {
-			return parse(value.document, transaction.state.doc.toString(), options, classes);
+			return parse(dialect, value.document, transaction.state.doc.toString(), options, classes);
 		}
 		if (transaction.docChanged) {
-			return new EditorParse(value.document, transaction.state.doc.toString(), options, value.parseMilliseconds, value.decorations.map(transaction.changes), value.classes, true);
+			return new EditorParse(dialect, value.document, transaction.state.doc.toString(), options, value.parseMilliseconds, value.decorations.map(transaction.changes), value.classes, true);
 		}
 		return options === value.options ? value : value.withOptions(options);
 	},
@@ -251,4 +271,22 @@ export function sqlDocumentOf(state: EditorState): SqlDocument {
 /** The suggestion list at the cursor of an editor state. */
 export function suggestionsOf(state: EditorState): SuggestionList {
 	return state.field(documentField).suggestionsAt(state.selection.main.head);
+}
+
+/** The characters that open or close a quoted name of the dialect of an editor state. */
+export function quoteCharactersOf(state: EditorState): ReadonlySet<string> {
+	const dialect = state.field(documentField).dialect;
+	let characters = quoteCharacters.get(dialect);
+	if (characters === undefined) {
+		characters = new Set([...Object.keys(dialect.nameQuotes), ...Object.values(dialect.nameQuotes)]);
+		quoteCharacters.set(dialect, characters);
+	}
+	return characters;
+}
+
+const quoteCharacters = new WeakMap<EditorDialect, ReadonlySet<string>>();
+
+/** True for a letter, a digit, `_`, `$` or a quote of a name of the dialect. */
+export function isWordCharacter(state: EditorState, character: string | undefined): boolean {
+	return character !== undefined && (/[\p{L}\p{N}_$]/u.test(character) || quoteCharactersOf(state).has(character));
 }

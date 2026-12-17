@@ -1,23 +1,50 @@
 # CodeMirror 6
 
-`pg-parser/codemirror` connects a `SqlDocument` to a CodeMirror 6 editor: highlighting, parse errors, name warnings, completion and inline suggestions. It needs `@codemirror/state`, `@codemirror/view`, `@codemirror/language`, `@codemirror/autocomplete`, `@codemirror/lint` and `@lezer/highlight`. They are optional peer dependencies, so the other entry points need none of them. Two copies of `@codemirror/state` in one page break the editor, so a bundler must resolve each package once (in Vite: `resolve.dedupe`).
+`pg-parser/codemirror` connects the `SqlDocument` of a dialect to a CodeMirror 6 editor: highlighting, parse errors, name warnings, completion and inline suggestions. It needs `@codemirror/state`, `@codemirror/view`, `@codemirror/language`, `@codemirror/autocomplete`, `@codemirror/lint` and `@lezer/highlight`. They are optional peer dependencies, so the other entry points need none of them. Two copies of `@codemirror/state` in one page break the editor, so a bundler must resolve each package once (in Vite: `resolve.dedupe`).
 
 ## Minimal setup
 
 ```ts
 import { EditorView, basicSetup } from 'codemirror';
-import { postgresEditor } from 'pg-parser/codemirror';
+import { sqlEditor } from 'pg-parser/codemirror';
+import { postgresEditorDialect } from 'pg-parser/postgres';
 
 const view = new EditorView({
 	parent: document.body,
 	doc: 'select * from users',
-	extensions: [basicSetup, postgresEditor({ schema }).extension],
+	extensions: [basicSetup, sqlEditor(postgresEditorDialect, { schema }).extension],
 });
 ```
 
+## The dialect
+
+`pg-parser/codemirror` imports no dialect. `sqlEditor(dialect, options)` takes the dialect as its first argument, and each dialect entry point exports one value for it:
+
+```ts
+import { postgresEditorDialect } from 'pg-parser/postgres';
+import { sqliteEditorDialect } from 'pg-parser/sqlite';
+import { libsqlEditorDialect } from 'pg-parser/sqlite/libsql';
+
+const sql = sqlEditor(sqliteEditorDialect, { schema });
+```
+
+A bundle that uses only SQLite holds no Postgres code, and `test/package.test.ts` checks it. An `EditorDialect` is plain data: `createDocument`, the quote characters of a name (`nameQuotes`), the search path when the description gives none (`defaultSearchPath`), and the hint of an unknown relation (`relationHint`). A dialect from `createPostgresDialect` changes only the documents:
+
+```ts
+const custom = { ...postgresEditorDialect, createDocument: (source, options) => createDocumentWith(dialect, source, options) };
+```
+
+To change the dialect of a live editor, reconfigure it with `sqlEditor` of the other dialect, for example in a `Compartment`. The editor then creates a document of that dialect for the whole text.
+
+The editor follows the quotes of the dialect. In SQLite, a name can stand in `"`, `[ ]` or backticks:
+
+- `closeBrackets()` of `@codemirror/autocomplete` closes each of them. The editor gives the brackets as language data, before the data of a language package.
+- A quote is part of the word at the cursor, so a word in quotes is replaced as a whole, and the gray text and Tab keep the quotes that the person typed: `[Ord`, Tab, gives `[Order Items]`.
+- The popup shows a qualified name without its quotes, and a name in quotes as its plain label.
+
 ## The separate extensions
 
-`postgresEditor(options)` returns `extension`, which holds all of them, and each one alone:
+`sqlEditor(dialect, options)` returns `extension`, which holds all of them, and each one alone:
 
 - `highlighting`: a mark with a class of `tokenClassNames` on each token.
 - `diagnostics`: the parse errors as lint diagnostics. An empty error range, such as the end of the input, moves back to the last character before it. The tooltip shows the message, the SQLSTATE, the line and column, and the detail and the hint if the error has them.
@@ -27,16 +54,22 @@ const view = new EditorView({
 - `inlineSuggestions`: the gray text after the cursor.
 - `keymap`: Tab and Escape at the highest precedence.
 
-An editor for several SQL languages adds the Postgres parts only for Postgres, and keeps its own completion call:
+An editor for several SQL languages picks the dialect value and keeps its own completion call:
 
 ```ts
-const sql = postgresEditor({ schema, keywordCase: 'lower' });
+const sql = sqlEditor(dialect === 'sqlite' ? sqliteEditorDialect : postgresEditorDialect, { schema, keywordCase: 'lower' });
 const extensions = [
-	dialect === 'postgresql' ? [sql.highlighting, sql.diagnostics, sql.nameDiagnostics, sql.inlineSuggestions, sql.keymap] : otherLanguage(dialect),
-	autocompletion({ override: dialect === 'postgresql' ? [sql.completionSource, snippets] : [otherSource, snippets] }),
+	[sql.highlighting, sql.diagnostics, sql.nameDiagnostics, sql.inlineSuggestions, sql.keymap],
+	autocompletion({ override: [sql.completionSource, snippets] }),
 	keymap.of([indentWithTab]),
 ];
 ```
+
+These names were renamed when the extension stopped importing Postgres:
+
+- `postgresEditor(options)` is now `sqlEditor(dialect, options)`, and `PostgresEditor` is `SqlEditor`.
+- `updatePostgresOptions` is now `updateEditorOptions`.
+- `PostgresEditorOptions` and `PostgresEditorTexts` are now `SqlEditorOptions` and `SqlEditorTexts`.
 
 ## Options and the document
 
@@ -44,15 +77,15 @@ const extensions = [
 - `snippets`: the text that an inline suggestion of a keyword adds after it, by the keyword in lower case. The default is `defaultSnippets`: `select` adds ` * from `, `insert` adds ` into `, `delete` adds ` from `, `update` and `truncate` add a space. The snippet takes the case of the keyword. The label of a suggestion can already hold the start of the snippet, as in `INSERT INTO`. Then only the rest is added, and a snippet that starts with other words is not used. `false` switches the snippets off.
 - `opensAfterSpace`: `true` opens the popup also after a space, a comma or `(`. By default, only a letter, a dot and the space after ON open it. The number after LIMIT and OFFSET never does.
 - `renderCard`: draws the card next to the selected entry. It gets a `SuggestionCard`: a title, and rows with a `label`, a `value` and `isSql` for a piece of SQL. `cardOf(state, suggestion, offset)` gives the same card. The default is a title with a line per row.
-- `texts`: the texts of the editor that do not come from Postgres. See [Texts](#texts).
+- `texts`: the texts of the editor that do not come from the dialect. See [Texts](#texts).
 
 A live editor changes options with an effect. An option that the object does not name keeps its value:
 
 ```ts
-view.dispatch({ effects: updatePostgresOptions({ schema: undefined, keywordCase: 'typed' }) });
+view.dispatch({ effects: updateEditorOptions({ schema: undefined, keywordCase: 'typed' }) });
 ```
 
-A full `StateEffect.reconfigure` with a new `postgresEditor(options)` also works. It keeps the document and takes the new options.
+A full `StateEffect.reconfigure` with a new `sqlEditor(dialect, options)` also works. It keeps the document and takes the new options.
 
 Each editor state holds its own document in a state field, so two editors on one page share nothing. `sqlDocumentOf(view.state)` gives the document with the text and the options of that state. Read it again after each change. `parseStatusOf(state)` gives the time of the last parse and `isStale`. A parse that took more than 30 ms makes the next change wait for the next frame: the marks are mapped through the change until then, and the diagnostics wait for the parse. The completion and the inline suggestion always read the current text.
 
@@ -64,16 +97,16 @@ A description that is not complete gives fewer warnings: see [Incomplete descrip
 
 While a person types a name, the name is unknown. So the word that the person types has no mark until the cursor leaves the word, the selection is not empty, or no key is pressed for `typingPauseMilliseconds` (600 ms). Typing and deleting start the wait. A paste, a completion and an action do not. A cursor that moves into a marked word without typing keeps the mark. Other words keep their marks while the person types.
 
-The warnings use the schema of the options, so a schema change through `updatePostgresOptions` updates them at once.
+The warnings use the schema of the options, so a schema change through `updateEditorOptions` updates them at once.
 
 The pure parts work without a view: `nameDiagnosticsOf(state)` gives the warnings of a state without the typed word, `replacementSpec(from, problem, replacement)` gives the change of an action, and `settleNameEffect` ends the wait as the pause does.
 
 ## Texts
 
-The messages, the details and the hints of parse errors and name problems come from Postgres, in English, and stay as they are. The other texts of the tooltips and actions come from this package. The option `texts` replaces them, for example for a translation. A text that the object does not name keeps its default, and `defaultTexts` holds the defaults.
+The messages, the details and the hints of parse errors and name problems come from the dialect, in English, and stay as they are. The other texts of the tooltips and actions come from this package. The option `texts` replaces them, for example for a translation. A text that the object does not name keeps its default, and `defaultTexts` holds the defaults.
 
 ```ts
-const sql = postgresEditor({
+const sql = sqlEditor(postgresEditorDialect, {
 	schema,
 	texts: {
 		position: ({ code, kind, line, column }) => `${code ?? ''} ${kind === 'name' ? 'Name' : 'Syntax'}, Zeile ${line}, Spalte ${column}`,
@@ -83,17 +116,17 @@ const sql = postgresEditor({
 		relationHint: (name) => `Meinten Sie die Relation "${name}"?`,
 	},
 });
-view.dispatch({ effects: updatePostgresOptions({ texts: { position: false } }) });
+view.dispatch({ effects: updateEditorOptions({ texts: { position: false } }) });
 ```
 
-- `position`: the line under the message, `SQLSTATE 42703, name problem, line 1, column 8` by default. It gets the SQLSTATE (`undefined` for a parse error without one), the kind (`'lexical'`, `'syntax'` or `'check'` for a parse error, `'name'` for a name problem), and the line and column from 1. `false` leaves the line out, also in the plain `message` of the diagnostic.
+- `position`: the line under the message, `SQLSTATE 42703, name problem, line 1, column 8` by default. Without an error code, as in SQLite, the line starts at the kind: `syntax error, line 1, column 1`. It gets the SQLSTATE (`undefined` for a parse error without one and for each error of SQLite), the kind (`'lexical'`, `'syntax'` or `'check'` for a parse error, `'name'` for a name problem), and the line and column from 1. `false` leaves the line out, also in the plain `message` of the diagnostic.
 - `detail` and `hint`: the words before the detail and the hint, `Detail` and `Hint` by default. The tooltip writes `<word>: <text>`.
 - `replacement`: the name of an action, `Use users.email` by default. It gets the name as the hint writes it.
-- `relationHint`: the hint of an unknown relation with a close name, `Perhaps you meant the relation "users".` by default. Postgres gives no hint there, so it is the one hint of this package. `NameProblem.hint` of the document keeps the English text.
+- `relationHint`: the hint of an unknown relation with a close name, in the place of the hint of the dialect. Without it, the hint of the dialect stays: `Perhaps you meant the relation "users".` for Postgres, although the Postgres server gives no hint there. SQLite gives no hint, so the option changes nothing there. `NameProblem.hint` of the document keeps the English text.
 
 The details of the completion entries are texts of the library too. `arrangeSuggestions` can replace them (see [completion.md](completion.md#merge-with-a-schema)).
 
-A change of `texts` through `updatePostgresOptions` updates the parse errors and the name warnings at once.
+A change of `texts` through `updateEditorOptions` updates the parse errors and the name warnings at once.
 
 ## Inline suggestions
 
@@ -120,4 +153,4 @@ The gray text has `aria-hidden`, so a screen reader does not read it as text.
 
 ## CSS classes
 
-`tokenClassNames` maps each highlight class to a CSS class: `cm-pg-keyword`, `cm-pg-identifier`, `cm-pg-quoted-identifier`, `cm-pg-string`, `cm-pg-number`, `cm-pg-operator`, `cm-pg-punctuation`, `cm-pg-parameter`, `cm-pg-comment`, `cm-pg-invalid`, `cm-pg-function`, `cm-pg-type`, `cm-pg-boolean` and `cm-pg-null`. TRUE, FALSE and NULL get the last two only where they stand for a value (see [api.md](api.md#highlighting)). Each token also gets the class of the highlight style of the editor for its tag, for example `tags.keyword` or `tags.function(tags.variableName)`. So a CodeMirror theme colors the tokens, and the marks win over those of a language package. Without a highlight style, the package ships no colors. A name warning has the classes `cm-lintRange-warning` of the lint package and `nameProblemClassName` (`cm-pg-name-problem`), so a theme can style it apart from the other warnings. The gray text has the class `inlineSuggestionClassName` (`cm-pg-inline-suggestion`), and a base theme gives it `opacity: 0.5`. A theme of the consumer replaces it.
+The classes are the same for each dialect. Their prefix `cm-pg-` comes from the name of the package, so a rename of the package changes it. `tokenClassNames` maps each highlight class to a CSS class: `cm-pg-keyword`, `cm-pg-identifier`, `cm-pg-quoted-identifier`, `cm-pg-string`, `cm-pg-number`, `cm-pg-operator`, `cm-pg-punctuation`, `cm-pg-parameter`, `cm-pg-comment`, `cm-pg-invalid`, `cm-pg-function`, `cm-pg-type`, `cm-pg-boolean` and `cm-pg-null`. TRUE, FALSE and NULL get the last two only where they stand for a value (see [api.md](api.md#highlighting)). Each token also gets the class of the highlight style of the editor for its tag, for example `tags.keyword` or `tags.function(tags.variableName)`. So a CodeMirror theme colors the tokens, and the marks win over those of a language package. Without a highlight style, the package ships no colors. A name warning has the classes `cm-lintRange-warning` of the lint package and `nameProblemClassName` (`cm-pg-name-problem`), so a theme can style it apart from the other warnings. The gray text has the class `inlineSuggestionClassName` (`cm-pg-inline-suggestion`), and a base theme gives it `opacity: 0.5`. A theme of the consumer replaces it.

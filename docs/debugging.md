@@ -30,7 +30,7 @@ In code, `trace(source)` from `pg-parser/trace` returns the steps as plain data,
 
 The trace runs its own loop, so the normal parse does not get slower, and no other entry point contains the trace. The loop repeats the loop of the normal parse. A shared loop would put calls to an observer into the normal parse and make its bundle larger.
 
-The demo page has a Trace tab with the same steps for the selected statement. It shows the rules in progress and the stack of the selected step.
+The demo page has a Trace tab with the same steps for the selected statement, in Postgres, SQLite and libSQL. It shows the rules in progress and the stack of the selected step.
 
 ## A worked example
 

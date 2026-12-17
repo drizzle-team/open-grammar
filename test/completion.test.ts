@@ -475,6 +475,19 @@ test('schema: UPDATE SET and the INSERT column list get the target columns', () 
 	assert.deepEqual(labels(suggestAt('INSERT INTO orders (|', schema), 'column'), ['id', 'user_id', 'total']);
 });
 
+test('schema: a place that takes only a column name gets only columns', () => {
+	for (const text of ['INSERT INTO users (|) VALUES (1)', 'INSERT INTO users (id, |) VALUES (1)', 'UPDATE users SET |', 'UPDATE users SET id = 1, |']) {
+		const list = suggestAt(text, schema);
+		assert.ok(labels(list, 'column').length > 0, text);
+		assert.deepEqual(
+			list.suggestions.filter((suggestion) => suggestion.kind !== 'column' && suggestion.kind !== 'keyword').map((suggestion) => suggestion.label),
+			[],
+			text,
+		);
+	}
+	for (const text of ['CREATE TABLE t (a int, PRIMARY KEY (|))', 'CREATE TABLE t (a int REFERENCES users (|))']) assert.deepEqual(labels(suggestAt(text, schema), 'function'), [], text);
+});
+
 test('schema: a correlated subquery offers the columns of both queries', () => {
 	const found = labels(suggestAt('SELECT * FROM users u WHERE EXISTS (SELECT 1 FROM orders o WHERE o.user_id = |)', schema), 'column');
 	includesAll(found, ['user_id', 'total', 'name', 'Email']);

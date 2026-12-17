@@ -207,6 +207,9 @@ class AstReader {
 				this.walk(node.body, []);
 				return;
 			}
+			case 'createUserFunction':
+				this.defineFunction([node.name], '', defaultSchema);
+				return;
 			case 'createAggregate':
 				this.defineFunction(node.name, this.parameters([...node.parameters, ...node.orderedParameters]), defaultSchema);
 				return;
@@ -466,6 +469,14 @@ class AstReader {
 				case 'addConstraint':
 					this.foreignKeys([action.constraint], target);
 					break;
+				case 'alterColumn': {
+					const { definition } = action;
+					this.use(target, [action.column]);
+					if (this.key(action.column) !== this.key(definition.name)) this.operations.push({ kind: 'renameColumn', target, name: action.column, newName: definition.name });
+					if (definition.type !== null) this.operations.push({ kind: 'setColumnType', target, name: definition.name, type: this.textOf(definition.type) });
+					this.foreignKeys([definition]);
+					break;
+				}
 				default: {
 					const column = (action as unknown as AnyNode).column;
 					if (typeof column === 'string') this.use(target, [column]);

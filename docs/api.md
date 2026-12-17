@@ -171,10 +171,10 @@ Against the regression scripts of Postgres (`node tools/names-corpus.ts`), each 
 
 ## Entry points
 
-- `pg-parser/postgres`: `createDocument`, `createDocumentWith`, all public types, `AstBuildError` and `AstNotImplementedError`, `createPostgresDialect` and `postgresDialect`, the stateless token helpers `tokenize` and `tokenValue`, and `highlightFragment`. A consumer needs the helpers for the text of a token.
+- `pg-parser/postgres`: `createDocument`, `createDocumentWith`, `postgresEditorDialect` for the editor extension (see [codemirror.md](codemirror.md#the-dialect)), all public types, `AstBuildError` and `AstNotImplementedError`, `createPostgresDialect` and `postgresDialect`, the stateless token helpers `tokenize` and `tokenValue`, and `highlightFragment`. A consumer needs the helpers for the text of a token.
 - `pg-parser/postgres/query`: `createQueryDocument` for queries and view definitions, the core types, the AST types of these statements, `AstBuildError` and `tokenValue`. See below.
-- `pg-parser/sqlite`: `createDocument` for SQLite SQL, all public types of the document, `parse`, `tokenize` and `format` for SQLite SQL, with the results of the same shape as for Postgres, the core types, the AST types of SQLite, `utils` with `utils.ast`, `AstBuildError`, `AstNotImplementedError`, and `sqliteDialect` for `parseWith`. See below.
-- `pg-parser/sqlite/libsql`: `createDocument` with the AST and the summary of libSQL, `parse`, `tokenize` and `format` for libSQL SQL, the core types, the AST types of libSQL, `StatementSummary`, `StatementWrite`, `AstBuildError`, `AstNotImplementedError`, and `libsqlDialect` for `parseWith`. See below.
+- `pg-parser/sqlite`: `createDocument` for SQLite SQL, all public types of the document, `parse`, `tokenize` and `format` for SQLite SQL, with the results of the same shape as for Postgres, the core types, the AST types of SQLite, `utils` with `utils.ast`, `AstBuildError`, `AstNotImplementedError`, `sqliteEditorDialect` for the editor extension, and `sqliteDialect` for `parseWith`. See below.
+- `pg-parser/sqlite/libsql`: the same as `pg-parser/sqlite` for libSQL SQL, with the AST types of libSQL, `libsqlEditorDialect` and `libsqlDialect`. See below.
 - `pg-parser/core`: the dialect-neutral parts: the types, `lineColumnAt`, `cstText`, the `Dialect` interface, `parseWith` and the parser runtime for a dialect author.
 
 `createDocumentWith(dialect, source, options)` makes a document for a dialect from `createPostgresDialect`. The parse, the highlighting, the expected set and the keywords of the completion use that dialect. The AST builders and the knowledge cover the rules of `gram.y` only.
@@ -203,8 +203,8 @@ The entry point has no completion, no knowledge, no highlighting, no schema and 
 
 | Entry point | Raw | gzip -9 | brotli -q 11 | Of it, the tables (brotli) |
 | --- | ---: | ---: | ---: | ---: |
-| `pg-parser/postgres` | 1,567,503 | 232,093 | 179,129 | 86,252 |
-| `pg-parser/postgres/query` | 591,449 | 95,886 | 72,237 | 34,617 |
+| `pg-parser/postgres` | 1,568,312 | 232,320 | 179,303 | 86,252 |
+| `pg-parser/postgres/query` | 594,002 | 96,585 | 72,781 | 34,619 |
 
 The view statements cost 1,148 bytes brotli of the query entry point.
 
@@ -243,7 +243,7 @@ The size of the bundle with esbuild, measured with `node tools/measure-entry.ts`
 
 | Entry point | Raw | gzip -9 | brotli -q 11 | Of it, the tables (brotli) |
 | --- | ---: | ---: | ---: | ---: |
-| `pg-parser/sqlite` | 254,206 | 79,085 | 67,471 | 10,817 |
+| `pg-parser/sqlite` | 255,275 | 79,392 | 67,712 | 10,730 |
 
 The completion and the highlighting take about 15,800 bytes brotli of it, and the name problems about 14,900.
 
@@ -289,8 +289,8 @@ import { createDocument, format, parse } from 'pg-parser/sqlite/libsql';
 createDocument('create function f language wasm as x\'0061736d\'').ast(0).kind; // 'createUserFunction'
 ```
 
-It has `createDocument`, `parse`, `tokenize`, `format`, the core types, the AST types of libSQL, `AstBuildError`, `AstNotImplementedError` and `libsqlDialect`, with the behavior of the SQLite entry point. Its document has no name problems and no schema option yet. The words FUNCTION, LANGUAGE, RANDOM and READONLY are keywords, and each can still be a name. The summary of CREATE FUNCTION and DROP FUNCTION has the command `CREATE FUNCTION` and `DROP FUNCTION`, and each writes. `ast-design.md` describes the nodes of libSQL. The entry point has no `utils` yet.
+It has the exports of the SQLite entry point with the behavior of SQLite: the document with the schema option, the name problems, the completion and the highlighting, `parse`, `tokenize`, `format`, `utils` with `utils.ast`, the core types and the AST types of libSQL, `libsqlEditorDialect` and `libsqlDialect`. The words FUNCTION, LANGUAGE, RANDOM and READONLY are keywords, and each can still be a name. The summary of CREATE FUNCTION and DROP FUNCTION has the command `CREATE FUNCTION` and `DROP FUNCTION`, and each writes. The knowledge of the text follows the statements of libSQL: `ALTER TABLE t ALTER COLUMN a TO b ...` renames the column `a` to `b` when the names differ and gives it the type of the definition, CREATE FUNCTION defines a function, and DROP FUNCTION removes it. `ast-design.md` describes the nodes of libSQL.
 
 | Entry point | Raw | gzip -9 | brotli -q 11 | Of it, the tables (brotli) |
 | --- | ---: | ---: | ---: | ---: |
-| `pg-parser/sqlite/libsql` | 136,853 | 44,555 | 36,931 | 10,926 |
+| `pg-parser/sqlite/libsql` | 259,021 | 81,011 | 68,550 | 11,044 |

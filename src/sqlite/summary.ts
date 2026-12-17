@@ -1,4 +1,4 @@
-import type { AstNode as AnyDialectNode } from '../shared/ast/dialects.ts';
+import type { AstNode as AnyDialectNode, Statement as AnyDialectStatement } from '../shared/ast/dialects.ts';
 import * as shared from '../shared/utils/ast.ts';
 import type { DialectEffect, SummaryWords } from '../shared/summary.ts';
 import type { AstNode } from './ast/types/nodes.ts';
@@ -64,7 +64,7 @@ function isOptimizeTable(node: AnyDialectNode): boolean {
  * The effect of a PRAGMA by its name and form, of EXPLAIN of a PRAGMA, which takes effect when SQLite prepares it,
  * and of a statement that reads the table `pragma_optimize`. A PRAGMA or table that the lists do not know counts as a write.
  */
-function effectOf(statement: Statement): DialectEffect | null {
+function effectOf(statement: AnyDialectStatement): DialectEffect | null {
 	if (statement.kind === 'pragma') {
 		const { isRead, returnsRows } = pragmaEffect(statement);
 		return { writes: isRead ? [] : [{ node: statement, command: null }], returnsRows };
@@ -90,11 +90,13 @@ export const summaryWords: SummaryWords = {
 	objectWords: new Set(['INDEX', 'TABLE', 'TRIGGER', 'VIEW']),
 	modifiers: new Set(['TEMP', 'TEMPORARY', 'UNIQUE']),
 	aliases: { VALUES: 'SELECT', END: 'COMMIT', REPLACE: 'INSERT' },
-	effectOf: (statement) => effectOf(statement as Statement),
+	effectOf,
 };
 
 /** The nodes that write, by the same rules as the summary. A tree that the SQLite builders made holds SQLite nodes only. */
-export function writesOf(statement: Statement): AstNode[] {
+export function writesOf(statement: Statement): AstNode[];
+export function writesOf(statement: AnyDialectStatement): AnyDialectNode[];
+export function writesOf(statement: AnyDialectStatement): AnyDialectNode[] {
 	const effect = effectOf(statement);
-	return (effect === null ? shared.writesOf(statement) : effect.writes.map(({ node }) => node)) as AstNode[];
+	return effect === null ? shared.writesOf(statement) : effect.writes.map(({ node }) => node);
 }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { formatText } from '../src/sqlite/libsql/format.ts';
-import { createDocument, format, parse } from '../src/sqlite/libsql/index.ts';
+import { createDocument, format, parse, utils, type SchemaDescription } from '../src/sqlite/libsql/index.ts';
 import { createDocument as createSqliteDocument, format as formatSqlite, parse as parseSqlite } from '../src/sqlite/index.ts';
 import { findDifferences, readAnswers } from '../tools/corpus/libsql.ts';
 import { readCorpus } from '../tools/corpus/sqlite.ts';
@@ -206,4 +206,63 @@ test('libSQL gives the AST and the format of SQLite for each statement of the SQ
 	}
 	assert.deepEqual(astDifferences, []);
 	assert.deepEqual(formatDifferences, []);
+});
+
+const schema: SchemaDescription = {
+	schemas: [
+		{ name: 'main', relations: [{ name: 'users', kind: 'table', columns: [{ name: 'id' }, { name: 'name' }, { name: 'random' }] }] },
+		{ name: 'temp', relations: [] },
+	],
+};
+
+/** The source and the offset of a text with one "|". */
+function cursor(text: string): [string, number] {
+	return [text.replace('|', ''), text.indexOf('|')];
+}
+
+test('the document finds the name problems of SQLite, and knows the columns and functions that libSQL statements define', () => {
+	const problems = (sql: string) => createDocument(sql, { schema }).nameProblems().map((problem) => problem.message);
+	assert.deepEqual(problems('SELECT nam FROM users; SELECT * FROM missing_table'), ['no such column: nam', 'no such table: missing_table']);
+	assert.deepEqual(problems('SELECT random, function FROM users'), ['no such column: function']);
+	assert.deepEqual(problems('CREATE TABLE t (a); ALTER TABLE t ALTER COLUMN a TO b TEXT; SELECT b FROM t'), []);
+	assert.deepEqual(problems('DROP FUNCTION f; SELECT 1 FROM users'), []);
+	const columns = (sql: string) => {
+		const [source, offset] = cursor(sql);
+		return createDocument(source).suggest(offset).suggestions.filter((suggestion) => suggestion.kind === 'column').map((suggestion) => suggestion.label);
+	};
+	assert.deepEqual(columns('CREATE TABLE t (a); ALTER TABLE t ALTER COLUMN a TO b TEXT; SELECT | FROM t'), ['b']);
+	const functions = (sql: string) => {
+		const [source, offset] = cursor(sql);
+		return createDocument(source).suggest(offset).suggestions.filter((suggestion) => suggestion.kind === 'function' && suggestion.label === 'wasm_add').length;
+	};
+	assert.equal(functions("CREATE FUNCTION wasm_add LANGUAGE wasm AS 'x'; SELECT wa|"), 1);
+	assert.equal(functions("CREATE FUNCTION wasm_add LANGUAGE wasm AS 'x'; DROP FUNCTION wasm_add; SELECT wa|"), 0);
+});
+
+test('the completion offers the keywords of libSQL and the columns of the schema', () => {
+	const labels = (sql: string) => {
+		const [source, offset] = cursor(sql);
+		return createDocument(source, { schema }).suggest(offset).suggestions.map((suggestion) => suggestion.label);
+	};
+	assert.ok(labels('CREATE |').includes('FUNCTION'));
+	assert.ok(labels('BEGIN |').includes('READONLY'));
+	assert.ok(!labels('BEGIN |', ).includes('FUNCTION'));
+	assert.deepEqual(labels('SELECT * FROM users WHERE |').slice(0, 3), ['id', 'name', 'random']);
+});
+
+test('the highlighting reads the words of libSQL as keywords only where libSQL reads them so', () => {
+	const classes = (sql: string) =>
+		createDocument(sql)
+			.highlight()
+			.filter((token) => token.class !== 'whitespace')
+			.map((token) => `${sql.slice(token.start, token.end)}:${token.class}`);
+	assert.deepEqual(classes("CREATE FUNCTION f LANGUAGE wasm AS 'x'"), ['CREATE:keyword', 'FUNCTION:keyword', 'f:identifier', 'LANGUAGE:keyword', 'wasm:identifier', 'AS:keyword', "'x':string"]);
+	assert.deepEqual(classes('SELECT language, random() FROM function'), ['SELECT:keyword', 'language:identifier', ',:punctuation', 'random:function', '(:punctuation', '):punctuation', 'FROM:keyword', 'function:identifier']);
+});
+
+test('utils finds the writes of libSQL statements and walks their nodes', () => {
+	const document = createDocument("CREATE FUNCTION f LANGUAGE wasm AS 'x'; SELECT 1");
+	assert.deepEqual(utils.ast.writesOf(document.ast(0)).map((node) => node.kind), ['createUserFunction']);
+	assert.deepEqual(utils.ast.writesOf(document.ast(1)), []);
+	assert.equal(utils.ast.find(createDocument('ALTER TABLE t ALTER COLUMN a TO b').ast(0), 'alterColumn')?.column, 'a');
 });

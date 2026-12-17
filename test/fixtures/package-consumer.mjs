@@ -37,6 +37,6 @@ console.log(
 		removedEntryPoints: (await Promise.all(['pg-parser/postgres/completion', 'pg-parser/postgres/ast'].map(isExported))).filter(Boolean).length,
 		isUtilsShared: postgres.utils.names.analyze === query.utils.names.analyze && postgres.utils.ast.walk === query.utils.ast.walk,
 		viewReads: query.utils.names.analyze(view.ast(0)).relations().map((usage) => usage.name),
-		codemirrorMembers: Object.keys(codemirror.postgresEditor()).sort(),
+		codemirrorMembers: Object.keys(codemirror.sqlEditor(postgres.postgresEditorDialect)).sort(),
 	}),
 );

@@ -1,35 +1,33 @@
-// All imports from the parser library live in this file.
+// All imports from the parser library live in this file and in the files of the dialects, which load when a dialect is chosen.
 
-import { AstBuildError, AstNotImplementedError, type CstElement, type ParsedStatement, type SqlDocument } from '../../src/postgres/index.ts';
+import { AstBuildError, AstNotImplementedError } from '../../src/shared/ast/errors.ts';
+import type { CstElement, ParsedStatement } from '../../src/core/types.ts';
+import type { SqlDocument } from '../../src/shared/sql-document.ts';
 
 export { cstText, lineColumnAt, rightSideOfRule } from '../../src/core/index.ts';
-export { createDocument, format, postgresDialect } from '../../src/postgres/index.ts';
-export { nameDiagnosticsOf, parseStatusOf, postgresEditor, replacementSpec, sqlDocumentOf, updatePostgresOptions, type NameDiagnostic } from '../../src/codemirror/index.ts';
+export { nameDiagnosticsOf, parseStatusOf, replacementSpec, sqlDocumentOf, sqlEditor, updateEditorOptions, type NameDiagnostic } from '../../src/codemirror/index.ts';
+export type { Dialect } from '../../src/core/dialect.ts';
+export type { CstElement, CstNode, CstToken, ParsedStatement, ParseError } from '../../src/core/types.ts';
 export type {
 	ArrangeSuggestions,
-	CstElement,
-	CstNode,
-	CstToken,
 	DocumentKnowledge,
 	KeywordCase,
 	KnownRelation,
-	NameProblem,
-	ParsedStatement,
-	ParseError,
 	SchemaColumn,
 	SchemaDescription,
 	SchemaForeignKey,
 	SchemaNamespace,
 	SchemaRelation,
-	SqlDocument,
 	Suggestion,
 	SuggestionContext,
-} from '../../src/postgres/index.ts';
+} from '../../src/shared/completion/types.ts';
+export type { NameProblem } from '../../src/shared/name-problems.ts';
+export type { EditorDialect, SqlDocument } from '../../src/shared/sql-document.ts';
 
 /** The trace code. It is a separate chunk, which loads when the Trace tab opens. */
-export const loadTrace = () => import('../../src/postgres/trace/index.ts');
+export const loadTrace = () => import('../../src/core/trace.ts');
 export type TraceModule = Awaited<ReturnType<typeof loadTrace>>;
-export type { TraceStep } from '../../src/postgres/trace/index.ts';
+export type { TerminalTexts, TraceStep } from '../../src/core/trace.ts';
 
 export interface CstCounts {
 	readonly tokens: number;

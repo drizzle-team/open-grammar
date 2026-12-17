@@ -23,7 +23,7 @@ where t.total > 20 and u.name like 'A%'
 
 ## What it keeps
 
-- It changes only whitespace, and the case of the keywords when `keywordCase` says so. After each statement it compares the tokens and the comments of the result with those of the source, with the names without quotes in lower case, because the case of their letters does not change their meaning. If they differ, the statement keeps its text.
+- It changes only whitespace, and the case of the keywords when `keywordCase` says so. After each statement it compares the tokens and the comments of the result with those of the source. The text of each token must be the same, except for the case of the tokens that `keywordCase` changes. If they differ, the statement keeps its text.
 - A text that is no statement but an expression, such as the condition of an index, is formatted as an expression.
 - A statement with a syntax error keeps its text. The statements around it are formatted.
 - The body of a function in a string, such as `$$ ... $$`, is a string, so it keeps its text. The statements of `BEGIN ATOMIC ... END` are formatted.

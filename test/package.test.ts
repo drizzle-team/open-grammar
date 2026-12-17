@@ -146,6 +146,37 @@ test('the libSQL entry point imports neither the SQLite tables nor a file of the
 	);
 });
 
+test('the codemirror entry point imports no file of a dialect', () => {
+	const names = reachedFiles(join('codemirror', 'index.js'));
+	assert.ok(names.includes('codemirror/document.js'), names.join(', '));
+	assert.deepEqual(
+		names.filter((name) => !name.startsWith('codemirror/') && !name.startsWith('core/') && !name.startsWith('shared/')),
+		[],
+	);
+});
+
+test('a consumer of the editor with SQLite or libSQL bundles no Postgres code, and one with SQLite no libSQL code', (context) => {
+	const editorEntry = JSON.stringify(join(repositoryDir, 'src', 'codemirror', 'index.ts'));
+	const consumerOf = (entry: string, name: string) =>
+		`import { sqlEditor } from ${editorEntry};\nimport { ${name} } from ${JSON.stringify(join(repositoryDir, 'src', ...entry.split('/'), 'index.ts'))};\nconsole.log(sqlEditor(${name}));\n`;
+	const sqlite = bundledFiles(consumerOf('sqlite', 'sqliteEditorDialect'));
+	if (sqlite === null) {
+		context.skip('esbuild is not available');
+		return;
+	}
+	assert.ok(sqlite.includes('src/codemirror/document.ts') && sqlite.includes('src/sqlite/generated/tables.ts'), sqlite.join(', '));
+	assert.deepEqual(
+		sqlite.filter((file) => file.startsWith('src/postgres/') || file.startsWith('src/sqlite/libsql/')),
+		[],
+	);
+	const libsql = bundledFiles(consumerOf('sqlite/libsql', 'libsqlEditorDialect')) ?? [];
+	assert.ok(libsql.includes('src/sqlite/libsql/generated/tables.ts'), libsql.join(', '));
+	assert.deepEqual(
+		libsql.filter((file) => file.startsWith('src/postgres/') || file === 'src/sqlite/generated/tables.ts'),
+		[],
+	);
+});
+
 test('only the codemirror entry point imports CodeMirror, and no other entry point reaches it', () => {
 	const importPattern = /^(?:(?:import|export)\b[^;\n]*?\bfrom|import) ['"]([^'"]+)['"];$/gm;
 	const exportsField = (JSON.parse(readFileSync(join(repositoryDir, 'package.json'), 'utf8')) as { exports: Record<string, { default: string }> }).exports;

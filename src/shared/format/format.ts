@@ -486,17 +486,32 @@ function attachComments(source: string, tokens: readonly CstToken[], trailing: r
 	return { after, before, trailing: split(trailing, previous, true) };
 }
 
-/** The tokens and the comments of a text. Two texts with the same signature hold the same SQL. */
-function signatureOf(rules: FormatRules, source: string): string {
+/**
+ * The tokens and the comments of a text. Two texts with the same signature hold the same SQL.
+ * `isCaseFree` gets the index of a token among the tokens that are no trivia, and is true for a token whose case the keyword case changes.
+ */
+function signatureOf(rules: FormatRules, source: string, isCaseFree: (index: number) => boolean): string {
 	const tokens: string[] = [];
 	const comments: string[] = [];
 	for (const token of rules.tokenize(source).tokens) {
 		const text = source.slice(token.start, token.end);
-		// An unquoted name means the same in any case of its letters, so the keyword case can change a name that reads as a keyword.
-		if (!token.isTrivia) tokens.push(`${token.kind} ${token.tokenClass === 'keyword' || token.tokenClass === 'identifier' ? text.toLowerCase() : text}`);
+		if (!token.isTrivia) tokens.push(`${token.kind} ${isCaseFree(tokens.length) ? text.toLowerCase() : text}`);
 		else if (token.kind !== 'whitespace') comments.push(text.trimEnd());
 	}
 	return JSON.stringify([tokens, comments.sort()]);
+}
+
+/** True when the formatted text holds the same SQL as `original`, which starts at `offset` of the text that the builder read. */
+function isSameSql(builder: LayoutBuilder, original: string, offset: number, text: string): boolean {
+	const caseFree = new Set<number>();
+	let index = 0;
+	for (const token of builder.rules.tokenize(original).tokens) {
+		if (token.isTrivia) continue;
+		if (builder.keywords.has(token.start + offset)) caseFree.add(index);
+		index++;
+	}
+	const isCaseFree = (tokenIndex: number): boolean => caseFree.has(tokenIndex);
+	return signatureOf(builder.rules, text, isCaseFree) === signatureOf(builder.rules, original, isCaseFree);
 }
 
 /** True when the text between two offsets has an empty line. */
@@ -518,7 +533,7 @@ function formatStatement(dialect: FormatDialect, result: ParseResult, statement:
 		const builder = new dialect.builder(dialect.rules, source, options, withoutFirst, statement, tokens);
 		const layout = builder.build(statement.cst);
 		const text = print(statement.terminator !== undefined ? concat([layout, builder.token(statement.terminator)]) : layout, options.lineWidth, options.indent);
-		if (signatureOf(dialect.rules, text) === signatureOf(dialect.rules, original)) return text;
+		if (isSameSql(builder, original, all[0].start, text)) return text;
 		onKept(text);
 	} catch (error) {
 		// A very deep nesting exceeds the call stack. Such a statement keeps its text.
@@ -553,7 +568,7 @@ function formatExpression(dialect: FormatDialect, source: string, options: Requi
 	const builder = new dialect.builder(rules, result.source, options, comments, statement, tokens);
 	const layouts = [group(builder.content(list)), ...comments.trailing.map((trivia) => comment(builder.textOf(trivia).trimEnd(), 'ownLine'))];
 	const text = print(concat(layouts), options.lineWidth, options.indent);
-	return signatureOf(rules, text) === signatureOf(rules, source) ? text : undefined;
+	return isSameSql(builder, source, rules.expression.prefix.length, text) ? text : undefined;
 }
 
 /**

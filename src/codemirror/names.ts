@@ -1,9 +1,9 @@
 import type { Diagnostic } from '@codemirror/lint';
 import { StateEffect, StateField, type EditorState, type TransactionSpec } from '@codemirror/state';
 import { ViewPlugin, type EditorView, type ViewUpdate } from '@codemirror/view';
-import type { NameProblem, NameReplacement, TextRange } from '../postgres/index.ts';
-import { relationHint } from '../postgres/name-messages.ts';
-import { diagnosticBox, documentField, positionText, sqlDocumentOf, textsOf } from './document.ts';
+import type { TextRange } from '../shared/completion/types.ts';
+import type { NameProblem, NameReplacement } from '../shared/name-problems.ts';
+import { diagnosticBox, documentField, isWordCharacter, positionText, sqlDocumentOf, textsOf } from './document.ts';
 
 /** The class of the underline of a name problem, next to the class `cm-lintRange-warning` of the lint package. */
 export const nameProblemClassName = 'cm-pg-name-problem';
@@ -14,8 +14,6 @@ export const typingPauseMilliseconds = 600;
 /** Ends the wait for the word at the cursor, as the pause after typing does. */
 export const settleNameEffect = StateEffect.define<null>();
 
-const wordCharacter = /[\p{L}\p{N}_$"]/u;
-
 /** The word that touches the cursor, or null when the cursor touches none or the selection is not empty. */
 function wordAtCursor(state: EditorState): TextRange | null {
 	const selection = state.selection.main;
@@ -24,8 +22,8 @@ function wordAtCursor(state: EditorState): TextRange | null {
 	const text = line.text;
 	let start = selection.head - line.from;
 	let end = start;
-	while (start > 0 && wordCharacter.test(text[start - 1])) start--;
-	while (end < text.length && wordCharacter.test(text[end])) end++;
+	while (start > 0 && isWordCharacter(state, text[start - 1])) start--;
+	while (end < text.length && isWordCharacter(state, text[end])) end++;
 	return start === end ? null : { start: line.from + start, end: line.from + end };
 }
 
@@ -66,14 +64,16 @@ export function nameDiagnosticsOf(state: EditorState): NameDiagnostic[] {
 	const document = sqlDocumentOf(state);
 	const source = document.source;
 	const typed = state.field(typedWordField, false) ?? null;
-	const texts = textsOf(state.field(documentField).options);
+	const { options, dialect } = state.field(documentField);
+	const texts = textsOf(options);
 	const diagnostics: NameDiagnostic[] = [];
 	for (const problem of document.nameProblems()) {
 		if (typed !== null && problem.start <= typed.end && problem.end >= typed.start) continue;
 		const position = positionText(texts, source, problem.start, problem.code, 'name');
-		// The hint of an unknown relation is the one text of a problem that Postgres does not give.
+		// The hint of an unknown relation is the one hint that the texts can replace.
 		const closest = problem.replacements.length === 1 ? problem.replacements[0].label : undefined;
-		const hint = closest !== undefined && problem.hint === relationHint(closest) ? texts.relationHint(closest) : problem.hint;
+		const isRelationHint = closest !== undefined && problem.hint !== undefined && problem.hint === dialect.relationHint(closest);
+		const hint = isRelationHint && texts.relationHint !== undefined ? texts.relationHint(closest) : problem.hint;
 		diagnostics.push({
 			from: problem.start,
 			to: problem.end,

@@ -23,6 +23,11 @@ const nameMarks: Readonly<Record<string, readonly NamePosition[]>> = {
 	'idlist COMMA nm': ['column'],
 	setlist: ['column'],
 	'setlist COMMA nm': ['column'],
+	// The grammar takes expressions in these lists, and SQLite rejects them after the parse.
+	'KEY LP sortlist': ['column'],
+	'KEY LP sortlist COMMA expr': ['column'],
+	'UNIQUE LP sortlist': ['column'],
+	'UNIQUE LP sortlist COMMA expr': ['column'],
 
 	typetoken: ['type'],
 	typename: ['type'],
@@ -87,6 +92,9 @@ function wordsAt(analysis: SyntaxAnalysis): ReturnType<NonNullable<CompletionRul
 	if (pragma?.part === 'name') return words('keyword', [...knownPragmas].map((name) => name.toUpperCase()));
 	if (pragma?.part === 'value') return words('keyword', pragmaValues[pragma.name as string] ?? [], true);
 	if (analysis.positions.includes('type')) return words('type', commonTypes);
+	// Only the lists of PRIMARY KEY and UNIQUE are a column position without a function position that has keywords.
+	// The grammar takes an expression there, and SQLite rejects it after the parse.
+	if (analysis.positions.length === 1 && analysis.positions[0] === 'column') return words('keyword', [], true);
 	if (analysis.keywords.includes('WITHOUT') && before[0]?.kind === 'CREATE') return words('keyword', ['STRICT', 'WITHOUT ROWID']);
 	return words('keyword', []);
 }

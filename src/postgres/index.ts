@@ -10,6 +10,7 @@ export { highlightFragment, type FragmentHighlight, type FragmentKind, type High
 export { tokenValue } from './lexer.ts';
 export { tokenize } from './parse.ts';
 export type { NameProblem, NameProblemKind, NameReplacement } from '../shared/name-problems.ts';
-export { createDocument, createDocumentWith, type DocumentOptions, type SqlDocument } from './document.ts';
+export { createDocument, createDocumentWith, postgresEditorDialect, type DocumentOptions, type SqlDocument } from './document.ts';
+export type { EditorDialect } from '../shared/sql-document.ts';
 export type { StatementSummary, StatementWrite } from '../shared/summary.ts';
 export * as utils from './utils/index.ts';

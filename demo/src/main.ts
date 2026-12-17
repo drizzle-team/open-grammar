@@ -1,22 +1,19 @@
 import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, startCompletion } from '@codemirror/autocomplete';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { lintKeymap } from '@codemirror/lint';
-import { EditorSelection, Prec, StateEffect, StateField } from '@codemirror/state';
+import { Compartment, EditorSelection, Prec, StateEffect, StateField, type Extension } from '@codemirror/state';
 import { Decoration, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, type DecorationSet } from '@codemirror/view';
-import type { PGlite } from '@electric-sql/pglite';
-import { readSchema, startDatabase } from './database.ts';
-import { hideSystemObjects } from './system-objects.ts';
+import { isDialectName, loadDialect, type DemoDatabase, type DemoDialect, type DialectName } from './dialects/index.ts';
 import {
 	astOf,
 	countCst,
-	format,
 	lineColumnAt,
 	nameDiagnosticsOf,
 	parseStatusOf,
 	replacementSpec,
-	postgresEditor,
 	sqlDocumentOf,
-	updatePostgresOptions,
+	sqlEditor,
+	updateEditorOptions,
 	type DocumentKnowledge,
 	type KeywordCase,
 	type KnownRelation,
@@ -31,40 +28,8 @@ import type { TextRange, TraceView } from './trace-view.ts';
 import { deepestRowAt, renderAst, renderCst, showRow, type CollapsedPaths, type TreeRow } from './tree.ts';
 import './style.css';
 
-const SAMPLE = `-- Paid orders with the customer and the total.
-select u.name, o.status, t.total
-from users u
-join orders o on o.user_id = u.id
-join order_totals t on t.order_id = o.id
-where o.status = 'paid' and t.total > 20;
-
--- "value" and "name" are keywords, used here as column names.
-deallocate all;
-prepare items_of_order (integer) as
-select i.value, i.quantity, p.name as "Product name"
-from order_items i join products p on p.id = i.product_id
-where i.order_id = $1;
-
-/* A CTE and a few function calls. */
-with recent as (
-	select * from orders where created_at > now() - interval '7 days'
-)
-select upper(u.email)::text as email, count(*) as order_count
-from recent r join users u on u.id = r.user_id
-group by u.email;
-
--- The table audit_log exists only in this text.
-create table audit_log (id bigint, actor text, action text, happened_at timestamptz);
-select a.actor, a.action from audit_log a where a.happened_at > now() - interval '1 day';
-
--- A misspelled column. The editor marks "statu" and offers "status".
-with recent as (select id, status from orders) select statu from recent;
-
--- This statement is broken.
-select name from products where price > ;
-
-insert into audit.events (table_name, action) values ('products', 'update');
-`;
+/** The dialect of the editor. The first one loads before the editor starts. */
+let dialect: DemoDialect;
 
 function element<T extends HTMLElement>(id: string): T {
 	return document.getElementById(id) as T;
@@ -72,9 +37,14 @@ function element<T extends HTMLElement>(id: string): T {
 
 // Errors
 
+/** `SQLSTATE 42601, ` for an error with a code. SQLite has no codes. */
+function codeText(code: string | undefined): string {
+	return code !== undefined ? `SQLSTATE ${code}, ` : '';
+}
+
 function describeError(source: string, error: ParseError): string {
 	const { line, column } = lineColumnAt(source, error.start);
-	return `SQLSTATE ${error.code ?? 'none'}, ${error.kind} error, line ${line}, column ${column}`;
+	return `${codeText(error.code)}${error.kind} error, line ${line}, column ${column}`;
 }
 
 // Hover range of a tree row
@@ -131,7 +101,14 @@ const editorTheme = EditorView.theme({
 	'.cm-completionDetail': { color: 'inherit', opacity: '0.7' },
 });
 
-const sql = postgresEditor({ schema: completionSchema(), arrangeSuggestions: hideSystemObjects });
+let keywordCase: KeywordCase = 'upper';
+const sqlCompartment = new Compartment();
+
+/** The extensions of the parser for the dialect and the options of the page. */
+function sqlExtensions(): Extension {
+	const sql = sqlEditor(dialect.editor, { schema: completionSchema(), keywordCase, ...(dialect.arrangeSuggestions !== undefined ? { arrangeSuggestions: dialect.arrangeSuggestions } : {}) });
+	return [sql.highlighting, sql.diagnostics, sql.nameDiagnostics, sql.completion, sql.inlineSuggestions, sql.keymap];
+}
 
 const editorUpdates = EditorView.updateListener.of((update) => {
 	const isStale = parseStatusOf(update.state).isStale;
@@ -153,7 +130,7 @@ const editorUpdates = EditorView.updateListener.of((update) => {
 function createEditor(): EditorView {
 	return new EditorView({
 		parent: element('editor'),
-		doc: SAMPLE,
+		doc: dialect.sample,
 		extensions: [
 			lineNumbers(),
 			highlightActiveLineGutter(),
@@ -164,13 +141,8 @@ function createEditor(): EditorView {
 			EditorView.lineWrapping,
 			editorTheme,
 			EditorView.contentAttributes.of({ 'aria-label': 'SQL editor' }),
-			sql.highlighting,
-			sql.diagnostics,
-			sql.nameDiagnostics,
-			sql.completion,
+			sqlCompartment.of(sqlExtensions()),
 			autocompletion({ icons: true, defaultKeymap: false }),
-			sql.inlineSuggestions,
-			sql.keymap,
 			hoverField,
 			Prec.highest(
 				keymap.of([
@@ -233,7 +205,7 @@ function warningItem(source: string, diagnostic: NameDiagnostic): HTMLElement {
 	const facts = document.createElement('span');
 	facts.className = 'error-facts';
 	const { line, column } = lineColumnAt(source, problem.start);
-	facts.textContent = `Name warning, SQLSTATE ${problem.code}, line ${line}, column ${column}${problem.hint ? `. ${problem.hint}` : ''}`;
+	facts.textContent = `Name warning, ${codeText(problem.code)}line ${line}, column ${column}${problem.hint ? `. ${problem.hint}` : ''}`;
 	button.append(message, facts);
 	button.addEventListener('click', () => {
 		view.dispatch({ selection: EditorSelection.cursor(diagnostic.from), scrollIntoView: true });
@@ -335,13 +307,17 @@ function renderTrace(container: HTMLElement, source: string, statement: ParsedSt
 	}
 	treeJson = () => null;
 	container.replaceChildren(message('tree-message', 'The trace code is loading.'));
+	const traceDialect = dialect;
 	traceLoad ??= import('./trace-view.ts')
 		.then(async (module) => {
-			traceView = await module.createTraceView(container, setHover, () => {
+			const created = await module.createTraceView(container, traceDialect.parseDialect, traceDialect.terminalTexts, setHover, () => {
 				if (treeTab !== 'trace') return;
 				renderTree();
 				syncTreeToCursor();
 			});
+			// A switch of the dialect during the load makes this trace view an old one.
+			if (traceDialect !== dialect) return;
+			traceView = created;
 			if (treeTab === 'trace') {
 				renderTree();
 				syncTreeToCursor();
@@ -586,7 +562,7 @@ function setupCompletionSwitch(): void {
 		for (const input of inputs) {
 			if (input.checked) usesSchema = input.value === 'with';
 		}
-		view.dispatch({ effects: updatePostgresOptions({ schema: completionSchema() }) });
+		view.dispatch({ effects: updateEditorOptions({ schema: completionSchema() }) });
 		renderChoiceLabel();
 		renderCompletionAtCursor();
 		renderErrors();
@@ -601,7 +577,9 @@ function setupKeywordCaseSwitch(): void {
 	// After a reload, the browser restores the last checked input without a change event.
 	const readCheckedChoice = (): void => {
 		for (const input of inputs) {
-			if (input.checked) view.dispatch({ effects: updatePostgresOptions({ keywordCase: input.value as KeywordCase }) });
+			if (!input.checked) continue;
+			keywordCase = input.value as KeywordCase;
+			view.dispatch({ effects: updateEditorOptions({ keywordCase }) });
 		}
 		renderCompletionAtCursor();
 	};
@@ -612,13 +590,23 @@ function setupKeywordCaseSwitch(): void {
 
 // Database
 
-let db: PGlite | undefined;
+let database: DemoDatabase | undefined;
+let databaseStart: Promise<void> | undefined;
+let databaseError: string | undefined;
+
+/** The database of the dialect of the editor, or undefined when the dialect has none or it is still starting. */
+function currentDatabase(): DemoDatabase | undefined {
+	return dialect.startDatabase !== undefined ? database : undefined;
+}
 
 async function refreshSchema(): Promise<void> {
-	if (!db) return;
-	schema = await readSchema(db);
+	const current = currentDatabase();
+	if (current === undefined) return;
+	const read = await current.readSchema(current.db);
+	if (currentDatabase() !== current) return;
+	schema = read;
 	isSchemaLoaded = true;
-	view.dispatch({ effects: updatePostgresOptions({ schema: completionSchema() }) });
+	view.dispatch({ effects: updateEditorOptions({ schema: completionSchema() }) });
 	renderChoiceLabel();
 	renderCompletionAtCursor();
 	renderErrors();
@@ -678,7 +666,7 @@ async function runOne(source: string, statement: ParsedStatement): Promise<HTMLE
 	block.append(title);
 	const text = source.slice(statement.start, statement.terminator?.end ?? statement.end);
 	try {
-		const results = await db!.exec(text);
+		const results = await currentDatabase()!.db.exec(text);
 		const last = results.at(-1);
 		if (last && last.fields.length > 0) {
 			block.append(Object.assign(document.createElement('p'), { textContent: `${last.rows.length} rows.` }));
@@ -713,7 +701,11 @@ async function runOne(source: string, statement: ParsedStatement): Promise<HTMLE
 
 async function runStatements(target: 'cursor' | 'all'): Promise<void> {
 	const output = element('results');
-	if (!db) {
+	if (dialect.startDatabase === undefined) {
+		output.replaceChildren(Object.assign(document.createElement('p'), { textContent: noDatabaseText() }));
+		return;
+	}
+	if (!currentDatabase()) {
 		output.replaceChildren(Object.assign(document.createElement('p'), { textContent: 'The database is still starting. Try again in a moment.' }));
 		return;
 	}
@@ -734,40 +726,123 @@ async function runStatements(target: 'cursor' | 'all'): Promise<void> {
 	await refreshSchema();
 }
 
-async function setupDatabase(): Promise<void> {
+function noDatabaseText(): string {
+	return `The demo runs statements only in Postgres, in PGlite. For ${dialect.title}, the editor and the panels work without a database.`;
+}
+
+/** The header, the Run buttons and the results panel for the database of the dialect of the editor. */
+function renderDatabase(): void {
 	const status = element('database-status');
-	try {
-		const started = await startDatabase();
-		db = started.db;
-		// The full version string also names the compiler. The header shows the part before " on ".
-		status.textContent = started.version.split(' on ')[0];
-		status.title = started.version;
-		status.classList.remove('is-loading');
-		element<HTMLButtonElement>('run-statement').disabled = false;
-		element<HTMLButtonElement>('run-all').disabled = false;
-		element('results').replaceChildren(
-			Object.assign(document.createElement('p'), { textContent: 'The database is ready. Run a statement to see its rows.' }),
-		);
-		await refreshSchema();
-	} catch (error) {
-		status.textContent = `The database did not start: ${error instanceof Error ? error.message : String(error)}`;
-		status.classList.remove('is-loading');
+	const isRunnable = currentDatabase() !== undefined;
+	element<HTMLButtonElement>('run-statement').disabled = !isRunnable;
+	element<HTMLButtonElement>('run-all').disabled = !isRunnable;
+	status.classList.remove('is-failed', 'is-loading');
+	status.title = '';
+	const say = (text: string) => element('results').replaceChildren(Object.assign(document.createElement('p'), { textContent: text }));
+	if (dialect.startDatabase === undefined) {
+		status.textContent = `${dialect.title}, without a database`;
+		say(noDatabaseText());
+	} else if (databaseError !== undefined) {
+		status.textContent = databaseError;
 		status.classList.add('is-failed');
+	} else if (database === undefined) {
+		status.textContent = 'PGlite is starting';
+		status.classList.add('is-loading');
+		say('The database is starting.');
+	} else {
+		// The full version string also names the compiler. The header shows the part before " on ".
+		status.textContent = database.version.split(' on ')[0];
+		status.title = database.version;
+		say('The database is ready. Run a statement to see its rows.');
 	}
+}
+
+/** Starts the database of a dialect that has one, the first time that the dialect is chosen. */
+function setupDatabase(): void {
+	renderDatabase();
+	if (dialect.startDatabase === undefined) return;
+	if (databaseStart !== undefined) {
+		void refreshSchema();
+		return;
+	}
+	databaseStart = dialect
+		.startDatabase()
+		.then(async (started) => {
+			database = started;
+			renderDatabase();
+			await refreshSchema();
+		})
+		.catch((error: unknown) => {
+			databaseError = `The database did not start: ${error instanceof Error ? error.message : String(error)}`;
+			renderDatabase();
+		});
+}
+
+// Dialect
+
+/** The text of each dialect, so that a switch back shows the text as the person left it. */
+const textsByDialect = new Map<DialectName, string>();
+
+/** The schema of the dialect: its own one, or the one that its database gives after the start. */
+function useDialectSchema(): void {
+	schema = dialect.schema ?? { schemas: [] };
+	isSchemaLoaded = dialect.schema !== undefined;
+}
+
+async function switchDialect(name: DialectName): Promise<void> {
+	if (name === dialect.name) return;
+	const next = await loadDialect(name);
+	// A later choice wins over a dialect that is still loading.
+	if (name !== checkedDialect()) return;
+	textsByDialect.set(dialect.name, view.state.doc.toString());
+	dialect = next;
+	useDialectSchema();
+	traceView = undefined;
+	traceLoad = undefined;
+	selectedStatement = 0;
+	collapsedPaths.ast.clear();
+	collapsedPaths.cst.clear();
+	view.dispatch({
+		changes: { from: 0, to: view.state.doc.length, insert: textsByDialect.get(name) ?? next.sample },
+		selection: EditorSelection.cursor(0),
+		effects: sqlCompartment.reconfigure(sqlExtensions()),
+	});
+	renderChoiceLabel();
+	setupDatabase();
+	renderStats();
+	renderErrors();
+	renderStatementPicker();
+	renderTree();
+	syncTreeToCursor();
+	renderCompletionAtCursor();
+}
+
+/** The dialect of the checked input. After a reload, the browser restores the last checked input without a change event. */
+function checkedDialect(): DialectName {
+	const checked = document.querySelector<HTMLInputElement>('input[name="dialect"]:checked')?.value ?? 'postgres';
+	return isDialectName(checked) ? checked : 'postgres';
+}
+
+function setupDialectSwitch(): void {
+	const readCheckedChoice = (): void => void switchDialect(checkedDialect());
+	for (const input of document.querySelectorAll<HTMLInputElement>('input[name="dialect"]')) input.addEventListener('change', readCheckedChoice);
+	window.addEventListener('pageshow', readCheckedChoice);
 }
 
 // Start
 
+dialect = await loadDialect(checkedDialect());
+useDialectSchema();
 setupTreeViewer();
 view = createEditor();
+setupDialectSwitch();
 setupCompletionSwitch();
 setupKeywordCaseSwitch();
 element('run-statement').addEventListener('click', () => runStatements('cursor'));
 element('run-all').addEventListener('click', () => runStatements('all'));
 element('format').addEventListener('click', () => {
 	const source = view.state.doc.toString();
-	const { keywordCase } = sqlDocumentOf(view.state);
-	const formatted = format(source, { keywordCase: keywordCase === 'typed' ? 'preserve' : keywordCase });
+	const formatted = dialect.format(source, { keywordCase: keywordCase === 'typed' ? 'preserve' : keywordCase });
 	if (formatted !== source) view.dispatch({ changes: { from: 0, to: source.length, insert: formatted }, userEvent: 'input.format' });
 	view.focus();
 });
@@ -777,4 +852,4 @@ renderStatementPicker();
 renderTree();
 syncTreeToCursor();
 renderCompletionAtCursor();
-void setupDatabase();
+setupDatabase();

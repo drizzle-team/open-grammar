@@ -1,7 +1,7 @@
 import { grammarOf } from '../core/parser.ts';
 import type { DocumentDialect } from '../shared/dialect.ts';
 import type { SummaryWords } from '../shared/summary.ts';
-import { createSqlDocument, type DocumentOptions, type SqlDocument as SharedSqlDocument } from '../shared/sql-document.ts';
+import { createSqlDocument, type DocumentOptions, type EditorDialect, type SqlDocument as SharedSqlDocument } from '../shared/sql-document.ts';
 import { buildAst } from './ast/index.ts';
 import type { Statement } from './ast/types/statement.ts';
 import { completionRules } from './completion/marks.ts';
@@ -73,3 +73,6 @@ export function createDocumentWith(dialect: PostgresDialect, source: string, opt
 	if (dialect === postgresDialect) return createDocument(source, options);
 	return createSqlDocument(documentDialectOf(dialect), grammarOf(dialect.tables), source, options);
 }
+
+/** What the editor extension of `pg-parser/codemirror` needs of Postgres. */
+export const postgresEditorDialect: EditorDialect = { createDocument, nameQuotes: completionRules.nameQuotes, defaultSearchPath: nameRules.defaultSearchPath, relationHint: problemRules.messages.relationHint };

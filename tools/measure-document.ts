@@ -1,8 +1,8 @@
 // Measures the document instance and the pure functions on texts of corpus statements.
 //
-// node --expose-gc tools/measure-document.ts [--baseline <dir>] [--dialect sqlite]
+// node --expose-gc tools/measure-document.ts [--baseline <dir>] [--dialect sqlite|libsql]
 //
-// With --dialect sqlite, it measures the SQLite document on the statements of the SQLite corpus that SQLite accepts, without
+// With --dialect sqlite or libsql, it measures the document of that dialect on the statements of the SQLite corpus that SQLite accepts, without
 // the pure functions, which SQLite does not have. With --baseline, the pure functions come from another copy of the repository in which
 // `src/postgres/index.ts` exports `parse` and `highlightTokens`, and `src/postgres/completion/index.ts`
 // exports `suggest`, for example a `git archive` export of an older commit.
@@ -15,11 +15,13 @@ import type { ParseResult } from '../src/core/types.ts';
 import { createDocument as createPostgresDocument } from '../src/postgres/document.ts';
 import type { SqlDocument as SharedSqlDocument } from '../src/shared/sql-document.ts';
 import { createDocument as createSqliteDocument } from '../src/sqlite/document.ts';
+import { createDocument as createLibsqlDocument } from '../src/sqlite/libsql/document.ts';
 
 const repositoryDir = resolve(fileURLToPath(import.meta.url), '..', '..');
-const isSqlite = process.argv.includes('--dialect') && process.argv[process.argv.indexOf('--dialect') + 1] === 'sqlite';
+const dialectName = process.argv.includes('--dialect') ? process.argv[process.argv.indexOf('--dialect') + 1] : 'postgres';
+const isSqlite = dialectName === 'sqlite' || dialectName === 'libsql';
 type SqlDocument = Pick<SharedSqlDocument, 'source' | 'statements' | 'update' | 'suggest' | 'highlight' | 'ast'>;
-const createDocument: (source: string) => SqlDocument = isSqlite ? createSqliteDocument : createPostgresDocument;
+const createDocument: (source: string) => SqlDocument = dialectName === 'libsql' ? createLibsqlDocument : isSqlite ? createSqliteDocument : createPostgresDocument;
 const statements = isSqlite
 	? Object.values(JSON.parse(readFileSync(join(repositoryDir, 'test', 'conformance-sqlite', 'corpus.json'), 'utf8')) as Record<string, [number, string, true | string][]>)
 			.flat()
@@ -124,7 +126,7 @@ const gc = (globalThis as { gc?: () => void }).gc;
 for (const count of [300, 5000]) {
 	const source = textOf(count);
 	console.log(`\n${count} statements, ${source.length} characters`);
-	const cold = execFileSync(process.execPath, [fileURLToPath(import.meta.url), '--cold', String(count), ...(isSqlite ? ['--dialect', 'sqlite'] : [])], { encoding: 'utf8' }).trim();
+	const cold = execFileSync(process.execPath, [fileURLToPath(import.meta.url), '--cold', String(count), ...(isSqlite ? ['--dialect', dialectName] : [])], { encoding: 'utf8' }).trim();
 	console.log(`createDocument, cold process: ${cold} ms`);
 	const createTimes: number[] = [];
 	const firstSuggestTimes: number[] = [];

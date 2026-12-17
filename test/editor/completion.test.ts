@@ -3,11 +3,11 @@ import { test } from 'node:test';
 import { CompletionContext } from '@codemirror/autocomplete';
 import { history } from '@codemirror/commands';
 import { EditorState, StateEffect } from '@codemirror/state';
-import { cardOf, completionSource, postgresEditor, sqlDocumentOf, type PostgresEditorOptions } from '../../src/codemirror/index.ts';
-import type { SchemaDescription, Suggestion } from '../../src/postgres/index.ts';
+import { cardOf, completionSource, sqlEditor, sqlDocumentOf, type SqlEditorOptions } from '../../src/codemirror/index.ts';
+import { postgresEditorDialect, type SchemaDescription, type Suggestion } from '../../src/postgres/index.ts';
 import { editor, schema, type Editor } from './simulator.ts';
 
-const withSchema = (initial: string, options: PostgresEditorOptions = {}) => editor(initial, { schema, ...options });
+const withSchema = (initial: string, options: SqlEditorOptions = {}) => editor(initial, { schema, ...options });
 
 function includes(sql: Editor, ...labels: string[]): void {
 	const options = sql.options();
@@ -56,7 +56,7 @@ test('popup: a space after ON opens the popup with the condition of the foreign 
 /** The card of an entry of the popup at the cursor, as `label: value` lines after the title. */
 function cardAt(text: string, label: string, description: SchemaDescription = keyed): string[] | null {
 	const offset = text.indexOf('▏');
-	const state = EditorState.create({ doc: text.replace('▏', ''), selection: { anchor: offset }, extensions: postgresEditor({ schema: description }).extension });
+	const state = EditorState.create({ doc: text.replace('▏', ''), selection: { anchor: offset }, extensions: sqlEditor(postgresEditorDialect, { schema: description }).extension });
 	const suggestion = sqlDocumentOf(state).suggest(offset).suggestions.find((item) => item.label === label)!;
 	const card = cardOf(state, suggestion, offset);
 	return card && [card.title, ...card.rows.map((row) => `${row.label}: ${row.value}`)];
@@ -74,7 +74,7 @@ test('card: a join condition, a column, a table, an alias and a result alias', (
 
 test('popup: opensAfterSpace opens it where a new word goes, except for the number of LIMIT', () => {
 	const isOpen = (text: string, opensAfterSpace: boolean): boolean => {
-		const state = EditorState.create({ doc: text, extensions: postgresEditor({ schema: keyed, opensAfterSpace }).extension });
+		const state = EditorState.create({ doc: text, extensions: sqlEditor(postgresEditorDialect, { schema: keyed, opensAfterSpace }).extension });
 		return completionSource(new CompletionContext(state, text.length, false)) !== null;
 	};
 	for (const text of ['select ', 'select id, ', 'select count(', 'select * from ']) {
@@ -296,7 +296,7 @@ test('errors: they follow the text', () => {
 test('editor: a full reconfigure keeps the document and takes the new options', () => {
 	const sql = editor('select * from ▏');
 	const before = sqlDocumentOf(sql.state);
-	sql.setOptions({ effects: StateEffect.reconfigure.of([postgresEditor({ schema, keywordCase: 'lower' }).extension, history()]) });
+	sql.setOptions({ effects: StateEffect.reconfigure.of([sqlEditor(postgresEditorDialect, { schema, keywordCase: 'lower' }).extension, history()]) });
 	assert.equal(sqlDocumentOf(sql.state), before);
 	assert.equal(sql.inline(), 'users');
 	assert.equal(before.keywordCase, 'lower');

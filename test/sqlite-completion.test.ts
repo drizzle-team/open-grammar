@@ -294,6 +294,27 @@ test('schema: UPDATE SET, the INSERT column list and a correlated subquery get t
 	assert.ok(found.indexOf('total') < found.indexOf('name'));
 });
 
+test('schema: a place that takes only a column name gets only columns', () => {
+	for (const text of ['INSERT INTO users (|) VALUES (1)', 'INSERT INTO users (id, |) VALUES (1)', 'UPDATE users SET |', 'UPDATE users SET id = 1, |', 'SELECT * FROM users JOIN orders USING (|)']) {
+		const list = suggestAt(text, schema);
+		assert.ok(labels(list, 'column').length > 0, text);
+		assert.deepEqual(
+			list.suggestions.filter((suggestion) => suggestion.kind !== 'column' && suggestion.kind !== 'keyword').map((suggestion) => suggestion.label),
+			[],
+			text,
+		);
+	}
+	assert.deepEqual(
+		suggestAt('SELECT * FROM users JOIN orders USING (|)', schema).suggestions.map((suggestion) => suggestion.insertText ?? suggestion.label),
+		['id', 'name', 'Email', '"order"', 'user_id', 'total'],
+	);
+	for (const text of ['CREATE TABLE t (a INT, PRIMARY KEY (|))', 'CREATE TABLE t (a INT, UNIQUE (|))']) assert.deepEqual(labels(suggestAt(text, schema), 'function'), [], text);
+	for (const text of ['WITH x(|) AS (SELECT 1) SELECT 1', 'CREATE TABLE t (a INT REFERENCES users (|))', 'CREATE TABLE t (a INT, FOREIGN KEY (|) REFERENCES users)']) {
+		assert.deepEqual(labels(suggestAt(text, schema), 'function'), [], text);
+	}
+	includesAll(labels(suggestAt('CREATE INDEX i ON users (|)', schema), 'function'), ['ABS', 'LOWER']);
+});
+
 test('columns: before FROM, the columns of all relations, each with its relation', () => {
 	const list = suggestAt('SELECT |', schema);
 	const id = list.suggestions.find((suggestion) => suggestion.kind === 'column' && suggestion.insertText === 'users.id');

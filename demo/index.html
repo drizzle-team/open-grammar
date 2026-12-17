@@ -10,6 +10,14 @@
 	<body>
 		<header class="page-header">
 			<h1>pg-parser</h1>
+			<fieldset class="segmented" aria-label="Dialect">
+				<input type="radio" name="dialect" id="dialect-postgres" value="postgres" checked />
+				<label for="dialect-postgres">Postgres</label>
+				<input type="radio" name="dialect" id="dialect-sqlite" value="sqlite" />
+				<label for="dialect-sqlite">SQLite</label>
+				<input type="radio" name="dialect" id="dialect-libsql" value="libsql" />
+				<label for="dialect-libsql">libSQL</label>
+			</fieldset>
 			<p id="database-status" class="is-loading" role="status">PGlite is starting</p>
 		</header>
 

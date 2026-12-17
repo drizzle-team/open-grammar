@@ -17,15 +17,13 @@ export default defineConfig({
 	},
 	build: {
 		target: 'es2022',
-		// The parser chunk holds the generated grammar tables, so it is larger than the default limit.
-		chunkSizeWarningLimit: 1500,
+		// The chunk of the Postgres dialect holds its generated grammar tables and PGlite, so it is larger than the default limit.
+		chunkSizeWarningLimit: 2000,
 		rolldownOptions: {
 			output: {
 				codeSplitting: {
+					// Each dialect and the trace load when they are chosen, so the files of the library keep the chunks of their dynamic imports.
 					groups: [
-						// The trace loads when its tab opens, so its files stay out of the parser chunk.
-						{ name: 'parser', test: /[\\/]pg-parser[\\/]src[\\/](?!core[\\/]trace\.ts|postgres[\\/]trace[\\/])/ },
-						{ name: 'pglite', test: /[\\/]node_modules[\\/]@electric-sql[\\/]/ },
 						{ name: 'codemirror', priority: 1, test: /[\\/]node_modules[\\/](@codemirror|@lezer|@marijn|crelt|style-mod|w3c-keyname)[\\/]/ },
 					],
 				},

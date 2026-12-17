@@ -1,8 +1,9 @@
 import { pickedCompletion, type Completion } from '@codemirror/autocomplete';
 import { StateEffect, StateField, type EditorState, type TransactionSpec } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
-import type { HighlightToken, NamePosition, Suggestion, SuggestionList } from '../postgres/index.ts';
-import { defaultSnippets, documentField } from './document.ts';
+import type { NamePosition, Suggestion, SuggestionList } from '../shared/completion/types.ts';
+import type { HighlightToken } from '../shared/highlight.ts';
+import { defaultSnippets, documentField, isWordCharacter } from './document.ts';
 
 /** The best suggestion at the cursor, as gray text after the cursor. */
 export interface InlineSuggestion {
@@ -32,10 +33,6 @@ export const inlineHiddenField = StateField.define<boolean>({
 const sessionPositions: ReadonlySet<NamePosition> = new Set(['relation', 'preparedStatement', 'cursor', 'savepoint', 'channel']);
 const nameClasses: ReadonlySet<string> = new Set(['identifier', 'quoted_identifier', 'function', 'type']);
 const triviaClasses: ReadonlySet<string> = new Set(['whitespace', 'comment']);
-
-function isWordCharacter(character: string | undefined): boolean {
-	return character !== undefined && /[\p{L}\p{N}_$"]/u.test(character);
-}
 
 /** The text that accepting a suggestion inserts. */
 export function insertTextOf(suggestion: Suggestion): string {
@@ -132,7 +129,7 @@ export function inlineSuggestionAt(state: EditorState): InlineSuggestion | null 
 	if (value.isStale) return null;
 	const source = value.source;
 	const offset = selection.main.head;
-	if (isWordCharacter(source[offset])) return null;
+	if (isWordCharacter(state, source[offset])) return null;
 	const list = value.suggestionsAt(offset);
 	if (list.replace.end > offset) return null;
 	const prefix = source.slice(list.replace.start, offset);

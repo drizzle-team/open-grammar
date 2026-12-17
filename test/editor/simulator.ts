@@ -14,18 +14,19 @@ import {
 	inlineSuggestionAt,
 	nameDiagnosticsOf,
 	parseStatusOf,
-	postgresEditor,
+	sqlEditor,
 	replacementSpec,
 	settleNameEffect,
 	shownInlineOf,
 	sqlDocumentOf,
 	tabActionOf,
-	type PostgresEditorOptions,
+	type SqlEditorOptions,
 	type SuggestionCompletion,
 } from '../../src/codemirror/index.ts';
 import { reparseEffect } from '../../src/codemirror/document.ts';
 import { acceptInlineSpec, hideInlineEffect, insertTextOf } from '../../src/codemirror/inline.ts';
-import type { SchemaDescription, SqlDocument } from '../../src/postgres/index.ts';
+import { postgresEditorDialect, type EditorDialect, type SchemaDescription } from '../../src/postgres/index.ts';
+import type { SqlDocument } from '../../src/shared/sql-document.ts';
 
 export const CURSOR = '▏';
 
@@ -69,13 +70,13 @@ export class Editor {
 	#popup: readonly Completion[] | undefined;
 	#isPopupExplicit = false;
 
-	constructor(initial: string, options: PostgresEditorOptions) {
+	constructor(initial: string, options: SqlEditorOptions, dialect: EditorDialect) {
 		const cursor = initial.indexOf(CURSOR);
 		const doc = initial.replace(CURSOR, '');
 		this.state = EditorState.create({
 			doc,
 			selection: EditorSelection.cursor(cursor < 0 ? doc.length : cursor),
-			extensions: [postgresEditor(options).extension, history()],
+			extensions: [sqlEditor(dialect, options).extension, history()],
 		});
 		this.#settle();
 	}
@@ -259,9 +260,9 @@ export class Editor {
 	}
 }
 
-/** A headless editor. `▏` in the text marks the cursor, and the end of the text is the default. */
-export function editor(initial: string, options: PostgresEditorOptions = {}): Editor {
-	return new Editor(initial, options);
+/** A headless editor of a dialect, Postgres by default. `▏` in the text marks the cursor, and the end of the text is the default. */
+export function editor(initial: string, options: SqlEditorOptions = {}, dialect: EditorDialect = postgresEditorDialect): Editor {
+	return new Editor(initial, options, dialect);
 }
 
 /** A small database for the tests. */

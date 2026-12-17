@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { updatePostgresOptions } from '../../src/codemirror/index.ts';
+import { updateEditorOptions } from '../../src/codemirror/index.ts';
 import { editor, schema } from './simulator.ts';
 
 const withSchema = (initial: string) => editor(initial, { schema });
@@ -104,9 +104,9 @@ test('names: without a schema only the text proves a problem', () => {
 test('names: switching the schema on and off changes the marks', () => {
 	const sql = editor('select emial from users');
 	assert.deepEqual(texts(sql), []);
-	sql.setOptions({ effects: updatePostgresOptions({ schema }) });
+	sql.setOptions({ effects: updateEditorOptions({ schema }) });
 	assert.deepEqual(texts(sql), ['emial']);
-	sql.setOptions({ effects: updatePostgresOptions({ schema: undefined }) });
+	sql.setOptions({ effects: updateEditorOptions({ schema: undefined }) });
 	assert.deepEqual(texts(sql), []);
 });
 
@@ -149,7 +149,7 @@ test('names: the texts of the tooltip and of the actions can be replaced, also i
 		},
 	]);
 	sql.setOptions({
-		effects: updatePostgresOptions({
+		effects: updateEditorOptions({
 			texts: { position: ({ code, line, column }) => `${code} @ ${line}:${column}`, hint: 'Hinweis', replacement: (label) => `Ersetzen durch ${label}`, relationHint: (name) => `Meinten Sie ${name}?` },
 		}),
 	});
@@ -162,7 +162,7 @@ test('names: the texts of the tooltip and of the actions can be replaced, also i
 		},
 		{ message: 'relation "userz" does not exist (42P01 @ 1:40)', lines: ['relation "userz" does not exist', '42P01 @ 1:40', 'Hinweis: Meinten Sie users?'], actions: ['Ersetzen durch users'] },
 	]);
-	sql.setOptions({ effects: updatePostgresOptions({ texts: { position: false } }) });
+	sql.setOptions({ effects: updateEditorOptions({ texts: { position: false } }) });
 	assert.deepEqual(
 		sql.tooltips().map((tooltip) => [tooltip.message, tooltip.lines.length]),
 		[

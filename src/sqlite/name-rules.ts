@@ -1,11 +1,10 @@
+import type { Tables } from '../core/tables.ts';
 import type { CstToken } from '../core/types.ts';
 import type { NameDialect } from '../shared/dialect.ts';
 import type { ProblemMessage, ProblemRules } from '../shared/name-problems.ts';
 import type { NameRules } from '../shared/utils/names.ts';
 import { cstOf, find, tokensOf } from '../shared/utils/cst.ts';
 import { nameFallbackTokensOf } from './create-dialect.ts';
-import { tables } from './generated/tables.ts';
-import { keywordTokens } from './keywords.ts';
 
 /** SQLite compares names without regard to the case of ASCII letters, as `sqlite3StrICmp` does. Other letters keep their case. */
 function nameKey(name: string): string {
@@ -13,17 +12,18 @@ function nameKey(name: string): string {
 }
 
 /**
- * The keyword tokens that the parser reads as a name where a name stands: those with a fallback to ID, the join words, INDEXED,
- * and WINDOW, OVER and FILTER, which the token filter makes names. CAST and RAISE start an expression, and the words of
- * CTIME_KW are the current time where a value stands, so these need quotes.
+ * True for a name that a dialect on parse.y reads back as another name or a keyword without quotes. `keywords` maps each keyword
+ * in lower case to its token. The keyword tokens that the parser reads as a name where a name stands need no quotes: those with
+ * a fallback to ID, the join words, INDEXED, and WINDOW, OVER and FILTER, which the token filter makes names. CAST and RAISE start
+ * an expression, and the words of CTIME_KW are the current time where a value stands, so these need quotes.
  */
-const nameKeywordTokens: ReadonlySet<string> = new Set([...[...nameFallbackTokensOf(tables)].filter((token) => token !== 'CAST' && token !== 'RAISE' && token !== 'CTIME_KW'), 'JOIN_KW', 'INDEXED', 'WINDOW', 'OVER', 'FILTER']);
-
-/** A name that SQLite reads back as the same name without quotes. */
-function needsQuotes(name: string): boolean {
-	if (!/^[A-Za-z_\u0080-￿][A-Za-z0-9_$\u0080-￿]*$/.test(name)) return true;
-	const token = keywordTokens.get(nameKey(name));
-	return token !== undefined && !nameKeywordTokens.has(token);
+function needsQuotesOf(tables: Tables, keywords: ReadonlyMap<string, string>): (name: string) => boolean {
+	const nameKeywordTokens: ReadonlySet<string> = new Set([...[...nameFallbackTokensOf(tables)].filter((token) => token !== 'CAST' && token !== 'RAISE' && token !== 'CTIME_KW'), 'JOIN_KW', 'INDEXED', 'WINDOW', 'OVER', 'FILTER']);
+	return (name) => {
+		if (!/^[A-Za-z_\u0080-￿][A-Za-z0-9_$\u0080-￿]*$/.test(name)) return true;
+		const token = keywords.get(nameKey(name));
+		return token !== undefined && !nameKeywordTokens.has(token);
+	};
 }
 
 /**
@@ -115,4 +115,7 @@ export const problemRules: ProblemRules = {
 	},
 };
 
-export const sqliteNameDialect: NameDialect = { names: nameRules, problems: problemRules, needsQuotes };
+/** The name data of a dialect on parse.y with its tables and keywords. */
+export function nameDialectOf(tables: Tables, keywords: ReadonlyMap<string, string>): NameDialect {
+	return { names: nameRules, problems: problemRules, needsQuotes: needsQuotesOf(tables, keywords) };
+}

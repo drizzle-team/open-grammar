@@ -1,4 +1,4 @@
-import { loadTrace, postgresDialect, rightSideOfRule, type ParsedStatement, type TraceModule, type TraceStep } from './library.ts';
+import { loadTrace, rightSideOfRule, type Dialect, type ParsedStatement, type TerminalTexts, type TraceModule, type TraceStep } from './library.ts';
 
 /** The most rows in the list. The list shows a window of the steps around the selected step. */
 const windowSize = 1000;
@@ -86,10 +86,15 @@ function rangesOf(steps: readonly TraceStep[], statement: ParsedStatement): { st
  * `showRange` highlights the range of a step that the buttons select. `requestRender` asks for a new `render` call,
  * after the deferred trace of a long statement is ready.
  */
-export async function createTraceView(container: HTMLElement, showRange: (range: TextRange | null) => void, requestRender: () => void): Promise<TraceView> {
+export async function createTraceView(
+	container: HTMLElement,
+	dialect: Dialect,
+	texts: TerminalTexts,
+	showRange: (range: TextRange | null) => void,
+	requestRender: () => void,
+): Promise<TraceView> {
 	const trace: TraceModule = await loadTrace();
-	const tables = postgresDialect.tables;
-	const texts = trace.terminalTexts();
+	const tables = dialect.tables;
 	const ruleNames = new Set(tables.symbolNames.slice(tables.terminalCount));
 	const terminalText = (name: string) => trace.terminalListText([name], 1, texts);
 
@@ -125,7 +130,7 @@ export async function createTraceView(container: HTMLElement, showRange: (range:
 
 	function computeData(statement: ParsedStatement, key: string, text: string): TraceData {
 		// The spaces keep the offsets of the steps equal to the offsets in the whole text.
-		const steps = trace.trace(' '.repeat(statement.start) + text).filter((step) => step.statement === 0);
+		const steps = trace.traceWith(dialect, ' '.repeat(statement.start) + text).filter((step) => step.statement === 0);
 		const reads: number[] = [];
 		for (let index = 0; index < steps.length; index++) {
 			const step = steps[index];

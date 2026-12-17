@@ -15,6 +15,7 @@ export interface CompletionRules {
 	 * The kinds of name that a nonterminal stands for. A name position exists at the cursor when the parser state there has a goto on one of these nonterminals.
 	 * A key can also name the symbols that the parser shifted last before that state, then the nonterminal, with spaces between them:
 	 * `stl_prefix nm` marks a goto on `nm` only in a state that the parser entered with `stl_prefix`.
+	 * When a key with a path matches, the keys without a path give nothing in that state.
 	 */
 	readonly nameMarks: Readonly<Record<string, readonly NamePosition[]>>;
 	/** The rules that turn a keyword into a name. A keyword that the grammar accepts only through one of them is no construct of its own at that position. */
@@ -400,10 +401,6 @@ export class SyntaxEngine {
 		if (depth < 0) return [];
 		const found = new Set<NamePosition>();
 		const gotos = nonterminalsWithGoto(tables, states[depth - 1]);
-		for (const symbol of gotos) {
-			const marks = this.rules.nameMarks[tables.symbolNames[symbol]];
-			if (marks !== undefined) for (const mark of marks) found.add(mark);
-		}
 		for (const { path, nonterminal, marks } of this.pathMarks) {
 			if (!gotos.includes(nonterminal) || depth <= path.length) continue;
 			let isOnStack = true;
@@ -412,6 +409,12 @@ export class SyntaxEngine {
 				isOnStack = this.#isEnteredBy(states[index - 1], path[path.length - 1 - step], states[index]);
 			}
 			if (isOnStack) for (const mark of marks) found.add(mark);
+		}
+		if (found.size === 0) {
+			for (const symbol of gotos) {
+				const marks = this.rules.nameMarks[tables.symbolNames[symbol]];
+				if (marks !== undefined) for (const mark of marks) found.add(mark);
+			}
 		}
 		if (found.size > 1) found.delete('name');
 		if (found.size === 1) {

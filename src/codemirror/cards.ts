@@ -1,5 +1,5 @@
 import type { EditorState } from '@codemirror/state';
-import type { ScopeName, SchemaNamespace, SchemaRelation, Suggestion, SuggestionRelation } from '../postgres/index.ts';
+import type { SchemaNamespace, SchemaRelation, ScopeName, Suggestion, SuggestionRelation } from '../shared/completion/types.ts';
 import { documentField } from './document.ts';
 
 /** What the popup shows next to the selected entry. */
@@ -29,6 +29,7 @@ function find(schemas: readonly SchemaNamespace[], name: SuggestionRelation): Sc
 
 /** The card of a suggestion at an offset, or null when nothing more is known than the entry shows. */
 export function cardOf(state: EditorState, suggestion: Suggestion, offset: number): SuggestionCard | null {
+	const { dialect } = state.field(documentField);
 	const document = state.field(documentField).current();
 	const schemas = document.schema?.schemas ?? [];
 	const { label } = suggestion;
@@ -65,7 +66,7 @@ export function cardOf(state: EditorState, suggestion: Suggestion, offset: numbe
 		case 'alias': {
 			const scope = suggestion.schema === undefined ? document.scopeAt(offset).relations.find((item) => (item.alias ?? item.name) === label) : undefined;
 			const name = scope?.name ?? label;
-			const path = document.schema?.searchPath ?? ['public'];
+			const path = document.schema?.searchPath ?? dialect.defaultSearchPath(schemas.map((item) => item.name));
 			const schema = suggestion.schema ?? scope?.schema ?? path.find((item) => find(schemas, { name, schema: item }) !== undefined);
 			const relation = find(schemas, { name, ...(schema !== undefined ? { schema } : {}) });
 			if (relation === undefined) return null;

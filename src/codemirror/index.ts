@@ -2,21 +2,24 @@ import { acceptCompletion, autocompletion, hasNextSnippetField, insertCompletion
 import { linter, type Diagnostic } from '@codemirror/lint';
 import { EditorState, Prec, type Extension, type StateEffect } from '@codemirror/state';
 import { Decoration, EditorView, keymap, ViewPlugin, WidgetType, type Command, type DecorationSet, type ViewUpdate } from '@codemirror/view';
-import type { ParseError, Suggestion, SuggestionKind } from '../postgres/index.ts';
+import type { ParseError } from '../core/types.ts';
+import type { Suggestion, SuggestionKind } from '../shared/completion/types.ts';
+import type { EditorDialect } from '../shared/sql-document.ts';
 import { cardOf } from './cards.ts';
-import { diagnosticBox, documentField, optionsFacet, positionText, reparseEffect, sqlDocumentOf, suggestionsOf, textsOf, updateOptionsEffect, type PostgresEditorOptions } from './document.ts';
+import { diagnosticBox, dialectFacet, documentField, optionsFacet, positionText, quoteCharactersOf, reparseEffect, sqlDocumentOf, suggestionsOf, textsOf, updateOptionsEffect, type SqlEditorOptions } from './document.ts';
 import { acceptInlineSpec, applyCall, hideInlineEffect, inlineHiddenField, inlineSuggestionAt, isCall, shownInlineOf, tabActionOf, type InlineSuggestion, type SuggestionCompletion } from './inline.ts';
 import { nameDiagnosticsOf, typedWordField, typingPausePlugin } from './names.ts';
 
 export { cardOf, type CardRow, type SuggestionCard } from './cards.ts';
-export { classesOf, defaultSnippets, defaultTexts, sqlDocumentOf, tokenClassNames, type DiagnosticPlace, type PostgresEditorOptions, type PostgresEditorTexts } from './document.ts';
+export { classesOf, defaultSnippets, defaultTexts, sqlDocumentOf, tokenClassNames, type DiagnosticPlace, type EditorTexts, type SqlEditorOptions, type SqlEditorTexts } from './document.ts';
+export type { EditorDialect } from '../shared/sql-document.ts';
 export { inlineSuggestionAt, shownInlineOf, tabActionOf, type InlineSuggestion, type SuggestionCompletion, type TabAction } from './inline.ts';
 export { nameDiagnosticsOf, nameProblemClassName, replacementSpec, settleNameEffect, typingPauseMilliseconds, type NameDiagnostic } from './names.ts';
 
 export const inlineSuggestionClassName = 'cm-pg-inline-suggestion';
 
-/** The extensions of one Postgres editor. `extension` holds all of them. */
-export interface PostgresEditor {
+/** The extensions of one SQL editor. `extension` holds all of them. */
+export interface SqlEditor {
 	readonly extension: Extension;
 	/** The marks with a class of `tokenClassNames` for each token. */
 	readonly highlighting: Extension;
@@ -34,8 +37,8 @@ export interface PostgresEditor {
 	readonly keymap: Extension;
 }
 
-/** Changes options of a live editor: `view.dispatch({ effects: updatePostgresOptions({ schema }) })`. Options that the object does not name keep their value. */
-export function updatePostgresOptions(options: PostgresEditorOptions): StateEffect<PostgresEditorOptions> {
+/** Changes options of a live editor: `view.dispatch({ effects: updateEditorOptions({ schema }) })`. Options that the object does not name keep their value. */
+export function updateEditorOptions(options: SqlEditorOptions): StateEffect<SqlEditorOptions> {
 	return updateOptionsEffect.of(options);
 }
 
@@ -74,7 +77,12 @@ class ReparsePlugin {
 
 const reparsePlugin = ViewPlugin.fromClass(ReparsePlugin);
 
-const core: Extension = [documentField, reparsePlugin];
+/** The closing quotes of the dialect for `closeBrackets()` of `@codemirror/autocomplete`, in front of the data of a language package. */
+const closingQuotes: Extension = Prec.high(
+	EditorState.languageData.of((state) => [{ closeBrackets: { brackets: [...new Set(['(', '[', '{', "'", '"', ...Object.keys(state.field(documentField).dialect.nameQuotes)])] } }]),
+);
+
+const core: Extension = [documentField, reparsePlugin, closingQuotes];
 
 // Highlighting
 
@@ -201,6 +209,7 @@ export function completionSource(context: CompletionContext): CompletionResult |
 	if (suggestions.length === 0) return null;
 	if (!context.explicit && suggestions[0].kind !== 'join' && staysClosed(context, replace.start === replace.end)) return null;
 	const prefix = list.syntax.prefix;
+	const quotes = quoteCharactersOf(context.state);
 	return {
 		from: replace.start,
 		to: Math.max(replace.end, context.pos),
@@ -213,10 +222,10 @@ export function completionSource(context: CompletionContext): CompletionResult |
 		},
 		options: suggestions.map((suggestion): SuggestionCompletion => {
 			const { label, kind, insertText } = suggestion;
-			const isQualified = (kind === 'column' || kind === 'relation') && insertText !== undefined && !insertText.startsWith('"') && insertText !== label;
+			const isQualified = (kind === 'column' || kind === 'relation') && insertText !== undefined && !quotes.has(insertText[0]) && insertText !== label;
 			return {
 				label,
-				...(isQualified ? { displayLabel: insertText.replaceAll('"', '') } : {}),
+				...(isQualified ? { displayLabel: [...insertText].filter((character) => !quotes.has(character)).join('') } : {}),
 				apply: isCall(context.state, list, suggestion) ? applyCall : (insertText ?? label),
 				detail: suggestion.detail,
 				// A view has another icon than a table.
@@ -335,9 +344,12 @@ const keys: Extension = [
 	),
 ];
 
-/** The extensions that connect a `SqlDocument` to a CodeMirror editor. Each editor state holds its own document. */
-export function postgresEditor(options: PostgresEditorOptions = {}): PostgresEditor {
-	const optionsExtension = optionsFacet.of(options);
+/**
+ * The extensions that connect the documents of a dialect to a CodeMirror editor, for example `sqlEditor(sqliteEditorDialect, { schema })`.
+ * Each editor state holds its own document.
+ */
+export function sqlEditor(dialect: EditorDialect, options: SqlEditorOptions = {}): SqlEditor {
+	const optionsExtension = [dialectFacet.of(dialect), optionsFacet.of(options)];
 	const withOptions = (extension: Extension): Extension => [optionsExtension, extension];
 	return {
 		extension: [optionsExtension, highlighting, diagnostics, nameDiagnostics, completion, inlineSuggestions, keys],
@@ -347,6 +359,6 @@ export function postgresEditor(options: PostgresEditorOptions = {}): PostgresEdi
 		completion: withOptions(completion),
 		completionSource,
 		inlineSuggestions: withOptions(inlineSuggestions),
-		keymap: keys,
+		keymap: withOptions(keys),
 	};
 }

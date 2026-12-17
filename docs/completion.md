@@ -99,7 +99,7 @@ const hideSystemRelations: ArrangeSuggestions = (suggestions, context) => {
 const document = createDocument(source, { schema, arrangeSuggestions: hideSystemRelations });
 ```
 
-The demo also hides the system schemas, types and the columns of system relations that are not in scope, in `demo/src/system-objects.ts`.
+For Postgres, the demo also hides the system schemas, types and the columns of system relations that are not in scope, in `demo/src/system-objects.ts`.
 
 Postgres always searches `pg_catalog`. When the schema description has a schema `pg_catalog` and `searchPath` does not name it, the completion looks it up before the other schemas, as Postgres does. Its relations are always listed after the other relations.
 
@@ -118,7 +118,7 @@ At these positions the names come before the keywords. The names of PREPARE, DEC
 
 ## Order
 
-At a column position: the join conditions first, then the columns of the relations in scope (schema and statement, then definition, then usage), then the aliases and relation names, the keywords, the functions, the types and the schemas. An alias of the select list comes before the columns, and a primary key before the other columns of its relation.
+At a column position: the join conditions first, then the columns of the relations in scope (schema and statement, then definition, then usage), then the aliases and relation names, the keywords, the functions, the types and the schemas. An alias of the select list comes before the columns, and a primary key before the other columns of its relation. A place that takes only a column name, such as the column list of INSERT, SET of UPDATE and USING of a join, gets only the columns, each name one time and without a qualifier, and the keywords of the grammar. In SQLite, the lists of PRIMARY KEY and UNIQUE count as such a place, because SQLite rejects an expression there after the parse.
 
 At a relation position: the CTEs, the relations that a foreign key links to the query, the other tables, the views, the system relations, then the keywords and the schemas. `relatedTo` of a suggestion names the linked relations of the query. A relation outside the search path is listed with its schema in the insert text, as in `billing.invoices`. Functions that can stand in FROM come only with a typed letter.
 

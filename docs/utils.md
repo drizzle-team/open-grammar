@@ -6,7 +6,7 @@
 - `utils.cst`: walk the CST, and read tokens, comments and text.
 - `utils.names`: ask what a name of a statement means, with the rules of Postgres.
 
-`pg-parser/sqlite` exports `utils` with `utils.ast` only, which takes and gives SQLite nodes. The helpers of `utils.ast` are the same code in all entry points, and each entry point gives them the node types of its dialect.
+`pg-parser/sqlite` exports `utils` with `utils.ast` only, which takes and gives SQLite nodes. `pg-parser/sqlite/libsql` exports the same with libSQL nodes. The helpers of `utils.ast` are the same code in all entry points, and each entry point gives them the node types of its dialect.
 
 A node has no parent link. A visitor gets the parent through the path.
 
@@ -49,7 +49,7 @@ utils.ast.writesOf(document.ast(0)).map((node) => node.kind);
 
 A function that a query calls can still write. Only a read-only transaction stops that.
 
-In `pg-parser/sqlite`, `writesOf` follows the rules of the summary (see `api.md`): a PRAGMA that only reads, such as `pragma table_info(t)`, gives an empty list, a PRAGMA that sets a value is its own node, also inside EXPLAIN, and a query that reads the table `pragma_optimize` gives the node of that table.
+In `pg-parser/sqlite` and `pg-parser/sqlite/libsql`, `writesOf` follows the rules of the summary (see `api.md`): a PRAGMA that only reads, such as `pragma table_info(t)`, gives an empty list, a PRAGMA that sets a value is its own node, also inside EXPLAIN, and a query that reads the table `pragma_optimize` gives the node of that table.
 
 ## The CST
 

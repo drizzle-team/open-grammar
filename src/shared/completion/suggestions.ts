@@ -186,7 +186,7 @@ function commonPhrasesOf(keyword: string, keywords: readonly string[]): readonly
 /** The keywords with the words that follow them. A keyword that is called like a function is a function where a value or a table goes. */
 function keywordSuggestions(syntax: SyntaxCompletion, analysis: SyntaxAnalysis, keywordCase: 'upper' | 'lower'): Suggestion[] {
 	const inCase = (text: string): string => (keywordCase === 'lower' ? text.toLowerCase() : text);
-	const isValuePlace = has(syntax.positions, 'column') || has(syntax.positions, 'relation');
+	const isValuePlace = has(syntax.positions, 'function') || has(syntax.positions, 'relation');
 	// A word after the cursor can be the second word of a phrase already.
 	const isFollowedByWord = /^\s*[a-z]/i.test(analysis.cursor.source.slice(analysis.replace.end, analysis.cursor.statement.end));
 	return syntax.keywords.flatMap((keyword): Suggestion[] => {
@@ -674,14 +674,19 @@ export function buildSuggestions(scope: ScopeCompletion, analysis: SyntaxAnalysi
 		const before = analysis.cursor.before;
 		if (scope.prefix === '' && before[before.length - 1]?.kind === 'SELECT') result.push({ kind: 'allColumns', label: '*' });
 		const hiddenLists = (scope.hiddenRelations ?? []).map((relation) => catalog.scopeColumnsOf(relation));
-		const columns = qualifyAmbiguous(catalog.needsQuotes, catalog.key, scope, scope.relations.map((relation) => catalog.scopeColumnsOf(relation)), hiddenLists);
+		const columnLists = scope.relations.map((relation) => catalog.scopeColumnsOf(relation));
+		// A place without a function position takes a plain column name, which has no qualifier.
+		const isExpression = has(positions, 'function');
+		const columns = isExpression
+			? qualifyAmbiguous(catalog.needsQuotes, catalog.key, scope, columnLists, hiddenLists)
+			: columnLists.flat().filter((suggestion, index, all) => all.findIndex((other) => catalog.key(other.label) === catalog.key(suggestion.label)) === index);
 		const columnNames = new Set(columns.map((suggestion) => suggestion.label));
 		for (const { name } of scope.selectAliases) {
 			if (!columnNames.has(name)) result.push(nameSuggestion(catalog.needsQuotes, 'column', name, 'statement', 'alias in the select list'));
 		}
 		result.push(...columns, ...typedSystemColumns(catalog, scope, scope.relations));
 		if (scope.relations.length === 0 && (before[0]?.kind === 'SELECT' || before[0]?.kind === 'WITH')) result.push(...catalog.allColumns());
-		for (const relation of scope.relations) {
+		for (const relation of isExpression ? scope.relations : []) {
 			const label = labelOf(relation);
 			if (label !== undefined) result.push(nameSuggestion(catalog.needsQuotes, relationLabelKind(relation), label, 'statement'));
 		}
@@ -690,7 +695,7 @@ export function buildSuggestions(scope: ScopeCompletion, analysis: SyntaxAnalysi
 	// Where a relation goes, the functions that can stand for one come only with a typed letter. The whole list would hide the relations.
 	const namePrefix = catalog.index.rules.nameQuotes[scope.prefix[0] ?? ''] !== undefined ? scope.prefix.slice(1) : scope.prefix;
 	const hidesCalls = has(positions, 'relation') && namePrefix === '';
-	if ((has(positions, 'function') && !hidesCalls) || has(positions, 'column')) result.push(...catalog.functions(undefined, keywordCase));
+	if (has(positions, 'function') && !hidesCalls) result.push(...catalog.functions(undefined, keywordCase));
 	if (has(positions, 'relation') && !hidesCalls) for (const name of catalog.index.rules.tableFunctions) result.push({ kind: 'function', label: keywordCase === 'upper' ? name.toUpperCase() : name });
 	if (has(positions, 'type')) result.push(...catalog.types(undefined));
 	result.push(...keywordSuggestions(scope, analysis, keywordCase).filter((suggestion) => !(hidesCalls && suggestion.kind === 'function')));

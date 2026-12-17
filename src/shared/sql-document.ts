@@ -80,6 +80,20 @@ export interface SqlDocument<S extends Statement = Statement> {
 }
 
 /**
+ * What an editor needs of a dialect: its documents, and the quotes and the search path of its names. Each dialect entry point
+ * exports one, for example `sqliteEditorDialect`.
+ */
+export interface EditorDialect {
+	createDocument(source: string, options?: DocumentOptions): SqlDocument;
+	/** The characters that open a quoted name, each with the character that closes it. */
+	readonly nameQuotes: Readonly<Record<string, string>>;
+	/** The schemas that an unqualified name searches when the description gives no search path. */
+	defaultSearchPath(schemaNames: readonly string[]): readonly string[];
+	/** The hint of a name problem of an unknown relation with a close name, or undefined when the dialect gives none. */
+	relationHint(name: string): string | undefined;
+}
+
+/**
  * The results of one statement. The key is the text from the end of the previous terminator to the end of this terminator,
  * or to the end of the text for a last statement without one. The parse of a statement depends only on its key,
  * so a statement with the same key in a new text gets the same results, moved by the difference of the two bases.

@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Completion } from '@codemirror/autocomplete';
 import { EditorState, StateEffect } from '@codemirror/state';
-import { diagnosticsOf, inlineSuggestionAt, parseStatusOf, postgresEditor, tabActionOf, updatePostgresOptions, type PostgresEditorOptions } from '../../src/codemirror/index.ts';
+import { diagnosticsOf, inlineSuggestionAt, parseStatusOf, sqlEditor, tabActionOf, updateEditorOptions, type SqlEditorOptions } from '../../src/codemirror/index.ts';
 import { documentField, reparseEffect } from '../../src/codemirror/document.ts';
 import { acceptInlineSpec, insertTextOf } from '../../src/codemirror/inline.ts';
-import type { Suggestion } from '../../src/postgres/index.ts';
+import { postgresEditorDialect, type Suggestion } from '../../src/postgres/index.ts';
 import { editor, schema } from './simulator.ts';
 
-const withSchema = (initial: string, options: PostgresEditorOptions = {}) => editor(initial, { schema, ...options });
+const withSchema = (initial: string, options: SqlEditorOptions = {}) => editor(initial, { schema, ...options });
 
 test('inline: nothing before a letter is typed, then the rest of the keyword and its snippet', () => {
 	const sql = withSchema('▏');
@@ -230,15 +230,15 @@ test('inline: arrangeSuggestions decides the best entry', () => {
 test('inline: options change in a live editor', () => {
 	const sql = editor('select * from ▏');
 	assert.equal(sql.inline(), '');
-	sql.setOptions({ effects: updatePostgresOptions({ schema }) });
+	sql.setOptions({ effects: updateEditorOptions({ schema }) });
 	assert.equal(sql.inline(), 'users');
 	sql.type('\n;\nsel');
 	assert.equal(sql.inline(), 'ECT * FROM ');
 	// An open popup keeps the entries of the old options, so it closes first.
 	sql.moveTo(sql.offset);
-	sql.setOptions({ effects: updatePostgresOptions({ keywordCase: 'lower' }) });
+	sql.setOptions({ effects: updateEditorOptions({ keywordCase: 'lower' }) });
 	assert.equal(sql.inline(), 'ect * from ');
-	sql.setOptions({ effects: updatePostgresOptions({ schema: undefined }) });
+	sql.setOptions({ effects: updateEditorOptions({ schema: undefined }) });
 	assert.equal(sql.document.schema, undefined);
 });
 
@@ -320,7 +320,7 @@ test('inline: nothing in a read-only editor', () => {
 });
 
 test('inline: a slow parse maps the marks, hides the inline suggestion, and the next frame parses', (context) => {
-	let state = EditorState.create({ doc: 'select a, b from t where c = 1;\n'.repeat(20000), extensions: [postgresEditor({ schema }).extension] });
+	let state = EditorState.create({ doc: 'select a, b from t where c = 1;\n'.repeat(20000), extensions: [sqlEditor(postgresEditorDialect, { schema }).extension] });
 	if (parseStatusOf(state).parseMilliseconds <= 30) {
 		context.skip('the parse is fast on this machine');
 		return;
