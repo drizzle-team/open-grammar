@@ -102,6 +102,8 @@ The cases that prove shared code with the SQL of one dialect are in `tests/share
 ClickHouse has the parse and the format only, and DuckDB the parse only: their directories have no `document.ts`, no `ast/` and no other roles of the document yet. The `highlight.ts` of ClickHouse holds the highlight rules that the format reads. `tests/package/structure.test.ts` requires `document.ts` of a dialect that has `ast/`.
 | DuckDB | `lexer.test.ts`, `token-filter.test.ts`, `split.test.ts`, `conformance/data.test.ts`, `conformance/names.test.ts`. The conformance run covers the lexer, the token filter and the splitter. The dialect has no `document.ts` and no tests of the roles that need it, because it has no AST yet. |
 
+SQL Server has no directory in `dialects/` yet. Its name is `mssql`. `tests/mssql/conformance/` holds its judges, its corpus with the stored answers and the data for its parser, and `data.test.ts` checks that data.
+
 ## The test kit
 
 The checks that every dialect needs are in `tests/kit/`. A check knows no dialect: `tests/package/layers.test.ts` checks that `tests/kit/` imports no file of `dialects/` and no test of a dialect. A dialect gives the kit its functions, its corpus, its judges and its known exceptions with reasons in `tests/<name>/kit.ts`, which exports `kit`, a `DialectKit` of `tests/kit/dialect.ts`:
