@@ -88,6 +88,7 @@ export interface IntoClause extends NodeBase {
 export interface WithClause extends SharedWithClause<PostgresNodes> {}
 
 export interface CommonTableExpression extends SharedCommonTableExpression<PostgresNodes> {
+	readonly materialized: 'materialized' | 'notMaterialized' | null;
 	readonly search: SearchClause | null;
 	readonly cycle: CycleClause | null;
 }
@@ -252,6 +253,7 @@ export type JsonTableColumn = OrdinalityColumn | JsonTableValueColumn | JsonTabl
  * and an alias after them goes into `alias`.
  */
 export interface Join extends SharedJoin<PostgresNodes> {
+	readonly joinType: 'inner' | 'left' | 'right' | 'full' | 'cross';
 	/** The alias of `USING (...) AS name`. */
 	readonly usingAlias: string | null;
 	readonly alias: Alias | null;
@@ -317,6 +319,7 @@ export interface ReturningAlias extends NodeBase {
 
 /** An item of an index column list, as in `ON CONFLICT (...)` and `CREATE INDEX`. `(a)` is the column `a`. */
 export interface IndexElement extends SharedIndexElement<PostgresNodes> {
+	readonly collation: QualifiedName | null;
 	readonly operatorClass: QualifiedName | null;
 	readonly operatorClassOptions: readonly DefinitionElement[];
 	readonly nulls: 'first' | 'last' | null;
@@ -339,6 +342,9 @@ export interface OnConflict extends SharedOnConflict<PostgresNodes> {
 }
 
 export interface Insert extends SharedInsert<PostgresNodes> {
+	readonly with: WithClause | null;
+	readonly alias: string | null;
+	readonly returning: ReturningClause | null;
 	readonly overriding: 'user' | 'system' | null;
 	readonly onConflict: OnConflict | null;
 }
@@ -350,10 +356,15 @@ export interface CurrentOf extends NodeBase {
 }
 
 export interface Update extends SharedUpdate<PostgresNodes> {
+	readonly table: Relation;
+	readonly from: readonly FromItem[];
+	readonly returning: ReturningClause | null;
 	readonly where: Expression | CurrentOf | null;
 }
 
 export interface Delete extends SharedDelete<PostgresNodes> {
+	readonly table: Relation;
+	readonly returning: ReturningClause | null;
 	readonly using: readonly FromItem[];
 	readonly where: Expression | CurrentOf | null;
 }

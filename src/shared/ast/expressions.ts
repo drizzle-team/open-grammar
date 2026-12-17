@@ -182,16 +182,13 @@ export interface SharedFunctionCall<D extends DialectNodes> extends NodeBase {
 	readonly isDistinct: boolean;
 	/** The `ORDER BY` inside the argument list. */
 	readonly orderBy: readonly D['sortItem'][];
-	readonly filter: D['expression'] | null;
 	readonly over: D['windowSpecification'] | WindowReference | null;
 }
 
-/** `ORDER BY` item. The direction is a field of the dialect. */
+/** `ORDER BY` item. The direction and NULLS FIRST are fields of the dialect. */
 export interface SharedSortItem<D extends DialectNodes> extends NodeBase {
 	readonly kind: 'sortItem';
 	readonly expression: D['expression'];
-	/** Null when not written. Postgres then puts nulls last for `asc` and first for `desc`. */
-	readonly nulls: 'first' | 'last' | null;
 }
 
 /** `OVER (...)` and the part in parentheses of `WINDOW w AS (...)`. */
@@ -210,10 +207,9 @@ export interface WindowReference extends NodeBase {
 	readonly name: string;
 }
 
-/** A frame such as `ROWS BETWEEN 1 PRECEDING AND CURRENT ROW`. A frame with one bound has the implied end `CURRENT ROW`. */
+/** A frame such as `ROWS BETWEEN 1 PRECEDING AND CURRENT ROW`. The units are a field of the dialect. */
 export interface SharedWindowFrame<D extends DialectNodes> extends NodeBase {
 	readonly kind: 'windowFrame';
-	readonly unit: 'range' | 'rows' | 'groups';
 	readonly startBound: D['frameBound'];
 	readonly endBound: D['frameBound'];
 	/** Null for a missing clause and for `EXCLUDE NO OTHERS`. */

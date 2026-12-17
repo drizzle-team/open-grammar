@@ -212,7 +212,7 @@ export interface ConvertUsing extends NodeBase {
  * `f(x)`, `db.f(x)`, the functions without parentheses such as CURRENT_DATE, and aggregate and window calls.
  * `SUBSTRING(a FROM b FOR c)` is `SUBSTRING(a, b, c)`, and `POSITION(a IN b)` is `POSITION(a, b)`.
  */
-export interface FunctionCall extends Omit<SharedFunctionCall<MysqlNodes>, 'filter'> {
+export interface FunctionCall extends SharedFunctionCall<MysqlNodes> {
 	/** The SEPARATOR of GROUP_CONCAT, or null. */
 	readonly separator: StringLiteral | null;
 	/** The character set of `CHAR(... USING charset)`, or null. */
@@ -339,7 +339,7 @@ export interface FullTextMatch extends NodeBase {
 }
 
 /** `ORDER BY` item. A missing direction is `asc`. MySQL has no NULLS FIRST or NULLS LAST. */
-export interface SortItem extends Omit<SharedSortItem<MysqlNodes>, 'nulls'> {
+export interface SortItem extends SharedSortItem<MysqlNodes> {
 	readonly direction: 'asc' | 'desc';
 }
 

@@ -22,6 +22,7 @@ import type {
 	SharedValues,
 	SharedWithClause,
 } from '../../../shared/ast/queries.ts';
+import type { QualifiedName } from '../../../shared/ast/node.ts';
 import type { Expression } from './expressions.ts';
 import type { SqliteNodes } from './nodes.ts';
 
@@ -46,7 +47,9 @@ export interface Target extends SharedTarget<SqliteNodes> {}
 
 export interface WithClause extends SharedWithClause<SqliteNodes> {}
 
-export interface CommonTableExpression extends SharedCommonTableExpression<SqliteNodes> {}
+export interface CommonTableExpression extends SharedCommonTableExpression<SqliteNodes> {
+	readonly materialized: 'materialized' | 'notMaterialized' | null;
+}
 
 /** `AS name` or `name` after an item of FROM. */
 export interface Alias extends SharedAlias {}
@@ -70,6 +73,7 @@ export interface FunctionSource extends SharedFunctionSource<SqliteNodes> {}
  * join sees `a`. So the FROM list of SQLite has one item at most. Parentheses around a join keep their alias.
  */
 export interface Join extends SharedJoin<SqliteNodes> {
+	readonly joinType: 'inner' | 'left' | 'right' | 'full' | 'cross';
 	readonly alias: Alias | null;
 }
 
@@ -91,6 +95,7 @@ export interface ReturningClause extends SharedReturningClause<SqliteNodes> {}
 
 /** An item of the column list of `ON CONFLICT (...)` and of PRIMARY KEY and UNIQUE in a table. `(a)` is the column `a`. */
 export interface IndexElement extends SharedIndexElement<SqliteNodes> {
+	readonly collation: QualifiedName | null;
 	readonly nulls: 'first' | 'last' | null;
 }
 
@@ -111,17 +116,25 @@ export type ConflictAction = 'rollback' | 'abort' | 'fail' | 'ignore' | 'replace
 
 /** `INSERT`, `REPLACE` and `INSERT OR ...`. `REPLACE` is `INSERT OR REPLACE`. */
 export interface Insert extends SharedInsert<SqliteNodes> {
+	readonly with: WithClause | null;
+	readonly alias: string | null;
+	readonly returning: ReturningClause | null;
 	readonly conflictAction: ConflictAction | null;
 	/** The ON CONFLICT clauses in the written order. */
 	readonly upserts: readonly OnConflict[];
 }
 
 export interface Update extends SharedUpdate<SqliteNodes> {
+	readonly table: Relation;
+	readonly from: readonly FromItem[];
+	readonly returning: ReturningClause | null;
 	readonly conflictAction: ConflictAction | null;
 	readonly where: Expression | null;
 }
 
 export interface Delete extends SharedDelete<SqliteNodes> {
+	readonly table: Relation;
+	readonly returning: ReturningClause | null;
 	readonly where: Expression | null;
 }
 

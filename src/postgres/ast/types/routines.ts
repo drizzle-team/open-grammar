@@ -660,7 +660,11 @@ export interface TriggerTransition extends NodeBase {
  * `CREATE [OR REPLACE] [CONSTRAINT] TRIGGER`. `EXECUTE FUNCTION` and `EXECUTE PROCEDURE` are one form.
  * A constraint trigger is `after` and `isForEachRow`.
  */
-export interface CreateTrigger extends SharedCreateTrigger<PostgresNodes> {
+export interface CreateTrigger extends SharedCreateTrigger {
+	readonly timing: 'before' | 'after' | 'insteadOf';
+	/** The columns of `UPDATE OF columns`. */
+	readonly updateColumns: readonly string[];
+	readonly when: Expression | null;
 	readonly hasOrReplace: boolean;
 	readonly isConstraint: boolean;
 	readonly name: string;

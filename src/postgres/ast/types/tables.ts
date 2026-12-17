@@ -1,7 +1,6 @@
 import type { RoleSpecification } from './access.ts';
 import type { Expression, IntegerLiteral, NumericLiteral, StringLiteral, TypeName } from './expressions.ts';
 import type {
-	ColumnNull,
 	ReferentialAction,
 	SharedCheckConstraint,
 	SharedColumnCheck,
@@ -10,6 +9,7 @@ import type {
 	SharedColumnForeignKey,
 	SharedColumnGenerated,
 	SharedColumnNotNull,
+	SharedColumnNull,
 	SharedColumnPrimaryKey,
 	SharedColumnUnique,
 	SharedCreateIndex,
@@ -22,7 +22,7 @@ import type { PostgresNodes } from './nodes.ts';
 import type { DefinitionElement } from './options.ts';
 import type { FromItem, IndexElement, SelectStatement } from './queries.ts';
 
-export type { ColumnNull, ReferentialAction };
+export type { ReferentialAction };
 
 /** `TEMP`, `TEMPORARY`, `LOCAL TEMP` and `GLOBAL TEMP` are all `temporary`. */
 export type RelationPersistence = 'permanent' | 'temporary' | 'unlogged';
@@ -45,12 +45,19 @@ export interface ColumnConstraints {
 
 /** `[CONSTRAINT name] NOT NULL [NO INHERIT]` on a column. */
 export interface ColumnNotNull extends SharedColumnNotNull {
+	readonly name: string | null;
 	/** False for `NO INHERIT`. */
 	readonly isInheritable: boolean;
 }
 
+/** `[CONSTRAINT name] NULL` on a column. */
+export interface ColumnNull extends SharedColumnNull {
+	readonly name: string | null;
+}
+
 /** `[CONSTRAINT name] UNIQUE [NULLS [NOT] DISTINCT] [WITH (...)] [USING INDEX TABLESPACE t]` on a column. */
 export interface ColumnUnique extends SharedColumnUnique {
+	readonly name: string | null;
 	/** False for `NULLS NOT DISTINCT`. */
 	readonly areNullsDistinct: boolean;
 	readonly options: readonly DefinitionElement[];
@@ -59,6 +66,7 @@ export interface ColumnUnique extends SharedColumnUnique {
 
 /** `[CONSTRAINT name] PRIMARY KEY [WITH (...)] [USING INDEX TABLESPACE t]` on a column. */
 export interface ColumnPrimaryKey extends SharedColumnPrimaryKey {
+	readonly name: string | null;
 	readonly options: readonly DefinitionElement[];
 	readonly indexTablespace: string | null;
 }
@@ -70,7 +78,9 @@ export interface ColumnCheck extends SharedColumnCheck<PostgresNodes> {
 }
 
 /** `[CONSTRAINT name] DEFAULT expression` on a column. */
-export interface ColumnDefault extends SharedColumnDefault<PostgresNodes> {}
+export interface ColumnDefault extends SharedColumnDefault<PostgresNodes> {
+	readonly name: string | null;
+}
 
 export type IdentityGeneration = 'always' | 'byDefault';
 
@@ -83,10 +93,14 @@ export interface ColumnIdentity extends NodeBase {
 }
 
 /** `[CONSTRAINT name] GENERATED ALWAYS AS (expression) [STORED | VIRTUAL]`. A missing kind is `virtual`, as in Postgres. */
-export interface ColumnGenerated extends SharedColumnGenerated<PostgresNodes> {}
+export interface ColumnGenerated extends SharedColumnGenerated<PostgresNodes> {
+	readonly name: string | null;
+}
 
 /** `[CONSTRAINT name] REFERENCES table [(columns)] [MATCH ...] [ON UPDATE ...] [ON DELETE ...]` on a column. */
 export interface ColumnForeignKey extends SharedColumnForeignKey {
+	readonly name: string | null;
+	readonly columns: readonly string[];
 	readonly match: ForeignKeyMatch;
 	/** The columns of `ON DELETE SET NULL (columns)` and `ON DELETE SET DEFAULT (columns)`. */
 	readonly onDeleteColumns: readonly string[];
@@ -390,6 +404,8 @@ export interface CreateView extends SharedCreateView<PostgresNodes> {
  * A missing method is `btree`.
  */
 export interface CreateIndex extends SharedCreateIndex<PostgresNodes> {
+	readonly hasIfNotExists: boolean;
+	readonly where: Expression | null;
 	readonly isConcurrent: boolean;
 	readonly name: string | null;
 	readonly isOnly: boolean;

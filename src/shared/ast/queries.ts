@@ -1,12 +1,16 @@
 import type { DialectNodes, NodeBase, QualifiedName } from './node.ts';
 
-/** The clauses that every form of a select can have after its body. */
-export interface SharedSelectTail<D extends DialectNodes> {
-	readonly with: D['withClause'] | null;
+/** ORDER BY and LIMIT after the body of a select. */
+export interface SharedSortAndLimit<D extends DialectNodes> {
 	readonly orderBy: readonly D['sortItem'][];
 	/** `LIMIT n` and `FETCH FIRST n ROWS`. `LIMIT ALL` is null. */
 	readonly limit: D['expression'] | null;
 	readonly offset: D['expression'] | null;
+}
+
+/** The clauses that every form of a select can have after its body. */
+export interface SharedSelectTail<D extends DialectNodes> extends SharedSortAndLimit<D> {
+	readonly with: D['withClause'] | null;
 }
 
 /** `SELECT ...`. `DISTINCT` is a field of the dialect. */
@@ -53,7 +57,6 @@ export interface SharedCommonTableExpression<D extends DialectNodes> extends Nod
 	readonly kind: 'commonTableExpression';
 	readonly name: string;
 	readonly columns: readonly string[];
-	readonly materialized: 'materialized' | 'notMaterialized' | null;
 	readonly query: D['preparableStatement'];
 }
 
@@ -84,10 +87,9 @@ export interface SharedFunctionSource<D extends DialectNodes> extends NodeBase {
 	readonly alias: D['alias'] | null;
 }
 
-/** A join. `JOIN` is `inner`, `LEFT OUTER JOIN` is `left`. Parentheses around a join are dropped. */
+/** A join. The join types are a field of the dialect. */
 export interface SharedJoin<D extends DialectNodes> extends NodeBase {
 	readonly kind: 'join';
-	readonly joinType: 'inner' | 'left' | 'right' | 'full' | 'cross';
 	readonly isNatural: boolean;
 	readonly left: D['fromItem'];
 	readonly right: D['fromItem'];
@@ -128,7 +130,6 @@ export interface SharedIndexElement<D extends DialectNodes> extends NodeBase {
 	readonly column: string | null;
 	/** The expression, or null for a column. */
 	readonly expression: D['expression'] | null;
-	readonly collation: QualifiedName | null;
 	/** Null when not written. */
 	readonly direction: 'asc' | 'desc' | null;
 }
@@ -154,29 +155,24 @@ export interface InsertTarget extends NodeBase {
 	readonly name: QualifiedName;
 }
 
+/** INSERT. WITH, the alias of the table and RETURNING are fields of the dialect. */
 export interface SharedInsert<D extends DialectNodes> extends NodeBase {
 	readonly kind: 'insert';
-	readonly with: D['withClause'] | null;
 	readonly table: InsertTarget;
-	readonly alias: string | null;
 	readonly columns: readonly D['assignmentTarget'][];
 	/** The rows to insert, or null for `DEFAULT VALUES`. */
 	readonly query: D['selectStatement'] | null;
-	readonly returning: D['returning'] | null;
 }
 
+/** UPDATE. The tables and RETURNING are fields of the dialect. */
 export interface SharedUpdate<D extends DialectNodes> extends NodeBase {
 	readonly kind: 'update';
 	readonly with: D['withClause'] | null;
-	readonly table: D['relation'];
 	readonly assignments: readonly D['setItem'][];
-	readonly from: readonly D['fromItem'][];
-	readonly returning: D['returning'] | null;
 }
 
+/** DELETE. The tables and RETURNING are fields of the dialect. */
 export interface SharedDelete<D extends DialectNodes> extends NodeBase {
 	readonly kind: 'delete';
 	readonly with: D['withClause'] | null;
-	readonly table: D['relation'];
-	readonly returning: D['returning'] | null;
 }

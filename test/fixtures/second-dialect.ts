@@ -114,7 +114,7 @@ export const select: ExampleSelect = {
 	having: null,
 	windows: [],
 	with: null,
-	orderBy: [{ kind: 'sortItem', ...at, expression: { kind: 'columnReference', ...at, name: ['a'] }, direction: 'desc', nulls: null }],
+	orderBy: [{ kind: 'sortItem', ...at, expression: { kind: 'columnReference', ...at, name: ['a'] }, direction: 'desc' }],
 	limit: null,
 	offset: null,
 };

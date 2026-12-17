@@ -138,7 +138,9 @@ export interface CastExpression extends SharedCastExpression<SqliteNodes> {}
 export interface CollateExpression extends SharedCollateExpression<SqliteNodes> {}
 
 /** `f(x)` and aggregate and window calls. */
-export interface FunctionCall extends SharedFunctionCall<SqliteNodes> {}
+export interface FunctionCall extends SharedFunctionCall<SqliteNodes> {
+	readonly filter: Expression | null;
+}
 
 /** `RAISE(IGNORE)` and `RAISE(ROLLBACK | ABORT | FAIL, message)` in a trigger. */
 export interface Raise extends NodeBase {
@@ -150,12 +152,16 @@ export interface Raise extends NodeBase {
 
 /** `ORDER BY` item. A missing direction is `asc`. */
 export interface SortItem extends SharedSortItem<SqliteNodes> {
+	/** Null when not written. */
+	readonly nulls: 'first' | 'last' | null;
 	readonly direction: 'asc' | 'desc';
 }
 
 export interface WindowSpecification extends SharedWindowSpecification<SqliteNodes> {}
 
-export interface WindowFrame extends SharedWindowFrame<SqliteNodes> {}
+export interface WindowFrame extends SharedWindowFrame<SqliteNodes> {
+	readonly unit: 'range' | 'rows' | 'groups';
+}
 
 export interface FrameBound extends SharedFrameBound<SqliteNodes> {}
 

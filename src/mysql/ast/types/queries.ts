@@ -11,6 +11,7 @@ import type {
 	SharedRelation,
 	SharedSelect,
 	SharedSelectTail,
+	SharedSortAndLimit,
 	SharedSetOperation,
 	SharedSubquerySource,
 	SharedTarget,
@@ -111,7 +112,7 @@ export interface Select extends SharedSelect<MysqlNodes>, QueryTail {
 }
 
 /** `VALUES ROW(...), ROW(...)` and the rows of INSERT. MySQL has ORDER BY and LIMIT on VALUES. */
-export interface Values extends SharedValues<MysqlNodes>, Omit<SharedSelectTail<MysqlNodes>, 'with'>, QueryTail {}
+export interface Values extends SharedValues<MysqlNodes>, SharedSortAndLimit<MysqlNodes>, QueryTail {}
 
 /** `UNION`, `INTERSECT` and `EXCEPT`. `DISTINCTROW` is `DISTINCT`. */
 export interface SetOperation extends SharedSetOperation<MysqlNodes>, QueryTail {}
@@ -134,7 +135,7 @@ export interface Target extends SharedTarget<MysqlNodes> {}
 export interface WithClause extends SharedWithClause<MysqlNodes> {}
 
 /** MySQL has no MATERIALIZED clause on a common table expression. */
-export interface CommonTableExpression extends Omit<SharedCommonTableExpression<MysqlNodes>, 'materialized'> {}
+export interface CommonTableExpression extends SharedCommonTableExpression<MysqlNodes> {}
 
 /** `AS name` or `name` after an item of FROM, with the column list of a derived table: `(SELECT ...) AS t (a, b)`. */
 export interface Alias extends SharedAlias {
@@ -243,7 +244,7 @@ export interface Assignment extends SharedAssignment<MysqlNodes> {}
 export type SetItem = Assignment;
 
 /** An item of the key of an index: a column with an optional prefix length, or `(expression)`. */
-export interface IndexElement extends Omit<SharedIndexElement<MysqlNodes>, 'collation'> {
+export interface IndexElement extends SharedIndexElement<MysqlNodes> {
 	/** The prefix length of `a(10)`, or null. */
 	readonly length: number | null;
 }
@@ -262,7 +263,7 @@ export interface RowAlias extends NodeBase {
  * `INSERT` and `REPLACE`. The rows are a `values` node, a query, or the assignments of `INSERT ... SET`, which has the query
  * null. `VALUE` is `VALUES`. MySQL has no WITH before INSERT, no alias of the table and no RETURNING.
  */
-export interface Insert extends Omit<SharedInsert<MysqlNodes>, 'with' | 'alias' | 'returning'> {
+export interface Insert extends SharedInsert<MysqlNodes> {
 	/** True for REPLACE, which deletes an old row with the same key first. */
 	readonly isReplace: boolean;
 	readonly hint: string | null;
@@ -278,7 +279,7 @@ export interface Insert extends Omit<SharedInsert<MysqlNodes>, 'with' | 'alias' 
  * `UPDATE tables SET ...`. An UPDATE of one table has one relation in `tables`, and one of several tables has more items
  * or a join. MySQL has no FROM and no RETURNING in UPDATE.
  */
-export interface Update extends Omit<SharedUpdate<MysqlNodes>, 'table' | 'from' | 'returning'> {
+export interface Update extends SharedUpdate<MysqlNodes> {
 	readonly hint: string | null;
 	readonly modifiers: readonly WriteModifier[];
 	readonly tables: readonly FromItem[];
@@ -298,7 +299,7 @@ export interface DeleteTarget extends NodeBase {
  * `DELETE`. A DELETE of one table has no targets and one relation in `from`, with its alias and partitions.
  * `DELETE t1, t2 FROM tables` and `DELETE FROM t1, t2 USING tables` are one form, with the targets and the tables.
  */
-export interface Delete extends Omit<SharedDelete<MysqlNodes>, 'table' | 'returning'> {
+export interface Delete extends SharedDelete<MysqlNodes> {
 	readonly hint: string | null;
 	readonly modifiers: readonly WriteModifier[];
 	readonly targets: readonly DeleteTarget[];

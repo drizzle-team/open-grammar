@@ -284,6 +284,7 @@ export interface DefaultValue extends NodeBase {
 
 /** `f(x)` and aggregate and window calls. */
 export interface FunctionCall extends SharedFunctionCall<PostgresNodes> {
+	readonly filter: Expression | null;
 	/** True when the last argument has `VARIADIC`. */
 	readonly isVariadic: boolean;
 	/** The `ORDER BY` of `WITHIN GROUP (...)`. */
@@ -620,6 +621,8 @@ export interface JsonArrayAggregate extends NodeBase {
 
 /** `ORDER BY` item. */
 export interface SortItem extends SharedSortItem<PostgresNodes> {
+	/** Null when not written. Postgres then puts nulls last for `asc` and first for `desc`. */
+	readonly nulls: 'first' | 'last' | null;
 	/** A missing direction is `asc`. */
 	readonly direction: 'asc' | 'desc' | 'using';
 	/** The operator of `USING op`, or null. */
@@ -630,7 +633,9 @@ export interface SortItem extends SharedSortItem<PostgresNodes> {
 export interface WindowSpecification extends SharedWindowSpecification<PostgresNodes> {}
 
 /** A frame such as `ROWS BETWEEN 1 PRECEDING AND CURRENT ROW`. A frame with one bound has the implied end `CURRENT ROW`. */
-export interface WindowFrame extends SharedWindowFrame<PostgresNodes> {}
+export interface WindowFrame extends SharedWindowFrame<PostgresNodes> {
+	readonly unit: 'range' | 'rows' | 'groups';
+}
 
 export interface FrameBound extends SharedFrameBound<PostgresNodes> {}
 

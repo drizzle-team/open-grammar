@@ -1,5 +1,4 @@
 import type {
-	ColumnNull as SharedColumnNull,
 	ReferentialAction,
 	SharedCheckConstraint,
 	SharedColumnCheck,
@@ -8,6 +7,7 @@ import type {
 	SharedColumnForeignKey,
 	SharedColumnGenerated,
 	SharedColumnNotNull,
+	SharedColumnNull,
 	SharedColumnPrimaryKey,
 	SharedColumnUnique,
 	SharedCreateTable,
@@ -82,15 +82,15 @@ export interface ColumnDefinition extends SharedColumnDefinition<MysqlNodes> {
 }
 
 /** `NOT NULL`. MySQL has no name on the attributes of a column but CHECK. */
-export interface ColumnNotNull extends Omit<SharedColumnNotNull, 'name'> {}
+export interface ColumnNotNull extends SharedColumnNotNull {}
 
-export interface ColumnNull extends Omit<SharedColumnNull, 'name'> {}
+export interface ColumnNull extends SharedColumnNull {}
 
 /** `UNIQUE [KEY]`. */
-export interface ColumnUnique extends Omit<SharedColumnUnique, 'name'> {}
+export interface ColumnUnique extends SharedColumnUnique {}
 
 /** `[PRIMARY] KEY`. */
-export interface ColumnPrimaryKey extends Omit<SharedColumnPrimaryKey, 'name'> {}
+export interface ColumnPrimaryKey extends SharedColumnPrimaryKey {}
 
 /** `[CONSTRAINT [name]] CHECK (expression) [[NOT] ENFORCED]`. Of several ENFORCED clauses, the last decides. */
 export interface ColumnCheck extends SharedColumnCheck<MysqlNodes> {
@@ -101,15 +101,15 @@ export interface ColumnCheck extends SharedColumnCheck<MysqlNodes> {
  * `DEFAULT value`. A value in parentheses is an expression default, which the server evaluates for each row. The current
  * time, such as `CURRENT_TIMESTAMP(3)`, is a function call.
  */
-export interface ColumnDefault extends Omit<SharedColumnDefault<MysqlNodes>, 'name'> {
+export interface ColumnDefault extends SharedColumnDefault<MysqlNodes> {
 	readonly isExpression: boolean;
 }
 
 /** `[GENERATED ALWAYS] AS (expression) [VIRTUAL | STORED]`. */
-export interface ColumnGenerated extends Omit<SharedColumnGenerated<MysqlNodes>, 'name'> {}
+export interface ColumnGenerated extends SharedColumnGenerated<MysqlNodes> {}
 
 /** `REFERENCES table [(columns)] [MATCH ...] [ON DELETE ...] [ON UPDATE ...]` on a column. The servers parse it and ignore it. */
-export interface ColumnForeignKey extends Omit<SharedColumnForeignKey, 'name' | 'columns'> {
+export interface ColumnForeignKey extends SharedColumnForeignKey {
 	readonly columns: readonly IndexElement[];
 	readonly match: 'full' | 'partial' | 'simple' | null;
 }

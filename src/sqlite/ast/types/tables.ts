@@ -1,5 +1,4 @@
 import type {
-	ColumnNull as SharedColumnNull,
 	ReferentialAction,
 	SharedCheckConstraint,
 	SharedColumnCheck,
@@ -8,6 +7,7 @@ import type {
 	SharedColumnForeignKey,
 	SharedColumnGenerated,
 	SharedColumnNotNull,
+	SharedColumnNull,
 	SharedColumnPrimaryKey,
 	SharedColumnUnique,
 	SharedCreateIndex,
@@ -17,6 +17,7 @@ import type {
 	SharedCreateView,
 } from '../../../shared/ast/tables.ts';
 import type { NodeBase, QualifiedName } from '../../../shared/ast/node.ts';
+import type { Expression } from './expressions.ts';
 import type { SqliteNodes } from './nodes.ts';
 import type { ConflictAction, Delete, IndexElement, Insert, SelectStatement, Update } from './queries.ts';
 
@@ -26,14 +27,17 @@ export type { ReferentialAction };
 export interface ColumnDefinition extends SharedColumnDefinition<SqliteNodes> {}
 
 export interface ColumnNotNull extends SharedColumnNotNull {
+	readonly name: string | null;
 	readonly conflictAction: ConflictAction | null;
 }
 
 export interface ColumnNull extends SharedColumnNull {
+	readonly name: string | null;
 	readonly conflictAction: ConflictAction | null;
 }
 
 export interface ColumnPrimaryKey extends SharedColumnPrimaryKey {
+	readonly name: string | null;
 	/** Null when not written. */
 	readonly direction: 'asc' | 'desc' | null;
 	readonly conflictAction: ConflictAction | null;
@@ -41,18 +45,26 @@ export interface ColumnPrimaryKey extends SharedColumnPrimaryKey {
 }
 
 export interface ColumnUnique extends SharedColumnUnique {
+	readonly name: string | null;
 	readonly conflictAction: ConflictAction | null;
 }
 
 export interface ColumnCheck extends SharedColumnCheck<SqliteNodes> {}
 
 /** `DEFAULT value`. A word such as `DEFAULT abc` is the string `abc`, and `DEFAULT true` is a boolean. */
-export interface ColumnDefault extends SharedColumnDefault<SqliteNodes> {}
+export interface ColumnDefault extends SharedColumnDefault<SqliteNodes> {
+	readonly name: string | null;
+}
 
-export interface ColumnGenerated extends SharedColumnGenerated<SqliteNodes> {}
+export interface ColumnGenerated extends SharedColumnGenerated<SqliteNodes> {
+	readonly name: string | null;
+}
 
 /** `REFERENCES table [(columns)] [ON UPDATE ...] [ON DELETE ...]`. */
-export interface ColumnForeignKey extends SharedColumnForeignKey {}
+export interface ColumnForeignKey extends SharedColumnForeignKey {
+	readonly name: string | null;
+	readonly columns: readonly string[];
+}
 
 /**
  * `DEFERRABLE ...` and `NOT DEFERRABLE ...` in a column. SQLite applies it to the foreign key before it in the table.
@@ -138,6 +150,8 @@ export interface CreateView extends SharedCreateView<SqliteNodes> {
  * `CREATE INDEX s.i ON t (a)` has the table `s.t`. A string in the elements is a column name, as in PRIMARY KEY.
  */
 export interface CreateIndex extends SharedCreateIndex<SqliteNodes> {
+	readonly hasIfNotExists: boolean;
+	readonly where: Expression | null;
 	readonly name: QualifiedName;
 }
 
@@ -151,7 +165,11 @@ export type TriggerStep = Insert | Update | Delete | SelectStatement;
  * `CREATE [TEMP] TRIGGER [IF NOT EXISTS] name [timing] event ON table [FOR EACH ROW] [WHEN condition] BEGIN steps END`.
  * No timing is `before`. Every trigger of SQLite runs for each row, so `FOR EACH ROW` adds nothing.
  */
-export interface CreateTrigger extends SharedCreateTrigger<SqliteNodes> {
+export interface CreateTrigger extends SharedCreateTrigger {
+	readonly timing: 'before' | 'after' | 'insteadOf';
+	/** The columns of `UPDATE OF columns`. */
+	readonly updateColumns: readonly string[];
+	readonly when: Expression | null;
 	readonly isTemporary: boolean;
 	readonly hasIfNotExists: boolean;
 	readonly name: QualifiedName;
