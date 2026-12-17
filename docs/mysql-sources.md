@@ -269,6 +269,24 @@ The rules of stored programs, accounts, sessions and administration in `programs
 
 The lexer, the keywords, the names and the functions without a syntax of their own come from the answers of the servers, as the next part describes.
 
+## Pages of the manual for the AST
+
+The canonical forms of the MySQL AST (`docs/ast-design.md`) come from these pages, besides the pages above:
+
+- String Literals, for the escapes, the introducers, N'...' and adjacent strings: https://dev.mysql.com/doc/refman/9.7/en/string-literals.html
+- Hexadecimal Literals: https://dev.mysql.com/doc/refman/9.7/en/hexadecimal-literals.html
+- Bit-Value Literals: https://dev.mysql.com/doc/refman/9.7/en/bit-value-literals.html
+- Logical Operators: https://dev.mysql.com/doc/refman/9.7/en/logical-operators.html
+- Comparison Functions and Operators, for `<=>` and IS boolean: https://dev.mysql.com/doc/refman/9.7/en/comparison-operators.html
+- Arithmetic Operators, for DIV, MOD and `%`: https://dev.mysql.com/doc/refman/9.7/en/arithmetic-functions.html
+- JSON Search Functions, for `->`, `->>` and MEMBER OF: https://dev.mysql.com/doc/refman/9.7/en/json-search-functions.html
+- String Functions and Operators, for TRIM, SUBSTRING, MID, POSITION, CHAR and WEIGHT_STRING: https://dev.mysql.com/doc/refman/9.7/en/string-functions.html
+- Full-Text Search Functions, for the modes of MATCH: https://dev.mysql.com/doc/refman/9.7/en/fulltext-search.html
+- TABLE Statement: https://dev.mysql.com/doc/refman/9.7/en/table.html
+- Locking Reads, for LOCK IN SHARE MODE and FOR SHARE: https://dev.mysql.com/doc/refman/9.7/en/innodb-locking-reads.html
+
+The pages Cast Functions and Operators, JOIN Clause, CREATE TABLE Statement, CHECK Constraints, CREATE TABLE and Generated Columns, Numeric Data Type Syntax, String Data Type Syntax and Using Data Types from Other Database Engines of the list above give the forms of casts, joins, tables and types.
+
 ## Answers of the servers
 
 The servers of `tools/corpus/mysql/servers.ts` (8.0.46, 8.4.13 and 9.7.4) were asked through the oracle of `tools/corpus/mysql/oracle.ts`, which never runs a statement. Their answers verify each rule, and they decide where the manual and a server disagree. Two examples: the manual says that a version comment with fewer than five digits is a comment, and the servers read the digits as SQL. The manual gives `NESTED [PATH]` in JSON_TABLE, and the servers reject NESTED without PATH.
@@ -289,5 +307,6 @@ The data that comes from the servers:
 - The names that SET CHARACTER SET takes besides the character sets, cp1250_latin2 and cp1251_koi8: the answers to the statements of mysql-test, which a local run compares (see `test/conformance/mysql/README.md`).
 - How the versions read `$$`, `$tag$`, a lone `@` after a user name, and the values of each option of the replication statements: the answers to statements with each form. These statements are in `test/conformance/mysql/programs.sql.json`.
 - The lexical forms: the answers to statements with each kind of literal, comment, variable and operator, also with the flags of sql_mode.
+- How the servers group a chain of joins: the views of SHOW CREATE VIEW for the joins of `test/conformance/mysql/joins.json`, which `tools/corpus/mysql/structure.ts` writes, and the answers of PREPARE to an ON clause that names a table that only one grouping can see.
 
 `test/conformance/mysql-parser.test.ts` compares the parser with the answers of the servers on the statements of `test/conformance/mysql/`, and a local run compares it on the statements of mysql-test (see the README there).

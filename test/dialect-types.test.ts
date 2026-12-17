@@ -4,6 +4,8 @@ import { test } from 'node:test';
 import { createDocument as createPostgresDocument, utils, type NameProblem as PostgresNameProblem, type Statement as PostgresStatement } from '../src/postgres/index.ts';
 import { createDocument as createLibsqlDocument, type Statement as LibsqlStatement } from '../src/sqlite/libsql/index.ts';
 import { createDocument as createSqliteDocument, utils as sqliteUtils, type NameProblem as SqliteNameProblem, type Statement as SqliteStatement } from '../src/sqlite/index.ts';
+import { createDocument as createMysqlDocument, utils as mysqlUtils, type Statement as MysqlStatement } from '../src/mysql/index.ts';
+import type * as Mysql from '../src/mysql/index.ts';
 
 test('the AST of each entry point has the nodes of its dialect only', () => {
 	const postgres = createPostgresDocument('select a from t for update').ast(0);
@@ -68,4 +70,60 @@ test('a name problem of ./postgres always has its SQLSTATE, and one of ./sqlite 
 	const [sqliteProblem] = createSqliteDocument('select missing from (select 1 as a) s').nameProblems();
 	const sqliteCode: SqliteNameProblem['code'] = sqliteProblem.code;
 	assert.equal(sqliteCode, undefined);
+});
+
+test('the AST of ./mysql has the MySQL nodes only, and its types have no field that MySQL cannot express', () => {
+	const mysql = createMysqlDocument('select straight_join a from t for update').ast(0);
+	const postgres = createPostgresDocument('select a from t').ast(0);
+	const sqlite = createSqliteDocument('select a from t').ast(0);
+	// @ts-expect-error A Postgres statement is no MySQL statement.
+	const postgresAsMysql: MysqlStatement = postgres;
+	// @ts-expect-error A SQLite statement is no MySQL statement.
+	const sqliteAsMysql: MysqlStatement = sqlite;
+	// @ts-expect-error A MySQL statement is no SQLite statement.
+	const mysqlAsSqlite: SqliteStatement = mysql;
+	assert.notEqual(postgresAsMysql, sqliteAsMysql);
+	assert.ok(mysqlAsSqlite !== null);
+	assert.deepEqual(mysql.kind === 'select' && [mysql.modifiers, mysql.locking.length], [['straightJoin'], 1]);
+	const fields: string[] = [];
+	mysqlUtils.ast.walk(mysql, {
+		relation(node) {
+			fields.push(...node.partitions);
+		},
+	});
+	assert.deepEqual(fields, []);
+	type Missing = [
+		// @ts-expect-error MySQL has no RETURNING.
+		Mysql.Insert['returning'],
+		// @ts-expect-error MySQL has no alias of the table of INSERT.
+		Mysql.Insert['alias'],
+		// @ts-expect-error MySQL has no WITH before INSERT.
+		Mysql.Insert['with'],
+		// @ts-expect-error UPDATE has no offset after LIMIT.
+		Mysql.Update['offset'],
+		// @ts-expect-error DELETE has no offset after LIMIT.
+		Mysql.Delete['offset'],
+		// @ts-expect-error An UPDATE has the list of its tables.
+		Mysql.Update['table'],
+		// @ts-expect-error A DELETE has its tables in from.
+		Mysql.Delete['table'],
+		// @ts-expect-error MySQL has no MATERIALIZED on a common table expression.
+		Mysql.CommonTableExpression['materialized'],
+		// @ts-expect-error MySQL has no FILTER.
+		Mysql.FunctionCall['filter'],
+		// @ts-expect-error MySQL has no NULLS FIRST.
+		Mysql.SortItem['nulls'],
+		// @ts-expect-error The attributes of a column have no name, but CHECK.
+		Mysql.ColumnNotNull['name'],
+		// @ts-expect-error MySQL has no COLLATE in the key of an index.
+		Mysql.IndexElement['collation'],
+	];
+	const groups: Mysql.WindowFrame['unit'][] = ['rows', 'range'];
+	// @ts-expect-error MySQL has no GROUPS frame.
+	groups.push('groups');
+	// @ts-expect-error `<=>` is a binary expression, because MySQL has no IS DISTINCT FROM.
+	const distinct: Mysql.Expression['kind'] = 'distinctFrom';
+	// @ts-expect-error MySQL has no FULL JOIN.
+	const full: Mysql.Join['joinType'] = 'full';
+	assert.ok(full !== undefined && distinct !== undefined);
 });

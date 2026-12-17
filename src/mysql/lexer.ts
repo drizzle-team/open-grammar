@@ -9,6 +9,8 @@ export interface LexicalMode {
 	readonly hasPipesAsConcat: boolean;
 	readonly hasHighNotPrecedence: boolean;
 	readonly hasIgnoreSpace: boolean;
+	/** REAL_AS_FLOAT, which changes no token, but makes the type REAL a FLOAT. */
+	readonly hasRealAsFloat: boolean;
 	/** The server version as a number in the form of a version comment: 8.4.13 is 80413. */
 	readonly version: number;
 }
@@ -35,6 +37,7 @@ export function lexicalModeOf(sqlMode: string, version: string): LexicalMode {
 		hasPipesAsConcat: flags.has('PIPES_AS_CONCAT'),
 		hasHighNotPrecedence: flags.has('HIGH_NOT_PRECEDENCE'),
 		hasIgnoreSpace: flags.has('IGNORE_SPACE'),
+		hasRealAsFloat: flags.has('REAL_AS_FLOAT'),
 		version: Number(match[1]) * 10000 + Number(match[2]) * 100 + Number(match[3]),
 	};
 }

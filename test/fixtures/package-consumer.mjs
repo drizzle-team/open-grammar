@@ -36,6 +36,7 @@ console.log(
 		libsqlDropType: libsql.createDocument('drop function f').ast(0).objectType,
 		mysqlError: mysql.parse('selec 1').errors[0].message,
 		mysqlTokenCount: mysql.tokenize('select `a` # note').tokens.length,
+		mysqlIsStraight: mysql.createDocument('select 1 from a straight_join b').ast(0).from[0].isStraight,
 		queryError: view.errors[0]?.message,
 		removedEntryPoints: (await Promise.all(['pg-parser/postgres/completion', 'pg-parser/postgres/ast'].map(isExported))).filter(Boolean).length,
 		isUtilsShared: postgres.utils.names.analyze === query.utils.names.analyze && postgres.utils.ast.walk === query.utils.ast.walk,

@@ -1,11 +1,15 @@
 // Shows how each MySQL server version groups the operators of an
-// expression. The server stores a view with every operator in parentheses,
-// so the text of SHOW CREATE VIEW shows the grouping.
+// expression and the joins of a FROM clause. The server stores a view with
+// every operator and every join in parentheses, so the text of SHOW CREATE
+// VIEW shows the grouping.
 //
 // Usage: node tools/corpus/mysql/structure.ts [cases.json]
 // The default is test/conformance/mysql/structure.json. Each case is
-// { expression, sqlMode? } over the varchar columns a, b, c and d. The tool
-// writes the printed text of each version into the "printed" field.
+// { expression, sqlMode? } over the varchar columns a, b, c and d of the
+// table t, or { from } over the tables a, b, c and d, which have the columns
+// id, ax, bx, cx or dx, and the tables n1 (k, x), n2 (k, y) and n3 (x, y, z).
+// test/conformance/mysql/joins.json holds the cases of joins. The tool writes
+// the printed text of each version into the "printed" field.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -15,7 +19,8 @@ import { defaultSqlMode } from './oracle.ts';
 import { servers, startServer } from './servers.ts';
 
 interface StructureCase {
-	readonly expression: string;
+	readonly expression?: string;
+	readonly from?: string;
 	readonly sqlMode?: string;
 	printed?: Record<string, string>;
 }
@@ -32,14 +37,19 @@ async function main() {
 			await root.query(`CREATE DATABASE ${database}`);
 			await root.query(`USE ${database}`);
 			await root.query('CREATE TABLE t (a varchar(20), b varchar(20), c varchar(20), d varchar(20))');
+			for (const name of ['a', 'b', 'c', 'd']) await root.query(`CREATE TABLE ${name} (id int, ${name}x int)`);
+			await root.query('CREATE TABLE n1 (k int, x int)');
+			await root.query('CREATE TABLE n2 (k int, y int)');
+			await root.query('CREATE TABLE n3 (x int, y int, z int)');
 			for (const structureCase of cases) {
 				await root.query(`SET SESSION sql_mode = '${structureCase.sqlMode ?? defaultSqlMode}'`);
-				await root.query(`CREATE OR REPLACE VIEW v AS SELECT ${structureCase.expression} AS e FROM t`);
+				const query = structureCase.from === undefined ? `SELECT ${structureCase.expression} AS e FROM t` : `SELECT 1 AS e FROM ${structureCase.from}`;
+				await root.query(`CREATE OR REPLACE VIEW v AS ${query}`);
 				const [rows] = await root.query<mysql.RowDataPacket[]>('SHOW CREATE VIEW v');
 				const definition: string = rows[0]['Create View'];
-				const printed = /AS select (.*) AS `e` from `t`$/.exec(definition)?.[1];
+				const printed = (structureCase.from === undefined ? /AS select (.*) AS `e` from `t`$/ : /AS select 1 AS `e` from (.*)$/).exec(definition)?.[1];
 				if (printed === undefined) throw new Error(`The view definition has an unexpected form: ${definition}`);
-				structureCase.printed = { ...structureCase.printed, [server.version]: printed.replaceAll('`t`.', '') };
+				structureCase.printed = { ...structureCase.printed, [server.version]: structureCase.from === undefined ? printed.replaceAll('`t`.', '') : printed };
 			}
 			await root.query(`DROP DATABASE ${database}`);
 			await root.end();
@@ -51,7 +61,7 @@ async function main() {
 	for (const structureCase of cases) {
 		const texts = new Set(Object.values(structureCase.printed!));
 		const mode = structureCase.sqlMode ? ` [${structureCase.sqlMode}]` : '';
-		console.log(`${structureCase.expression}${mode}  =>  ${[...texts].join('  |  ')}`);
+		console.log(`${structureCase.expression ?? structureCase.from}${mode}  =>  ${[...texts].join('  |  ')}`);
 	}
 }
 

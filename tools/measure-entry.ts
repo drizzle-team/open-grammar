@@ -55,7 +55,7 @@ export const sqliteViewQuery = viewQuery
 	.replace('select l.label from labels l where l.customer_id = t.id order by l.created_at desc limit 1', 'select l.customer_id, l.label from labels l order by l.created_at desc')
 	.replace(') p on true', ') p on p.customer_id = t.id');
 
-/** The view query in the SQL of MySQL, for the MySQL entry point, which has no AST yet. */
+/** The view query in the SQL of MySQL, for the MySQL entry point. */
 export const mysqlViewQuery = viewQuery
 	.replace("now() - interval '30 days'", 'now() - interval 30 day')
 	.replace('t.total::numeric(12, 2)', 'cast(t.total as decimal(12, 2))')
@@ -69,7 +69,7 @@ function partOf(path: string): Part {
 	if (/src\/postgres\/(lexer|token-filter|split|syntax)\.ts$|generated\/keywords\.ts$|src\/sqlite\/(libsql\/)?(lexer|keywords|split)\.ts$|src\/mysql\/(lexer|keywords|split)\.ts$/.test(path)) return 'lexer';
 	if (path.startsWith('src/core/')) return 'core runtime';
 	if (/^src\/(postgres\/(statement-)?checks|sqlite\/checks|sqlite\/libsql\/dialect|mysql\/(checks|functions|temporal))\.ts$/.test(path)) return 'checks';
-	if (path.startsWith('src/postgres/ast/') || path === 'src/postgres/cst-helpers.ts') return 'AST builders';
+	if (path.startsWith('src/postgres/ast/') || path.startsWith('src/mysql/ast/') || path === 'src/postgres/cst-helpers.ts') return 'AST builders';
 	if (/^src\/(postgres|shared)\/(completion\/|highlight\.ts$)|^src\/postgres\/document\.ts$|^src\/shared\/sql-document\.ts$/.test(path)) return 'completion and highlighting';
 	return 'other';
 }
@@ -192,7 +192,7 @@ interface Timing {
 function parseTime(path: string, kind: keyof typeof entries): Timing {
 	const create = kind === 'query' ? 'createQueryDocument' : 'createDocument';
 	const isSqlite = kind === 'sqlite' || kind === 'libsql';
-	const work = isSqlite || kind === 'mysql' ? 'library.parse(sql)' : `library.${create}(sql).ast(0)`;
+	const work = isSqlite ? 'library.parse(sql)' : `library.${create}(sql).ast(0)`;
 	const script = `
 		const library = await import(${JSON.stringify(pathToFileURL(path).href)});
 		const sql = ${JSON.stringify(isSqlite ? sqliteViewQuery : kind === 'mysql' ? mysqlViewQuery : viewQuery)};
@@ -224,7 +224,7 @@ if (import.meta.main) {
 			console.log('\nThe parts are compressed one by one, so their sum is above the total.');
 			const time = parseTime(result.path, kind);
 			console.log(`Module load: ${loadTime(result.path).toFixed(1)} ms (median of 5 processes).`);
-			console.log(`${kind === 'sqlite' || kind === 'libsql' || kind === 'mysql' ? 'Parse' : 'Parse and AST'} of the 30-line view query: first call ${time.first.toFixed(2)} ms, then ${time.median.toFixed(3)} ms (medians).`);
+			console.log(`${kind === 'sqlite' || kind === 'libsql' ? 'Parse' : 'Parse and AST'} of the 30-line view query: first call ${time.first.toFixed(2)} ms, then ${time.median.toFixed(3)} ms (medians).`);
 			if (kind === 'query') {
 				const forbidden = result.files.filter((file) => forbiddenFiles.some((pattern) => pattern.test(file)));
 				console.log(forbidden.length === 0 ? 'The bundle holds no completion, highlight, recovery, expected-set, full-tables or statement-family file.' : `Forbidden files: ${forbidden.join(', ')}`);

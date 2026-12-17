@@ -35,6 +35,8 @@ running.
   the word.
 - `structure.json` holds expressions and the text that each version printed
   for them, as `{ expression, sqlMode?, printed }`.
+- `joins.json` holds chains of joins and the text that each version printed
+  for them, as `{ from, printed }`.
 - `NOTICE` holds the notices of the ported files.
 - `differences.json` lists the statements where the parser and the servers
   differ, each with a reason.
@@ -190,6 +192,22 @@ Accepted statements per version:
 
 33 ported statements get different answers from different versions.
 
+## Joins
+
+`tools/corpus/mysql/structure.ts` also creates a view for each case of
+`joins.json`, `SELECT 1 FROM <from>`, over the tables `a`, `b`, `c` and `d`
+(columns `id` and `ax`, `bx`, `cx` or `dx`) and `n1 (k, x)`, `n2 (k, y)` and
+`n3 (x, y, z)`, and reads `SHOW CREATE VIEW`. The server prints every join in
+parentheses, a RIGHT JOIN as a LEFT JOIN with its sides swapped, a NATURAL
+join and USING as ON, and a comma as a join. The three versions print the
+same text for every case. The text shows that a join without ON or USING
+joins the table on its left: `a join b join c on x` groups as
+`(a join b) join c on x`, also through a chain of such joins and with LEFT,
+RIGHT, NATURAL and STRAIGHT_JOIN after them, and a join with ON or USING
+keeps its right side: `a join b join c on x on y` groups as
+`a join (b join c on x) on y`. `test/mysql-ast/joins.test.ts` compares the
+join trees of the AST with these texts.
+
 ## Statements of our own
 
 `extra.sql.json` covers families that the ported suites have few statements
@@ -199,7 +217,9 @@ hints, version comments, sql_mode, and the additions of 8.4 and 9.x
 (`VECTOR`, JavaScript routines and libraries, JSON duality views, masking
 policies, `GROUPING SETS`, `QUALIFY`, `TABLESAMPLE`, `EXPLAIN ... INTO`),
 and the forms of queries and writes where a local run of mysql-test found a
-difference that the other statements do not show.
+difference that the other statements do not show. The family `queries` also
+holds the forms whose answers decide a field of the AST, such as LIMIT with
+an offset in UPDATE and DELETE.
 The statements were written from the syntax descriptions of the MySQL
 manual, with names and values of our own. Some of them are invalid on
 purpose. None of them is in mysql-test, except statements that are made

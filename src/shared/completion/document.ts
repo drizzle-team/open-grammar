@@ -174,7 +174,7 @@ class AstReader {
 				return;
 			}
 			case 'select':
-				if ('into' in node && node.into !== null) this.createFromQuery(node.into.table, 'table', [], node, defaultSchema);
+				if ('into' in node && node.into !== null && 'table' in node.into) this.createFromQuery(node.into.table, 'table', [], node, defaultSchema);
 				else this.walk(node, []);
 				return;
 			case 'createSequence': {
@@ -335,13 +335,13 @@ class AstReader {
 		for (const element of elements) {
 			if (element.kind === 'foreignKeyConstraint') {
 				const target = referenceOf(element.referencedTable);
-				if (target !== undefined) this.use(target, element.referencedColumns);
+				if (target !== undefined) this.use(target, element.referencedColumns.flatMap((column) => (typeof column === 'string' ? [column] : column.column === null ? [] : [column.column])));
 			}
 			if (element.kind === 'columnDefinition') {
 				for (const constraint of element.constraints) {
 					if (constraint.kind !== 'columnForeignKey') continue;
 					const target = referenceOf(constraint.table);
-					if (target !== undefined) this.use(target, constraint.columns);
+					if (target !== undefined) this.use(target, constraint.columns.flatMap((column) => (typeof column === 'string' ? [column] : column.column === null ? [] : [column.column])));
 				}
 			}
 			if (columnOwner !== undefined) {
@@ -403,7 +403,7 @@ class AstReader {
 	}
 
 	outputColumns(query: SelectStatement): { columns: ColumnSource[]; isComplete: boolean } {
-		while (query.kind === 'setOperation') query = query.left;
+		while (query.kind === 'setOperation' || query.kind === 'parenthesizedQuery') query = query.kind === 'setOperation' ? query.left : query.query;
 		if (query.kind === 'values') return { columns: (query.rows[0] ?? []).map((_, index) => ({ name: `column${index + 1}` })), isComplete: true };
 		const columns: ColumnSource[] = [];
 		let isComplete = true;

@@ -402,5 +402,15 @@
 {"family": "queries", "sql": "SELECT LOG(), LOG(1, 2, 3)"},
 {"family": "queries", "sql": "SELECT TIMESTAMPADD(DAY_HOUR, 1, NOW())"},
 {"family": "queries", "sql": "SELECT 1 FROM t INTO @a FOR UPDATE INTO @b"},
-{"family": "queries", "sql": "SELECT * FROM t WHERE EXISTS (SELECT 1 UNION SELECT 2 INTO @x)"}
+{"family": "queries", "sql": "SELECT * FROM t WHERE EXISTS (SELECT 1 UNION SELECT 2 INTO @x)"},
+{"family": "queries", "sql": "update t set a = 1 limit 1, 2"},
+{"family": "queries", "sql": "update t set a = 1 limit 1 offset 2"},
+{"family": "queries", "sql": "delete from t limit 1, 2"},
+{"family": "queries", "sql": "delete from t limit 1 offset 2"},
+{"family": "queries", "sql": "values row(1) for update"},
+{"family": "queries", "sql": "values row(1) into @a"},
+{"family": "queries", "sql": "values row(1) lock in share mode"},
+{"family": "queries", "sql": "select row_number() over (rows unbounded preceding exclude ties) from t"},
+{"family": "queries", "sql": "with c as (select 1) values row(1)"},
+{"family": "queries", "sql": "select * from json_table('[]', _utf8mb4'$' columns (y int path _utf8mb4'$.y')) as j"}
 ]

@@ -174,6 +174,7 @@ Against the regression scripts of Postgres (`node tools/names-corpus.ts`), each 
 - `pg-parser/postgres`: `createDocument`, `createDocumentWith`, `postgresEditorDialect` for the editor extension (see [codemirror.md](codemirror.md#the-dialect)), all public types, `AstBuildError` and `AstNotImplementedError`, `createPostgresDialect` and `postgresDialect`, the stateless token helpers `tokenize` and `tokenValue`, and `highlightFragment`. A consumer needs the helpers for the text of a token.
 - `pg-parser/postgres/query`: `createQueryDocument` for queries and view definitions, the core types, the AST types of these statements, `AstBuildError` and `tokenValue`. See below.
 - `pg-parser/sqlite`: `createDocument` for SQLite SQL, all public types of the document, `parse`, `tokenize` and `format` for SQLite SQL, with the results of the same shape as for Postgres, the core types, the AST types of SQLite, `utils` with `utils.ast`, `AstBuildError`, `AstNotImplementedError`, `sqliteEditorDialect` for the editor extension, and `sqliteDialect` for `parseWith`. See below.
+- `pg-parser/mysql`: `createDocument` with the AST of MySQL, `parse` and `tokenize` for MySQL SQL, the core types, the AST types of MySQL, `utils` with `utils.ast`, `AstBuildError`, `AstNotImplementedError`, and `mysqlDialect` and `createMysqlDialect` for `parseWith`. See below.
 - `pg-parser/sqlite/libsql`: the same as `pg-parser/sqlite` for libSQL SQL, with the AST types of libSQL, `libsqlEditorDialect` and `libsqlDialect`. See below.
 - `pg-parser/core`: the dialect-neutral parts: the types, `lineColumnAt`, `cstText`, the `Dialect` interface, `parseWith` and the parser runtime for a dialect author.
 
@@ -278,6 +279,20 @@ The rules of SQLite that differ from Postgres:
 - CREATE INDEX checks its table and the columns of its keys and its WHERE, and CREATE TRIGGER checks its table. A missing table is named with the schema of the new object, as in `no such table: main.t`, except for a temporary trigger. SQLite checks the names of the steps of a trigger when the trigger runs, so they give no problems. ALTER TABLE, PRAGMA and a table-valued function in FROM give no problems either.
 
 `test/conformance-sqlite/names.test.ts` compares the problems with SQLite on the statements of its test files (see the README there).
+
+## The MySQL entry point
+
+`pg-parser/mysql` parses the SQL of MySQL 8.0, 8.4 and 9.7. It loads no code of another dialect.
+
+```ts
+import { createDocument, parse, tokenize } from 'pg-parser/mysql';
+
+const document = createDocument('SELECT a FROM t1 JOIN t2 JOIN t3 ON t1.id = t3.id', { sqlMode: 'ANSI_QUOTES' });
+document.ast(0); // a select whose join tree is (t1 JOIN t2) JOIN t3 ON ...
+```
+
+- `parse(source, options)` and `tokenize(source, options)` take `{ sqlMode, version }`. `docs/dialects.md` describes the flags of sql_mode that change the parse.
+- `createDocument(source, options)` gives a document with `source`, `update`, `statements`, `errors` and `ast`. The options are the options of `parse`, and they also decide what the text means: with ANSI_QUOTES `"x"` is a name, with PIPES_AS_CONCAT `||` joins strings, with NO_BACKSLASH_ESCAPES a backslash in a string is a backslash, and with REAL_AS_FLOAT the type REAL is FLOAT. `ast` gives the AST of SELECT, VALUES, TABLE, INSERT, REPLACE, UPDATE, DELETE and CREATE TABLE, and throws `AstNotImplementedError` for the other statements. `ast-design.md` describes the nodes. The completion, the highlighting, the name problems, the summary and the formatter of MySQL are not part of the entry point yet.
 
 ## The libSQL entry point
 

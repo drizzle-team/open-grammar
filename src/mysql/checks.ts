@@ -321,6 +321,13 @@ function checkWriteStatement(statement: string, node: CstNode, source: string): 
 	return checkModifiers(statement, modifierWords(node), source);
 }
 
+/** UPDATE and DELETE take only a count after LIMIT, as their syntax in the manual and the servers show. */
+function checkWriteLimit(node: CstNode, source: string): CheckError | undefined {
+	const limit = nodesOf(node, 'select_limit')[0];
+	const offset = limit === undefined ? undefined : partsOf(limit).find((part) => isToken(part, ',') || isToken(part, 'OFFSET'));
+	return offset === undefined ? undefined : syntaxError(offset, source);
+}
+
 /** REPLACE has no row alias. */
 function checkReplace(node: CstNode, source: string): CheckError | undefined {
 	const error = checkWriteStatement('REPLACE', node, source);
@@ -395,7 +402,11 @@ function checkSetOperation(node: CstNode, source: string): CheckError | undefine
 		if (into !== undefined) return syntaxError(into, source);
 	}
 	if (isNode(leftOperand)) {
-		for (const block of queryBlocks(leftOperand)) {
+		// The check of a set operation on the left already ran for all its operands but the last one.
+		const inner = leftOperand.children[0];
+		const isChain = isNode(inner, 'simple_select') && isNode(inner.children[0], 'select_clause');
+		const operand = isChain ? inner.children[inner.children.length - 1] : leftOperand;
+		for (const block of isNode(operand) ? queryBlocks(operand) : []) {
 			const into = blockInto(block);
 			if (into !== undefined) return checkError(3954, misplacedInto, into);
 		}
@@ -482,10 +493,13 @@ interface TableName {
 	readonly element: CstElement;
 }
 
+/** The names of the tables of a FROM list in the written order. A chain of joins nests once per join, so the walk uses its own stack. */
 function tableNamesOf(list: CstNode, source: string): TableName[] {
 	const names: TableName[] = [];
 	const isBoundary = (node: CstNode): boolean => node.kind === 'table_ref' || node.kind === 'join_qual' || node.kind === 'select_with_parens';
-	for (const table of findNodes(list, 'table_ref', isBoundary)) {
+	const pending = findNodes(list, 'table_ref', isBoundary).reverse();
+	while (pending.length > 0) {
+		const table = pending.pop() as CstNode;
 		const parts = partsOf(table);
 		const alias = parts.find((part): part is CstNode => isNode(part, 'alias_clause'));
 		const qualified = parts.find((part): part is CstNode => isNode(part, 'qualified_name'));
@@ -496,7 +510,8 @@ function tableNamesOf(list: CstNode, source: string): TableName[] {
 			const nameParts = qualified.children.filter((child) => child.type === 'node');
 			names.push({ schema: nameParts.length > 1 ? nameOf(nameParts[0], source) : null, name: nameOf(nameParts[nameParts.length - 1], source), isAlias: false, element: qualified });
 		}
-		for (const part of parts) if (isNode(part, 'from_list') || isNode(part, 'join_expression')) names.push(...tableNamesOf(part, source));
+		const nested = parts.filter((part): part is CstNode => isNode(part, 'from_list') || isNode(part, 'join_expression')).flatMap((part) => findNodes(part, 'table_ref', isBoundary));
+		for (let index = nested.length - 1; index >= 0; index--) pending.push(nested[index]);
 	}
 	return names;
 }
@@ -658,9 +673,9 @@ export const mysqlChecks: Readonly<Record<string, GrammarCheck>> = {
 	select_no_parens: checkSelectNoParens,
 	insert_statement: (node, source) => checkWriteStatement('INSERT', node, source),
 	replace_statement: checkReplace,
-	update_statement: (node, source) => checkWriteStatement('UPDATE', node, source) ?? checkFromList(node, source),
+	update_statement: (node, source) => checkWriteStatement('UPDATE', node, source) ?? checkFromList(node, source) ?? checkWriteLimit(node, source),
 	delete_statement: (node, source) => checkWriteStatement('DELETE', node, source),
-	delete_rest: checkDeleteRest,
+	delete_rest: (node, source) => checkDeleteRest(node, source) ?? checkWriteLimit(node, source),
 	from_clause: checkFromList,
 	table_ref: checkTableRef,
 	expression: checkExpression,
