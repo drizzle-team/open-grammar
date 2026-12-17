@@ -25,7 +25,7 @@ export interface CompiledGrammar {
 	readonly changedRules: ReadonlyMap<string, Location>;
 	/** The rules that the change sets add, helper rules included. */
 	readonly addedRules: ReadonlySet<string>;
-	/** The rules of the base that a change set removes, or that the start rule no longer reaches after the changes. */
+	/** The rules of the base that a change set removes, or that the start rule does not reach. */
 	readonly removedRules: readonly string[];
 	readonly subsetReport?: SubsetReport;
 }
@@ -628,6 +628,13 @@ export function removeUnreachableRules(grammar: Grammar): Grammar {
 	return { ...grammar, nonterminals: grammar.nonterminals.filter((name) => reachable.has(name)), productions: grammar.productions.filter((item) => reachable.has(item.ruleName)) };
 }
 
+/** A grammar without changes. Its rules that the start rule does not reach are removed, as Bison removes them. */
+function unchanged(grammar: Grammar): Omit<CompiledGrammar, 'subsetReport'> {
+	const reachable = removeUnreachableRules(grammar);
+	const removedRules = grammar.nonterminals.filter((name) => !reachable.nonterminals.includes(name)).sort(compareText);
+	return { grammar: reachable, changedRules: new Map<string, Location>(), addedRules: new Set<string>(), removedRules };
+}
+
 /**
  * Compiles a grammar definition into the grammar that the table builder reads.
  * `subset` keeps only some statement kinds, as `restrictGrammar` describes. It replaces the statements of the definition.
@@ -637,7 +644,7 @@ export function compileGrammar(definition: BaseGrammar | DerivedGrammar, subset?
 	const changed =
 		definition.kind === 'derived' && definition.changes.length > 0
 			? applyChanges(base, definition.changes)
-			: { grammar: base.grammar, changedRules: new Map<string, Location>(), addedRules: new Set<string>(), removedRules: [] };
+			: unchanged(base.grammar);
 	const statements =
 		subset ??
 		(definition.kind === 'derived' && definition.statements !== undefined

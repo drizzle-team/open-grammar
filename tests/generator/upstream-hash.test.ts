@@ -15,6 +15,10 @@ import { keywordTokens, upstreamFiles as sqliteKeywordFiles } from '../../dialec
 import { upstreamFiles as sqliteLexerFiles } from '../../dialects/sqlite/src/lexer.ts';
 import { upstreamFiles as sqliteSplitFiles } from '../../dialects/sqlite/src/split.ts';
 import { libsqlKeywordTokens, upstreamFiles as libsqlKeywordFiles } from '../../dialects/libsql/src/keywords.ts';
+import { upstreamFiles as duckdbImportFiles, upstreamRoot as duckdbUpstreamRoot } from '../../dialects/duckdb/import/import.ts';
+import { upstreamFiles as duckdbLexerFiles } from '../../dialects/duckdb/src/lexer.ts';
+import { upstreamFiles as duckdbFilterFiles } from '../../dialects/duckdb/src/token-filter.ts';
+import { upstreamFiles as duckdbSplitFiles } from '../../dialects/duckdb/src/split.ts';
 
 const ports: [string, Record<string, string>, URL][] = [
 	['dialects/postgres/src/lexer.ts', lexerFiles, upstreamDir],
@@ -26,6 +30,10 @@ const ports: [string, Record<string, string>, URL][] = [
 	['dialects/sqlite/src/checks/index.ts', sqliteCheckFiles, sqliteUpstreamDir],
 	['dialects/libsql/grammar/changes/libsql.ts', libsqlGrammarFiles, libsqlUpstreamDir],
 	['dialects/libsql/src/keywords.ts', libsqlKeywordFiles, libsqlUpstreamDir],
+	['dialects/duckdb/import/import.ts', duckdbImportFiles, duckdbUpstreamRoot],
+	['dialects/duckdb/src/lexer.ts', duckdbLexerFiles, duckdbUpstreamRoot],
+	['dialects/duckdb/src/token-filter.ts', duckdbFilterFiles, duckdbUpstreamRoot],
+	['dialects/duckdb/src/split.ts', duckdbSplitFiles, duckdbUpstreamRoot],
 ];
 
 for (const [port, files, dir] of ports) {

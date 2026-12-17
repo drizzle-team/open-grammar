@@ -151,6 +151,12 @@ function createTokenizer(source: string, startOffset: number) {
 			while (offset < source.length && /\s/.test(source[offset])) {
 				advanceTo(offset + 1);
 			}
+			// Bison reads a `#line` directive at the start of a line as a source position for its messages.
+			if (source.startsWith('#line', offset) && (offset === 0 || source[offset - 1] === '\n')) {
+				const lineEnd = source.indexOf('\n', offset);
+				advanceTo(lineEnd < 0 ? source.length : lineEnd);
+				continue;
+			}
 			const afterComment = skipComment(source, offset);
 			if (afterComment === offset) {
 				return;

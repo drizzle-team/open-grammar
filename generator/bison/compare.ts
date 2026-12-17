@@ -44,8 +44,9 @@ export function compareWithBisonReport(automaton: Automaton, tables: Tables, xml
 		if (mismatches.length < 20) mismatches.push(text);
 	};
 
-	// Bison lists its useless rules and nonterminals after the useful ones. Only the useful ones have a counterpart.
-	const usefulRules = new Set([...xml.matchAll(/<rule number="(\d+)" usefulness="useful"/g)].map((match) => Number(match[1]) + 1));
+	// Bison lists the rules that are useless in the grammar after the others. Only the others have a counterpart. A rule that
+	// is useless in the parser because precedence removed every way to reduce it keeps its number.
+	const usefulRules = new Set([...xml.matchAll(/<rule number="(\d+)" usefulness="(?:useful|useless-in-parser)"/g)].map((match) => Number(match[1]) + 1));
 	const bisonSymbolOf = new Map<string, number>();
 	report.symbolNames.forEach((name, symbol) => bisonSymbolOf.set(symbolNameOf(name), symbol));
 	const symbolMap = tables.symbolNames.map((name, symbol) => (symbol === 2 ? 2 : (bisonSymbolOf.get(name) ?? -1)));

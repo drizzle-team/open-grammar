@@ -6,6 +6,7 @@ import * as codemirror from 'pg-parser/codemirror';
 import * as sqlite from 'pg-parser/sqlite';
 import * as libsql from 'pg-parser/libsql';
 import * as mysql from 'pg-parser/mysql';
+import * as duckdb from 'pg-parser/duckdb';
 
 async function isExported(specifier) {
 	try {
@@ -36,6 +37,8 @@ console.log(
 		libsqlDropType: libsql.createDocument('drop function f').ast(0).objectType,
 		mysqlError: mysql.parse('selec 1').errors[0].message,
 		mysqlTokenCount: mysql.tokenize('select `a` # note').tokens.length,
+		duckdbError: duckdb.parse('select 1 from').errors[0].message,
+		duckdbTokenCount: duckdb.tokenize('select x -> x').tokens.length,
 		mysqlIsStraight: mysql.createDocument('select 1 from a straight_join b').ast(0).from[0].isStraight,
 		queryError: view.errors[0]?.message,
 		removedEntryPoints: (await Promise.all(['pg-parser/postgres/completion', 'pg-parser/postgres/ast', 'pg-parser/core', 'pg-parser/sqlite/libsql'].map(isExported))).filter(Boolean).length,

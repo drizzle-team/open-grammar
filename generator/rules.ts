@@ -121,6 +121,15 @@ export const punctuationWords = {
 	'<=': 'less_equals',
 	'>=': 'greater_equals',
 	'<>': 'not_equals',
+	'?': 'question_mark',
+	'$': 'dollar',
+	'#': 'hash',
+	'{': 'left_brace',
+	'}': 'right_brace',
+	'->': 'arrow',
+	'->>': 'double_arrow',
+	'**': 'double_asterisk',
+	'//': 'double_slash',
 } as const;
 
 /**

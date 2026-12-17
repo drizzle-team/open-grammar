@@ -23,7 +23,7 @@ export interface DialectEntry {
 	readonly title: string;
 	/** The dialect whose code this dialect imports, or null. */
 	readonly base: string | null;
-	/** The entry points. The first is the main one, which exports `createDocument`, `format`, `<name>Dialect` and `<name>EditorDialect`. */
+	/** The entry points. The first is the main one, which exports `createDocument`, `format`, `<name>Dialect` and `<name>EditorDialect`, or only `parse`, `tokenize` and `<name>Dialect` for a dialect without a kit. */
 	readonly entryPoints: readonly EntryPoint[];
 	readonly grammars: readonly GrammarOutput[];
 	/** A query of about 30 lines in the SQL of the dialect, for the measurements and for the demo. */
@@ -137,6 +137,15 @@ export const dialects: readonly DialectEntry[] = [
 		entryPoints: [{ packagePath: './clickhouse', file: 'dialects/clickhouse/src/index.ts' }],
 		grammars: [{ definition: 'dialects/clickhouse/grammar/index.ts', output: 'dialects/clickhouse/src/generated' }],
 		example: clickhouseExample,
+		kit: null,
+	},
+	{
+		name: 'duckdb',
+		title: 'DuckDB',
+		base: null,
+		entryPoints: [{ packagePath: './duckdb', file: 'dialects/duckdb/src/index.ts' }],
+		grammars: [{ definition: 'dialects/duckdb/grammar/index.ts', output: 'dialects/duckdb/src/generated' }],
+		example: postgresExample,
 		kit: null,
 	},
 ];

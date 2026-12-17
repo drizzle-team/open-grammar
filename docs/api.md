@@ -177,6 +177,7 @@ Against the regression scripts of Postgres (`node dialects/postgres/tools/names.
 - `pg-parser/mysql`: `createDocument` for MySQL SQL, all public types of the document, `parse`, `tokenize` and `format` for MySQL SQL, the core types, the AST types of MySQL, `utils` with `utils.ast`, `AstBuildError`, `AstNotImplementedError`, `mysqlEditorDialect` and `createMysqlEditorDialect` for the editor extension, and `mysqlDialect` and `createMysqlDialect` for `parseWith`. See below.
 - `pg-parser/libsql`: the same as `pg-parser/sqlite` for libSQL SQL, with the AST types of libSQL, `libsqlEditorDialect` and `libsqlDialect`. See below.
 - `pg-parser/clickhouse`: `parse` and `tokenize` for ClickHouse SQL, the core types, and `clickhouseDialect` and `createClickhouseDialect` for `parseWith`. See below.
+- `pg-parser/duckdb`: `parse` and `tokenize` for DuckDB SQL, the core types, and `duckdbDialect` and `duckdbGrammar` for `parseWith`. See below.
 - `pg-parser/parser`: the dialect-neutral parts: the types, `lineColumnAt`, `cstText`, the `Dialect` interface, `parseWith` and the parser runtime for a dialect author.
 - `pg-parser/trace`: the trace of a parse for any dialect (see [debugging.md](debugging.md#the-trace)).
 
@@ -378,3 +379,18 @@ It has the exports of the SQLite entry point with the behavior of SQLite: the do
 | Entry point | Raw | gzip -9 | brotli -q 11 | Of it, the tables (brotli) |
 | --- | ---: | ---: | ---: | ---: |
 | `pg-parser/libsql` | 259,021 | 81,011 | 68,550 | 11,044 |
+
+## The DuckDB entry point
+
+`pg-parser/duckdb` parses the SQL of the legacy parser of DuckDB, the grammar of DuckDB 1.5 that DuckDB 2.0 keeps in the extension `legacy_parser`. A statement gets the first error as that parser reports it. The entry point has no AST, document, completion, highlighting or formatter yet. It loads no code of another dialect.
+
+```ts
+import { parse } from 'pg-parser/duckdb';
+
+parse('select x -> x + 1 from t').errors.length; // 0
+parse('select 1 from').errors[0].message; // 'syntax error at end of input'
+```
+
+| Entry point | Raw | gzip -9 | brotli -q 11 | Of it, the tables (brotli) |
+| --- | ---: | ---: | ---: | ---: |
+| `pg-parser/duckdb` | 804,858 | 90,052 | 70,304 | 53,487 |

@@ -7,7 +7,7 @@ import { bisonPath, readParserArrays, readReport, runBison, symbolNameOf } from 
 import { actionOf, type Automaton } from '../../generator/lalr.ts';
 import { compileGrammar } from '../../generator/compile.ts';
 import { readGrammar } from '../../generator/grammar-reader.ts';
-import { productionHash } from '../../dialects/postgres/import/import.ts';
+import { productionHash } from '../../generator/writer.ts';
 import { buildTables, findLookupMismatches } from '../../generator/main.ts';
 import { grammarPath } from '../../dialects/postgres/import/bison.ts';
 import { postgresGrammar } from '../../dialects/postgres/grammar/postgres.ts';

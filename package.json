@@ -1,7 +1,7 @@
 {
 	"name": "pg-parser",
 	"version": "0.0.0",
-	"description": "A SQL lexer and parser for JS/TS runtimes with the dialects Postgres, MySQL, SQLite, libSQL and ClickHouse",
+	"description": "A SQL lexer and parser for JS/TS runtimes with the dialects Postgres, MySQL, SQLite, libSQL, ClickHouse and DuckDB",
 	"license": "Apache-2.0",
 	"author": "Drizzle Team",
 	"repository": {
@@ -38,6 +38,10 @@
 			"types": "./dist/dialects/clickhouse/src/index.d.ts",
 			"default": "./dist/dialects/clickhouse/src/index.js"
 		},
+		"./duckdb": {
+			"types": "./dist/dialects/duckdb/src/index.d.ts",
+			"default": "./dist/dialects/duckdb/src/index.js"
+		},
 		"./codemirror": {
 			"types": "./dist/codemirror/index.d.ts",
 			"default": "./dist/codemirror/index.js"
@@ -57,6 +61,7 @@
 		"generate": "node tools/generate.ts",
 		"grammar:import": "node dialects/postgres/import/import.ts",
 		"grammar:import:sqlite": "node dialects/sqlite/import/import.ts",
+		"grammar:import:duckdb": "node dialects/duckdb/import/import.ts",
 		"generate:bison": "node dialects/postgres/import/bison.ts",
 		"test": "node --test \"tests/**/*.test.ts\"",
 		"typecheck": "tsc --noEmit",
@@ -97,6 +102,7 @@
 		"@codemirror/lint": "6.9.8",
 		"@codemirror/state": "6.7.6",
 		"@codemirror/view": "6.44.3",
+		"@duckdb/node-api": "2.0.1-r.1",
 		"@electric-sql/pglite": "0.6.3",
 		"@lezer/highlight": "1.2.5",
 		"@sqlite.org/sqlite-wasm": "3.55.0-build1",

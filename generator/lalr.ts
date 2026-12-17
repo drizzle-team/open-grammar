@@ -661,16 +661,47 @@ export function buildAutomaton(grammar: NumberedGrammar): Automaton {
 		});
 	}
 
+	const reachable = removeUnreachableStates(result);
 	return {
 		grammar,
-		states: result,
-		finalState,
+		states: reachable.states,
+		finalState: reachable.numbers[finalState],
 		ruleItemStarts,
 		itemRules,
-		conflicts,
-		shiftReduceConflictCount,
-		reduceReduceConflictCount,
+		conflicts: conflicts.filter((conflict) => reachable.numbers[conflict.state] >= 0).map((conflict) => ({ ...conflict, state: reachable.numbers[conflict.state] })),
+		shiftReduceConflictCount: conflicts.filter((conflict) => conflict.kind === 'shift/reduce' && reachable.numbers[conflict.state] >= 0).length,
+		reduceReduceConflictCount: conflicts.filter((conflict) => conflict.kind === 'reduce/reduce' && reachable.numbers[conflict.state] >= 0).length,
 	};
+}
+
+/**
+ * Removes the states that no transition reaches after precedence removed shifts, and numbers the others in their order,
+ * as Bison does without `lr.keep-unreachable-state`. `numbers` maps an old state number to the new one, or -1.
+ */
+function removeUnreachableStates(states: readonly AutomatonState[]): { states: AutomatonState[]; numbers: Int32Array } {
+	const isReachable = new Uint8Array(states.length);
+	isReachable[0] = 1;
+	const pending = [0];
+	while (pending.length > 0) {
+		for (const target of states[pending.pop()!].transitionTargets) {
+			if (isReachable[target] === 0) {
+				isReachable[target] = 1;
+				pending.push(target);
+			}
+		}
+	}
+	const numbers = new Int32Array(states.length).fill(-1);
+	let count = 0;
+	for (let state = 0; state < states.length; state++) if (isReachable[state] === 1) numbers[state] = count++;
+	if (count === states.length) return { states: [...states], numbers };
+	const renumbered = states
+		.filter((_, state) => numbers[state] >= 0)
+		.map((state) => ({
+			...state,
+			transitionTargets: state.transitionTargets.map((target) => numbers[target]),
+			actionRow: state.actionRow.map((action) => (action > 0 ? numbers[action] : action)),
+		}));
+	return { states: renumbered, numbers };
 }
 
 /** Bison's message for the unresolved conflicts, or undefined when the counts match `%expect` and `%expect-rr`. */

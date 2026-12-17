@@ -32,6 +32,8 @@ test('the entry points load through the package name in plain Node, and the one-
 		libsqlDropType: 'function',
 		mysqlError: 'syntax error near "selec"',
 		mysqlTokenCount: 5,
+		duckdbError: 'syntax error at end of input',
+		duckdbTokenCount: 7,
 		mysqlIsStraight: true,
 		queryError: 'syntax error at or near "table"',
 		removedEntryPoints: 0,
