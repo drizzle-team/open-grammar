@@ -22,6 +22,10 @@
 			"types": "./dist/postgres/query/index.d.ts",
 			"default": "./dist/postgres/query/index.js"
 		},
+		"./sqlite": {
+			"types": "./dist/sqlite/index.d.ts",
+			"default": "./dist/sqlite/index.js"
+		},
 		"./codemirror": {
 			"types": "./dist/codemirror/index.d.ts",
 			"default": "./dist/codemirror/index.js"
@@ -38,9 +42,11 @@
 	"sideEffects": false,
 	"scripts": {
 		"build": "tsc -p tsconfig.build.json",
-		"generate": "node generator/main.ts && npm run generate:query",
+		"generate": "node generator/main.ts && npm run generate:query && npm run generate:sqlite",
 		"generate:query": "node generator/main.ts --grammar grammar/dialects/query.ts --output src/postgres/query/generated",
+		"generate:sqlite": "node generator/main.ts --grammar grammar/dialects/sqlite.ts --output src/sqlite/generated",
 		"grammar:import": "node generator/import.ts",
+		"grammar:import:sqlite": "node generator/sqlite-import.ts",
 		"generate:bison": "node generator/bison/main.ts",
 		"test": "node --test \"test/**/*.test.ts\"",
 		"typecheck": "tsc --noEmit",

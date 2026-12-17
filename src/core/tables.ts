@@ -67,6 +67,11 @@ export interface Tables {
 	 * The parser decides before any reduction, with a trial on the stack. See `resolveFallback`.
 	 */
 	readonly fallback?: TableArray;
+	/**
+	 * The terminal that matches any other terminal without an action, except the end of the input and `$undefined`.
+	 * A state with an action on it has no default reduction, so the parser looks at it only after `actionFor` gives an error.
+	 */
+	readonly wildcard?: number;
 }
 
 export const endSymbol = 0;
@@ -99,6 +104,14 @@ export function actionFor(tables: Tables, state: number, terminal: number): numb
 	}
 	const rule = tables.defact[state];
 	return rule === 0 ? errorAction : -rule;
+}
+
+/** The action of `actionFor`, or the action of the wildcard when the terminal itself has none. */
+export function actionWithWildcard(tables: Tables, state: number, terminal: number): number {
+	const action = actionFor(tables, state, terminal);
+	const wildcard = tables.wildcard;
+	if (action !== errorAction || wildcard === undefined || terminal === endSymbol || terminal === undefinedSymbol) return action;
+	return actionFor(tables, state, wildcard);
 }
 
 /** The rule of the default reduction of the state, or 0 if the state has none. */

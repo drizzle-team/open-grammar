@@ -1,6 +1,6 @@
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Associativity, KeywordCategory } from './grammar-reader.ts';
+import type { Associativity, ConflictRules, KeywordCategory } from './grammar-reader.ts';
 
 /**
  * The helpers in which the grammar rules are written. A rule is data: the generator expands it into
@@ -50,6 +50,16 @@ export interface Token {
 
 export interface Rule {
 	readonly kind: 'rule';
+	readonly body: () => Element;
+	/** The name of the rule when its constant cannot have it, for example `with`, which is a reserved word. */
+	readonly name: string | undefined;
+	readonly location: Location;
+}
+
+/** More alternatives of a rule at a later place of the file. They follow the alternatives of the places above. */
+export interface RulePart {
+	readonly kind: 'rulePart';
+	readonly rule: Rule;
 	readonly body: () => Element;
 	readonly location: Location;
 }
@@ -161,8 +171,16 @@ export function keyword(text: string, category: KeywordCategory, label: BareLabe
  * A grammar rule. The body is a function, so that rules can refer to each other in any order and across files.
  * The rule gets its name from the constant that a grammar module exports it as.
  */
-export function rule(body: () => Element): Rule {
-	return { kind: 'rule', body, location: callerLocation() };
+export function rule(body: () => Element, name?: string): Rule {
+	return { kind: 'rule', body, name, location: callerLocation() };
+}
+
+/**
+ * Adds alternatives to a rule of the same grammar at the place of the call. A Lemon grammar can spread the lines of
+ * one rule over the file, and the productions keep the order of the lines.
+ */
+export function continueRule(rule: Rule, body: () => Element): RulePart {
+	return { kind: 'rulePart', rule, body, location: callerLocation() };
 }
 
 export function sequence(...items: Element[]): Sequence {
@@ -185,6 +203,11 @@ export const nothing: Nothing = { kind: 'nothing' };
 
 export function bindsLike(token: Token | Punctuation, content: Element): BindsLike {
 	return { kind: 'bindsLike', token, content };
+}
+
+/** The tokens that use the target token when the parser cannot shift them, as a Lemon `%fallback` line lists them. */
+export function fallback(target: Token, ...tokens: Token[]): ReadonlyMap<Token, Token> {
+	return new Map(tokens.map((item) => [item, target]));
 }
 
 export function left(...tokens: (Token | Punctuation)[]): PrecedenceLevel {
@@ -218,6 +241,10 @@ export interface BaseGrammar {
 	readonly expectedConflicts: number;
 	/** For each token: the token to use when the parser cannot shift it, as the Lemon `%fallback` does. */
 	readonly fallbacks?: ReadonlyMap<Token, Token>;
+	/** The token that matches any other token when that token has no action, as the Lemon `%wildcard` does. */
+	readonly wildcard?: Token;
+	/** `lemon` resolves conflicts as Lemon does. The default is `bison`. See `ConflictRules` in grammar-reader.ts. */
+	readonly conflictRules?: ConflictRules;
 }
 
 export function baseGrammar(definition: Omit<BaseGrammar, 'kind'>): BaseGrammar {
@@ -292,6 +319,10 @@ export function addPrecedence(...levels: PrecedenceLevel[]): Change {
 
 export function isRule(value: unknown): value is Rule {
 	return typeof value === 'object' && value !== null && (value as Rule).kind === 'rule';
+}
+
+export function isRulePart(value: unknown): value is RulePart {
+	return typeof value === 'object' && value !== null && (value as RulePart).kind === 'rulePart';
 }
 
 export function isToken(value: unknown): value is Token {

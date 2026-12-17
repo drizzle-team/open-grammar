@@ -21,7 +21,7 @@ The build-time programs in `generator/`. The import reads the upstream snapshot 
 _Avoid_: compiler, codegen, extractor
 
 **Imported rules**:
-The grammar rules in `grammar/postgres.ts` that `npm run grammar:import` writes from the upstream snapshot, in the order of `gram.y` and with its comments. Nobody edits them by hand, and a new Postgres version overwrites them.
+The grammar rules that an import writes from the upstream snapshot: `grammar/postgres.ts` from `gram.y` with `npm run grammar:import`, and `grammar/sqlite.ts` from `parse.y` with `npm run grammar:import:sqlite`, in the order of the source and with its comments. Nobody edits them by hand, and a new version of the database overwrites them.
 _Avoid_: base files, generated grammar
 
 **Grammar change**:
@@ -37,11 +37,11 @@ The step between the lexer and the parser that replaces a token after a look at 
 _Avoid_: lookahead filter, token rewriter
 
 **Upstream snapshot**:
-The copy of the Postgres grammar source files in the repo, taken from one pinned Postgres release tag.
+The copy of the source files of a database grammar in the repo, taken from one pinned release tag: Postgres in `upstream/postgres/`, SQLite in `upstream/sqlite/`.
 _Avoid_: vendored source, pinned source
 
 **Hand port**:
-A part of the Postgres parser that a person rewrites in TypeScript because the generator cannot produce it: the lexer, the token filter and the grammar checks.
+A part of the parser of a database that a person rewrites in TypeScript because the generator cannot produce it: the lexer, the token filter, the splitter and the grammar checks.
 _Avoid_: manual translation, rewrite
 
 **Parse error**:
@@ -57,7 +57,7 @@ A parse error for a token that the grammar does not allow at its position.
 _Avoid_: grammar error
 
 **Grammar check**:
-A rule of Postgres that rejects a statement although the statement fits the grammar, for example an option that is given twice.
+A rule of the database that rejects a statement although the statement fits the grammar, for example an option that is given twice in Postgres, or an unknown table option in SQLite.
 _Avoid_: semantic check, validation
 
 **Check error**:

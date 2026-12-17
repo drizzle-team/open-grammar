@@ -188,8 +188,10 @@ export function packTables(automaton: Automaton): Tables {
 	});
 
 	const fallback = grammar.fallbackTerminals === undefined ? {} : { fallback: Int32Array.from(grammar.fallbackTerminals) };
+	const wildcard = grammar.wildcardTerminal < 0 ? {} : { wildcard: grammar.wildcardTerminal };
 	return {
 		...fallback,
+		...wildcard,
 		pact: bases.slice(0, stateCount),
 		defact: Int32Array.from(states, (state) => state.defaultReduction),
 		pgoto: bases.slice(stateCount),

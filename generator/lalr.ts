@@ -1,5 +1,5 @@
 import { acceptAction } from '../src/core/tables.ts';
-import type { Associativity, Grammar, Production } from './grammar-reader.ts';
+import type { Associativity, ConflictRules, Grammar, Production } from './grammar-reader.ts';
 
 /**
  * The grammar with Bison's symbol and rule numbers. Rule numbers are those of the tables:
@@ -22,6 +22,9 @@ export interface NumberedGrammar {
 	readonly productions: readonly (Production | undefined)[];
 	/** For each terminal: the terminal of its `%fallback`, or -1. Undefined when the grammar has no `%fallback`. */
 	readonly fallbackTerminals: Int32Array | undefined;
+	/** The terminal of `%wildcard`, or -1. */
+	readonly wildcardTerminal: number;
+	readonly conflictRules: ConflictRules;
 }
 
 export function numberGrammar(grammar: Grammar): NumberedGrammar {
@@ -62,6 +65,9 @@ export function numberGrammar(grammar: Grammar): NumberedGrammar {
 		productions.push(production);
 		if (production.precedenceSymbol !== undefined) {
 			rulePrecedences[rule] = symbolPrecedences[numberOf(production.precedenceSymbol, production)];
+		} else if (grammar.conflictRules === 'lemon') {
+			const terminal = rightSide.find((symbol) => symbol < terminalCount && symbolPrecedences[symbol] > 0);
+			if (terminal !== undefined) rulePrecedences[rule] = symbolPrecedences[terminal];
 		} else if (grammar.usesDefaultPrecedence) {
 			// Bison takes the last terminal of the rule, even when that terminal has no precedence.
 			const terminals = rightSide.filter((symbol) => symbol < terminalCount);
@@ -100,6 +106,8 @@ export function numberGrammar(grammar: Grammar): NumberedGrammar {
 		symbolAssociativities,
 		productions,
 		fallbackTerminals,
+		wildcardTerminal: grammar.wildcard === undefined ? -1 : numbers.get(grammar.wildcard)!,
+		conflictRules: grammar.conflictRules ?? 'bison',
 	};
 	checkUsefulness(numbered);
 	return numbered;
@@ -354,6 +362,34 @@ function digraph(relation: readonly (readonly number[])[], sets: Uint32Array, wo
 	}
 }
 
+/**
+ * Resolves reduce/reduce conflicts as `resolve_conflict` in lemon.c: the rules are compared in pairs in rule order,
+ * and the rule with the lower precedence loses the terminal. A pair without two different precedences stays a conflict.
+ */
+function resolveByRulePrecedence(lookaheads: Uint32Array, base: number, words: number, reductions: Int32Array, rulePrecedences: Int32Array, terminalCount: number): void {
+	const has = (reduction: number, terminal: number): boolean => (lookaheads[base + reduction * words + (terminal >>> 5)] & (1 << (terminal & 31))) !== 0;
+	const clear = (reduction: number, terminal: number): void => {
+		lookaheads[base + reduction * words + (terminal >>> 5)] &= ~(1 << (terminal & 31));
+	};
+	for (let terminal = 0; terminal < terminalCount; terminal++) {
+		for (let first = 0; first < reductions.length; first++) {
+			if (!has(first, terminal)) continue;
+			for (let second = first + 1; second < reductions.length; second++) {
+				if (!has(second, terminal)) continue;
+				const firstPrecedence = rulePrecedences[reductions[first]];
+				const secondPrecedence = rulePrecedences[reductions[second]];
+				if (firstPrecedence === 0 || secondPrecedence === 0 || firstPrecedence === secondPrecedence) continue;
+				if (firstPrecedence > secondPrecedence) {
+					clear(second, terminal);
+				} else {
+					clear(first, terminal);
+					break;
+				}
+			}
+		}
+	}
+}
+
 export function buildAutomaton(grammar: NumberedGrammar): Automaton {
 	const { terminalCount, ruleCount, ruleLeftSides, ruleRightSides, rulePrecedences, symbolPrecedences, symbolAssociativities } = grammar;
 	const words = (terminalCount + 31) >>> 5;
@@ -534,6 +570,8 @@ export function buildAutomaton(grammar: NumberedGrammar): Automaton {
 				}
 			}
 
+			if (grammar.conflictRules === 'lemon') resolveByRulePrecedence(lookaheads, (slotStarts[stateNumber]) * words, words, reductions, rulePrecedences, terminalCount);
+
 			for (let terminal = 0; terminal < terminalCount; terminal++) {
 				const rules: number[] = [];
 				for (let reduction = 0; reduction < reductions.length; reduction++) {
@@ -578,6 +616,9 @@ export function buildAutomaton(grammar: NumberedGrammar): Automaton {
 		for (const terminal of errors) {
 			actionRow[terminal] = explicitError;
 		}
+		// As in Lemon, a state with an action on the wildcard has no default reduction, so that a terminal
+		// without an action of its own reaches the action of the wildcard in this state.
+		if (grammar.wildcardTerminal >= 0 && actionRow[grammar.wildcardTerminal] !== 0) canHaveDefault = false;
 		let defaultReduction = 0;
 		if (reductions.length > 0 && canHaveDefault) {
 			if (isConsistent[stateNumber]) {

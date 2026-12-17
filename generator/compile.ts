@@ -3,6 +3,7 @@ import { bareLabelRule, keywordCategoryRules } from './keywords.ts';
 import {
 	isChange,
 	isRule,
+	isRulePart,
 	isToken,
 	punctuationWords,
 	type BaseGrammar,
@@ -14,6 +15,7 @@ import {
 	type PrecedenceLevel,
 	type Punctuation,
 	type Rule,
+	type RulePart,
 	type Token,
 } from './rules.ts';
 import { restrictGrammar, type SubsetOptions, type SubsetReport } from './subset.ts';
@@ -57,11 +59,13 @@ class Names {
 	readonly rulesByName = new Map<string, Rule>();
 	readonly tokensByName = new Map<string, Token>();
 	readonly tokensByLiteral = new Map<string, Token>();
+	readonly parts: RulePart[] = [];
 
 	addModule(module: GrammarModule): void {
 		for (const [key, value] of Object.entries(module)) {
-			if (isRule(value)) this.addRule(key, value);
+			if (isRule(value)) this.addRule(value.name ?? key, value);
 			else if (isToken(value)) this.addToken(value);
+			else if (isRulePart(value)) this.parts.push(value);
 		}
 	}
 
@@ -256,7 +260,7 @@ function compileBase(base: BaseGrammar): BaseResult {
 	for (const module of base.modules) names.addModule(module);
 	const usedTokens = new Set<string>();
 	const expander = new Expander(names, usedTokens);
-	const declarations = [...names.rulesByName.values(), ...names.tokensByName.values()].sort((left, right) => compareLocations(left.location, right.location));
+	const declarations = [...names.rulesByName.values(), ...names.tokensByName.values(), ...names.parts].sort((left, right) => compareLocations(left.location, right.location));
 	declarations.forEach((item, index) => {
 		const previous = declarations[index - 1];
 		if (previous !== undefined && compareLocations(previous.location, item.location) === 0) {
@@ -285,15 +289,16 @@ function compileBase(base: BaseGrammar): BaseResult {
 	const alternativesOf = new Map<string, Alternative[]>();
 	const nonterminals = declarations.filter(isRule).map((rule) => names.ruleName(rule));
 	const isNonterminal = (symbol: string): boolean => names.rulesByName.has(symbol) || expander.helpers.has(symbol);
-	for (const name of nonterminals) {
-		const rule = names.rulesByName.get(name)!;
-		const alternatives = expander.expandBody(name, rule.body(), rule.location);
-		alternativesOf.set(name, alternatives);
+	for (const place of declarations) {
+		if (isToken(place)) continue;
+		const name = names.ruleName(isRule(place) ? place : place.rule);
+		const alternatives = expander.expandBody(name, place.body(), place.location);
+		alternativesOf.set(name, [...(alternativesOf.get(name) ?? []), ...alternatives]);
 		for (const alternative of alternatives) {
 			for (const symbol of [...alternative.symbols, ...(alternative.precedenceSymbol === undefined ? [] : [alternative.precedenceSymbol])]) {
 				if (!isNonterminal(symbol)) addTerminal(symbol);
 			}
-			productions.push(production(name, alternative, rule.location.line, undefined));
+			productions.push(production(name, alternative, place.location.line, undefined));
 		}
 	}
 	for (const [name, helper] of expander.helpers) {
@@ -308,6 +313,8 @@ function compileBase(base: BaseGrammar): BaseResult {
 		.sort((left, right) => compareText(left.name, right.name));
 	const fallbacks = new Map<string, string>();
 	for (const [from, to] of base.fallbacks ?? []) fallbacks.set(from.name, to.name);
+	const wildcard = base.wildcard === undefined ? {} : { wildcard: expander.symbolOf(base.wildcard) };
+	const conflictRules = base.conflictRules === undefined ? {} : { conflictRules: base.conflictRules };
 
 	const grammar: Grammar = {
 		terminals,
@@ -319,6 +326,8 @@ function compileBase(base: BaseGrammar): BaseResult {
 		usesDefaultPrecedence: true,
 		productions: numberAlternatives(productions),
 		fallbacks,
+		...wildcard,
+		...conflictRules,
 		keywords,
 		prologue: '',
 		epilogue: '',

@@ -1,0 +1,263 @@
+import type { CheckError, GrammarCheck } from '../core/dialect.ts';
+import type { CstElement, CstNode } from '../core/types.ts';
+
+/**
+ * SHA-256 hash of parse.y, after `normalizeSource` in generator/upstream-hash.ts. The checks follow the C code of its actions
+ * and of the functions that the actions call to reject a form of the syntax: `parserDoubleLinkSelect`, `parserAddExprIdListTerm`,
+ * `sqlite3JoinType` in select.c, `sqlite3DequoteNumber` in util.c, `triggerStepAllocate` in trigger.c, and the checks of
+ * `sqlite3SrcListAppendFromTerm`, `sqlite3AddColumn` and `sqlite3AddPrimaryKey` in build.c that read only the statement.
+ */
+export const upstreamFiles = {
+	'parse.y': '5fa4a2e48cca28feb3bd1ca439ecc15a93b4fc8c38a39406de8129673ae47667',
+} as const;
+
+function isNode(element: CstElement | undefined, kind: string): element is CstNode {
+	return element !== undefined && element.type === 'node' && element.kind === kind;
+}
+
+function childNode(node: CstNode, kind: string): CstNode | undefined {
+	return node.children.find((child): child is CstNode => isNode(child, kind));
+}
+
+function isEmpty(element: CstElement | undefined): boolean {
+	return element === undefined || (element.type === 'node' && element.children.length === 0);
+}
+
+function textOf(source: string, element: CstElement): string {
+	return source.slice(element.start, element.end);
+}
+
+function errorAt(element: CstElement, message: string): CheckError {
+	return { kind: 'check', message, start: element.start, end: element.end };
+}
+
+/** `table_option` accepts only WITHOUT ROWID and STRICT. The words are compared with their quotes, as the action compares them. */
+function checkTableOption(node: CstNode, source: string): CheckError | undefined {
+	const name = node.children[node.children.length - 1];
+	const expected = node.children.length === 2 ? 'rowid' : 'strict';
+	const text = textOf(source, name);
+	return text.toLowerCase() === expected ? undefined : errorAt(name, `unknown table option: ${text}`);
+}
+
+const joinWords: Readonly<Record<string, readonly string[]>> = {
+	natural: ['natural'],
+	left: ['left', 'outer'],
+	outer: ['outer'],
+	right: ['right', 'outer'],
+	full: ['left', 'right', 'outer'],
+	inner: ['inner'],
+	cross: ['inner', 'cross'],
+};
+
+/** `sqlite3JoinType`: the words before JOIN must form a known join type. */
+function checkJoinType(node: CstNode, source: string): CheckError | undefined {
+	if (node.children.length < 2) return undefined;
+	const words = node.children.slice(0, -1).map((child) => textOf(source, child));
+	const parts = new Set<string>();
+	for (const word of words) {
+		const meaning = joinWords[word.toLowerCase()];
+		if (meaning === undefined) return errorAt(node, `unknown join type: ${words.join(' ')}`);
+		for (const part of meaning) parts.add(part);
+	}
+	if ((parts.has('inner') && parts.has('outer')) || (parts.has('outer') && !parts.has('left') && !parts.has('right'))) {
+		return errorAt(node, `unknown join type: ${words.join(' ')}`);
+	}
+	return undefined;
+}
+
+/** `#1` names a register of the virtual machine. Only a nested parse inside SQLite allows it. */
+function checkVariable(node: CstNode, source: string): CheckError | undefined {
+	const [token] = node.children;
+	if (node.children.length !== 1 || token.type !== 'token' || token.kind !== 'VARIABLE') return undefined;
+	const text = textOf(source, token);
+	return text[0] === '#' && text.charCodeAt(1) >= 48 && text.charCodeAt(1) <= 57 ? errorAt(token, `near "${text}": syntax error`) : undefined;
+}
+
+function isDigit(character: string | undefined): boolean {
+	return character !== undefined && character >= '0' && character <= '9';
+}
+
+function isHexDigit(character: string | undefined): boolean {
+	return character !== undefined && /^[0-9A-Fa-f]$/.test(character);
+}
+
+/**
+ * `sqlite3DequoteNumber`: each `_` of a number must stand between two digits. The function removes the `_` in place while it
+ * checks, and the message of the last bad `_` shows the text as the removal has left it.
+ */
+function checkNumber(node: CstNode, source: string): CheckError | undefined {
+	const [token] = node.children;
+	if (node.children.length !== 1 || token.type !== 'token' || token.kind !== 'QNUMBER') return undefined;
+	const buffer = [...textOf(source, token)];
+	const isHex = buffer[0] === '0' && (buffer[1] === 'x' || buffer[1] === 'X');
+	let message: string | undefined;
+	let output = 0;
+	for (let input = 0; input < buffer.length; input++) {
+		const character = buffer[input];
+		if (character !== '_') {
+			buffer[output++] = character;
+			continue;
+		}
+		const isValid = isHex ? isHexDigit(buffer[input - 1]) && isHexDigit(buffer[input + 1]) : isDigit(buffer[input - 1]) && isDigit(buffer[input + 1]);
+		if (!isValid) message = `unrecognized token: "${buffer.join('')}"`;
+	}
+	return message === undefined ? undefined : errorAt(token, message);
+}
+
+/** `parserAddExprIdListTerm`: a list of column names cannot have COLLATE, ASC or DESC. */
+function checkNameList(node: CstNode, source: string): CheckError | undefined {
+	const [name, collate, order] = node.children.slice(-3);
+	if (isEmpty(collate) && isEmpty(order)) return undefined;
+	return errorAt(name, `syntax error after column name "${textOf(source, name)}"`);
+}
+
+function checkTriggerIndex(node: CstNode): CheckError | undefined {
+	if (node.children.length === 0) return undefined;
+	const clause = node.children.length === 3 ? 'INDEXED BY' : 'NOT INDEXED';
+	return errorAt(node, `the ${clause} clause is not allowed on UPDATE or DELETE statements within triggers`);
+}
+
+function compoundOperator(node: CstNode, source: string): string {
+	const words = node.children.map((child) => textOf(source, child).toUpperCase());
+	return words.length === 2 ? 'UNION ALL' : words[0];
+}
+
+/** `parserDoubleLinkSelect`: in a compound SELECT, only the last SELECT can have ORDER BY or LIMIT. */
+function checkCompound(node: CstNode, source: string): CheckError | undefined {
+	const selects: CstNode[] = [];
+	const operators: CstNode[] = [];
+	let current = childNode(node, 'selectnowith');
+	while (current !== undefined) {
+		const [first, operator, last] = current.children;
+		if (isNode(first, 'selectnowith') && isNode(operator, 'multiselect_op')) {
+			selects.unshift(last as CstNode);
+			operators.unshift(operator);
+			current = first;
+		} else {
+			selects.unshift(first as CstNode);
+			current = undefined;
+		}
+	}
+	for (let index = selects.length - 1; index > 0; index--) {
+		const prior = selects[index - 1];
+		const orderBy = childNode(prior, 'orderby_opt');
+		const limit = childNode(prior, 'limit_opt');
+		const clause = !isEmpty(orderBy) ? orderBy : !isEmpty(limit) ? limit : undefined;
+		if (clause !== undefined) {
+			return errorAt(clause, `${clause === orderBy ? 'ORDER BY' : 'LIMIT'} clause should come after ${compoundOperator(operators[index - 1], source)} not before`);
+		}
+	}
+	return undefined;
+}
+
+const qualifiedNameMessage = 'qualified table names are not allowed on INSERT, UPDATE, and DELETE statements within triggers';
+
+/**
+ * `triggerStepAllocate`: the INSERT, UPDATE and DELETE of a trigger body cannot name a schema, unless the trigger is a TEMP trigger.
+ * SQLite also lets a trigger on a temporary table pass, which only the schema can tell, and it reports the error at the step.
+ */
+function checkTriggerSteps(node: CstNode, source: string): CheckError | undefined {
+	const declaration = childNode(node, 'trigger_decl');
+	if (declaration === undefined) return undefined;
+	const schema = childNode(declaration, 'dbnm');
+	const isTemp = !isEmpty(childNode(declaration, 'temp')) || (!isEmpty(schema) && /^temp$/i.test(textOf(source, childNode(declaration, 'nm')!)));
+	if (isTemp) return undefined;
+	const pending: CstElement[] = [...node.children];
+	while (pending.length > 0) {
+		const element = pending.shift()!;
+		if (element.type !== 'node') continue;
+		if (element.kind === 'trigger_cmd') {
+			const target = childNode(element, 'xfullname');
+			if (target !== undefined && target.children.some((child) => child.type === 'token' && child.kind === 'DOT')) return errorAt(target, qualifiedNameMessage);
+			continue;
+		}
+		if (element.kind === 'trigger_cmd_list') pending.unshift(...element.children);
+	}
+	return undefined;
+}
+
+/** `sqlite3Dequote`: the name without its quotes, with a doubled quote as one. */
+function dequote(text: string): string {
+	const quote = text[0] === '[' ? ']' : text[0];
+	if (quote !== '"' && quote !== "'" && quote !== '`' && quote !== ']') return text;
+	let result = '';
+	for (let index = 1; index < text.length; index++) {
+		if (text[index] !== quote) {
+			result += text[index];
+		} else if (quote !== ']' && text[index + 1] === quote) {
+			result += quote;
+			index++;
+		} else {
+			break;
+		}
+	}
+	return result;
+}
+
+/** SQLite compares names without regard to the case of ASCII letters. */
+function foldName(name: string): string {
+	return name.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+}
+
+/** `sqlite3SrcListAppendFromTerm`: the first item of FROM cannot have ON or USING. */
+function checkFromItem(node: CstNode): CheckError | undefined {
+	const [prefix] = node.children;
+	const condition = node.children[node.children.length - 1];
+	if (!isNode(prefix, 'stl_prefix') || !isEmpty(prefix) || !isNode(condition, 'on_using') || isEmpty(condition)) return undefined;
+	const [keyword] = condition.children;
+	return errorAt(condition, `a JOIN clause is required before ${keyword.type === 'token' && keyword.kind === 'ON' ? 'ON' : 'USING'}`);
+}
+
+/** `sqlite3AddColumn`: two columns of CREATE TABLE cannot have the same name. */
+function checkColumnNames(node: CstNode, source: string): CheckError | undefined {
+	const names: CstNode[] = [];
+	for (let current: CstNode | undefined = node; current !== undefined; ) {
+		const column = childNode(current, 'columnname');
+		if (column !== undefined) names.unshift(column.children[0] as CstNode);
+		current = childNode(current, 'columnlist');
+	}
+	const last = names.pop();
+	if (last === undefined) return undefined;
+	const name = dequote(textOf(source, last));
+	return names.some((other) => foldName(dequote(textOf(source, other))) === foldName(name)) ? errorAt(last, `duplicate column name: ${name}`) : undefined;
+}
+
+/** The PRIMARY KEY clauses of the columns and of the constraints of a table, in the order of the text. */
+function primaryKeyClauses(element: CstElement, into: CstNode[]): void {
+	if (element.type !== 'node') return;
+	if ((element.kind === 'ccons' || element.kind === 'tcons') && element.children[0]?.type === 'token' && element.children[0].kind === 'PRIMARY') {
+		into.push(element);
+		return;
+	}
+	for (const child of element.children) primaryKeyClauses(child, into);
+}
+
+/** `sqlite3AddPrimaryKey`: a table has one PRIMARY KEY. The message names the table as the second part of a schema-qualified name. */
+function checkPrimaryKeys(node: CstNode, source: string): CheckError | undefined {
+	const [table, definition] = node.children;
+	if (!isNode(table, 'create_table') || !isNode(definition, 'create_table_args')) return undefined;
+	const clauses: CstNode[] = [];
+	primaryKeyClauses(definition, clauses);
+	if (clauses.length < 2) return undefined;
+	const schema = childNode(table, 'dbnm')!;
+	const name = isEmpty(schema) ? childNode(table, 'nm')! : childNode(schema, 'nm')!;
+	return errorAt(clauses[1], `table "${dequote(textOf(source, name))}" has more than one primary key`);
+}
+
+function checkStatement(node: CstNode, source: string): CheckError | undefined {
+	return checkPrimaryKeys(node, source) ?? checkTriggerSteps(node, source);
+}
+
+/** The checks of the SQLite dialect, keyed by the rule whose node they read. */
+export const sqliteChecks: Readonly<Record<string, GrammarCheck>> = {
+	table_option: checkTableOption,
+	joinop: checkJoinType,
+	expr: checkVariable,
+	term: checkNumber,
+	eidlist: checkNameList,
+	tridxby: checkTriggerIndex,
+	select: checkCompound,
+	seltablist: checkFromItem,
+	columnlist: checkColumnNames,
+	cmd: checkStatement,
+};

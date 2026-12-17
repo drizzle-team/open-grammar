@@ -26,11 +26,11 @@ const reservedWords = new Set(
 	'await break case catch class const continue debugger default delete do else enum export extends false finally for function if implements import in instanceof interface let new null package private protected public return static super switch this throw true try typeof var void while with yield'.split(' '),
 );
 
-function compareText(left: string, right: string): number {
+export function compareText(left: string, right: string): number {
 	return left < right ? -1 : left > right ? 1 : 0;
 }
 
-function quote(text: string): string {
+export function quote(text: string): string {
 	return `'${text.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 }
 
@@ -52,7 +52,7 @@ export function readOperatorTexts(scanText: string): Map<string, string> {
 }
 
 /** A comment of gram.y outside the C code. */
-interface SourceComment {
+export interface SourceComment {
 	readonly text: string;
 	/** True when code stands before the comment on its first line. */
 	readonly isTrailing: boolean;
@@ -140,11 +140,11 @@ function indentComment(comment: SourceComment, tabs: string): string {
 }
 
 /** Comments on their own lines, with the empty lines of the source between them. */
-function commentLines(comments: readonly SourceComment[], tabs: string, isFirstSpaced = false): string[] {
+export function commentLines(comments: readonly SourceComment[], tabs: string, isFirstSpaced = false): string[] {
 	return comments.flatMap((comment, index) => [...((index > 0 || isFirstSpaced) && comment.hasBlankLineBefore ? [''] : []), indentComment(comment, tabs)]);
 }
 
-function trailingText(comments: readonly SourceComment[], tabs: string): string {
+export function trailingText(comments: readonly SourceComment[], tabs: string): string {
 	return comments.map((comment) => ` ${indentComment(comment, tabs).slice(tabs.length)}`).join('');
 }
 
@@ -199,7 +199,7 @@ function readDeclarations(source: string): { declarations: Declaration[]; after:
 	return { declarations, after: pending };
 }
 
-interface AlternativeComments {
+export interface AlternativeComments {
 	readonly leading: SourceComment[];
 	readonly trailing: SourceComment[];
 }
@@ -324,7 +324,7 @@ function fillLines(items: readonly string[], tabs: string): string[] {
 }
 
 /** Prints the code that starts after `prefix` on a line with `indent` tabs. */
-function printCode(code: Code, indent: number, prefixLength: number): string {
+export function printCode(code: Code, indent: number, prefixLength: number): string {
 	const flat = flatText(code);
 	if (typeof code === 'string' || code.isFlat === true) return flat;
 	if (code.comments === undefined && indent * 4 + prefixLength + flat.length <= lineWidth) return flat;
@@ -352,7 +352,7 @@ function collectHelpers(code: Code, found: Set<string>): void {
 	for (const arg of code.args) collectHelpers(arg, found);
 }
 
-interface Alternative {
+export interface Alternative {
 	readonly symbols: readonly string[];
 	readonly precedenceSymbol: string | undefined;
 }
@@ -362,7 +362,13 @@ interface Alternative {
  * a list, an optional part with an empty last alternative, and a choice. Every form expands to the same alternatives in the same order.
  * Only a choice has one argument per alternative.
  */
-function ruleBody(ruleName: string, alternatives: readonly Alternative[], symbol: (name: string) => string, isTerminal: (name: string) => boolean): Code {
+export function ruleBody(
+	ruleName: string,
+	alternatives: readonly Alternative[],
+	symbol: (name: string) => string,
+	isTerminal: (name: string) => boolean,
+	canUseShortForms = true,
+): Code {
 	const sequenceOf = (alternative: Alternative): Code => {
 		const items = alternative.symbols.map(symbol);
 		const plain: Code = items.length === 0 ? 'nothing' : items.length === 1 ? items[0] : { call: 'sequence', args: items, isFlat: true };
@@ -374,7 +380,7 @@ function ruleBody(ruleName: string, alternatives: readonly Alternative[], symbol
 		return { call: 'choice', args, isFilled: args.every((arg) => typeof arg === 'string' && arg !== 'nothing') };
 	};
 	const isPlain = alternatives.every((alternative) => alternative.precedenceSymbol === undefined);
-	if (isPlain && alternatives.length === 2) {
+	if (canUseShortForms && isPlain && alternatives.length === 2) {
 		const [first, second] = alternatives;
 		const repeated = second.symbols;
 		const item = first.symbols[0];
@@ -384,13 +390,13 @@ function ruleBody(ruleName: string, alternatives: readonly Alternative[], symbol
 		}
 	}
 	const last = alternatives[alternatives.length - 1];
-	const isOptional = alternatives.length >= 2 && last.symbols.length === 0 && last.precedenceSymbol === undefined && alternatives.slice(0, -1).every((alternative) => alternative.symbols.length > 0);
+	const isOptional = canUseShortForms && alternatives.length >= 2 && last.symbols.length === 0 && last.precedenceSymbol === undefined && alternatives.slice(0, -1).every((alternative) => alternative.symbols.length > 0);
 	if (isOptional) return { call: 'optional', args: [choiceOf(alternatives.slice(0, -1))] };
 	return choiceOf(alternatives);
 }
 
 /** Gives the comments of the alternatives to a choice. Any other form gets them above the rule. */
-function placeComments(code: Code, comments: RuleComments): { code: Code; above: SourceComment[] } {
+export function placeComments(code: Code, comments: RuleComments): { code: Code; above: SourceComment[] } {
 	const hasComments = comments.alternatives.some((item) => item.leading.length > 0 || item.trailing.length > 0);
 	if (!hasComments) return { code, above: [] };
 	if (typeof code !== 'string' && code.call === 'choice' && code.args.length === comments.alternatives.length) {
@@ -663,7 +669,7 @@ export function readUpstream(): { readonly gramText: string; readonly kwlistText
 	return { gramText: read('gram.y'), kwlistText: read('kwlist.h'), scanText: read('scan.l') };
 }
 
-function writeAtomically(path: string, text: string): void {
+export function writeAtomically(path: string, text: string): void {
 	mkdirSync(dirname(path), { recursive: true });
 	const temporaryPath = `${path}.tmp-${process.pid}`;
 	writeFileSync(temporaryPath, text);

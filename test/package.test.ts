@@ -25,6 +25,8 @@ test('the entry points load through the package name in plain Node, and the one-
 		hasParseWith: true,
 		removedFunctions: [],
 		queryAstKind: 'createView',
+		sqliteError: 'near "selec": syntax error',
+		sqliteTokenCount: 3,
 		queryError: 'syntax error at or near "table"',
 		removedEntryPoints: 0,
 		isUtilsShared: true,
@@ -103,6 +105,24 @@ test('a consumer that does not use utils bundles none of it, and a consumer of u
 	assert.ok(withUtils.includes('src/shared/utils/ast.ts'), withUtils.join(', '));
 	assert.deepEqual(
 		withUtils.filter((file) => /^src\/postgres\/(completion\/|highlight\.ts|document\.ts|generated\/tables\.ts|ast\/statements\/)|^src\/shared\/(completion\/|highlight\.ts|sql-document\.ts)|^src\/core\/(recovery|expected)\.ts/.test(file)),
+		[],
+	);
+});
+
+test('the SQLite entry point imports no file of the Postgres dialect', () => {
+	const importPattern = /(?:\bfrom\s*|\bimport\s*)['"](\.[^'"]+)['"]/g;
+	const reached = new Set<string>();
+	const pending = [join(distDir, 'sqlite', 'index.js')];
+	while (pending.length > 0) {
+		const file = pending.pop()!;
+		if (reached.has(file)) continue;
+		reached.add(file);
+		for (const match of readFileSync(file, 'utf8').matchAll(importPattern)) pending.push(join(dirname(file), match[1]));
+	}
+	const names = [...reached].map((file) => file.slice(distDir.length + 1)).sort();
+	assert.ok(names.includes('sqlite/generated/tables.js'), names.join(', '));
+	assert.deepEqual(
+		names.filter((name) => !name.startsWith('sqlite/') && !name.startsWith('core/')),
 		[],
 	);
 });

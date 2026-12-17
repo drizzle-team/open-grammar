@@ -1,5 +1,5 @@
 import { resolveFallback } from './parser.ts';
-import { actionFor, errorAction, gotoFor, type Tables } from './tables.ts';
+import { actionFor, actionWithWildcard, errorAction, gotoFor, type Tables } from './tables.ts';
 
 function terminalsOf(tables: Tables): number[] {
 	const list: number[] = [];
@@ -87,7 +87,7 @@ function collect(tables: Tables, states: number[], depth: number, candidates: re
 export function reduceBeforeShift(tables: Tables, states: number[], depth: number, terminal: number): number {
 	if (tables.fallback !== undefined) terminal = resolveFallback(tables, states, depth, terminal);
 	for (;;) {
-		const action = actionFor(tables, states[depth - 1], terminal);
+		const action = actionWithWildcard(tables, states[depth - 1], terminal);
 		if (action === errorAction) return -1;
 		if (action > 0) return depth;
 		const rule = -action;

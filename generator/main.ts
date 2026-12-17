@@ -106,6 +106,7 @@ export function renderTables(tables: Tables, header: string, tablesModule = '../
 		`\tgotoNonterminals: ${typedArray(tables.gotoNonterminals)},`,
 		`\tgotoOffsets: new Int32Array([${tables.gotoOffsets.join(',')}]),`,
 		...(tables.fallback === undefined ? [] : [`\tfallback: ${typedArray(tables.fallback)},`]),
+		...(tables.wildcard === undefined ? [] : [`\twildcard: ${tables.wildcard},`]),
 		'};',
 		'',
 	].join('\n');

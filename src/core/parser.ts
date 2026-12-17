@@ -1,4 +1,4 @@
-import { acceptAction, actionFor, endSymbol, errorAction, gotoFor, rightSideOfRule, undefinedSymbol, type Tables } from './tables.ts';
+import { acceptAction, actionFor, actionWithWildcard, endSymbol, errorAction, gotoFor, rightSideOfRule, undefinedSymbol, type Tables } from './tables.ts';
 import type { CstElement, CstNode, CstToken } from './types.ts';
 
 const spliceFirst = 1;
@@ -74,7 +74,8 @@ export function terminalOf(grammar: Grammar, kind: string): number {
  */
 export function resolveFallback(tables: Tables, states: readonly number[], depth: number, terminal: number): number {
 	const fallback = tables.fallback;
-	if (fallback === undefined || fallback[terminal] < 0 || advanceWithoutFallback(tables, states.slice(0, depth), depth, terminal) >= 0) return terminal;
+	if (fallback === undefined || fallback[terminal] < 0 || actionFor(tables, states[depth - 1], terminal) > 0) return terminal;
+	if (advanceWithoutFallback(tables, states.slice(0, depth), depth, terminal) >= 0) return terminal;
 	for (let candidate = fallback[terminal]; candidate >= 0 && candidate !== terminal; candidate = fallback[candidate]) {
 		if (advanceWithoutFallback(tables, states.slice(0, depth), depth, candidate) >= 0) return candidate;
 	}
@@ -94,7 +95,7 @@ export function advanceStates(tables: Tables, states: number[], depth: number, t
 
 function advanceWithoutFallback(tables: Tables, states: number[], depth: number, terminal: number): number {
 	for (;;) {
-		const action = actionFor(tables, states[depth - 1], terminal);
+		const action = actionWithWildcard(tables, states[depth - 1], terminal);
 		if (action === errorAction) return -1;
 		if (action === acceptAction) {
 			states[depth] = tables.finalState;
@@ -206,7 +207,7 @@ export class Parser {
 		for (;;) {
 			const state = states[this.depth - 1];
 			if (tables.pact[state] !== tables.pactNinf) this.hasReadLookahead = true;
-			const action = actionFor(tables, state, terminal);
+			const action = actionWithWildcard(tables, state, terminal);
 			if (action === errorAction) return false;
 			if (action === acceptAction) {
 				this.root = elements[this.depth - 1] as CstNode;

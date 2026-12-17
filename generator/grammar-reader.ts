@@ -26,6 +26,15 @@ export interface Production {
 	readonly fileName?: string;
 }
 
+/**
+ * How the table builder gives rules a precedence and resolves conflicts.
+ * - `bison`: a rule takes the precedence of its last terminal. A reduce/reduce conflict stays a conflict.
+ * - `lemon`: a rule takes the precedence of its left-most terminal that has one, as lemon.c does. A reduce/reduce conflict
+ *   goes to the rule with the higher precedence, and it is a conflict only when the rules have the same precedence or one has none.
+ * `%prec` gives the precedence in both. Shift/reduce conflicts and `%nonassoc` work the same in both.
+ */
+export type ConflictRules = 'bison' | 'lemon';
+
 export type KeywordCategory = 'unreserved' | 'column_name' | 'type_function_name' | 'reserved';
 
 /** A keyword that a `%keyword name TOKEN category bare-label|as-label` line declares. */
@@ -56,6 +65,10 @@ export interface Grammar {
 	readonly productions: readonly Production[];
 	/** For each terminal of a `%fallback TARGET TOKEN...` line: the target terminal. */
 	readonly fallbacks: ReadonlyMap<string, string>;
+	/** The terminal that matches any other terminal without an action, as the Lemon `%wildcard` does. */
+	readonly wildcard?: string;
+	/** Absent means `bison`. */
+	readonly conflictRules?: ConflictRules;
 	/** The keywords of the `%keyword` lines, in the order of the file. */
 	readonly keywords: readonly KeywordDeclaration[];
 	/** The text of all `%{ %}` blocks, one after the other. */

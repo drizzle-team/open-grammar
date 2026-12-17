@@ -1,6 +1,6 @@
 # Dialects and grammar changes
 
-A dialect is a set of tables plus a lexer, a token filter, a splitter and grammar checks. The runtime in `src/core/` has no grammar edits. A new keyword, clause or statement is therefore a grammar change, and a dialect is built from the imported Postgres rules and its grammar changes.
+A dialect is a set of tables plus a lexer, a token filter, a splitter and grammar checks. The runtime in `src/core/` has no grammar edits. A new keyword, clause or statement is therefore a grammar change, and a dialect is built from imported rules and its grammar changes. The Postgres dialect imports `gram.y`, and the SQLite dialect imports `parse.y` (see "The SQLite grammar" below).
 
 ## The layers
 
@@ -25,6 +25,7 @@ gram.y + kwlist.h + scan.l  --npm run grammar:import-->  grammar/postgres.ts   -
 - `grammar/postgres.ts` holds the imported rules. `npm run grammar:import` writes it from `upstream/postgres/REL_19_0/gram.y`, `kwlist.h` and `scan.l`. Nobody edits this file: `test/grammar-import.test.ts` fails when it differs from a new import. A new Postgres version is a new import that overwrites it.
 - `grammar/changes/` holds our grammar changes. `grammar/changes/index.ts` lists them. The list is empty today.
 - `grammar/dialects/postgres.ts` defines the grammar of the Postgres dialect: the imported rules with our changes. `grammar/dialects/query.ts` defines the query entry point.
+- `grammar/sqlite.ts` holds the imported rules of SQLite, `grammar/changes/sqlite/` its change sets, and `grammar/dialects/sqlite.ts` the grammar of the SQLite dialect.
 - `npm run generate` builds the tables from these files. It never reads `upstream/`.
 
 ## The rule format
@@ -188,6 +189,35 @@ A change that removes alternatives before others, or that replaces a rule, moves
 
 `test/grammar-changes.test.ts` runs the same comparisons on a fixture with one change set.
 
-## Fallback tokens
+## Fallback tokens and the wildcard
 
-The imported grammar can give a token a fallback, as the Lemon grammars of SQLite do: `fallbacks` in the grammar definition maps a token to the token to use when the parser cannot shift it. The tables then hold `fallback`: for each terminal, the terminal to use when the terminal itself would not be shifted, or -1. The parser checks this before any reduction, with a trial on the state stack, and takes the first terminal of the chain that would be shifted. The token keeps its own kind in the CST. The expected set holds a token when its fallback is expected. Tables without `fallback` take no extra work. The Postgres grammar has no fallbacks, and a change set cannot add one yet.
+The imported grammar can give a token a fallback, as the Lemon grammars of SQLite do: `fallbacks` in the grammar definition maps a token to the token to use when the parser cannot shift it. The tables then hold `fallback`: for each terminal, the terminal to use when the terminal itself would not be shifted, or -1. The parser checks this before any reduction, and takes the first terminal of the chain that would be shifted. A token that the top state shifts needs no more work; any other token with a fallback takes a trial on the state stack. The token keeps its own kind in the CST. The expected set holds a token when its fallback is expected. Tables without `fallback` take no extra work. The Postgres grammar has no fallbacks, and a change set cannot add one yet.
+
+`wildcard` in the grammar definition names the token that matches any other token without an action, as the Lemon `%wildcard` does. It never matches the end of the input or `$undefined`. The tables hold its terminal as `wildcard`. As in Lemon, a state with an action on the wildcard has no default reduction, so the parser looks at the wildcard only when `actionFor` gives an error, and a statement without errors takes no extra work. Lemon tries the fallback before the wildcard in each state; the parser does too, because the trial of the fallback runs first. The recovery and the trial functions (`advanceStates`, `wouldShift`, `reduceBeforeShift`) use both. The expected set holds the wildcard token itself, not all tokens.
+
+On the 45,862 statements of the SQLite corpus, the parse with the wildcard takes as long as the parse without it (389 ms and 402 ms), and a fallback to ANY for each token takes 484 ms.
+
+## The SQLite grammar
+
+```
+parse.y  --npm run grammar:import:sqlite-->  grammar/sqlite.ts            --npm run generate:sqlite-->  src/sqlite/generated/tables.ts
+                                             grammar/changes/sqlite/*.ts  --'
+```
+
+`npm run grammar:import:sqlite` (`generator/sqlite-import.ts`) reads `upstream/sqlite/version-3.53.3/parse.y` and writes `grammar/sqlite.ts` in the rule format above, with the guarantees of the Postgres import: the order and the comments of parse.y outside the C code, and nobody edits the file. `test/sqlite-grammar.test.ts` fails when the file differs from a new import or loses a comment. The import keeps the parts of `%ifdef`, `%ifndef` and `%if` for the default build, in which no option macro is defined: the ordered-set aggregates and `SQLITE_ENABLE_UPDATE_DELETE_LIMIT` are out, and every `SQLITE_OMIT_` part is in. This is the build of `node:sqlite`.
+
+The forms for the parts of Lemon:
+
+- A Lemon file can spread the lines of one rule over the file. The first group of lines is the `rule`, and each later group is `continueRule(rule, () => ...)`. Its productions follow the productions of the places above, so the productions keep the order of parse.y. A comment after an empty line starts a new group, so a section comment of parse.y stays at its place.
+- A multiterminal `COMMIT|END` is `choice(COMMIT, END)`, and a `%token_class` is a constant of the same form, for example `export const idj = choice(ID, INDEXED, JOIN_KW)`. Both expand in place into one production per member, so the CST holds the member token. The import stops when the members of a multiterminal have different precedences, because Lemon gives all of them the precedence of the first member.
+- `[X]` is `bindsLike(X, ...)`.
+- `%fallback ID A B` is `export const fallbacks = fallback(ID, A, B)`, `%wildcard ANY` is `wildcard: ANY`, and `conflictRules: 'lemon'` gives the rules of Lemon: a rule takes the precedence of its left-most terminal that has one, and a reduce/reduce conflict goes to the rule with the higher precedence. `%nonassoc` works as in Bison; the SQLite grammar has no conflict where it matters.
+- A token is declared at its first place in parse.y, so the tokens have the numbers of Lemon. The rule `with` has a reserved word as its name, so its constant is `with_`, and `rule(..., 'with')` gives the rule its name.
+
+`test/sqlite-grammar.test.ts` compares the imported rules with `generator/reports/sqlite-lemon.txt`, which `node tools/lemon-report.ts <lemon> <lempar.c>` writes from Lemon built from `tool/lemon.c` of the same tag: the 186 terminals in the order of Lemon, the nonterminals, each of the 412 rules expanded into its productions with the precedence that Lemon gives it, and no conflict that precedence does not resolve. Lemon also counts `part_opt`, which only `%type` names. The builder makes 946 states and Lemon 600, because Lemon folds a shift and a reduce into one action, and the expanded multiterminals add states.
+
+The grammar of parse.y reads a list of statements, each with its `;` (`ecmd ::= cmdx SEMI`). The core parses one statement at a time and keeps its terminator apart from the tree, for every dialect. The change set `grammar/changes/sqlite/statement.ts` therefore replaces the start rule `input` with one statement, which can be empty, and the build removes `cmdlist` and `ecmd`. This keeps the core free of a flag for one dialect, and the CST of a statement, the splitter, the document and the editor work the same for all dialects. At the end of a statement without `;`, SQLite reads an empty `;` and reports `incomplete input`; the SQLite dialect gives that message for an error at the end of the input. The SQLite tables have 940 states and 461 rules.
+
+The hand ports of `src/sqlite/` record the hashes of their upstream files: the lexer and the token filter for WINDOW, OVER and FILTER (`tokenize.c`, `global.c`), the keyword list (`mkkeywordhash.c`), the splitter (`sqlite3_complete` of `complete.c`) and the grammar checks (`parse.y`). The grammar checks are the checks of the C code of parse.y that reject a form of the syntax, and the checks of the functions that the actions call for the same purpose: an unknown table option, ORDER BY or LIMIT before a compound operator, an unknown join type, a `#1` register, a bad `_` in a number, COLLATE, ASC or DESC in a list of column names, INDEXED BY, NOT INDEXED and schema names in a trigger body, ON or USING on the first FROM item, a duplicate column name and a second PRIMARY KEY. A check that needs the schema, such as a name lookup, is no grammar check. The other errors that SQLite raises in functions of build.c while it parses, such as `AUTOINCREMENT is only allowed on an INTEGER PRIMARY KEY` or `default value of column is not constant`, are not ported.
+
+`test/conformance-sqlite/` compares the parser with `node:sqlite` on the statements of SQLite's test files. Its README describes the corpus.

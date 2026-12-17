@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 export const upstreamDir = new URL('../upstream/postgres/REL_19_0/', import.meta.url);
+export const sqliteUpstreamDir = new URL('../upstream/sqlite/version-3.53.3/', import.meta.url);
 
 /**
  * Removes C comments and whitespace, so that a hash changes only when code changes.
@@ -63,8 +64,8 @@ export function upstreamHash(text: string): string {
 	return createHash('sha256').update(normalizeSource(text)).digest('hex');
 }
 
-export function readUpstreamFile(name: string): string {
-	return readFileSync(new URL(name, upstreamDir), 'utf8');
+export function readUpstreamFile(name: string, dir: URL = upstreamDir): string {
+	return readFileSync(new URL(name, dir), 'utf8');
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
