@@ -8,8 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import type { CstElement, CstNode, CstToken, ParsedStatement } from '../../shared/parser/types.ts';
 import { buildAst } from '../../dialects/postgres/src/ast/index.ts';
-import { tokensOf, valueOf } from '../../dialects/postgres/src/cst-helpers.ts';
-import { parse } from '../../dialects/postgres/src/parse.ts';
+import { valueOf } from '../../dialects/postgres/src/ast/cst.ts';
+import { tokensOf } from '../../shared/utils/cst.ts';
+import { parse } from '../../dialects/postgres/src/dialect.ts';
 import { buildMutants } from '../postgres/conformance/mutate.ts';
 import { Oracle } from '../postgres/conformance/oracle.ts';
 

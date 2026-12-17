@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { compareNames, differenceKey, nameDifferencesPath, type NameDifference } from './sqlite-names.ts';
-import { readCorpus } from './sqlite.ts';
+import { compareNames, differenceKey, nameDifferencesPath, type NameDifference } from './names.ts';
+import { readCorpus } from './oracle.ts';
 
 test('the name problems agree with SQLite on the statements of its test files, except for the known false problems', (context) => {
 	const known = JSON.parse(readFileSync(nameDifferencesPath, 'utf8')) as NameDifference[];

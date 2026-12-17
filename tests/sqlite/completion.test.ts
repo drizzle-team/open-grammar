@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createDocument, type SchemaDescription, type ScopeRelation, type SuggestionList } from '../../dialects/sqlite/src/index.ts';
 import { createDocument as createLibsqlDocument } from '../../dialects/libsql/src/index.ts';
-import { openDatabase } from './sqlite-database.ts';
+import { openDatabase } from './conformance/database.ts';
 
 /** Splits a text with one "|" into the source and the cursor offset. */
 function cursor(text: string): [string, number] {

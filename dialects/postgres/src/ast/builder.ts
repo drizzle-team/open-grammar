@@ -1,10 +1,9 @@
 import type { Tables } from '../../../../shared/parser/tables.ts';
 import type { CstNode } from '../../../../shared/parser/types.ts';
 import type { AstBuilder } from '../../../../shared/ast/builder.ts';
-import { assertBuildable, buildStatementWith, readProductionTexts, type BuildersByKind as SharedBuildersByKind, type StatementBuilder as SharedStatementBuilder } from '../../../../shared/ast/cst.ts';
+import { assertBuildable, buildStatementWith, readProductionTexts, type BuildersByKind as SharedBuildersByKind, type StatementBuilder as SharedStatementBuilder, childOf, findChild } from '../../../../shared/ast/cst.ts';
 import { AstBuildError } from '../../../../shared/ast/errors.ts';
-import { nodeAt } from '../cst-helpers.ts';
-import { type BuildContext, childOf, findChild } from './cst.ts';
+import { nodeAt, type BuildContext } from './cst.ts';
 import type { Statement } from './types/statement.ts';
 
 export type { AstBuilder };

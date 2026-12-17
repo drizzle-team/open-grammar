@@ -13,7 +13,7 @@ import type { SubsetOptions } from './subset.ts';
 
 export const repositoryDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 /** The grammar of the Postgres dialect: the imported rules with our changes. */
-export const postgresDefinitionFile = 'dialects/postgres/grammar/dialects/postgres.ts';
+export const postgresDefinitionFile = 'dialects/postgres/grammar/index.ts';
 const tablesPath = join(repositoryDir, 'dialects', 'postgres', 'src', 'generated', 'tables.ts');
 const keywordsPath = join(repositoryDir, 'dialects', 'postgres', 'src', 'generated', 'keywords.ts');
 

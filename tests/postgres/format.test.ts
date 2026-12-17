@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatText } from '../../dialects/postgres/src/format/format.ts';
+import { formatText } from '../../dialects/postgres/src/format.ts';
 import { format, type FormatOptions } from '../../dialects/postgres/src/index.ts';
-import { parse, tokenize } from '../../dialects/postgres/src/parse.ts';
+import { parse, tokenize } from '../../dialects/postgres/src/dialect.ts';
 import { corpusPath, readJson, type CorpusEntry } from './conformance/report.ts';
 
 /** Checks the result, and that a second run changes nothing. */

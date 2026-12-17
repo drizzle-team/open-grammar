@@ -7,7 +7,7 @@ The parser runs generated tables, and the tables are only numbers. Two things ma
 `dialects/postgres/grammar/postgres.ts` holds the rules of Postgres in the order of `gram.y`, with the comments of `gram.y`. Each rule is an exported constant with the name of its rule, so "go to definition" in an editor jumps from a rule to the rules that it uses. A comment `// gram.y line N` above each rule names its line in `gram.y`.
 
 - The node kind of a CST node is a rule name, so you can look up any node of a CST there.
-- A rule that a grammar change changes has its change in `dialects/postgres/grammar/changes/`. The trace shows the final productions, changes included.
+- A rule that a grammar change changes has its change in `dialects/postgres/grammar/`. The trace shows the final productions, changes included.
 
 ## The trace
 
@@ -55,7 +55,7 @@ $ node dialects/postgres/tools/trace.ts "select a from from t"
 
 ## Changing the grammar
 
-The imported rules in `dialects/postgres/grammar/postgres.ts` are never edited by hand. A change is a change set in `dialects/postgres/grammar/changes/`, as `docs/dialects.md` describes. This example adds the statement `ARCHIVE TABLE a, b [CASCADE]` with the change set of `tests/postgres/fixtures/changes/archive.ts`:
+The imported rules in `dialects/postgres/grammar/postgres.ts` are never edited by hand. A change is a change set in `dialects/postgres/grammar/`, as `docs/dialects.md` describes. This example adds the statement `ARCHIVE TABLE a, b [CASCADE]` with the change set of `tests/postgres/fixtures/changes/archive.ts`:
 
 ```ts
 export const ARCHIVE = keyword('archive', 'unreserved', 'bare label');
@@ -92,6 +92,6 @@ $ node dialects/postgres/tools/trace.ts --dialect /tmp/archive "archive table a,
 2. `stmt` got the new alternative 127, after the 126 alternatives of Postgres. The grammar checks of Postgres keep their alternative indexes.
 3. The generator stops with a message if the change adds an LALR conflict. The message names the state, the token and the productions with their file and line.
 
-To put the change into the Postgres dialect, copy the file to `dialects/postgres/grammar/changes/`, fix its import paths, add it to `dialects/postgres/grammar/changes/index.ts`, and run `npm run generate`. The Bison tests in `tests/postgres/tables-bison.test.ts` compare every rule that no change touches with `gram.y`, and `node tests/postgres/conformance/report.ts` shows the effect on the conformance corpus.
+To put the change into the Postgres dialect, copy the file to `dialects/postgres/grammar/`, fix its import paths, add it to `dialects/postgres/grammar/index.ts`, and run `npm run generate`. The Bison tests in `tests/postgres/grammar.test.ts` compare every rule that no change touches with `gram.y`, and `node tests/postgres/conformance/report.ts` shows the effect on the conformance corpus.
 
 For a new Postgres version, copy the new upstream files into `dialects/postgres/upstream/`, then run `npm run grammar:import` and `npm run generate`. A change set that quotes alternatives that no longer exist stops the build with the alternatives that the rule has now.

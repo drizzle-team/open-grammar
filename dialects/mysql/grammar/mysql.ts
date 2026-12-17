@@ -1,24 +1,24 @@
 import { baseGrammar } from '../../../generator/rules.ts';
-import * as accounts from './mysql/accounts.ts';
-import * as definitions from './mysql/definitions.ts';
-import * as administration from './mysql/administration.ts';
-import * as expressions from './mysql/expressions.ts';
-import * as functions from './mysql/functions.ts';
-import * as keywords from './mysql/keywords.ts';
-import * as names from './mysql/names.ts';
-import * as programs from './mysql/programs.ts';
-import * as queries from './mysql/queries.ts';
-import * as security from './mysql/security.ts';
-import * as sessions from './mysql/sessions.ts';
-import * as statements from './mysql/statements.ts';
-import * as tables from './mysql/tables.ts';
-import * as tokens from './mysql/tokens.ts';
-import * as types from './mysql/types.ts';
-import * as writes from './mysql/writes.ts';
+import * as accounts from './accounts.ts';
+import * as definitions from './definitions.ts';
+import * as administration from './administration.ts';
+import * as expressions from './expressions.ts';
+import * as functions from './functions.ts';
+import * as keywords from './keywords.ts';
+import * as names from './names.ts';
+import * as programs from './programs.ts';
+import * as queries from './queries.ts';
+import * as security from './security.ts';
+import * as sessions from './sessions.ts';
+import * as statements from './statements.ts';
+import * as tables from './tables.ts';
+import * as tokens from './tokens.ts';
+import * as types from './types.ts';
+import * as writes from './writes.ts';
 
 /**
  * The MySQL grammar. The rules are our own, written from the syntax of the MySQL reference manual and checked against
- * real servers (dialects/mysql/mysql-sources.md). The places of the declarations give the numbers of the tokens and the rules:
+ * real servers (dialects/mysql/sources.md). The places of the declarations give the numbers of the tokens and the rules:
  * the modules in the order of this list, then the lines.
  */
 export const mysqlGrammar = baseGrammar({

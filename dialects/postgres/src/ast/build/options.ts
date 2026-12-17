@@ -1,6 +1,6 @@
 import type { CstNode } from '../../../../../shared/parser/types.ts';
-import { childrenOfKind, wordOf } from '../../cst-helpers.ts';
-import { type BuildContext, childOf, createNode, findChild, hasToken, unexpectedNode } from '../cst.ts';
+import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
+import { childOf, createNode, findChild, hasToken, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { IntegerLiteral, NumericLiteral } from '../types/expressions.ts';
 import type { DefinitionArgument, DefinitionElement, KeywordArgument, OperatorArgument } from '../types/options.ts';
 import { buildIntegerLiteral, buildNumericLiteral, buildStringLiteral } from './expressions.ts';

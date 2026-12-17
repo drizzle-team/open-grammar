@@ -1,6 +1,6 @@
 import type { CstNode } from '../../../../../shared/parser/types.ts';
-import { wordOf } from '../../cst-helpers.ts';
-import { type BuildContext, childOf, createNode, findChild, productionOf, unexpectedNode } from '../cst.ts';
+import { wordOf, type BuildContext } from '../cst.ts';
+import { childOf, createNode, findChild, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { SecurityLabel, SecurityLabelObject } from '../types/access.ts';
 import type { ObjectType } from '../types/utility.ts';
 import { buildObjectTypeAnyName, buildObjectTypeName } from './object-types.ts';

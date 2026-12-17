@@ -1,6 +1,6 @@
 import type { CstNode } from '../../../../../shared/parser/types.ts';
-import { integerOf, wordOf } from '../../cst-helpers.ts';
-import { type BuildContext, childOf, createImpliedNode, createNode, findChild, hasToken, unexpectedNode } from '../cst.ts';
+import { integerOf, wordOf, type BuildContext } from '../cst.ts';
+import { childOf, createImpliedNode, createNode, findChild, hasToken, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type {
 	AlterRole,
 	AlterRoleSetting,

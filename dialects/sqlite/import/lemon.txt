@@ -1,0 +1,750 @@
+# What Lemon reports for dialects/sqlite/upstream/version-3.55.0/parse.y without -D options. Written by node dialects/sqlite/import/lemon.ts. Do not edit it.
+
+## Statistics
+terminal symbols 187
+non-terminal symbols 135
+total symbols 322
+rules 412
+states 600
+conflicts 0
+action table entries 2379
+lookahead table entries 2408
+total table size (bytes) 13196
+
+## Symbols
+0 $
+1 SEMI
+2 EXPLAIN
+3 QUERY
+4 PLAN
+5 BEGIN
+6 TRANSACTION
+7 DEFERRED
+8 IMMEDIATE
+9 EXCLUSIVE
+10 COMMIT
+11 END
+12 ROLLBACK
+13 SAVEPOINT
+14 RELEASE
+15 TO
+16 TABLE
+17 CREATE
+18 IF
+19 NOT
+20 EXISTS
+21 TEMP
+22 LP
+23 RP
+24 AS
+25 COMMA
+26 WITHOUT
+27 ABORT
+28 ACTION
+29 AFTER
+30 ANALYZE
+31 ASC
+32 ATTACH
+33 BEFORE
+34 BY
+35 CASCADE
+36 CAST
+37 CONFLICT
+38 DATABASE
+39 DESC
+40 DETACH
+41 EACH
+42 FAIL
+43 OR
+44 AND
+45 IS
+46 ISNOT
+47 MATCH
+48 LIKE_KW
+49 BETWEEN
+50 IN
+51 ISNULL
+52 NOTNULL
+53 NE
+54 EQ
+55 GT
+56 LE
+57 LT
+58 GE
+59 ESCAPE
+60 ID
+61 COLUMNKW
+62 DO
+63 FOR
+64 IGNORE
+65 INITIALLY
+66 INSTEAD
+67 NO
+68 KEY
+69 OF
+70 OFFSET
+71 PRAGMA
+72 RAISE
+73 RECURSIVE
+74 REPLACE
+75 RESTRICT
+76 ROW
+77 ROWS
+78 TRIGGER
+79 VACUUM
+80 VIEW
+81 VIRTUAL
+82 WITH
+83 NULLS
+84 FIRST
+85 LAST
+86 CURRENT
+87 FOLLOWING
+88 PARTITION
+89 PRECEDING
+90 RANGE
+91 UNBOUNDED
+92 EXCLUDE
+93 GROUPS
+94 OTHERS
+95 TIES
+96 GENERATED
+97 ALWAYS
+98 MATERIALIZED
+99 REINDEX
+100 RENAME
+101 CTIME_KW
+102 ANY
+103 BITAND
+104 BITOR
+105 LSHIFT
+106 RSHIFT
+107 PLUS
+108 MINUS
+109 STAR
+110 SLASH
+111 REM
+112 CONCAT
+113 PTR
+114 COLLATE
+115 BITNOT
+116 ON
+117 INDEXED
+118 STRING
+119 JOIN_KW
+120 CONSTRAINT
+121 DEFAULT
+122 NULL
+123 PRIMARY
+124 UNIQUE
+125 CHECK
+126 REFERENCES
+127 AUTOINCR
+128 INSERT
+129 DELETE
+130 UPDATE
+131 SET
+132 DEFERRABLE
+133 FOREIGN
+134 DROP
+135 UNION
+136 ALL
+137 EXCEPT
+138 INTERSECT
+139 SELECT
+140 VALUES
+141 DISTINCT
+142 DOT
+143 FROM
+144 JOIN
+145 USING
+146 ORDER
+147 GROUP
+148 HAVING
+149 LIMIT
+150 WHERE
+151 RETURNING
+152 INTO
+153 NOTHING
+154 FLOAT
+155 BLOB
+156 INTEGER
+157 VARIABLE
+158 CASE
+159 WHEN
+160 THEN
+161 ELSE
+162 INDEX
+163 ALTER
+164 ADD
+165 WINDOW
+166 OVER
+167 FILTER
+168 COLUMN
+169 AGG_FUNCTION
+170 AGG_COLUMN
+171 TRUEFALSE
+172 FUNCTION
+173 UPLUS
+174 UMINUS
+175 TRUTH
+176 REGISTER
+177 VECTOR
+178 SELECT_COLUMN
+179 IF_NULL_ROW
+180 ASTERISK
+181 SPAN
+182 ERROR
+183 QNUMBER
+184 SPACE
+185 COMMENT
+186 ILLEGAL
+187 input
+188 cmdlist
+189 ecmd
+190 cmdx
+191 explain
+192 cmd
+193 transtype
+194 trans_opt
+195 nm
+196 savepoint_opt
+197 create_table
+198 create_table_args
+199 createkw
+200 temp
+201 ifnotexists
+202 dbnm
+203 columnlist
+204 conslist_opt
+205 table_option_set
+206 select
+207 table_option
+208 columnname
+209 carglist
+210 typetoken
+211 typename
+212 signed
+213 plus_num
+214 minus_num
+215 scanpt
+216 scantok
+217 ccons
+218 term
+219 expr
+220 onconf
+221 sortorder
+222 autoinc
+223 eidlist_opt
+224 refargs
+225 defer_subclause
+226 generated
+227 refarg
+228 refact
+229 init_deferred_pred_opt
+230 conslist
+231 tconscomma
+232 tcons
+233 sortlist
+234 eidlist
+235 defer_subclause_opt
+236 orconf
+237 resolvetype
+238 raisetype
+239 ifexists
+240 fullname
+241 selectnowith
+242 oneselect
+243 wqlist
+244 multiselect_op
+245 distinct
+246 selcollist
+247 from
+248 where_opt
+249 groupby_opt
+250 having_opt
+251 orderby_opt
+252 limit_opt
+253 window_clause
+254 values
+255 nexprlist
+256 mvalues
+257 sclp
+258 as
+259 seltablist
+260 stl_prefix
+261 joinop
+262 on_using
+263 indexed_by
+264 exprlist
+265 xfullname
+266 idlist
+267 indexed_opt
+268 nulls
+269 with
+270 where_opt_ret
+271 setlist
+272 insert_cmd
+273 idlist_opt
+274 upsert
+275 returning
+276 filter_over
+277 likeop
+278 between_op
+279 in_op
+280 paren_exprlist
+281 case_operand
+282 case_exprlist
+283 case_else
+284 uniqueflag
+285 collate
+286 vinto
+287 nmnum
+288 trigger_decl
+289 trigger_cmd_list
+290 trigger_time
+291 trigger_event
+292 foreach_clause
+293 when_clause
+294 trigger_cmd
+295 tridxby
+296 database_kw_opt
+297 key_opt
+298 alter_add
+299 kwcolumn_opt
+300 create_vtab
+301 vtabarglist
+302 vtabarg
+303 vtabargtoken
+304 lp
+305 anylist
+306 wqitem
+307 wqas
+308 withnm
+309 windowdefn_list
+310 windowdefn
+311 window
+312 frame_opt
+313 part_opt
+314 filter_clause
+315 over_clause
+316 range_or_rows
+317 frame_bound
+318 frame_bound_s
+319 frame_bound_e
+320 frame_exclude_opt
+321 frame_exclude
+
+## Rules
+explain ::= EXPLAIN.
+explain ::= EXPLAIN QUERY PLAN.
+cmdx ::= cmd.
+cmd ::= BEGIN transtype trans_opt.
+transtype ::=.
+transtype ::= DEFERRED.
+transtype ::= IMMEDIATE.
+transtype ::= EXCLUSIVE.
+cmd ::= COMMIT|END trans_opt.
+cmd ::= ROLLBACK trans_opt.
+cmd ::= SAVEPOINT nm.
+cmd ::= RELEASE savepoint_opt nm.
+cmd ::= ROLLBACK trans_opt TO savepoint_opt nm.
+create_table ::= createkw temp TABLE ifnotexists nm dbnm.
+createkw ::= CREATE.
+ifnotexists ::=.
+ifnotexists ::= IF NOT EXISTS. [NOT]
+temp ::= TEMP.
+temp ::=.
+create_table_args ::= LP columnlist conslist_opt RP table_option_set.
+create_table_args ::= AS select.
+table_option_set ::=.
+table_option_set ::= table_option_set COMMA table_option.
+table_option ::= WITHOUT nm.
+table_option ::= nm.
+columnname ::= nm typetoken.
+typetoken ::=.
+typetoken ::= typename LP signed RP.
+typetoken ::= typename LP signed COMMA signed RP.
+typename ::= typename ID|STRING.
+scanpt ::=.
+scantok ::=.
+ccons ::= CONSTRAINT nm.
+ccons ::= DEFAULT scantok term.
+ccons ::= DEFAULT LP expr RP.
+ccons ::= DEFAULT PLUS scantok term. [PLUS]
+ccons ::= DEFAULT MINUS scantok term. [MINUS]
+ccons ::= DEFAULT scantok ID|INDEXED.
+ccons ::= NOT NULL onconf. [NOT]
+ccons ::= PRIMARY KEY sortorder onconf autoinc.
+ccons ::= UNIQUE onconf.
+ccons ::= CHECK LP expr RP.
+ccons ::= REFERENCES nm eidlist_opt refargs.
+ccons ::= defer_subclause.
+ccons ::= COLLATE ID|STRING. [COLLATE]
+generated ::= LP expr RP.
+generated ::= LP expr RP ID.
+autoinc ::=.
+autoinc ::= AUTOINCR.
+refargs ::=.
+refargs ::= refargs refarg.
+refarg ::= MATCH nm. [MATCH]
+refarg ::= ON INSERT refact. [ON]
+refarg ::= ON DELETE refact. [ON]
+refarg ::= ON UPDATE refact. [ON]
+refact ::= SET NULL.
+refact ::= SET DEFAULT.
+refact ::= CASCADE.
+refact ::= RESTRICT.
+refact ::= NO ACTION.
+defer_subclause ::= NOT DEFERRABLE init_deferred_pred_opt. [NOT]
+defer_subclause ::= DEFERRABLE init_deferred_pred_opt.
+init_deferred_pred_opt ::=.
+init_deferred_pred_opt ::= INITIALLY DEFERRED.
+init_deferred_pred_opt ::= INITIALLY IMMEDIATE.
+conslist_opt ::=.
+tconscomma ::= COMMA.
+tcons ::= CONSTRAINT nm.
+tcons ::= PRIMARY KEY LP sortlist autoinc RP onconf.
+tcons ::= UNIQUE LP sortlist RP onconf.
+tcons ::= CHECK LP expr RP onconf.
+tcons ::= FOREIGN KEY LP eidlist RP REFERENCES nm eidlist_opt refargs defer_subclause_opt.
+defer_subclause_opt ::=.
+onconf ::=.
+onconf ::= ON CONFLICT resolvetype. [ON]
+orconf ::=.
+orconf ::= OR resolvetype. [OR]
+resolvetype ::= IGNORE.
+resolvetype ::= REPLACE.
+cmd ::= DROP TABLE ifexists fullname.
+ifexists ::= IF EXISTS.
+ifexists ::=.
+cmd ::= createkw temp VIEW ifnotexists nm dbnm eidlist_opt AS select.
+cmd ::= DROP VIEW ifexists fullname.
+cmd ::= select.
+select ::= WITH wqlist selectnowith.
+select ::= WITH RECURSIVE wqlist selectnowith.
+select ::= selectnowith.
+selectnowith ::= selectnowith multiselect_op oneselect.
+multiselect_op ::= UNION.
+multiselect_op ::= UNION ALL.
+multiselect_op ::= EXCEPT|INTERSECT.
+oneselect ::= SELECT distinct selcollist from where_opt groupby_opt having_opt orderby_opt limit_opt.
+oneselect ::= SELECT distinct selcollist from where_opt groupby_opt having_opt window_clause orderby_opt limit_opt.
+values ::= VALUES LP nexprlist RP.
+oneselect ::= mvalues.
+mvalues ::= values COMMA LP nexprlist RP.
+mvalues ::= mvalues COMMA LP nexprlist RP.
+distinct ::= DISTINCT.
+distinct ::= ALL.
+distinct ::=.
+sclp ::=.
+selcollist ::= sclp scanpt expr scanpt as.
+selcollist ::= sclp scanpt STAR. [STAR]
+selcollist ::= sclp scanpt nm DOT STAR. [STAR]
+as ::= AS nm.
+as ::=.
+from ::=.
+from ::= FROM seltablist.
+stl_prefix ::= seltablist joinop.
+stl_prefix ::=.
+seltablist ::= stl_prefix nm dbnm as on_using.
+seltablist ::= stl_prefix nm dbnm as indexed_by on_using.
+seltablist ::= stl_prefix nm dbnm LP exprlist RP as on_using.
+seltablist ::= stl_prefix LP select RP as on_using.
+seltablist ::= stl_prefix LP seltablist RP as on_using.
+dbnm ::=.
+dbnm ::= DOT nm.
+fullname ::= nm.
+fullname ::= nm DOT nm.
+xfullname ::= nm.
+xfullname ::= nm DOT nm.
+xfullname ::= nm AS nm.
+xfullname ::= nm DOT nm AS nm.
+joinop ::= COMMA|JOIN.
+joinop ::= JOIN_KW JOIN.
+joinop ::= JOIN_KW nm JOIN.
+joinop ::= JOIN_KW nm nm JOIN.
+on_using ::= ON expr. [ON]
+on_using ::= USING LP idlist RP.
+on_using ::=. [OR]
+indexed_opt ::=.
+indexed_by ::= INDEXED BY nm.
+indexed_by ::= NOT INDEXED. [NOT]
+orderby_opt ::=.
+orderby_opt ::= ORDER BY sortlist.
+sortlist ::= sortlist COMMA expr sortorder nulls.
+sortlist ::= expr sortorder nulls.
+sortorder ::= ASC.
+sortorder ::= DESC.
+sortorder ::=.
+nulls ::= NULLS FIRST.
+nulls ::= NULLS LAST.
+nulls ::=.
+groupby_opt ::=.
+groupby_opt ::= GROUP BY nexprlist.
+having_opt ::=.
+having_opt ::= HAVING expr.
+limit_opt ::=.
+limit_opt ::= LIMIT expr.
+limit_opt ::= LIMIT expr OFFSET expr.
+limit_opt ::= LIMIT expr COMMA expr.
+cmd ::= with DELETE FROM xfullname indexed_opt where_opt_ret.
+where_opt ::=.
+where_opt ::= WHERE expr.
+where_opt_ret ::=.
+where_opt_ret ::= WHERE expr.
+where_opt_ret ::= RETURNING selcollist.
+where_opt_ret ::= WHERE expr RETURNING selcollist.
+cmd ::= with UPDATE orconf xfullname indexed_opt SET setlist from where_opt_ret.
+setlist ::= setlist COMMA nm EQ expr. [EQ]
+setlist ::= setlist COMMA LP idlist RP EQ expr. [EQ]
+setlist ::= nm EQ expr. [EQ]
+setlist ::= LP idlist RP EQ expr. [EQ]
+cmd ::= with insert_cmd INTO xfullname idlist_opt select upsert.
+cmd ::= with insert_cmd INTO xfullname idlist_opt DEFAULT VALUES returning.
+upsert ::=.
+upsert ::= RETURNING selcollist.
+upsert ::= ON CONFLICT LP sortlist RP where_opt DO UPDATE SET setlist where_opt upsert. [ON]
+upsert ::= ON CONFLICT LP sortlist RP where_opt DO NOTHING upsert. [ON]
+upsert ::= ON CONFLICT DO NOTHING returning. [ON]
+upsert ::= ON CONFLICT DO UPDATE SET setlist where_opt returning. [ON]
+returning ::= RETURNING selcollist.
+insert_cmd ::= INSERT orconf.
+insert_cmd ::= REPLACE.
+idlist_opt ::=.
+idlist_opt ::= LP idlist RP.
+idlist ::= idlist COMMA nm.
+idlist ::= nm.
+expr ::= LP expr RP.
+expr ::= ID|INDEXED|JOIN_KW.
+expr ::= nm DOT nm.
+expr ::= nm DOT nm DOT nm.
+term ::= NULL|FLOAT|BLOB.
+term ::= STRING.
+term ::= INTEGER.
+expr ::= VARIABLE.
+expr ::= expr COLLATE ID|STRING. [COLLATE]
+expr ::= CAST LP expr AS typetoken RP.
+expr ::= ID|INDEXED|JOIN_KW LP distinct exprlist RP.
+expr ::= ID|INDEXED|JOIN_KW LP distinct exprlist ORDER BY sortlist RP.
+expr ::= ID|INDEXED|JOIN_KW LP STAR RP. [STAR]
+expr ::= ID|INDEXED|JOIN_KW LP distinct exprlist RP filter_over.
+expr ::= ID|INDEXED|JOIN_KW LP distinct exprlist ORDER BY sortlist RP filter_over.
+expr ::= ID|INDEXED|JOIN_KW LP STAR RP filter_over. [STAR]
+term ::= CTIME_KW.
+expr ::= LP nexprlist COMMA expr RP.
+expr ::= expr AND expr. [AND]
+expr ::= expr OR expr. [OR]
+expr ::= expr LT|GT|GE|LE expr. [LT]
+expr ::= expr EQ|NE expr. [EQ]
+expr ::= expr BITAND|BITOR|LSHIFT|RSHIFT expr. [BITAND]
+expr ::= expr PLUS|MINUS expr. [PLUS]
+expr ::= expr STAR|SLASH|REM expr. [STAR]
+expr ::= expr CONCAT expr. [CONCAT]
+likeop ::= NOT LIKE_KW|MATCH. [NOT]
+expr ::= expr likeop expr. [LIKE_KW]
+expr ::= expr likeop expr ESCAPE expr. [LIKE_KW]
+expr ::= expr ISNULL|NOTNULL. [ISNULL]
+expr ::= expr NOT NULL. [NOT]
+expr ::= expr IS expr. [IS]
+expr ::= expr IS NOT expr. [IS]
+expr ::= expr IS NOT DISTINCT FROM expr. [IS]
+expr ::= expr IS DISTINCT FROM expr. [IS]
+expr ::= NOT expr. [NOT]
+expr ::= BITNOT expr. [BITNOT]
+expr ::= PLUS|MINUS expr. [BITNOT]
+expr ::= expr PTR expr. [PTR]
+between_op ::= BETWEEN. [BETWEEN]
+between_op ::= NOT BETWEEN. [NOT]
+expr ::= expr between_op expr AND expr. [BETWEEN]
+in_op ::= IN. [IN]
+in_op ::= NOT IN. [NOT]
+expr ::= expr in_op LP exprlist RP. [IN]
+expr ::= LP select RP.
+expr ::= expr in_op LP select RP. [IN]
+expr ::= expr in_op nm dbnm paren_exprlist. [IN]
+expr ::= EXISTS LP select RP.
+expr ::= CASE case_operand case_exprlist case_else END.
+case_exprlist ::= case_exprlist WHEN expr THEN expr.
+case_exprlist ::= WHEN expr THEN expr.
+case_else ::= ELSE expr.
+case_else ::=.
+case_operand ::=.
+exprlist ::=.
+nexprlist ::= nexprlist COMMA expr.
+nexprlist ::= expr.
+paren_exprlist ::=.
+paren_exprlist ::= LP exprlist RP.
+cmd ::= createkw uniqueflag INDEX ifnotexists nm dbnm ON nm LP sortlist RP where_opt. [ON]
+uniqueflag ::= UNIQUE.
+uniqueflag ::=.
+eidlist_opt ::=.
+eidlist_opt ::= LP eidlist RP.
+eidlist ::= eidlist COMMA nm collate sortorder.
+eidlist ::= nm collate sortorder.
+collate ::=.
+collate ::= COLLATE ID|STRING. [COLLATE]
+cmd ::= DROP INDEX ifexists fullname.
+cmd ::= VACUUM vinto.
+cmd ::= VACUUM nm vinto.
+vinto ::= INTO expr.
+vinto ::=.
+cmd ::= PRAGMA nm dbnm.
+cmd ::= PRAGMA nm dbnm EQ nmnum. [EQ]
+cmd ::= PRAGMA nm dbnm LP nmnum RP.
+cmd ::= PRAGMA nm dbnm EQ minus_num. [EQ]
+cmd ::= PRAGMA nm dbnm LP minus_num RP.
+plus_num ::= PLUS INTEGER|FLOAT. [PLUS]
+minus_num ::= MINUS INTEGER|FLOAT. [MINUS]
+cmd ::= createkw trigger_decl BEGIN trigger_cmd_list END.
+trigger_decl ::= temp TRIGGER ifnotexists nm dbnm trigger_time trigger_event ON fullname foreach_clause when_clause. [ON]
+trigger_time ::= BEFORE|AFTER.
+trigger_time ::= INSTEAD OF.
+trigger_time ::=.
+trigger_event ::= DELETE|INSERT.
+trigger_event ::= UPDATE.
+trigger_event ::= UPDATE OF idlist.
+when_clause ::=.
+when_clause ::= WHEN expr.
+trigger_cmd_list ::= trigger_cmd_list trigger_cmd SEMI.
+trigger_cmd_list ::= trigger_cmd SEMI.
+tridxby ::= INDEXED BY nm.
+tridxby ::= NOT INDEXED. [NOT]
+trigger_cmd ::= UPDATE orconf xfullname tridxby SET setlist from where_opt scanpt.
+trigger_cmd ::= scanpt insert_cmd INTO xfullname idlist_opt select upsert scanpt.
+trigger_cmd ::= DELETE FROM xfullname tridxby where_opt scanpt.
+trigger_cmd ::= scanpt select scanpt.
+expr ::= RAISE LP IGNORE RP.
+expr ::= RAISE LP raisetype COMMA expr RP.
+raisetype ::= ROLLBACK.
+raisetype ::= ABORT.
+raisetype ::= FAIL.
+cmd ::= DROP TRIGGER ifexists fullname.
+cmd ::= ATTACH database_kw_opt expr AS expr key_opt.
+cmd ::= DETACH database_kw_opt expr.
+key_opt ::=.
+key_opt ::= KEY expr.
+cmd ::= REINDEX.
+cmd ::= REINDEX nm dbnm.
+cmd ::= ANALYZE.
+cmd ::= ANALYZE nm dbnm.
+cmd ::= ALTER TABLE fullname RENAME TO nm.
+cmd ::= alter_add carglist.
+alter_add ::= ALTER TABLE fullname ADD kwcolumn_opt nm typetoken.
+cmd ::= ALTER TABLE fullname DROP kwcolumn_opt nm.
+cmd ::= ALTER TABLE fullname RENAME kwcolumn_opt nm TO nm.
+cmd ::= ALTER TABLE fullname DROP CONSTRAINT nm.
+cmd ::= ALTER TABLE fullname ALTER kwcolumn_opt nm DROP NOT NULL. [NOT]
+cmd ::= ALTER TABLE fullname ALTER kwcolumn_opt nm SET NOT NULL onconf. [NOT]
+cmd ::= ALTER TABLE fullname ADD CONSTRAINT nm CHECK LP expr RP onconf.
+cmd ::= ALTER TABLE fullname ADD CHECK LP expr RP onconf.
+cmd ::= create_vtab.
+cmd ::= create_vtab LP vtabarglist RP.
+create_vtab ::= createkw VIRTUAL TABLE ifnotexists nm dbnm USING nm.
+vtabarg ::=.
+vtabargtoken ::= ANY.
+vtabargtoken ::= lp anylist RP.
+lp ::= LP.
+with ::= WITH wqlist.
+with ::= WITH RECURSIVE wqlist.
+wqas ::= AS.
+wqas ::= AS MATERIALIZED.
+wqas ::= AS NOT MATERIALIZED. [NOT]
+wqitem ::= withnm eidlist_opt wqas LP select RP.
+withnm ::= nm.
+wqlist ::= wqitem.
+wqlist ::= wqlist COMMA wqitem.
+windowdefn_list ::= windowdefn_list COMMA windowdefn.
+windowdefn ::= nm AS LP window RP.
+window ::= PARTITION BY nexprlist orderby_opt frame_opt.
+window ::= nm PARTITION BY nexprlist orderby_opt frame_opt.
+window ::= ORDER BY sortlist frame_opt.
+window ::= nm ORDER BY sortlist frame_opt.
+window ::= nm frame_opt.
+frame_opt ::=.
+frame_opt ::= range_or_rows frame_bound_s frame_exclude_opt.
+frame_opt ::= range_or_rows BETWEEN frame_bound_s AND frame_bound_e frame_exclude_opt. [BETWEEN]
+range_or_rows ::= RANGE|ROWS|GROUPS.
+frame_bound_s ::= frame_bound.
+frame_bound_s ::= UNBOUNDED PRECEDING.
+frame_bound_e ::= frame_bound.
+frame_bound_e ::= UNBOUNDED FOLLOWING.
+frame_bound ::= expr PRECEDING|FOLLOWING.
+frame_bound ::= CURRENT ROW.
+frame_exclude_opt ::=.
+frame_exclude_opt ::= EXCLUDE frame_exclude.
+frame_exclude ::= NO OTHERS.
+frame_exclude ::= CURRENT ROW.
+frame_exclude ::= GROUP|TIES.
+window_clause ::= WINDOW windowdefn_list.
+filter_over ::= filter_clause over_clause.
+filter_over ::= over_clause.
+filter_over ::= filter_clause.
+over_clause ::= OVER LP window RP.
+over_clause ::= OVER nm.
+filter_clause ::= FILTER LP WHERE expr RP.
+term ::= QNUMBER.
+input ::= cmdlist.
+cmdlist ::= cmdlist ecmd.
+cmdlist ::= ecmd.
+ecmd ::= SEMI.
+ecmd ::= cmdx SEMI.
+ecmd ::= explain cmdx SEMI.
+trans_opt ::=.
+trans_opt ::= TRANSACTION.
+trans_opt ::= TRANSACTION nm.
+savepoint_opt ::= SAVEPOINT.
+savepoint_opt ::=.
+cmd ::= create_table create_table_args.
+table_option_set ::= table_option.
+columnlist ::= columnlist COMMA columnname carglist.
+columnlist ::= columnname carglist.
+nm ::= ID|INDEXED|JOIN_KW.
+nm ::= STRING.
+typetoken ::= typename.
+typename ::= ID|STRING.
+signed ::= plus_num.
+signed ::= minus_num.
+carglist ::= carglist ccons.
+carglist ::=.
+ccons ::= NULL onconf.
+ccons ::= GENERATED ALWAYS AS generated.
+ccons ::= AS generated.
+conslist_opt ::= COMMA conslist.
+conslist ::= conslist tconscomma tcons.
+conslist ::= tcons.
+tconscomma ::=.
+defer_subclause_opt ::= defer_subclause.
+resolvetype ::= raisetype.
+selectnowith ::= oneselect.
+oneselect ::= values.
+sclp ::= selcollist COMMA.
+as ::= ID|STRING.
+indexed_opt ::= indexed_by.
+returning ::=.
+expr ::= term.
+likeop ::= LIKE_KW|MATCH. [LIKE_KW]
+case_operand ::= expr.
+exprlist ::= nexprlist.
+nmnum ::= plus_num.
+nmnum ::= nm.
+nmnum ::= ON. [ON]
+nmnum ::= DELETE.
+nmnum ::= DEFAULT.
+plus_num ::= INTEGER|FLOAT.
+foreach_clause ::=.
+foreach_clause ::= FOR EACH ROW.
+tridxby ::=.
+database_kw_opt ::= DATABASE.
+database_kw_opt ::=.
+kwcolumn_opt ::=.
+kwcolumn_opt ::= COLUMNKW.
+vtabarglist ::= vtabarg.
+vtabarglist ::= vtabarglist COMMA vtabarg.
+vtabarg ::= vtabarg vtabargtoken.
+anylist ::=.
+anylist ::= anylist LP anylist RP.
+anylist ::= anylist ANY.
+with ::=.
+windowdefn_list ::= windowdefn.
+window ::= frame_opt.

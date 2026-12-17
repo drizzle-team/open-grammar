@@ -1,6 +1,6 @@
 import type { CstNode } from '../../../../../shared/parser/types.ts';
-import { childrenOfKind, wordOf } from '../../cst-helpers.ts';
-import { type BuildContext, childOf, createNode, findChild, hasToken } from '../cst.ts';
+import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
+import { childOf, createNode, findChild, hasToken } from '../../../../../shared/ast/cst.ts';
 import type {
 	AlterForeignDataWrapper,
 	AlterForeignServer,

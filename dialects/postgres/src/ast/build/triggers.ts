@@ -1,6 +1,6 @@
 import type { CstNode } from '../../../../../shared/parser/types.ts';
-import { childrenOfKind, integerOf, valueOf, wordOf } from '../../cst-helpers.ts';
-import { type BuildContext, childOf, createNode, findChild, findFilledChild, hasToken, productionOf, sourceText, unexpectedNode } from '../cst.ts';
+import { childrenOfKind, integerOf, valueOf, wordOf, type BuildContext } from '../cst.ts';
+import { childOf, createNode, findChild, findFilledChild, hasToken, productionOf, sourceText, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { AlterEventTrigger, CreateEventTrigger, CreateTrigger, EventTriggerCondition, TriggerEvent, TriggerTransition } from '../types/routines.ts';
 import { buildConstraintAttributes } from './columns.ts';
 import { buildExpression, buildStringLiteral } from './expressions.ts';

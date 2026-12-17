@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AuditExample } from '../../kit/ast-audit.ts';
-import { createRandom } from '../../postgres/conformance/mutate.ts';
-import { acceptedStatements, corpusSources, runSqliteAudit, unreachedProductions } from '../../../dialects/sqlite/tools/sqlite-ast.ts';
+import { createRandom } from '../../kit/random.ts';
+import { acceptedStatements, corpusSources, runSqliteAudit, unreachedProductions } from '../../../dialects/sqlite/tools/ast.ts';
 
 function describe(groups: Map<string, AuditExample[]>): string {
 	return [...groups].map(([key, examples]) => `${examples.length} x ${key}: ${examples[0].sql}`).join('\n');

@@ -2,7 +2,7 @@ import { formatText as formatWith, type FormatDialect, type FormatOptions } from
 import { SqliteLayout, sqliteFormatRules } from '../../sqlite/src/format-layout.ts';
 import { highlightRulesOf } from '../../sqlite/src/highlight.ts';
 import { tables } from './generated/tables.ts';
-import { parse, tokenize } from './parse.ts';
+import { parse, tokenize } from './dialect.ts';
 
 export type { FormatOptions };
 

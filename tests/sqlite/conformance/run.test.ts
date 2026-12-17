@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { differencesPath, findDifferences, readCorpus, type KnownDifference } from './sqlite.ts';
+import { differencesPath, findDifferences, readCorpus, type KnownDifference } from './oracle.ts';
 
 test('the parser agrees with SQLite on the statements of its test files, except for the known differences', (context) => {
 	const entries = readCorpus();

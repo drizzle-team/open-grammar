@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { buildAst } from '../../dialects/postgres/src/ast/index.ts';
 import type { Statement } from '../../dialects/postgres/src/ast/types/statement.ts';
-import { parse } from '../../dialects/postgres/src/parse.ts';
+import { parse } from '../../dialects/postgres/src/dialect.ts';
 import { utils, type AstNode, type ColumnReference, type FunctionCall } from '../../dialects/postgres/src/index.ts';
 import { corpusPath, readJson, type CorpusEntry, type OracleEntry } from '../postgres/conformance/report.ts';
 

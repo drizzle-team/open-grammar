@@ -1,6 +1,6 @@
 import type { CstNode } from '../../../../../shared/parser/types.ts';
-import { childrenOfKind, valueOf, wordOf } from '../../cst-helpers.ts';
-import { type BuildContext, childOf, createNode, createNodeAt, findChild, findFilledChild, hasToken, productionOf, tokenAt, unexpectedNode } from '../cst.ts';
+import { childrenOfKind, valueOf, wordOf, type BuildContext } from '../cst.ts';
+import { childOf, createNode, createNodeAt, findChild, findFilledChild, hasToken, productionOf, tokenAt, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { DefinitionElement } from '../types/options.ts';
 import type {
 	AddAttribute,

@@ -21,8 +21,9 @@ The rules:
 - A dialect imports only the shared code and its base dialect. libSQL imports SQLite.
 - A tool that prepares test data stands next to the data in `tests/`. The other tools stay with their dialect.
 - The numbers of the tokens and rules come from the place of the module in the grammar definition and then from the line, so a move of a file cannot change the tables.
+- Each role has the same file name in every dialect, and a dialect has a file only when it has the role. `docs/dialects.md` lists the roles and their files.
 
-`tests/package/layers.test.ts` checks the import rules, and `tests/package/package.test.ts` checks what each entry point reaches.
+`tests/package/layers.test.ts` checks the import rules, `tests/package/package.test.ts` checks what each entry point reaches, and `tests/package/structure.test.ts` checks the file names.
 
 ## Considered Options
 
@@ -34,4 +35,4 @@ The rules:
 
 - The package path of libSQL is `./libsql`, and the path of the parse runtime is `./parser`. The trace of `./trace` takes the dialect: `trace(dialect, source)`.
 - The declarations of the build keep the directories: the entry point `./postgres` is `dist/dialects/postgres/src/index.js`.
-- The import of SQLite still uses the writer of the Postgres import in `dialects/postgres/import/import.ts`. The layer test names this import as the one known exception.
+- The imports of Postgres and SQLite share the writer of the imported rules in `generator/writer.ts`, so the import of a dialect imports no other dialect.

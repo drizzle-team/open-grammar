@@ -1,6 +1,6 @@
 import type { CstNode } from '../../../../../shared/parser/types.ts';
-import { childrenOfKind, integerOf, wordOf } from '../../cst-helpers.ts';
-import { type BuildContext, childOf, createNode, findChild, hasToken } from '../cst.ts';
+import { childrenOfKind, integerOf, wordOf, type BuildContext } from '../cst.ts';
+import { childOf, createNode, findChild, hasToken } from '../../../../../shared/ast/cst.ts';
 import type { Expression } from '../types/expressions.ts';
 import type { AlterStatistics, CreateStatistics, StatisticsElement } from '../types/tables.ts';
 import { buildExpression } from './expressions.ts';

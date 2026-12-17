@@ -1,6 +1,6 @@
 import type { CstNode } from '../../../../../shared/parser/types.ts';
-import { wordOf } from '../../cst-helpers.ts';
-import { type BuildContext, childOf, createNode, findChild, hasToken, unexpectedNode } from '../cst.ts';
+import { wordOf, type BuildContext } from '../cst.ts';
+import { childOf, createNode, findChild, hasToken, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type {
 	BeginTransaction,
 	CommitPrepared,

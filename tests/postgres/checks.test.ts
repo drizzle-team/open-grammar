@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { parseWith, type Dialect, type GrammarCheck } from '../../shared/parser/index.ts';
-import { checkedProductions } from '../../dialects/postgres/src/statement-checks.ts';
-import { alternativeOf, readAlternativeIndexes } from '../../dialects/postgres/src/cst-helpers.ts';
+import { checkedProductions } from '../../dialects/postgres/src/checks/index.ts';
+import { alternativeOf, readAlternativeIndexes } from '../../dialects/postgres/src/ast/cst.ts';
 import { helperHashes, productionHashes } from '../../dialects/postgres/import/production-hashes.ts';
-import { postgresDialect } from '../../dialects/postgres/src/dialect.ts';
-import { parse } from '../../dialects/postgres/src/parse.ts';
+import { postgresDialect, parse } from '../../dialects/postgres/src/dialect.ts';
 import { Oracle, type OracleResult } from './conformance/oracle.ts';
 
 /** Statements that trigger each grammar check, and near misses that Postgres accepts or rejects in another way. */

@@ -5,7 +5,7 @@ import { highlightStatement, type HighlightToken } from '../../../shared/highlig
 import type { MysqlOptions } from './dialect.ts';
 import { highlightRules } from './highlight.ts';
 import { functionKeywords, spacedFunctionKeywords } from './keywords.ts';
-import { parse, tokenize } from './parse.ts';
+import { parse, tokenize } from './dialect.ts';
 
 export interface FormatOptions extends LayoutOptions, MysqlOptions {}
 

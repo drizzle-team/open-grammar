@@ -2,13 +2,15 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createDocument, parse, tokenize, type CstElement, type MysqlOptions } from '../../dialects/mysql/src/index.ts';
+import { parse, type CstElement, type MysqlOptions } from '../../dialects/mysql/src/index.ts';
 import { reservedKeywords } from '../../dialects/mysql/src/keywords.ts';
 
-function kinds(source: string, options?: MysqlOptions): string[] {
-	return tokenize(source, options)
-		.tokens.filter((token) => !token.isTrivia)
-		.map((token) => `${token.kind}:${source.slice(token.start, token.end)}`);
+function errorsOf(source: string, options?: MysqlOptions): string[] {
+	return parse(source, options).errors.map((error) => `${error.kind} ${error.message} at "${source.slice(error.start, error.end)}"`);
+}
+
+function assertAccepted(statements: readonly string[], options?: MysqlOptions): void {
+	for (const statement of statements) assert.deepEqual(errorsOf(statement, options), [], statement);
 }
 
 function statementTexts(source: string, options?: MysqlOptions): string[] {
@@ -24,154 +26,6 @@ function tokenKindsOf(element: CstElement): string[] {
 	return element.type === 'token' ? [element.kind] : element.children.flatMap(tokenKindsOf);
 }
 
-test('the lexer gives the token kinds of MySQL', () => {
-	assert.deepEqual(kinds("SELECT 'it''s', \"a\\\"b\", `c``d`, N'e', _utf8mb4'f', X'0F', 0x1F, b'01', 0b1, 12, 1.5, .5e3, 1e3, 1abc, @v, @'w', @@global.sql_mode"), [
-		'SELECT:SELECT',
-		"TEXT_STRING:'it''s'",
-		',:,',
-		'TEXT_STRING:"a\\"b"',
-		',:,',
-		'IDENT:`c``d`',
-		',:,',
-		"NCHAR_STRING:N'e'",
-		',:,',
-		'UNDERSCORE_CHARSET:_utf8mb4',
-		"TEXT_STRING:'f'",
-		',:,',
-		"HEX_NUMBER:X'0F'",
-		',:,',
-		'HEX_NUMBER:0x1F',
-		',:,',
-		"BIN_NUMBER:b'01'",
-		',:,',
-		'BIN_NUMBER:0b1',
-		',:,',
-		'NUM:12',
-		',:,',
-		'DECIMAL_NUM:1.5',
-		',:,',
-		'FLOAT_NUM:.5e3',
-		',:,',
-		'FLOAT_NUM:1e3',
-		',:,',
-		'IDENT:1abc',
-		',:,',
-		'USER_VARIABLE:@v',
-		',:,',
-		"USER_VARIABLE:@'w'",
-		',:,',
-		'AT_AT:@@',
-		'IDENT:global',
-		'.:.',
-		'IDENT:sql_mode',
-	]);
-	assert.deepEqual(kinds('a <=> b <> c != d <= e >= f << g >> h && i || j := k -> l ->> m ! n ~ o'), [
-		'IDENT:a',
-		'NULL_SAFE_EQUAL:<=>',
-		'IDENT:b',
-		'NOT_EQUAL:<>',
-		'IDENT:c',
-		'NOT_EQUAL:!=',
-		'IDENT:d',
-		'LESS_OR_EQUAL:<=',
-		'IDENT:e',
-		'GREATER_OR_EQUAL:>=',
-		'IDENT:f',
-		'SHIFT_LEFT:<<',
-		'IDENT:g',
-		'SHIFT_RIGHT:>>',
-		'IDENT:h',
-		'AND_OPERATOR:&&',
-		'IDENT:i',
-		'OR_OPERATOR:||',
-		'IDENT:j',
-		'ASSIGN::=',
-		'IDENT:k',
-		'JSON_EXTRACT_OPERATOR:->',
-		'IDENT:l',
-		'JSON_UNQUOTE_OPERATOR:->>',
-		'IDENT:m',
-		'NOT_OPERATOR:!',
-		'IDENT:n',
-		'TILDE:~',
-		'IDENT:o',
-	]);
-});
-
-test('a word directly after a dot, or before a dot and a name, is a name, also a reserved word', () => {
-	assert.deepEqual(kinds('t.select, select.from, t. select'), ['IDENT:t', '.:.', 'IDENT:select', ',:,', 'IDENT:select', '.:.', 'IDENT:from', ',:,', 'IDENT:t', '.:.', 'SELECT:select']);
-	assert.equal(firstError('SELECT t.select, t.12 FROM db.from'), undefined);
-});
-
-test('# and -- before white space start a comment, and --x is two minus signs', () => {
-	assert.deepEqual(kinds('SELECT 1 # note\n, 2 -- note\n, 3 --x'), ['SELECT:SELECT', 'NUM:1', ',:,', 'NUM:2', ',:,', 'NUM:3', "-:-", "-:-", 'IDENT:x']);
-	assert.equal(firstError('SELECT 1 --'), undefined);
-	assert.deepEqual(
-		tokenize('SELECT 1 # a\n-- b').tokens.filter((token) => token.isTrivia && token.kind !== 'whitespace').map((token) => token.kind),
-		['line_comment', 'line_comment'],
-	);
-});
-
-test('a backslash escapes a quote, unless NO_BACKSLASH_ESCAPES is set', () => {
-	assert.deepEqual(kinds("SELECT 'a\\'b'"), ['SELECT:SELECT', "TEXT_STRING:'a\\'b'"]);
-	assert.deepEqual(firstError("SELECT 'a\\'b'", { sqlMode: 'NO_BACKSLASH_ESCAPES' }), {
-		kind: 'lexical',
-		message: 'The string has no closing quote.',
-		code: '42000',
-		text: "b'",
-	});
-});
-
-test('ANSI_QUOTES makes a double-quoted text an identifier', () => {
-	assert.deepEqual(kinds('SELECT "a" FROM t'), ['SELECT:SELECT', 'TEXT_STRING:"a"', 'FROM:FROM', 'IDENT:t']);
-	assert.deepEqual(kinds('SELECT "a" FROM t', { sqlMode: 'ANSI_QUOTES' }), ['SELECT:SELECT', 'IDENT:"a"', 'FROM:FROM', 'IDENT:t']);
-	assert.deepEqual(kinds('SELECT "a" FROM t', { sqlMode: 'ANSI' }), ['SELECT:SELECT', 'IDENT:"a"', 'FROM:FROM', 'IDENT:t']);
-});
-
-test('with ANSI_QUOTES a backslash is no escape in a name in double quotes', () => {
-	const text = 'SELECT @"a\\"; DELETE FROM t; SELECT "';
-	for (const sqlMode of ['ANSI_QUOTES', 'ANSI']) {
-		const statements = createDocument(text, { sqlMode }).statements.map((statement) => text.slice(statement.start, statement.end));
-		assert.deepEqual(statements, ['SELECT @"a\\"', 'DELETE FROM t', 'SELECT "'], sqlMode);
-	}
-	assert.deepEqual(kinds('SELECT 1 AS "a\\"', { sqlMode: 'ANSI_QUOTES' }), ['SELECT:SELECT', 'NUM:1', 'AS:AS', 'IDENT:"a\\"']);
-	assert.deepEqual(kinds("CREATE USER \"u\\\"@\"h\\\"", { sqlMode: 'ANSI_QUOTES' }), ['CREATE:CREATE', 'USER:USER', 'IDENT:"u\\"', 'USER_VARIABLE:@"h\\"']);
-	assert.equal(createDocument('SELECT "a\\"b"').statements.length, 1);
-});
-
-test('a user variable in double quotes is a string without ANSI_QUOTES and a name with it', () => {
-	const nameOf = (sql: string, sqlMode: string) => {
-		const json = JSON.stringify(createDocument(sql, { sqlMode }).ast(0));
-		return JSON.parse(/\{"kind":"userVariable","name":("(?:[^"\\]|\\.)*")/.exec(json)?.[1] ?? 'null');
-	};
-	assert.equal(nameOf('SELECT @"a\\nb"', ''), 'a\nb');
-	assert.equal(nameOf('SELECT @"a\\nb"', 'ANSI_QUOTES'), 'a\\nb');
-	assert.equal(nameOf("SELECT @'a\\nb'", 'ANSI_QUOTES'), 'a\nb');
-});
-
-test('PIPES_AS_CONCAT, HIGH_NOT_PRECEDENCE and IGNORE_SPACE change the tokens', () => {
-	assert.deepEqual(kinds('a || b'), ['IDENT:a', 'OR_OPERATOR:||', 'IDENT:b']);
-	assert.deepEqual(kinds('a || b', { sqlMode: 'PIPES_AS_CONCAT' }), ['IDENT:a', 'CONCAT_OPERATOR:||', 'IDENT:b']);
-	assert.deepEqual(kinds('NOT a', { sqlMode: 'HIGH_NOT_PRECEDENCE' }), ['NOT2:NOT', 'IDENT:a']);
-	assert.equal(firstError('SELECT a NOT IN (1), b IS NOT NULL FROM t', { sqlMode: 'HIGH_NOT_PRECEDENCE' }), undefined);
-	assert.deepEqual(kinds('count(*), count (*)'), ['COUNT:count', '(:(', '*:*', '):)', ',:,', 'IDENT:count', '(:(', '*:*', '):)']);
-	assert.deepEqual(kinds('count (*)', { sqlMode: 'IGNORE_SPACE' }), ['COUNT:count', '(:(', '*:*', '):)']);
-	assert.equal(firstError('SELECT count (*) FROM t')?.text, '*');
-	assert.equal(firstError('SELECT count (*) FROM t', { sqlMode: 'IGNORE_SPACE' }), undefined);
-});
-
-test('a version comment holds SQL for the versions from its number on', () => {
-	assert.deepEqual(kinds('SELECT 1 /*!50000 + 2 */ /*!99999 + 3 */ /*! + 4 */'), ['SELECT:SELECT', 'NUM:1', '+:+', 'NUM:2', '+:+', 'NUM:4']);
-	assert.equal(firstError('SELECT 1 /*!80500 FROM */', { version: '8.4.13' }), undefined);
-	assert.equal(firstError('SELECT 1 /*!80400 FROM */', { version: '8.4.13' })?.message, 'syntax error at the end of the statement');
-	// 8.4 and later read six digits before white space. 8.0 reads five, and the sixth digit is SQL.
-	assert.equal(firstError('SELECT /*!080000 4 */', { version: '8.4.13' }), undefined);
-	assert.equal(firstError('SELECT /*!080000 4 */', { version: '8.0.46' })?.text, '4');
-	assert.equal(firstError('SELECT 1 /*!50000 /* inner */ + 2 */'), undefined);
-	assert.equal(firstError('SELECT 1 /*!99999 /* inner */ + 2 */'), undefined);
-	assert.equal(firstError('SELECT 1 /*!50000 + 2')?.message, 'The version comment has no closing */.');
-});
-
 test('an optimizer hint directly after SELECT, INSERT, REPLACE, UPDATE or DELETE is a token of the CST', () => {
 	for (const source of ['SELECT /*+ BKA(t) */ 1', 'INSERT /*+ SET_VAR(a=1) */ INTO t VALUES (1)', 'REPLACE /*+ x */ INTO t VALUES (1)', 'UPDATE /*+ x */ t SET a = 1', 'DELETE /*+ x */ FROM t']) {
 		const result = parse(source);
@@ -182,41 +36,6 @@ test('an optimizer hint directly after SELECT, INSERT, REPLACE, UPDATE or DELETE
 	assert.deepEqual(elsewhere.errors, []);
 	assert.ok(!tokenKindsOf(elsewhere.statements[0].cst).includes('HINT'));
 	assert.equal(firstError('SELECT /*+ x')?.message, 'The optimizer hint has no closing */.');
-});
-
-test('a character set introducer stands before a string or a number, and N before a string', () => {
-	assert.equal(firstError("SELECT _utf8mb4'a' 'b', _binary 0x41, _latin1 b'1', N'x' 'y'"), undefined);
-	assert.deepEqual(kinds("SELECT _nosuch'a'"), ['SELECT:SELECT', 'IDENT:_nosuch', "TEXT_STRING:'a'"]);
-	assert.equal(firstError('SELECT _utf8mb4')?.message, 'syntax error at the end of the statement');
-	assert.deepEqual(firstError("SELECT _utf8 x'F09F8DA3'"), { kind: 'check', message: "Invalid utf8mb3 character string: 'F09F8D'", code: 'HY000', text: "_utf8 x'F09F8DA3'" });
-});
-
-test('a statement ends at ;, and a DELIMITER line of the mysql client sets another delimiter', () => {
-	assert.deepEqual(statementTexts('SELECT 1; SELECT 2;; SELECT 3'), ['SELECT 1', 'SELECT 2', '', 'SELECT 3']);
-	const script = 'DELIMITER $$\nCREATE PROCEDURE p() BEGIN SELECT 1; END$$\nSELECT 2; SELECT 3 $$\ndelimiter ;\nSELECT 4;';
-	assert.deepEqual(statementTexts(script), ['CREATE PROCEDURE p() BEGIN SELECT 1; END', 'SELECT 2', 'SELECT 3', 'SELECT 4']);
-	const delimiterLines = tokenize(script).tokens.filter((token) => token.kind === 'line_comment').map((token) => script.slice(token.start, token.end));
-	assert.deepEqual(delimiterLines, ['DELIMITER $$', 'delimiter ;']);
-	assert.deepEqual(statementTexts("SELECT 'a//b'\nDELIMITER //\nSELECT 1 //"), ["SELECT 'a//b'\nDELIMITER //\nSELECT 1 //"]);
-});
-
-test('a program body keeps the ; between its statements', () => {
-	const bodies = [
-		'CREATE PROCEDURE p() BEGIN SELECT 1; IF a THEN SELECT 2; ELSEIF b THEN SELECT 3; END IF; END',
-		'CREATE DEFINER = u@h FUNCTION f() RETURNS INT BEGIN DECLARE x INT; CASE WHEN 1 THEN SET x = 1; END CASE; RETURN CASE x WHEN 1 THEN 2 END; END',
-		'CREATE TRIGGER t BEFORE INSERT ON a FOR EACH ROW BEGIN SET NEW.b = IF(1, 2, 3); lbl: LOOP LEAVE lbl; END LOOP lbl; END',
-		'CREATE EVENT e ON SCHEDULE EVERY 1 DAY DO BEGIN WHILE x DO SET x = 0; END WHILE; REPEAT SET x = 1; UNTIL x END REPEAT; END',
-		'CREATE PROCEDURE p() SELECT 1',
-	];
-	for (const body of bodies) assert.deepEqual(statementTexts(`${body}; SELECT 9`), [body, 'SELECT 9'], body);
-});
-
-test('a ; inside a version comment that the server reads ends no statement, and is a syntax error', () => {
-	assert.deepEqual(statementTexts('SELECT 1 /*!80000 ; SELECT 2 */'), ['SELECT 1 /*!80000 ; SELECT 2']);
-	assert.equal(firstError('SELECT 1 /*!80000 ; SELECT 2 */')?.text, ';');
-	assert.equal(firstError('/*!80000 SELECT 1; SET @a = 1 */')?.text, ';');
-	assert.deepEqual(statementTexts('SELECT 1 /*!99999 ; SELECT 2 */; SELECT 3'), ['SELECT 1', 'SELECT 3']);
-	assert.equal(parse('SELECT 1 /*!90000 ; SELECT 2 */', { version: '8.4.13' }).errors.length, 0);
 });
 
 test('a syntax error names the token where the servers stop, with the SQLSTATE of error 1064', () => {
@@ -230,35 +49,6 @@ test('? is a parameter of a prepared statement where an expression or a count of
 	assert.equal(firstError('SELECT ?, a FROM t WHERE b = ? AND c IN (?, ?) LIMIT ?, ?'), undefined);
 	assert.equal(firstError('INSERT INTO t (a) VALUES (?) ON DUPLICATE KEY UPDATE a = ?'), undefined);
 	assert.equal(firstError('SELECT * FROM ?')?.text, '?');
-});
-
-test('the grammar checks report the errors that the servers raise while they parse, with their SQLSTATE', () => {
-	const cases: [string, string, string][] = [
-		['SELECT abs(1, 2)', "Incorrect parameter count in the call to native function 'abs'", '42000'],
-		['SELECT concat_ws()', "Incorrect parameter count in the call to native function 'concat_ws'", '42000'],
-		['SELECT can_access_column()', "Access to native function 'can_access_column' is rejected.", 'HY000'],
-		['SELECT DISTINCT ALL a FROM t', 'Incorrect usage of ALL and DISTINCT', 'HY000'],
-		['SELECT * FROM (SELECT 1)', 'Every derived table must have its own alias', '42000'],
-		['SELECT * FROM t LIMIT a', 'Undeclared variable: a', '42000'],
-		["SELECT DATE '2020-02-30'", "Incorrect DATE value: '2020-02-30'", 'HY000'],
-		["SELECT TIMESTAMP '2020-10-01'", "Incorrect DATETIME value: '2020-10-01'", 'HY000'],
-		['SELECT CAST(a AS DATETIME(7)) FROM t', "Too-big precision 7 specified for 'CAST'. Maximum is 6.", '42000'],
-		['SELECT CAST(a AS DECIMAL(3, 4)) FROM t', "For float(M,D), double(M,D) or decimal(M,D), M must be >= D (column '').", '42000'],
-		['SELECT 1 INTO @a FROM t INTO @b', 'Multiple INTO clauses in one query block.', 'HY000'],
-		['SELECT 1 INTO @a UNION SELECT 2', 'Misplaced INTO clause, INTO is not allowed inside subqueries, and must be placed at end of UNION clauses.', 'HY000'],
-		['SELECT * FROM t, t', "Not unique table/alias: 't'", '42000'],
-		['DELETE a.* FROM t AS b', "Unknown table 'a' in MULTI DELETE", '42S02'],
-		['SELECT a FROM t UNION SELECT SQL_CALC_FOUND_ROWS a FROM t', "Incorrect usage/placement of 'SQL_CALC_FOUND_ROWS'", '42000'],
-		['SELECT * FROM t WHERE a IN (SELECT a FROM t LIMIT 1)', "This version of MySQL doesn't yet support 'LIMIT & IN/ALL/ANY/SOME subquery'", '42000'],
-	];
-	for (const [source, message, code] of cases) {
-		const error = firstError(source);
-		assert.equal(error?.kind, 'check', source);
-		assert.equal(error?.message, message, source);
-		assert.equal(error?.code, code, source);
-	}
-	assert.equal(firstError("SELECT DATE '2020/10/01', TIME '1 10:00', TIMESTAMP '2020-10-01T10:00:00+05:30'"), undefined);
-	assert.equal(firstError('WITH rollup AS (SELECT 1) SELECT * FROM rollup')?.text, 'WITH');
 });
 
 test('the parser takes the queries and writes of the manual', () => {
@@ -303,4 +93,170 @@ test('each non-reserved keyword can be a column and an alias, and each reserved 
 	assert.deepEqual(wrong, []);
 	const reservedSomewhere = keywords.filter((keyword) => Object.values(keyword.reserved).includes(true)).map((keyword) => keyword.word);
 	assert.deepEqual([...reservedKeywords], reservedSomewhere);
+});
+
+test('the parser takes DROP, RENAME and TRUNCATE of tables', () => {
+	assertAccepted([
+		'DROP TABLE orders',
+		'DROP TEMPORARY TABLE IF EXISTS shop.orders, items RESTRICT',
+		'DROP TABLE a, b CASCADE',
+		'RENAME TABLE orders TO old_orders, shop.items TO archive.items',
+		'TRUNCATE TABLE orders',
+		'TRUNCATE shop.orders',
+	]);
+});
+
+test('the parser takes the statements of databases and views', () => {
+	assertAccepted([
+		'CREATE DATABASE IF NOT EXISTS shop DEFAULT CHARACTER SET = utf8mb4 COLLATE utf8mb4_bin ENCRYPTION = \'N\'',
+		'CREATE SCHEMA shop',
+		'ALTER DATABASE shop READ ONLY = 1',
+		'ALTER SCHEMA DEFAULT CHARSET latin1',
+		'DROP DATABASE IF EXISTS shop',
+		"CREATE OR REPLACE ALGORITHM = MERGE DEFINER = 'admin'@'localhost' SQL SECURITY INVOKER VIEW shop.v (a, b) AS SELECT 1, 2 WITH CASCADED CHECK OPTION",
+		'CREATE DEFINER = CURRENT_USER() VIEW IF NOT EXISTS v AS SELECT a FROM t GROUP BY a WITH ROLLUP',
+		'CREATE VIEW v AS SELECT a FROM t GROUP BY a WITH ROLLUP WITH CHECK OPTION',
+		'ALTER SQL SECURITY DEFINER VIEW v AS TABLE t',
+		'DROP VIEW IF EXISTS v, w CASCADE',
+	]);
+});
+
+test('the parser takes CREATE TABLE with columns, types, indexes, constraints, options and partitions', () => {
+	assertAccepted([
+		"CREATE TABLE shop.orders (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, code CHAR(8) CHARACTER SET ascii COLLATE ascii_bin UNIQUE KEY COMMENT 'code', total DECIMAL(10, 2) DEFAULT -1.5, state ENUM('new', 'paid') DEFAULT 'new', note TEXT, created TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3), location POINT NOT NULL SRID 4326, embedding VECTOR(3))",
+		'CREATE TEMPORARY TABLE IF NOT EXISTS t (a INT, b INT AS (a + 1) STORED, c INT GENERATED ALWAYS AS (a * 2) VIRTUAL INVISIBLE, d DOUBLE PRECISION, e NATIONAL CHAR VARYING(10), f LONG VARCHAR, g SERIAL)',
+		'CREATE TABLE items (id INT, order_id INT, CONSTRAINT fk_order FOREIGN KEY (order_id) REFERENCES orders (id) ON DELETE CASCADE ON UPDATE SET NULL, INDEX idx_order USING BTREE (order_id DESC, (id + 1)) COMMENT \'x\' INVISIBLE, FULLTEXT KEY (note), CHECK (id > 0) NOT ENFORCED, CONSTRAINT c2 CHECK (id < 10))',
+		"CREATE TABLE t (a INT) ENGINE = InnoDB, DEFAULT CHARSET = utf8mb4 ROW_FORMAT DYNAMIC COMMENT 'table' AUTO_INCREMENT 10 STATS_PERSISTENT DEFAULT TABLESPACE ts STORAGE DISK UNION = (a, b)",
+		'CREATE TABLE t LIKE shop.orders',
+		'CREATE TABLE t (LIKE shop.orders)',
+		'CREATE TABLE t (a INT) IGNORE AS SELECT 1 AS a',
+		'CREATE TABLE t SELECT 1 AS a',
+		'CREATE TABLE t (a INT) (SELECT 1 AS a)',
+		"CREATE TABLE t (a INT, b DATE) PARTITION BY RANGE COLUMNS (a, b) SUBPARTITION BY LINEAR KEY ALGORITHM = 2 (a) SUBPARTITIONS 2 (PARTITION p0 VALUES LESS THAN (10, '2020-01-01') ENGINE = InnoDB COMMENT 'p0' (SUBPARTITION s0, SUBPARTITION s1 TABLESPACE ts), PARTITION p1 VALUES LESS THAN (MAXVALUE, MAXVALUE) (SUBPARTITION s2, SUBPARTITION s3))",
+		'CREATE TABLE t (a INT) PARTITION BY LIST (a) (PARTITION p0 VALUES IN (1, 2), PARTITION p1 VALUES IN (3))',
+		'CREATE TABLE t (a INT) PARTITION BY HASH (a) PARTITIONS 4',
+	]);
+});
+
+test('the parser takes ALTER TABLE, CREATE INDEX and DROP INDEX', () => {
+	assertAccepted([
+		'ALTER TABLE t ADD COLUMN c INT NOT NULL AFTER b, ADD (d INT, e INT), ADD INDEX (c), ADD CONSTRAINT pk PRIMARY KEY (c), DROP COLUMN x, DROP PRIMARY KEY, DROP FOREIGN KEY fk, DROP INDEX i',
+		'ALTER TABLE t ALTER COLUMN c SET DEFAULT (1 + 1), ALTER c DROP DEFAULT, ALTER INDEX i INVISIBLE, ALTER CHECK c1 NOT ENFORCED, CHANGE COLUMN a b INT FIRST, MODIFY c BIGINT',
+		'ALTER TABLE t RENAME COLUMN a TO b, RENAME INDEX i TO j, RENAME TO u',
+		'ALTER TABLE t CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_bin, ALGORITHM = INPLACE, LOCK = NONE',
+		'ALTER TABLE t ENGINE = InnoDB COMMENT = \'x\', FORCE',
+		'ALTER TABLE t DISCARD TABLESPACE',
+		'ALTER TABLE t ADD PARTITION (PARTITION p3 VALUES LESS THAN (30))',
+		'ALTER TABLE t REORGANIZE PARTITION p0, p1 INTO (PARTITION p VALUES LESS THAN (20))',
+		'ALTER TABLE t EXCHANGE PARTITION p WITH TABLE u WITHOUT VALIDATION',
+		'ALTER TABLE t TRUNCATE PARTITION ALL',
+		'ALTER TABLE t REMOVE PARTITIONING',
+		'ALTER TABLE t PARTITION BY HASH (a) PARTITIONS 2',
+		'CREATE UNIQUE INDEX i USING HASH ON t (a(10), b) KEY_BLOCK_SIZE = 8 ALGORITHM = INPLACE LOCK = SHARED',
+		'CREATE SPATIAL INDEX i ON t (g)',
+		'DROP INDEX i ON t ALGORITHM = COPY LOCK = EXCLUSIVE',
+	]);
+});
+
+test('the parser takes tablespaces, log file groups, servers, spatial reference systems and resource groups', () => {
+	assertAccepted([
+		"CREATE TABLESPACE ts ADD DATAFILE 'ts.ibd' FILE_BLOCK_SIZE = 8192 ENGINE = InnoDB",
+		"CREATE UNDO TABLESPACE undo_3 ADD DATAFILE 'undo_3.ibu'",
+		"CREATE TABLESPACE ts ADD DATAFILE 'ts.dat' USE LOGFILE GROUP lg INITIAL_SIZE = 32M WAIT ENGINE NDB",
+		"ALTER TABLESPACE ts ADD DATAFILE 'more.dat' INITIAL_SIZE 4M ENGINE NDB",
+		'ALTER TABLESPACE ts RENAME TO ts2',
+		'ALTER UNDO TABLESPACE undo_3 SET INACTIVE',
+		"ALTER TABLESPACE ts ENCRYPTION = 'Y'",
+		'DROP UNDO TABLESPACE undo_3',
+		"CREATE LOGFILE GROUP lg ADD UNDOFILE 'undo.dat' INITIAL_SIZE = 16M UNDO_BUFFER_SIZE 2M ENGINE = NDB",
+		"ALTER LOGFILE GROUP lg ADD UNDOFILE 'undo2.dat' ENGINE NDB",
+		'DROP LOGFILE GROUP lg ENGINE = NDB',
+		"CREATE SERVER s FOREIGN DATA WRAPPER mysql OPTIONS (USER 'remote', HOST '192.0.2.1', DATABASE 'shop', PORT 3306)",
+		"ALTER SERVER s OPTIONS (PASSWORD 'secret')",
+		'DROP SERVER IF EXISTS s',
+		"CREATE OR REPLACE SPATIAL REFERENCE SYSTEM 4120 NAME 'Greek' ORGANIZATION 'EPSG' IDENTIFIED BY 4120 DEFINITION 'GEOGCS[]' DESCRIPTION 'x'",
+		"CREATE SPATIAL REFERENCE SYSTEM IF NOT EXISTS 4121 NAME 'n' DEFINITION 'd'",
+		'DROP SPATIAL REFERENCE SYSTEM IF EXISTS 4120',
+		'CREATE RESOURCE GROUP batch TYPE = USER VCPU = 0-3, 8 THREAD_PRIORITY = 10 DISABLE',
+		'ALTER RESOURCE GROUP batch VCPU 2 THREAD_PRIORITY -5 ENABLE',
+		'ALTER RESOURCE GROUP batch DISABLE FORCE',
+		'DROP RESOURCE GROUP batch FORCE',
+	]);
+});
+
+test('deeply nested program bodies do not overflow the stack', () => {
+	const depth = 20000;
+	const blocks = `CREATE PROCEDURE p() ${'BEGIN '.repeat(depth)}SELECT 1;${' END;'.repeat(depth - 1)} END`;
+	assert.equal(parse(blocks).errors.length, 0);
+	const conditions = `CREATE PROCEDURE p() ${'IF a THEN '.repeat(depth)}SELECT 1;${' END IF;'.repeat(depth)}`;
+	assert.equal(statementTexts(conditions).length, 1);
+	assert.equal(parse(conditions).errors.length, 0);
+});
+
+test('the parser takes the stored programs and the body language of the manual', () => {
+	const statements = [
+		"CREATE DEFINER = 'admin'@'localhost' PROCEDURE IF NOT EXISTS db.p(IN a INT UNSIGNED, OUT b VARCHAR(20) CHARACTER SET utf8mb4, INOUT c DECIMAL(10, 2)) COMMENT 'x' NOT DETERMINISTIC READS SQL DATA SQL SECURITY INVOKER BEGIN DECLARE x, y INT DEFAULT 0; DECLARE e CONDITION FOR SQLSTATE '45000'; DECLARE c1 CURSOR FOR SELECT 1; DECLARE EXIT HANDLER FOR e, SQLEXCEPTION, NOT FOUND BEGIN END; OPEN c1; FETCH NEXT FROM c1 INTO x; CLOSE c1; END",
+		'CREATE FUNCTION f(n INT) RETURNS ENUM(\'a\', \'b\') DETERMINISTIC RETURN IF(n > 0, \'a\', \'b\')',
+		'CREATE PROCEDURE p() outer_block: BEGIN l: LOOP IF a THEN LEAVE l; ELSEIF b THEN ITERATE l; ELSE SET a = 1; END IF; END LOOP l; w: WHILE a DO SET a = a - 1; END WHILE w; REPEAT SET a = 1; UNTIL a END REPEAT; CASE a WHEN 1 THEN SELECT 1; ELSE BEGIN END; END CASE; END outer_block',
+		"CREATE PROCEDURE p() BEGIN DECLARE n INT; GET STACKED DIAGNOSTICS CONDITION 1 n = MYSQL_ERRNO; RESIGNAL SET MESSAGE_TEXT = 'x'; SIGNAL SQLSTATE VALUE '45000' SET MYSQL_ERRNO = 1001, MESSAGE_TEXT = n; END",
+		'CREATE FUNCTION f() RETURNS INT LANGUAGE JAVASCRIPT USING (lib, db.lib2 AS other) AS $$ return 1 $$',
+		'CREATE AGGREGATE FUNCTION IF NOT EXISTS g RETURNS REAL SONAME \'g.so\'',
+		'CREATE TRIGGER IF NOT EXISTS t BEFORE UPDATE ON items FOR EACH ROW PRECEDES other SET NEW.a = OLD.a + 1',
+		"CREATE EVENT e ON SCHEDULE EVERY 1 HOUR STARTS CURRENT_TIMESTAMP + INTERVAL 1 DAY ENDS '2030-01-01' ON COMPLETION NOT PRESERVE DISABLE ON REPLICA COMMENT 'c' DO CALL p()",
+		"ALTER DEFINER = CURRENT_USER EVENT e ON SCHEDULE AT '2030-01-01 00:00:00' RENAME TO f ENABLE",
+		"CREATE LIBRARY IF NOT EXISTS db.lib COMMENT 'tools' LANGUAGE JAVASCRIPT AS $js$ export function f() {} $js$",
+		"ALTER PROCEDURE p COMMENT 'x' SQL SECURITY DEFINER",
+		'DROP FUNCTION IF EXISTS db.f',
+		'DROP LIBRARY lib',
+	];
+	for (const source of statements) assert.equal(firstError(source), undefined, source);
+});
+
+test('the parser takes the statements of accounts, sessions and administration of the manual', () => {
+	const statements = [
+		"CREATE USER IF NOT EXISTS 'u'@'%' IDENTIFIED WITH caching_sha2_password BY RANDOM PASSWORD AND IDENTIFIED WITH authentication_ldap_sasl, v@localhost DEFAULT ROLE r REQUIRE SUBJECT 's' AND ISSUER 'i' WITH MAX_QUERIES_PER_HOUR 10 PASSWORD EXPIRE INTERVAL 90 DAY ACCOUNT LOCK COMMENT 'c'",
+		"ALTER USER u IDENTIFIED BY 'new' REPLACE 'old' RETAIN CURRENT PASSWORD, v DISCARD OLD PASSWORD",
+		'ALTER USER u ADD 2 FACTOR IDENTIFIED WITH authentication_webauthn',
+		"GRANT SELECT (a, b), INSERT ON TABLE db.t TO u, 'r'@'%' WITH GRANT OPTION AS admin WITH ROLE ALL EXCEPT r2",
+		'GRANT r1, r2 TO u WITH ADMIN OPTION',
+		"GRANT PROXY ON 'p'@'h' TO u",
+		'REVOKE IF EXISTS ALL PRIVILEGES, GRANT OPTION FROM u IGNORE UNKNOWN USER',
+		'SET DEFAULT ROLE ALL TO u, v',
+		"SET PASSWORD FOR u = 'x' REPLACE 'y' RETAIN CURRENT PASSWORD",
+		'SET GLOBAL max_connections = 10, @a := 1, @@session.sql_mode = DEFAULT, NAMES utf8mb4 COLLATE utf8mb4_bin',
+		'SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED, READ ONLY',
+		'START TRANSACTION WITH CONSISTENT SNAPSHOT, READ WRITE',
+		'COMMIT WORK AND NO CHAIN NO RELEASE',
+		'ROLLBACK TO SAVEPOINT s',
+		'LOCK TABLES t READ LOCAL, u AS v WRITE',
+		"XA START 'gtrid', 'bqual', 1",
+		"PREPARE s FROM 'SELECT ?'",
+		'EXECUTE s USING @a, @b',
+		"LOAD DATA LOCAL INFILE 'f.csv' IGNORE INTO TABLE t CHARACTER SET latin1 FIELDS TERMINATED BY ',' ENCLOSED BY '\"' LINES TERMINATED BY '\\n' IGNORE 1 LINES (a, @b) SET c = @b",
+		'HANDLER t READ i >= (1, 2) WHERE a > 0 LIMIT 5',
+		"SHOW EXTENDED FULL COLUMNS FROM t IN db LIKE 'a%'",
+		'SHOW GRANTS FOR u USING r',
+		"SHOW BINLOG EVENTS IN 'log.000001' FROM 4 LIMIT 2, 10",
+		"EXPLAIN ANALYZE FORMAT = JSON INTO @plan FOR SCHEMA db SELECT * FROM t",
+		"CHANGE REPLICATION SOURCE TO SOURCE_HOST = 'h', SOURCE_PORT = 3306, PRIVILEGE_CHECKS_USER = 'p'@'h', IGNORE_SERVER_IDS = (1, 2) FOR CHANNEL c",
+		"CHANGE REPLICATION FILTER REPLICATE_DO_TABLE = (db.t), REPLICATE_WILD_IGNORE_TABLE = ('db.%'), REPLICATE_REWRITE_DB = ((a, b))",
+		"START REPLICA SQL_THREAD UNTIL SOURCE_LOG_FILE = 'f', SOURCE_LOG_POS = 4 USER = 'u' PASSWORD = 'p'",
+		'FLUSH NO_WRITE_TO_BINLOG BINARY LOGS, PRIVILEGES',
+		'FLUSH TABLES t1, t2 WITH READ LOCK',
+		'RESET BINARY LOGS AND GTIDS TO 5',
+		'ANALYZE TABLE t UPDATE HISTOGRAM ON a, b WITH 16 BUCKETS AUTO UPDATE',
+		'CHECK TABLE t1, t2 FOR UPGRADE QUICK',
+		"INSTALL COMPONENT 'file://component_validate_password' SET GLOBAL validate_password.length = 10",
+		'ALTER INSTANCE RELOAD TLS FOR CHANNEL mysql_admin NO ROLLBACK ON ERROR',
+		"CLONE INSTANCE FROM 'u'@'h':3306 IDENTIFIED BY 'p' DATA DIRECTORY = '/d' REQUIRE NO SSL",
+		'CREATE RESOURCE GROUP g TYPE = USER VCPU = 0-3, 5 THREAD_PRIORITY = 10 ENABLE',
+		"CREATE MASKING POLICY m (c) CASE WHEN CURRENT_ROLE_IN('admin') THEN c ELSE 'x' END",
+		'KILL QUERY 5',
+	];
+	for (const source of statements) assert.equal(firstError(source), undefined, source);
+});
+
+test('BEGIN starts a transaction at the top level and a block in a program body', () => {
+	assert.equal(firstError('BEGIN WORK'), undefined);
+	assert.equal(firstError('CREATE PROCEDURE p() BEGIN BEGIN WORK; END')?.text, ';');
 });

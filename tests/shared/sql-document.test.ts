@@ -3,10 +3,11 @@ import { test } from 'node:test';
 import corpus from '../postgres/conformance/corpus.json' with { type: 'json' };
 import { AstBuildError } from '../../shared/ast/errors.ts';
 import { buildAst } from '../../dialects/postgres/src/ast/index.ts';
-import { completeScope, expectedAt, readDocument, suggest } from '../../dialects/postgres/src/completion/complete.ts';
+import { createRandom } from '../kit/random.ts';
+import { completeScope, expectedAt, readDocument, suggest } from './completion.ts';
 import type { ArrangeSuggestions, SchemaDescription, Suggestion, SuggestionContext } from '../../shared/completion/types.ts';
 import { highlightTokens } from '../../dialects/postgres/src/highlight.ts';
-import { parse } from '../../dialects/postgres/src/parse.ts';
+import { parse } from '../../dialects/postgres/src/dialect.ts';
 import { createDocument, type SqlDocument } from '../../dialects/postgres/src/document.ts';
 
 const schema: SchemaDescription = {
@@ -479,18 +480,6 @@ test('sql document: an update analyzes only the changed statement unless the def
 // The property test: any sequence of edits gives the same results as a fresh instance for the final text.
 
 const statements = (corpus as { sql: string }[]).map((item) => item.sql);
-
-/** A small fast generator with a seed, so that a failure can be repeated. */
-function createRandom(seed: number): () => number {
-	let state = seed >>> 0;
-	return () => {
-		state = (state + 0x6d2b79f5) >>> 0;
-		let value = state;
-		value = Math.imul(value ^ (value >>> 15), value | 1);
-		value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
-		return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
-	};
-}
 
 const fragments = ['a', 'x', ' ', ';', "'", '"', '(', ')', ',', '.', '-', '--', '/*', '*/', '$$', '\n', '1', 'select ', 'from ', 'end', 'begin atomic '];
 

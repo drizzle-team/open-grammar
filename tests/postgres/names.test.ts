@@ -4,8 +4,9 @@ import { after, before, test } from 'node:test';
 import { buildAst } from '../../dialects/postgres/src/ast/index.ts';
 import type { Statement } from '../../dialects/postgres/src/ast/types/statement.ts';
 import type { SchemaDescription } from '../../shared/completion/types.ts';
-import { parse } from '../../dialects/postgres/src/parse.ts';
+import { parse } from '../../dialects/postgres/src/dialect.ts';
 import { createDocument, utils, type AstNode, type NameProblem } from '../../dialects/postgres/src/index.ts';
+import { createRandom } from '../kit/random.ts';
 
 const { analyze } = utils.names;
 const { findAll, walk } = utils.ast;
@@ -50,11 +51,6 @@ test('a column resolves to the relation that holds it, with the rest of the path
 test('an unqualified name in two relations is ambiguous, and a missing name is unresolved', () => {
 	assert.deepEqual(columnKinds('select a, b, nope from t join u on true'), ['a=ambiguous', 'b=column', 'nope=unresolved']);
 	assert.deepEqual(columnKinds('select t.nope, x.a from t'), ['t.nope=unresolved', 'x.a=unresolved']);
-});
-
-test('without a schema, a name that depends on the columns of a table is unknown', () => {
-	assert.deepEqual(columnKinds('select a, t.a, s.x, s.y from t, (select 1 as x) s', {}), ['a=unknown', 't.a=unknown', 's.x=column', 's.y=unknown']);
-	assert.deepEqual(columnKinds('select a from t join u on true', {}), ['a=unknown']);
 });
 
 test('CTEs: earlier CTEs are visible, WITH RECURSIVE sees all, and a CTE hides a table of the same name', () => {
@@ -199,65 +195,6 @@ test('a schema that the description does not hold, and a name with a database, a
 	assert.equal(utils.names.findRelation(['otherdb', 'public', 't'], schema).relation, null);
 });
 
-test('a partial relation, a partial schema and a partial description prove only what they list', () => {
-	const partial: SchemaDescription = {
-		schemas: [
-			{ ...schema.schemas[0], relations: schema.schemas[0].relations.map((relation) => (relation.name === 't' ? { ...relation, isPartial: true } : relation)) },
-			{ ...schema.schemas[1], isPartial: true },
-		],
-	};
-	assert.deepEqual(columnKinds('select a, nope, t.nope from t', { schema: partial }), ['a=unknown', 'nope=unknown', 't.nope=unknown']);
-	assert.deepEqual(columnKinds('select nope from u', { schema: partial }), ['nope=unresolved']);
-	assert.deepEqual(relationStatuses('select * from other.t, other.nope, nope', partial), ['other.t:found', 'other.nope:unknown', 'nope:missing']);
-	assert.deepEqual(relationStatuses('select * from nope', { ...partial, searchPath: ['public', 'other'] }), ['nope:unknown']);
-	const unordered: SchemaDescription = { schemas: [{ ...schema.schemas[0], relations: [{ name: 't', kind: 'table', columns: [{ name: 'id' }, { name: 'a' }], isColumnOrderKnown: false }] }] };
-	assert.deepEqual(columnKinds('select x, a from t as r(x)', { schema: unordered }), ['x=unknown', 'a=unknown']);
-	assert.deepEqual(columnKinds('select a, nope from t', { schema: unordered }), ['a=column', 'nope=unresolved']);
-});
-
-test('with a search path that is not known, a relation name of two schemas is unknown', () => {
-	const uncertain: SchemaDescription = { ...schema, isSearchPathKnown: false };
-	assert.deepEqual(relationStatuses('select * from t, u, other.t, nope', uncertain), ['t:unknown', 'u:found', 'other.t:found', 'nope:missing']);
-	assert.deepEqual(relationStatuses('select * from nope', { ...uncertain, isPartial: true }), ['nope:unknown']);
-	assert.deepEqual(columnKinds('select nope from t', { schema: uncertain }), ['nope=unknown']);
-});
-
-test('scopeOf gives the relations of a level and its parents, and referencesTo finds the uses', () => {
-	const sql = 'with c as (select id from t) select x.id, c.id from u as x join c on c.id = x.id where exists (select 1 from tv where tv.a = x.a)';
-	const ast = astOf(sql);
-	const analysis = analyze(ast, { schema });
-	const inner = findAll(ast, 'columnReference').find((node) => node.name.join('.') === 'tv.a') as AstNode;
-	const scope = analysis.scopeOf(inner);
-	assert.deepEqual(
-		scope?.relations.map((relation) => `${relation.kind}:${relation.referenceName}`),
-		['table:tv'],
-	);
-	assert.deepEqual(
-		scope?.parent?.relations.map((relation) => `${relation.kind}:${relation.referenceName}:${relation.columns.join(',')}`),
-		['table:x:id,a,d,t_id', 'cte:c:id'],
-	);
-	assert.equal(scope?.parent?.commonTableExpressions[0].name, 'c');
-	const alias = scope?.parent?.relations[0];
-	assert.ok(alias !== undefined);
-	assert.deepEqual(
-		analysis.referencesTo(alias).map((node) => sql.slice(node.start, node.end)),
-		['x.id', 'x.id', 'x.a'],
-	);
-	const cte = findAll(ast, 'commonTableExpression')[0];
-	assert.deepEqual(
-		analysis.referencesTo(cte).map((node) => sql.slice(node.start, node.end)),
-		['c'],
-	);
-	assert.deepEqual(
-		analysis.referencesTo({ name: 't' }).map((node) => sql.slice(node.start, node.end)),
-		['t'],
-	);
-	assert.deepEqual(
-		analysis.relations().map((usage) => `${usage.schema}.${usage.name}:${usage.access.join()}`),
-		['public.t:read', 'public.u:read', 'public.tv:read'],
-	);
-});
-
 test('analyze works on statements of other kinds, and on the queries inside them', () => {
 	const view = astOf('create view v as select a, nope from t');
 	assert.deepEqual(
@@ -276,21 +213,6 @@ test('analyze works on statements of other kinds, and on the queries inside them
 	const index = astOf('create index on t (lower(b))');
 	assert.equal(analyze(index, { schema }).resolve(findAll(index, 'columnReference')[0]).kind, 'unknown');
 	assert.equal(analyze(index, { schema }).scopeOf(findAll(index, 'columnReference')[0]), null);
-});
-
-test('analyze handles a chain of 10,000 UNION items and of 10,000 operators', () => {
-	const union = astOf(Array.from({ length: 10000 }, (_, index) => `select a${index % 3} from t`).join(' union '));
-	const analysis = analyze(union, { schema });
-	const references = findAll(union, 'columnReference');
-	assert.equal(references.length, 10000);
-	assert.equal(analysis.resolve(references[9999]).kind, 'unresolved');
-	assert.equal(analysis.scopeOf(references[9999])?.parent?.node.kind, 'setOperation');
-	assert.equal(analysis.scopeOf(references[0])?.parent?.node.kind, 'setOperation');
-	const chain = astOf(`select ${Array.from({ length: 10000 }, (_, index) => (index % 2 === 0 ? 'a::text' : 'b')).join(' || ')} as x from t order by x`);
-	const chainAnalysis = analyze(chain, { schema });
-	const kinds = new Set(findAll(chain, 'columnReference').map((node) => chainAnalysis.resolve(node).kind));
-	assert.deepEqual([...kinds], ['column', 'output']);
-	assert.equal(chainAnalysis.relations().length, 1);
 });
 
 // The oracle: the same statements and schema in Postgres. Each group follows one rule of the name lookup of Postgres.
@@ -670,17 +592,6 @@ async function describeSchema(db: PGlite): Promise<SchemaDescription> {
 		return { name, relations: [...relations.values()], functions: functions.rows.filter((item) => item.schema === name).map((item) => ({ name: item.name })) };
 	});
 	return { schemas };
-}
-
-/** A pseudo-random generator with a fixed seed, so that the generated set is the same in every run. */
-function createRandom(seed: number): () => number {
-	let state = seed;
-	return () => {
-		state = (state + 0x6d2b79f5) | 0;
-		let value = Math.imul(state ^ (state >>> 15), 1 | state);
-		value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
-		return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
-	};
 }
 
 const generatorTables: Record<string, readonly string[]> = { t: ['id', 'a', 'c'], u: ['id', 'a', 't_id'], w: ['id', 'e', 'f', 't_id'], items: ['id', 't_id', 'qty'], 'other.t': ['id', 'e'], tv: ['id', 'a'], old: ['id', 'z'] };

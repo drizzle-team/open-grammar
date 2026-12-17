@@ -4,9 +4,9 @@ The Postgres dialect parses the SQL of PostgreSQL 19.0. Its grammar is imported 
 
 - `src/`: the dialect, and in `src/query/` the query entry point `pg-parser/postgres/query`.
 - `grammar/`: the imported rules, the grammar changes and the grammar definitions of the dialect and of the query entry point.
-- `import/`: `npm run grammar:import` (`import.ts` with the keyword reader `keywords.ts`), the production hashes and the report of the grammar checks that it writes, and `bison/main.ts`, which builds tables with Bison for a comparison.
+- `import/`: `npm run grammar:import` (`import.ts` with the keyword reader `keywords.ts`), the production hashes and the report of the grammar checks that it writes, and `bison.ts`, which builds tables with Bison for a comparison.
 - `upstream/REL_19_0/`: the upstream snapshot of the tag `REL_19_0`: `gram.y`, `kwlist.h`, `scan.l`, `scansup.c`, `parser.c`, the regression scripts in `regress/sql/` and `COPYRIGHT`.
-- `tools/`: the trace (`trace.ts`), the coverage of the AST builders (`ast-coverage.ts`) and the false alarms of the name problems on the regression scripts (`names-corpus.ts`).
+- `tools/`: the trace (`trace.ts`), the coverage of the AST builders (`ast.ts`) and the false alarms of the name problems on the regression scripts (`names.ts`).
 
 The tests are in `tests/postgres/`. `tests/postgres/conformance/` compares the parser with the raw parser of Postgres 19.0 in PGlite, and its README describes the corpus.
 
@@ -22,8 +22,8 @@ gram.y + kwlist.h + scan.l  --npm run grammar:import-->  dialects/postgres/gramm
 ```
 
 - `dialects/postgres/grammar/postgres.ts` holds the imported rules. `npm run grammar:import` writes it from `dialects/postgres/upstream/REL_19_0/gram.y`, `kwlist.h` and `scan.l`. Nobody edits this file: `tests/generator/grammar-import.test.ts` fails when it differs from a new import. A new Postgres version is a new import that overwrites it.
-- `dialects/postgres/grammar/changes/` holds our grammar changes. `dialects/postgres/grammar/changes/index.ts` lists them. The list is empty today.
-- `dialects/postgres/grammar/dialects/postgres.ts` defines the grammar of the Postgres dialect: the imported rules with our changes. `dialects/postgres/grammar/dialects/query.ts` defines the query entry point.
+- `dialects/postgres/grammar/changes/` holds our grammar changes, and `dialects/postgres/grammar/index.ts` lists them. The list is empty today, so the directory does not exist.
+- `dialects/postgres/grammar/index.ts` defines the grammar of the Postgres dialect: the imported rules with our changes. `dialects/postgres/grammar/query.ts` defines the query entry point.
 - `npm run generate` builds the tables from these files. It never reads `dialects/postgres/upstream/`.
 
 ## The layout of the imported file
@@ -35,7 +35,7 @@ The comments of `gram.y` outside the C actions stay at their place: section comm
 ## A subset of the statement kinds
 
 ```ts
-// dialects/postgres/grammar/dialects/query.ts
+// dialects/postgres/grammar/query.ts
 export const grammar = defineGrammar({ base: postgres, statements: [SelectStmt, ViewStmt, CreateMatViewStmt], modes: [MODE_TYPE_NAME] });
 ```
 
@@ -68,7 +68,7 @@ A change that removes alternatives before others, or that replaces a rule, moves
 
 ## The comparison with Bison
 
-`tests/postgres/tables-bison.test.ts` keeps proving that the tables equal the parser of Postgres:
+`tests/postgres/grammar.test.ts` keeps proving that the tables equal the parser of Postgres:
 
 - Without changes, every action and goto of the tables equals the Bison report of `gram.y`.
 - Every rule that no change touches has the productions that Bison reads from `gram.y`, in the same order, and every Postgres token keeps its number. A touched rule is a rule that a change names, a keyword category rule that gets a new keyword, a new rule, and a rule that the start rule no longer reaches.

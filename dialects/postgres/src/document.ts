@@ -1,19 +1,16 @@
 import { grammarOf } from '../../../shared/parser/parser.ts';
 import type { DocumentDialect } from '../../../shared/dialect.ts';
 import type { NameProblem as SharedNameProblem } from '../../../shared/name-problems.ts';
-import type { SummaryWords } from '../../../shared/summary.ts';
 import { createSqlDocument, type DocumentOptions, type EditorDialect, type SqlDocument as SharedSqlDocument } from '../../../shared/sql-document.ts';
 import { buildAst } from './ast/index.ts';
 import type { Statement } from './ast/types/statement.ts';
 import { completionRules } from './completion/marks.ts';
 import { readStatementNames, scopeAt } from './completion/scope.ts';
-import { postgresDialect, type PostgresDialect } from './dialect.ts';
-import { keywords } from './generated/keywords.ts';
-import { postgresGrammar } from './grammar.ts';
+import { postgresDialect, postgresGrammar, type PostgresDialect } from './dialect.ts';
 import { highlightRules } from './highlight.ts';
 import { tokenValue } from './lexer.ts';
-import { problemRules } from './name-messages.ts';
-import { nameRules } from './name-rules.ts';
+import { needsQuotes, nameRules, problemRules } from './names.ts';
+import { summaryWords } from './summary.ts';
 
 export type { DocumentOptions } from '../../../shared/sql-document.ts';
 
@@ -26,25 +23,6 @@ export interface NameProblem extends SharedNameProblem {
 export interface SqlDocument extends SharedSqlDocument<Statement> {
 	nameProblems(): readonly NameProblem[];
 }
-
-/** Keywords that cannot be a table or column name without quotes. */
-const quotedKeywords = new Set(keywords.filter((keyword) => keyword.category === 'reserved' || keyword.category === 'type_function_name').map((keyword) => keyword.name));
-
-/** A name that the lexer reads back as the same identifier without quotes. */
-function needsQuotes(name: string): boolean {
-	return !/^[a-z_][a-z0-9_$]*$/.test(name) || quotedKeywords.has(name);
-}
-
-const summaryWords: SummaryWords = {
-	objectWords: new Set([
-		'AGGREGATE', 'CAST', 'COLLATION', 'CONVERSION', 'DATABASE', 'DOMAIN', 'EXTENSION', 'FUNCTION', 'GROUP', 'INDEX', 'LANGUAGE', 'METHOD', 'OPERATOR', 'POLICY',
-		'PRIVILEGES', 'PROCEDURE', 'PUBLICATION', 'ROLE', 'ROUTINE', 'RULE', 'SCHEMA', 'SEARCH', 'SEQUENCE', 'SERVER', 'STATISTICS', 'SUBSCRIPTION', 'SYSTEM', 'TABLE',
-		'TABLESPACE', 'TRANSFORM', 'TRIGGER', 'TYPE', 'USER', 'VIEW', 'WRAPPER',
-	]),
-	modifiers: new Set(['OR', 'REPLACE', 'TEMP', 'TEMPORARY', 'LOCAL', 'GLOBAL', 'UNLOGGED', 'UNIQUE', 'RECURSIVE', 'CONSTRAINT', 'TRUSTED', 'PROCEDURAL']),
-	aliases: { VALUES: 'SELECT', TABLE: 'SELECT', START: 'BEGIN', END: 'COMMIT', ABORT: 'ROLLBACK' },
-	effectOf: () => null,
-};
 
 /** The dialect with the AST builders, the completion data and the name rules of Postgres. These cover the rules of gram.y. */
 export function documentDialectOf(dialect: PostgresDialect): DocumentDialect<Statement> {

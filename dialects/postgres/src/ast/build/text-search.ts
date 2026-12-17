@@ -1,6 +1,6 @@
 import type { CstNode } from '../../../../../shared/parser/types.ts';
-import { childrenOfKind } from '../../cst-helpers.ts';
-import { type BuildContext, childOf, createNode, findChild, hasToken, productionOf, unexpectedNode } from '../cst.ts';
+import { childrenOfKind, type BuildContext } from '../cst.ts';
+import { childOf, createNode, findChild, hasToken, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { AlterTextSearchConfiguration, AlterTextSearchDictionary } from '../types/routines.ts';
 import { buildNameList, buildQualifiedName, buildQualifiedNameList } from './names.ts';
 import { buildDefinition } from './options.ts';

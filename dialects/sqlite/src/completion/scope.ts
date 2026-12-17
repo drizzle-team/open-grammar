@@ -7,7 +7,7 @@ import type { Scope, StatementNames } from '../../../../shared/dialect.ts';
 import { isSameName as isSameNameOf } from '../../../../shared/utils/names.ts';
 import { childNodes } from '../ast/build/names.ts';
 import { dequote } from '../lexer.ts';
-import { nameRules } from '../name-rules.ts';
+import { nameRules } from '../names.ts';
 
 const isSameName = (left: string, right: string): boolean => isSameNameOf(nameRules, left, right);
 

@@ -2,12 +2,12 @@ import { rightSideOfRule, type Tables } from '../../../../shared/parser/tables.t
 import type { LexToken } from '../../../../shared/parser/types.ts';
 import type { CompletionRules, SyntaxAnalysis } from '../../../../shared/completion/engine.ts';
 import type { NamePosition, TextRange } from '../../../../shared/completion/types.ts';
-import { modifierPlaces } from '../checks.ts';
-import { nativeFunctionArguments } from '../functions.ts';
+import { modifierPlaces } from '../checks/queries.ts';
+import { nativeFunctionArguments } from '../checks/functions.ts';
 import { keywords } from '../keywords.ts';
 import { predicateKeywords, type LexicalMode } from '../lexer.ts';
-import { modifierPrefixes, showRuleOf } from '../statement-checks.ts';
-import { characterSets, collations, dataVersions, engines, privileges, serverFunctions, systemVariables } from './server-data.ts';
+import { modifierPrefixes, showRuleOf } from '../checks/statements.ts';
+import { characterSets, collations, dataVersions, engines, privileges, serverFunctions, systemVariables } from './data.ts';
 
 /**
  * The kinds of name that a nonterminal of the MySQL grammar stands for. The grammar writes most names as `identifier` and

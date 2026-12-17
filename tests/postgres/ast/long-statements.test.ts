@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Expression, FromItem, Insert, Join, Select, Values } from '../../../dialects/postgres/src/ast/index.ts';
-import { parse } from '../../../dialects/postgres/src/parse.ts';
+import { parse } from '../../../dialects/postgres/src/dialect.ts';
 import { ast } from './helpers.ts';
 
 // The ASTs of these statements are too deep for `deepStrictEqual` and `JSON.stringify`, so the tests walk them in loops.

@@ -1,6 +1,6 @@
 import type { CstNode } from '../../../../../shared/parser/types.ts';
-import { childrenOfKind, wordOf } from '../../cst-helpers.ts';
-import { type BuildContext, childOf, createNode, createNodeAt, findChild, hasToken } from '../cst.ts';
+import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
+import { childOf, createNode, createNodeAt, findChild, hasToken } from '../../../../../shared/ast/cst.ts';
 import type { CreateTableAsExecute, Deallocate, Execute, Prepare } from '../types/utility.ts';
 import { buildExpressionList } from './expressions.ts';
 import { buildQualifiedName } from './names.ts';

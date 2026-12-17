@@ -1,6 +1,6 @@
 import type { CstNode } from '../../../../../shared/parser/types.ts';
-import { childrenOfKind, wordOf } from '../../cst-helpers.ts';
-import { type BuildContext, childOf, createNode, findChild, hasToken, unexpectedNode } from '../cst.ts';
+import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
+import { childOf, createNode, findChild, hasToken, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { AlterSubscription, CreateSubscription, DropSubscription } from '../types/access.ts';
 import { buildNameList } from './names.ts';
 import { buildDropBehavior } from './object-types.ts';

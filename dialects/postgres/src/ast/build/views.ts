@@ -1,5 +1,6 @@
 import type { CstNode } from '../../../../../shared/parser/types.ts';
-import { type BuildContext, childOf, createNode, findChild, hasToken } from '../cst.ts';
+import { childOf, createNode, findChild, hasToken } from '../../../../../shared/ast/cst.ts';
+import { type BuildContext } from '../cst.ts';
 import type { CreateMaterializedView, CreateView } from '../types/tables.ts';
 import { buildQualifiedName } from './names.ts';
 import { buildSelectStatement } from './queries.ts';

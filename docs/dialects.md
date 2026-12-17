@@ -15,19 +15,71 @@ dialects/libsql/    the libSQL dialect: SQLite with the syntax that libSQL adds
 dialects/mysql/     the MySQL dialect
 ```
 
-Each dialect has the same directories: `src/` holds the code of the package (lexer, token filter, splitter, checks, AST, formatter and the data of the shared parts), `grammar/` its rules, and `tools/` the programs that do not prepare test data. An imported grammar also has `upstream/`, the upstream snapshot, and `import/`, the program that writes the imported rules from it. The tests and their data are in `tests/`, in one directory for each dialect.
+Each dialect has the same directories: `src/` holds the code of the package (lexer, token filter, splitter, checks, AST, formatter and the data of the shared parts), `grammar/` its rules, and `tools/` the programs that do not prepare test data. An imported grammar also has `upstream/`, the upstream snapshot, and `import/`, the program that writes the imported rules from it. The tests and their data are in `tests/`, in one directory for each dialect. Each file has the same name in every dialect for the same role, as [The files of a dialect](#the-files-of-a-dialect) lists them.
 
 - `shared/parser/` knows no AST. The package test checks that the entry point `./parser` reaches only the files of `shared/parser/`.
-- The shared nodes of the AST and the helpers of the AST builders are in `shared/ast/`, the Postgres nodes are in `dialects/postgres/src/ast/types/`, the SQLite nodes are in `dialects/sqlite/src/ast/types/`, and the MySQL nodes are in `dialects/mysql/src/ast/types/`. The shared parts read the AST through the union of all dialects in `shared/ast/dialects.ts`, which is the only shared file that imports the types of a dialect (ADR 0006). Apart from this file, `shared/`, `codemirror/` and `generator/` import no dialect. The code of a dialect in `src/` imports `shared/`, itself and its base dialect: libSQL imports SQLite. The grammar, the import and the tools of a dialect import no other dialect than its base. The one exception is the import of SQLite, which uses the writer of the Postgres import. `tests/package/layers.test.ts` checks these rules.
-- A dialect gives the shared parts a document dialect (`DocumentDialect` in `shared/dialect.ts`): the parse dialect plus the AST builder, the token values, the quoting of names, the scope reader of the CST, and the rules of the completion, the highlighting, the statement summary, the name analysis and the name problems. For Postgres, `documentDialectOf` in `dialects/postgres/src/document.ts` builds it, and for SQLite and libSQL `documentDialectOf` in `dialects/sqlite/src/document-dialect.ts`, which takes a dialect on parse.y with its keywords, its AST builder and its summary words. That file and the name rules of `dialects/sqlite/src/name-rules.ts` load no tables, so the libSQL document loads none of SQLite. For MySQL, `documentDialectOf` in `dialects/mysql/src/document.ts` builds it for the options of a server. Each document module also exports the `EditorDialect` of its dialect (`shared/sql-document.ts`) for the editor extension, which imports no dialect. The helpers of the CST that the scope readers use are in `shared/completion/scope-tree.ts`. The grammar part of the completion is data of `CompletionRules` (`shared/completion/engine.ts`): the name marks of the nonterminals, also with the symbols that the parser shifted before them, the keyword tokens that stand for a name, the lookahead tokens of the filter, the quote characters, the built-in functions and the words of the dialect, such as the names of the pragmas of SQLite.
+- The shared nodes of the AST and the helpers of the AST builders are in `shared/ast/`, the Postgres nodes are in `dialects/postgres/src/ast/types/`, the SQLite nodes are in `dialects/sqlite/src/ast/types/`, and the MySQL nodes are in `dialects/mysql/src/ast/types/`. The shared parts read the AST through the union of all dialects in `shared/ast/dialects.ts`, which is the only shared file that imports the types of a dialect (ADR 0006). Apart from this file, `shared/`, `codemirror/` and `generator/` import no dialect. The code of a dialect in `src/` imports `shared/`, itself and its base dialect: libSQL imports SQLite. The grammar, the import and the tools of a dialect import no other dialect than its base. The imports of Postgres and SQLite share the writer of `generator/writer.ts`. `tests/package/layers.test.ts` checks these rules.
+- A dialect gives the shared parts a document dialect (`DocumentDialect` in `shared/dialect.ts`): the parse dialect plus the AST builder, the token values, the quoting of names, the scope reader of the CST, and the rules of the completion, the highlighting, the statement summary, the name analysis and the name problems. `document.ts` of each dialect builds it. For Postgres, `documentDialectOf` builds it for a dialect of `createPostgresDialect`, and for MySQL `documentDialectOf` builds it for the options of a server. The documents of SQLite and libSQL put it together from the parts of SQLite with their own tables, keywords, AST builder and summary words. Each document module also exports the `EditorDialect` of its dialect (`shared/sql-document.ts`) for the editor extension, which imports no dialect. The helpers of the CST that the scope readers use are in `shared/completion/scope-tree.ts`. The grammar part of the completion is data of `CompletionRules` (`shared/completion/engine.ts`): the name marks of the nonterminals, also with the symbols that the parser shifted before them, the keyword tokens that stand for a name, the lookahead tokens of the filter, the quote characters, the built-in functions and the words of the dialect, such as the names of the pragmas of SQLite.
 - A rule of the names that differs between dialects is data of the dialect: a value or a small function in `NameRules` (`shared/utils/names.ts`) or `ProblemRules` (`shared/name-problems.ts`), with a name that says what is true for the dialect, such as `hasWholeRowReferences` or `isViewCheckedAtCreation`. The shared code never asks which dialect it runs. Every comparison of two names goes through a key of the name rules: `nameKey` for the names of relations, schemas, aliases and CTEs, and `columnKey` for the names of columns, aliases of the select list and windows. Postgres compares names exactly, SQLite without regard to the case of ASCII letters, and MySQL compares column names without regard to case and the other names by the value of lower_case_table_names. `isSameName` compares two relation names, and a map or a set of names holds keys. `tests/sqlite/names.test.ts` runs statements in upper case against a schema in mixed case, so a comparison that skips the key fails there when a statement of the test reaches it. The reader of the definitions in `shared/completion/document.ts`, the knowledge and the suggestions use the keys too. When the description has no name with the same spelling, the suggestions take a schema or a relation whose name differs only in case where `matchesOtherCase` allows it: always in Postgres and SQLite, and in MySQL with lower_case_table_names 1 or 2 and in `information_schema`.
-- The Postgres entry points bind the shared parts to the Postgres data, so their functions take no dialect and have the Postgres node types: `createDocument`, `utils.ast`, `utils.names.analyze` and `utils.names.findRelation`. The name data of Postgres is in `dialects/postgres/src/names.ts`, apart from the dialect, so that the query entry point loads no full tables.
+- The Postgres entry points bind the shared parts to the Postgres data, so their functions take no dialect and have the Postgres node types: `createDocument`, `utils.ast`, `utils.names.analyze` and `utils.names.findRelation`. `utils.names` of Postgres is in `dialects/postgres/src/utils/names.ts`, and the name rules that it binds are in `dialects/postgres/src/names.ts`, apart from the dialect, so that the query entry point loads no full tables.
+
+## The files of a dialect
+
+Each role has the same file name in every dialect, so a person who knows one dialect finds the role at the same path in the others. A dialect has a file only when it has the role. `tests/package/structure.test.ts` checks that each directory of a dialect holds only the names of this list. A new dialect starts from it.
+
+`dialects/<name>/`:
+
+- `README.md`: the sources, the versions, the steps for a new version and what is special about the dialect. MySQL also has `sources.md`, the pages of the manual that its rules come from.
+- `src/`, `grammar/` and `tools/`, and `import/` and `upstream/` for an imported grammar.
+
+`dialects/<name>/src/`:
+
+- `index.ts`: the entry point. Its exports have the same order in each dialect: the types of the parse, the AST types, the AST errors, the types of the completion and of the name problems, then the exports of `dialect.ts` and of `document.ts`, the types `EditorDialect`, `StatementSummary`, `StatementWrite`, `HighlightClass` and `HighlightToken`, `format`, the exports that only this dialect has, and `utils`.
+- `dialect.ts`: the parse dialect (`Dialect` of `shared/parser/dialect.ts`) from the parts below, its grammar, `parse` and `tokenize`. It loads no part of the document, so a consumer of `parse` alone bundles none of it.
+- `document.ts`: the document dialect (`DocumentDialect` of `shared/dialect.ts`), `createDocument` and the `EditorDialect` of the editor extension.
+- `lexer.ts`: the lexer, the values of the tokens and the key of a name.
+- `token-filter.ts`: the token filter between the lexer and the parser, the costs of the recovery and the message of a syntax error.
+- `split.ts`: the splitter.
+- `keywords.ts`: the keyword list. Postgres has it in `generated/keywords.ts`, which the generator writes.
+- `checks/`: the grammar checks. `index.ts` gives all checks of the dialect. `helpers.ts` holds the helpers of the other files, with `checkError`, which makes the error of a check. The other files hold the checks of one topic each, such as `queries.ts` and `statements.ts`. A dialect with few checks has only `index.ts`, with `checkError` in it.
+- `ast/`: the AST builders. `index.ts` gives `buildAst`, `builder.ts` the builder of a statement, `cst.ts` the helpers over the CST, `types/` the nodes, and `build/` and `statements/` the builders by topic.
+- `names.ts`: the name rules (`NameRules`), the quoting of names, and the messages of the name problems (`ProblemRules`).
+- `completion/`: `marks.ts` with the completion rules, `scope.ts` with the scope reader of the CST, and `data.ts` with the names that a tool reads from the database, such as the built-in functions.
+- `highlight.ts`: the highlight rules.
+- `format.ts`: `format`, with the format rules and the layout. SQLite keeps its rules and its layout in `format-layout.ts`, because libSQL uses them with its own tables.
+- `summary.ts`: the words and the effects of the statement summary.
+- `generated/`: the tables that `npm run generate` writes.
+- `utils/`: `utils` of the entry point. `index.ts` lists the parts, `ast.ts` binds the AST helpers to the nodes of the dialect, and `names.ts` the name analysis.
+- `query/`: the query entry point of Postgres, with its own `index.ts`, `dialect.ts` and `generated/`.
+
+In SQLite, only `dialect.ts`, `document.ts`, `format.ts` and `ast/index.ts` load the SQLite tables, so libSQL puts its dialect, its document and its format together from the other files of SQLite with its own tables. For the same reason, the query entry point of Postgres takes its token filter and its checks from `token-filter.ts` and `checks/`, which load no tables.
+
+`dialects/<name>/grammar/`: `index.ts` defines the grammar of the dialect, the file with the name of the dialect (`postgres.ts`, `sqlite.ts`, `mysql.ts`) holds its base rules, and `changes/` the change sets. Postgres also has `query.ts`, the grammar of the query entry point, and the MySQL rules stand in files by topic next to `mysql.ts`.
+
+`dialects/<name>/import/`: `import.ts` writes the imported rules. Postgres also has `keywords.ts`, the reports `production-hashes.ts` and `checks.md`, and `bison.ts`, the build with Bison for the comparison. SQLite also has `lemon.ts`, which writes the report of Lemon `lemon.txt`.
+
+`dialects/<name>/tools/`: `ast.ts` reports what the AST builders do on the corpus, `completion-data.ts` writes `src/completion/data.ts`, `names.ts` measures the false name problems on the regression scripts of Postgres, `summary.ts` checks the summary of MySQL on a server, and `trace.ts` prints the steps of a parse of Postgres.
+
+`tests/<name>/`:
+
+- `parse.test.ts`, `lexer.test.ts`, `token-filter.test.ts`, `split.test.ts`, `checks.test.ts`, `grammar.test.ts` (the import and the tables against the upstream generator), `ast/`, `names.test.ts`, `knowledge.test.ts` (what the text shows about the database), `completion.test.ts`, `highlight.test.ts`, `format.test.ts` and `summary.test.ts`.
+- `conformance/`: the comparison with the real database. `run.test.ts` compares the parser with the stored answers, `data.test.ts` checks the stored data, `names.test.ts` compares the name problems, `oracle.ts` writes the answers, and `README.md` describes the data. MySQL also has `completion.test.ts`, and Postgres `mutation.test.ts`.
+- Postgres also has `grammar-changes.test.ts`, `query-document.test.ts`, `query-tables.test.ts` and the change sets of its tests in `fixtures/`.
+
+The cases that prove shared code with the SQL of one dialect are in `tests/shared/`. The roles that a dialect does not test in its own directory:
+
+| Dialect | Roles without a test file |
+| --- | --- |
+| Postgres | `summary.test.ts` (`tests/shared/sql-document.test.ts` tests the summary on Postgres), `conformance/data.test.ts`, `conformance/names.test.ts` (`tools/names.ts` measures the name problems) |
+| SQLite | `lexer.test.ts`, `token-filter.test.ts`, `split.test.ts`, `checks.test.ts`, `knowledge.test.ts`, `conformance/data.test.ts`. The conformance run covers the lexer, the splitter and the checks. |
+| libSQL | `lexer.test.ts`, `token-filter.test.ts`, `split.test.ts`, `checks.test.ts`, `grammar.test.ts`, `knowledge.test.ts`, `conformance/data.test.ts`, `conformance/names.test.ts`, `conformance/README.md` |
+| MySQL | `token-filter.test.ts`, `grammar.test.ts` |
 
 ## Where the rules live
 
-- `dialects/postgres/grammar/postgres.ts` holds the imported rules of Postgres, and `dialects/postgres/grammar/changes/` our grammar changes. `dialects/postgres/grammar/dialects/postgres.ts` defines the grammar of the Postgres dialect, and `dialects/postgres/grammar/dialects/query.ts` the grammar of the query entry point.
-- `dialects/sqlite/grammar/sqlite.ts` holds the imported rules of SQLite, `dialects/sqlite/grammar/changes/` its change sets, and `dialects/sqlite/grammar/dialects/sqlite.ts` the grammar of the SQLite dialect. `dialects/libsql/grammar/dialects/libsql.ts` adds the change set `dialects/libsql/grammar/changes/libsql.ts` to it.
-- `dialects/mysql/grammar/mysql/` holds the rules of MySQL, which we write by hand, `dialects/mysql/grammar/mysql.ts` their grammar, and `dialects/mysql/grammar/dialects/mysql.ts` the grammar of the MySQL dialect.
+- `dialects/postgres/grammar/postgres.ts` holds the imported rules of Postgres, and `dialects/postgres/grammar/changes/` would hold our grammar changes. Postgres has none today. `dialects/postgres/grammar/index.ts` defines the grammar of the Postgres dialect, and `dialects/postgres/grammar/query.ts` the grammar of the query entry point.
+- `dialects/sqlite/grammar/sqlite.ts` holds the imported rules of SQLite, `dialects/sqlite/grammar/changes/` its change sets, and `dialects/sqlite/grammar/index.ts` the grammar of the SQLite dialect. `dialects/libsql/grammar/index.ts` adds the change set `dialects/libsql/grammar/changes/libsql.ts` to it.
+- `dialects/mysql/grammar/` holds the rules of MySQL, which we write by hand, `dialects/mysql/grammar/mysql.ts` their grammar, and `dialects/mysql/grammar/index.ts` the grammar of the MySQL dialect.
 - `npm run generate` builds the tables from these files. It never reads an upstream snapshot.
 
 ## The rule format
@@ -78,10 +130,10 @@ export const archiveStatement = addAlternatives(stmt, ArchiveStmt);
 ```
 
 ```ts
-// dialects/postgres/grammar/changes/index.ts
-import * as archive from './archive.ts';
+// dialects/postgres/grammar/index.ts
+import * as archive from './changes/archive.ts';
 
-export const changes: readonly GrammarModule[] = [archive];
+const changes: readonly GrammarModule[] = [archive];
 ```
 
 The operations:
@@ -113,15 +165,15 @@ The imported rules never use inline helpers, because the rules of `gram.y` keep 
 ## The command
 
 ```
-node generator/main.ts --grammar dialects/postgres/grammar/dialects/my-dialect.ts --output dialects/postgres/src/my-dialect
+node generator/main.ts --grammar dialects/postgres/grammar/my-dialect.ts --output dialects/postgres/src/my-dialect
 ```
 
 The definition file exports a grammar named `grammar`, or the name that `--export` gives:
 
 ```ts
-import { defineGrammar } from '../../../../generator/rules.ts';
-import { postgresGrammar } from '../postgres.ts';
-import * as archive from '../changes/archive.ts';
+import { defineGrammar } from '../../../generator/rules.ts';
+import { postgresGrammar } from './postgres.ts';
+import * as archive from './changes/archive.ts';
 
 export const grammar = defineGrammar({ base: postgresGrammar, changes: [archive] });
 ```

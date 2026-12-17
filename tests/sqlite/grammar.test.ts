@@ -4,9 +4,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { skipBraces, skipComment } from '../../generator/c-text.ts';
 import { compileGrammar } from '../../generator/compile.ts';
-import { repositoryDir } from '../../dialects/postgres/import/import.ts';
+import { repositoryDir } from '../../generator/writer.ts';
 import { buildAutomaton, numberGrammar } from '../../generator/lalr.ts';
-import { defaultBuildDefines, preprocessLemon, readSqliteUpstream, renderSqliteGrammar, sqliteImportedFile } from '../../dialects/sqlite/import/sqlite-import.ts';
+import { defaultBuildDefines, preprocessLemon, readSqliteUpstream, renderSqliteGrammar, sqliteImportedFile } from '../../dialects/sqlite/import/import.ts';
 import { sqliteGrammar } from '../../dialects/sqlite/grammar/sqlite.ts';
 
 const parseText = readSqliteUpstream('parse.y');
@@ -52,9 +52,9 @@ test('the imported file keeps every comment of parse.y outside the C code, in it
 	assert.ok(comments.length > 150, `Only ${comments.length} comments were found in parse.y.`);
 });
 
-/** dialects/sqlite/import/sqlite-lemon.txt, which dialects/sqlite/import/lemon-report.ts writes from the output of Lemon. */
+/** dialects/sqlite/import/lemon.txt, which dialects/sqlite/import/lemon.ts writes from the output of Lemon. */
 function readLemonReport(): { statistics: Map<string, number>; symbols: string[]; rules: string[] } {
-	const text = readFileSync(join(repositoryDir, 'dialects', 'sqlite', 'import', 'sqlite-lemon.txt'), 'utf8');
+	const text = readFileSync(join(repositoryDir, 'dialects', 'sqlite', 'import', 'lemon.txt'), 'utf8');
 	const section = (name: string): string[] => {
 		const start = text.indexOf(`## ${name}\n`) + name.length + 4;
 		const end = text.indexOf('\n\n', start);

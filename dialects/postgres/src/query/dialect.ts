@@ -1,8 +1,9 @@
 import type { Dialect } from '../../../../shared/parser/dialect.ts';
-import { createChecks, queryChecks } from '../checks.ts';
+import { createChecks } from '../checks/helpers.ts';
+import { queryChecks } from '../checks/queries.ts';
 import { tokenize } from '../lexer.ts';
 import { splitStatements } from '../split.ts';
-import { filterWithReadEnd, describeSyntaxError } from '../syntax.ts';
+import { filterWithReadEnd, describeSyntaxError } from '../token-filter.ts';
 import { tables } from './generated/tables.ts';
 
 /**

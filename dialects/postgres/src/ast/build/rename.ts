@@ -1,6 +1,6 @@
 import type { CstElement, CstNode } from '../../../../../shared/parser/types.ts';
-import { wordOf } from '../../cst-helpers.ts';
-import { type BuildContext, childOf, createNode, createNodeAt, findChild, hasToken, unexpectedNode } from '../cst.ts';
+import { wordOf, type BuildContext } from '../cst.ts';
+import { childOf, createNode, createNodeAt, findChild, hasToken, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { AlterObjectDepends, AlterObjectSchema, AlterOwner, DomainConstraintReference, ObjectReference, ObjectType, Rename } from '../types/utility.ts';
 import { buildDropBehavior } from './object-types.ts';
 import { buildQualifiedName } from './names.ts';

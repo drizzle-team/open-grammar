@@ -1,6 +1,6 @@
 import type { CstElement, LexToken, ParseError, ParseResult } from '../../../shared/parser/types.ts';
 import { highlightTokens as highlightTokensWith, lastToken, type HighlightClass, type HighlightRules, type HighlightToken } from '../../../shared/highlight.ts';
-import { parse, tokenize } from './parse.ts';
+import { parse, tokenize } from './dialect.ts';
 
 export type { HighlightClass, HighlightToken } from '../../../shared/highlight.ts';
 

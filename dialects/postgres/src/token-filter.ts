@@ -1,4 +1,6 @@
-import type { LexToken, ParseError } from '../../../shared/parser/types.ts';
+import type { FilterResult as GrammarTokens, GrammarToken, RecoveryCosts } from '../../../shared/parser/dialect.ts';
+import type { LexToken, ParseError, TokenClass } from '../../../shared/parser/types.ts';
+import type { Keyword } from './generated/keywords.ts';
 import { tokenValue, truncateIdentifier } from './lexer.ts';
 
 /** SHA-256 hash of the upstream file that this filter ports, after `normalizeSource` in generator/upstream-hash.ts. */
@@ -287,4 +289,67 @@ export function filterTokens(source: string, tokens: readonly LexToken[]): Filte
 		index += tokenCount - 1;
 	}
 	return { tokens: output, errors };
+}
+
+/** The source token kinds after which base_yylex in parser.c reads one more token before it returns. */
+const lookaheadKinds = new Set(['FORMAT', 'NOT', 'NULLS_P', 'WITH', 'WITHOUT', 'UIDENT', 'USCONST']);
+
+/** The token filter of Postgres, with the end of the last source token that base_yylex reads for each grammar token. */
+export function filterWithReadEnd(source: string, tokens: readonly LexToken[]): GrammarTokens {
+	const result = filterTokens(source, tokens);
+	const filtered: GrammarToken[] = result.tokens;
+	for (let index = 0; index < filtered.length; index++) {
+		const token = filtered[index];
+		const sourceIndex = token.tokenIndex;
+		if (token.tokenCount === 1 && sourceIndex + 1 < tokens.length && lookaheadKinds.has(tokens[sourceIndex].kind)) {
+			filtered[index] = { ...token, readEnd: tokens[sourceIndex + 1].end };
+		} else if (token.tokenCount === 2) {
+			// After UESCAPE, base_yylex reads one more token, also when that token is no string literal.
+			filtered[index] = { ...token, readEnd: sourceIndex + 2 < tokens.length ? tokens[sourceIndex + 2].end : Infinity };
+		}
+	}
+	return result;
+}
+
+/**
+ * The syntax error of Postgres for a token without an action, or for the end of the input.
+ * The text is the source text of the grammar token. For U&"..." UESCAPE '...' that is all three source tokens with the trivia between them.
+ */
+export function describeSyntaxError(source: string, token: GrammarToken | null): { readonly message: string; readonly code: string } {
+	if (token === null) return { message: 'syntax error at end of input', code: syntaxErrorCode };
+	return { message: `syntax error at or near "${source.slice(token.start, token.end)}"`, code: syntaxErrorCode };
+}
+
+/** Terminals of gram.y that the lexer and the filter never give to the parser from plain SQL text. */
+const unproducedTerminals = new Set(['UIDENT', 'USCONST', 'UMINUS', 'FORMAT_LA', 'NOT_LA', 'NULLS_LA', 'WITH_LA', 'WITHOUT_LA']);
+const operatorTerminals = new Set(['Op', 'TYPECAST', 'COLON_EQUALS', 'EQUALS_GREATER', 'LESS_EQUALS', 'GREATER_EQUALS', 'NOT_EQUALS', '<', '>', '=', '+', '-', '*', '/', '%', '^']);
+const constantClasses: Readonly<Record<string, TokenClass>> = {
+	ICONST: 'number',
+	FCONST: 'number',
+	SCONST: 'string',
+	BCONST: 'string',
+	XCONST: 'string',
+	PARAM: 'parameter',
+};
+
+/** An identifier and a closing bracket are the cheapest insertions, and a keyword is the most expensive one. */
+export function createRecoveryCosts(keywordList: readonly Keyword[]): RecoveryCosts {
+	const keywordTokens = new Set(keywordList.map((keyword) => keyword.token));
+	return {
+		insertion(kind) {
+			if (unproducedTerminals.has(kind) || kind.startsWith('MODE_')) return Infinity;
+			if (kind === 'IDENT' || kind === ')' || kind === ']') return 1;
+			if (keywordTokens.has(kind)) return 3;
+			return 2;
+		},
+		deletion() {
+			return 2;
+		},
+		tokenClass(kind) {
+			if (kind === 'IDENT') return 'identifier';
+			if (keywordTokens.has(kind)) return 'keyword';
+			if (operatorTerminals.has(kind)) return 'operator';
+			return constantClasses[kind] ?? 'punctuation';
+		},
+	};
 }

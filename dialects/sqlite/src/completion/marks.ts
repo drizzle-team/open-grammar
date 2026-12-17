@@ -3,7 +3,7 @@ import type { CompletionRules, SyntaxAnalysis } from '../../../../shared/complet
 import type { NamePosition } from '../../../../shared/completion/types.ts';
 import { dequote, nameKey } from '../lexer.ts';
 import { knownPragmas, readsWithValue } from '../summary.ts';
-import { builtInFunctions, tableFunctions } from './functions.ts';
+import { builtInFunctions, tableFunctions } from './data.ts';
 
 /**
  * The kinds of name of the SQLite grammar. parse.y writes every name as `nm`, so most marks name the symbol that the parser

@@ -2,14 +2,17 @@ import type { DocumentDialect } from '../../../shared/dialect.ts';
 import { createSqlDocument, type DocumentOptions, type EditorDialect, type SqlDocument as SharedSqlDocument } from '../../../shared/sql-document.ts';
 import type { SummaryWords } from '../../../shared/summary.ts';
 import { completionRules } from '../../sqlite/src/completion/marks.ts';
-import { documentDialectOf } from '../../sqlite/src/document-dialect.ts';
-import { nameRules, problemRules } from '../../sqlite/src/name-rules.ts';
+import { readStatementNames, scopeAt } from '../../sqlite/src/completion/scope.ts';
+import { highlightRulesOf } from '../../sqlite/src/highlight.ts';
+import { tokenValue } from '../../sqlite/src/lexer.ts';
+import { nameDialectOf, nameRules, problemRules } from '../../sqlite/src/names.ts';
 import { summaryWords } from '../../sqlite/src/summary.ts';
+import { recoveryCostsOf } from '../../sqlite/src/token-filter.ts';
 import { buildAst } from './ast/index.ts';
 import type { Statement } from './ast/types/nodes.ts';
-import { libsqlDialect } from './dialect.ts';
+import { libsqlDialect, libsqlGrammar } from './dialect.ts';
+import { tables } from './generated/tables.ts';
 import { libsqlKeywordTokens } from './keywords.ts';
-import { libsqlGrammar } from './parse.ts';
 
 export type { DocumentOptions } from '../../../shared/sql-document.ts';
 
@@ -18,7 +21,19 @@ const libsqlSummaryWords: SummaryWords = { ...summaryWords, objectWords: new Set
 /** One libSQL SQL text with all results about it. */
 export interface SqlDocument extends SharedSqlDocument<Statement> {}
 
-const libsqlDocumentDialect: DocumentDialect<Statement> = documentDialectOf(libsqlDialect, libsqlKeywordTokens, buildAst, libsqlSummaryWords);
+const libsqlDocumentDialect: DocumentDialect<Statement> = {
+	...libsqlDialect,
+	...nameDialectOf(tables, libsqlKeywordTokens),
+	recovery: recoveryCostsOf(libsqlKeywordTokens),
+	keywords: [...libsqlKeywordTokens].map(([name, token]) => ({ name, token })),
+	tokenValue,
+	buildAst,
+	scopeAt,
+	readStatementNames,
+	completion: completionRules,
+	highlight: highlightRulesOf(tables),
+	summary: libsqlSummaryWords,
+};
 
 /** Creates a document for a libSQL SQL text. */
 export function createDocument(source: string, options: DocumentOptions = {}): SqlDocument {

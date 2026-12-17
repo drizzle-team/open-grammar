@@ -73,13 +73,7 @@ test('the code of a dialect imports the shared parts, itself and its base dialec
 	}
 });
 
-/**
- * The import of SQLite reuses the writer of the Postgres import: the printing of rule bodies, the placing of comments and the
- * atomic write. This writer is no fact of Postgres, but it stands in the file of the Postgres import.
- */
-const knownImports = new Set(['dialects/sqlite/import/sqlite-import.ts: dialects/postgres/import/import.ts']);
-
-test('the grammar, the import and the tools of a dialect import no other dialect than its base, apart from the known imports', () => {
+test('the grammar, the import and the tools of a dialect import no other dialect than its base', () => {
 	for (const dialect of dialects) {
 		const imports = ['grammar', 'import', 'tools'].flatMap((part) => {
 			const dir = `dialects/${dialect}/${part}`;
@@ -90,8 +84,7 @@ test('the grammar, the import and the tools of a dialect import no other dialect
 		assert.deepEqual(
 			imports
 				.filter((item) => others.some((name) => item.target.startsWith(`dialects/${name}/`) || item.target.startsWith(`tests/${name}/`)))
-				.map((item) => `${item.file}: ${item.target}`)
-				.filter((text) => !knownImports.has(text)),
+				.map((item) => `${item.file}: ${item.target}`),
 			[],
 			dialect,
 		);

@@ -13,10 +13,10 @@ import { deletedNode, placeDeletedNodes } from '../../shared/parser/recovery.ts'
 import { acceptAction, actionFor, gotoFor, nonterminalsWithGoto, type Tables } from '../../shared/parser/tables.ts';
 import { formatTrace, itemsInProgress, productionText, rulesInProgress, stackSymbols, stepText, trace, type TraceStackEntry, type TraceStep, type TraceToken } from '../../shared/parser/trace.ts';
 import type { CstElement, CstNode, CstToken } from '../../shared/parser/types.ts';
-import { postgresDialect } from '../../dialects/postgres/src/dialect.ts';
-import { parse } from '../../dialects/postgres/src/parse.ts';
+import { postgresDialect, parse } from '../../dialects/postgres/src/dialect.ts';
 import { queryDialect } from '../../dialects/postgres/src/query/dialect.ts';
-import { buildMutants, createRandom } from '../postgres/conformance/mutate.ts';
+import { buildMutants } from '../postgres/conformance/mutate.ts';
+import { createRandom } from '../kit/random.ts';
 import { corpusPath, readJson, type CorpusEntry } from '../postgres/conformance/report.ts';
 
 const repositoryDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -221,8 +221,8 @@ function pathsToStates(tables: Tables): (TraceStackEntry | undefined)[] {
 test('the rules in progress are the kernel items of the state, for every state of the full and the query grammar', async () => {
 	const automatonOf = async (file: string) => buildTables(compileGrammar(await loadDefinition(file)).grammar).automaton;
 	for (const [tables, automaton] of [
-		[postgresDialect.tables, await automatonOf('dialects/postgres/grammar/dialects/postgres.ts')],
-		[queryDialect.tables, await automatonOf('dialects/postgres/grammar/dialects/query.ts')],
+		[postgresDialect.tables, await automatonOf('dialects/postgres/grammar/index.ts')],
+		[queryDialect.tables, await automatonOf('dialects/postgres/grammar/query.ts')],
 	] as const) {
 		const paths = pathsToStates(tables);
 		const cache = new Map<number, readonly string[]>();

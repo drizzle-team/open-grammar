@@ -1,6 +1,6 @@
 import type { CstNode } from '../../../../../shared/parser/types.ts';
-import { childrenOfKind, wordOf } from '../../cst-helpers.ts';
-import { type BuildContext, childOf, createNode, findChild, findFilledChild, hasToken, productionOf, unexpectedNode } from '../cst.ts';
+import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
+import { childOf, createNode, findChild, findFilledChild, hasToken, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { Relation } from '../types/queries.ts';
 import type { Analyze, Checkpoint, Discard, Lock, LockMode, RefreshMaterializedView, Reindex, Repack, Truncate, UtilityOption, Vacuum, VacuumRelation } from '../types/utility.ts';
 import { buildOptionalNameList } from './names.ts';

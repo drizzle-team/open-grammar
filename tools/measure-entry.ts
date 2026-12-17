@@ -66,10 +66,10 @@ type Part = (typeof parts)[number];
 
 function partOf(path: string): Part {
 	if (/generated\/tables\.ts$/.test(path)) return 'tables';
-	if (/^dialects\/postgres\/src\/(lexer|token-filter|split|syntax)\.ts$|generated\/keywords\.ts$|^dialects\/(sqlite|libsql)\/src\/(lexer|keywords|split)\.ts$|^dialects\/mysql\/src\/(lexer|keywords|split)\.ts$/.test(path)) return 'lexer';
+	if (/^dialects\/[a-z]+\/src\/(lexer|token-filter|keywords|split)\.ts$|generated\/keywords\.ts$/.test(path)) return 'lexer';
 	if (path.startsWith('shared/parser/')) return 'core runtime';
-	if (/^dialects\/(postgres\/src\/(statement-)?checks|sqlite\/src\/checks|libsql\/src\/dialect|mysql\/src\/(checks|functions|temporal))\.ts$/.test(path)) return 'checks';
-	if (path.startsWith('dialects/postgres/src/ast/') || path.startsWith('dialects/mysql/src/ast/') || path === 'dialects/postgres/src/cst-helpers.ts') return 'AST builders';
+	if (/^dialects\/[a-z]+\/src\/checks\//.test(path)) return 'checks';
+	if (path.startsWith('dialects/postgres/src/ast/') || path.startsWith('dialects/mysql/src/ast/')) return 'AST builders';
 	if (/^(dialects\/postgres\/src|shared)\/(completion\/|highlight\.ts$)|^dialects\/postgres\/src\/document\.ts$|^shared\/sql-document\.ts$/.test(path)) return 'completion and highlighting';
 	return 'other';
 }

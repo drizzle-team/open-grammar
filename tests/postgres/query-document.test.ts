@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ParseError } from '../../shared/parser/types.ts';
 import { buildAst } from '../../dialects/postgres/src/ast/index.ts';
-import { parse } from '../../dialects/postgres/src/parse.ts';
+import { parse } from '../../dialects/postgres/src/dialect.ts';
 import { AstBuildError, createQueryDocument, type QueryStatement } from '../../dialects/postgres/src/query/index.ts';
 import { compareQuerySubset } from './conformance/query-subset.ts';
 import { corpusPath, readJson, type CorpusEntry } from './conformance/report.ts';

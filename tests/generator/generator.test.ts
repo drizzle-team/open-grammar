@@ -9,7 +9,7 @@ import { compileGrammar } from '../../generator/compile.ts';
 import { readGrammar } from '../../generator/grammar-reader.ts';
 import { productionHash } from '../../dialects/postgres/import/import.ts';
 import { buildTables, findLookupMismatches } from '../../generator/main.ts';
-import { grammarPath } from '../../dialects/postgres/import/bison/main.ts';
+import { grammarPath } from '../../dialects/postgres/import/bison.ts';
 import { postgresGrammar } from '../../dialects/postgres/grammar/postgres.ts';
 import { actionFor, defaultReductionOf, gotoFor, type Tables } from '../../shared/parser/tables.ts';
 

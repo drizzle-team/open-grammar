@@ -7,7 +7,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { bisonPath, runBison } from '../../generator/bison/bison.ts';
 import { compareWithBisonReport, findChangedProductions, renderBisonGrammar, reportProductions } from '../../generator/bison/compare.ts';
-import { grammarPath } from '../../dialects/postgres/import/bison/main.ts';
+import { grammarPath } from '../../dialects/postgres/import/bison.ts';
 import { compileGrammar } from '../../generator/compile.ts';
 import { buildTables } from '../../generator/main.ts';
 import { addAlternatives, addPrecedence, bindsLike, choice, defineGrammar, keyword, left, nothing, optional, removeAlternatives, removeRule, replaceRule, rule, sequence, token } from '../../generator/rules.ts';
@@ -18,7 +18,7 @@ import { parseWith, type CstElement, type CstNode, type Dialect, type ParseResul
 import { tables as postgresTables } from '../../dialects/postgres/src/generated/tables.ts';
 import { createPostgresDialect, type Keyword, type PostgresDialect } from '../../dialects/postgres/src/index.ts';
 import { createDocument, createDocumentWith } from '../../dialects/postgres/src/document.ts';
-import { parse } from '../../dialects/postgres/src/parse.ts';
+import { parse } from '../../dialects/postgres/src/dialect.ts';
 import { tokenValue } from '../../dialects/postgres/src/lexer.ts';
 
 const repositoryDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..');

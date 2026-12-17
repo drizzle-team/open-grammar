@@ -71,10 +71,10 @@ async function loadPure(): Promise<PureFunctions> {
 		const completion = (await import(pathToFileURL(join(root, 'src', 'postgres', 'completion', 'index.ts')).href)) as PureFunctions;
 		return { parse: postgres.parse, highlightTokens: postgres.highlightTokens, suggest: completion.suggest };
 	}
-	const { parse } = await import('../dialects/postgres/src/parse.ts');
+	const { parse } = await import('../dialects/postgres/src/dialect.ts');
 	const { highlightTokens } = await import('../dialects/postgres/src/highlight.ts');
-	const { suggest } = await import('../dialects/postgres/src/completion/complete.ts');
-	return { parse, highlightTokens, suggest };
+	const { createDocument } = await import('../dialects/postgres/src/document.ts');
+	return { parse, highlightTokens, suggest: (source, offset) => createDocument(source).suggest(offset) };
 }
 
 const repeats = 7;

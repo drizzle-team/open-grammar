@@ -1,6 +1,6 @@
 import type { CstElement, CstNode } from '../../../../../shared/parser/types.ts';
-import { wordOf } from '../../cst-helpers.ts';
-import { type BuildContext, createNode, createNodeAt, unexpectedNode } from '../cst.ts';
+import { wordOf, type BuildContext } from '../cst.ts';
+import { createNode, createNodeAt, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { Relation } from '../types/queries.ts';
 import type { LargeObjectReference, ObjectMember, ObjectName, ObjectReference, ObjectType, OperatorClassReference } from '../types/utility.ts';
 import { buildQualifiedName } from './names.ts';

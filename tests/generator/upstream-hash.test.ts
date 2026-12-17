@@ -4,13 +4,13 @@ import { normalizeSource, readUpstreamFile, upstreamHash } from '../../generator
 import { upstreamDir as libsqlUpstreamDir, upstreamFiles as libsqlGrammarFiles } from '../../dialects/libsql/grammar/changes/libsql.ts';
 import { upstreamDir } from '../../dialects/postgres/import/import.ts';
 import { readKeywords } from '../../dialects/postgres/import/keywords.ts';
-import { sqliteUpstreamDir, sqliteVersion } from '../../dialects/sqlite/import/sqlite-import.ts';
-import { openDatabase } from '../sqlite/sqlite-database.ts';
+import { sqliteUpstreamDir, sqliteVersion } from '../../dialects/sqlite/import/import.ts';
+import { openDatabase } from '../sqlite/conformance/database.ts';
 import { upstreamFiles as lexerFiles } from '../../dialects/postgres/src/lexer.ts';
 import { upstreamFiles as splitFiles } from '../../dialects/postgres/src/split.ts';
 import { upstreamFiles as filterFiles } from '../../dialects/postgres/src/token-filter.ts';
 import { keywords } from '../../dialects/postgres/src/generated/keywords.ts';
-import { upstreamFiles as sqliteCheckFiles } from '../../dialects/sqlite/src/checks.ts';
+import { upstreamFiles as sqliteCheckFiles } from '../../dialects/sqlite/src/checks/index.ts';
 import { keywordTokens, upstreamFiles as sqliteKeywordFiles } from '../../dialects/sqlite/src/keywords.ts';
 import { upstreamFiles as sqliteLexerFiles } from '../../dialects/sqlite/src/lexer.ts';
 import { upstreamFiles as sqliteSplitFiles } from '../../dialects/sqlite/src/split.ts';
@@ -23,7 +23,7 @@ const ports: [string, Record<string, string>, URL][] = [
 	['dialects/sqlite/src/lexer.ts', sqliteLexerFiles, sqliteUpstreamDir],
 	['dialects/sqlite/src/keywords.ts', sqliteKeywordFiles, sqliteUpstreamDir],
 	['dialects/sqlite/src/split.ts', sqliteSplitFiles, sqliteUpstreamDir],
-	['dialects/sqlite/src/checks.ts', sqliteCheckFiles, sqliteUpstreamDir],
+	['dialects/sqlite/src/checks/index.ts', sqliteCheckFiles, sqliteUpstreamDir],
 	['dialects/libsql/grammar/changes/libsql.ts', libsqlGrammarFiles, libsqlUpstreamDir],
 	['dialects/libsql/src/keywords.ts', libsqlKeywordFiles, libsqlUpstreamDir],
 ];

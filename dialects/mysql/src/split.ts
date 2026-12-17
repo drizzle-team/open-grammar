@@ -3,7 +3,7 @@ import { advanceStates, grammarOf, terminalOf, wouldShift, type Grammar } from '
 import { endSymbol } from '../../../shared/parser/tables.ts';
 import type { LexToken } from '../../../shared/parser/types.ts';
 import { tables } from './generated/tables.ts';
-import { filterTokens } from './lexer.ts';
+import { filterTokens } from './token-filter.ts';
 
 /** The words of the kinds of the stored programs, which have a body. */
 export const programKinds: ReadonlySet<string> = new Set(['PROCEDURE', 'FUNCTION', 'TRIGGER', 'EVENT']);

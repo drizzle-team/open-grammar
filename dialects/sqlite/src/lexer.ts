@@ -1,4 +1,3 @@
-import type { FilterResult, GrammarToken } from '../../../shared/parser/dialect.ts';
 import type { LexResult, LexToken, ParseError, TokenClass } from '../../../shared/parser/types.ts';
 import { keywordTokens } from './keywords.ts';
 
@@ -257,43 +256,9 @@ export function tokenizeWith(keywords: ReadonlyMap<string, string>, source: stri
 	return { tokens, errors };
 }
 
-/**
- * `getToken` of tokenize.c: the next token as WINDOW, OVER and FILTER see it. A token that can be a name counts as ID,
- * and the end of the tokens counts as ILLEGAL, which is what `sqlite3GetToken` gives at the end of the text.
- */
-function lookaheadKind(tokens: readonly LexToken[], index: number, fallbackTokens: ReadonlySet<string>): string {
-	const token = tokens[index];
-	if (token === undefined) return illegal;
-	const kind = token.kind;
-	if (kind === 'ID' || kind === 'STRING' || kind === 'JOIN_KW' || kind === 'WINDOW' || kind === 'OVER' || fallbackTokens.has(kind)) return 'ID';
-	return kind;
-}
-
-/**
- * The token filter of `sqlite3RunParser`. WINDOW is a keyword before a name and AS. OVER is a keyword after `)` and before `(`
- * or a name. FILTER is a keyword after `)` and before `(`. Otherwise each is a name. The previous token is the token that the
- * parser got last, after this filter.
- */
-export function createTokenFilter(fallbackTokens: ReadonlySet<string>): (source: string, tokens: readonly LexToken[]) => FilterResult {
-	return (_source, tokens) => {
-		const result: GrammarToken[] = [];
-		let previous = '';
-		for (let index = 0; index < tokens.length; index++) {
-			const token = tokens[index];
-			let kind = token.kind;
-			if (kind === 'WINDOW') {
-				kind = lookaheadKind(tokens, index + 1, fallbackTokens) === 'ID' && lookaheadKind(tokens, index + 2, fallbackTokens) === 'AS' ? 'WINDOW' : 'ID';
-			} else if (kind === 'OVER') {
-				const next = lookaheadKind(tokens, index + 1, fallbackTokens);
-				kind = previous === 'RP' && (next === 'LP' || next === 'ID') ? 'OVER' : 'ID';
-			} else if (kind === 'FILTER') {
-				kind = previous === 'RP' && lookaheadKind(tokens, index + 1, fallbackTokens) === 'LP' ? 'FILTER' : 'ID';
-			}
-			result.push({ kind, start: token.start, end: token.end, tokenIndex: index, tokenCount: 1 });
-			previous = kind;
-		}
-		return { tokens: result };
-	};
+/** The value of a name or a string token, without quotes. A keyword keeps its spelling. */
+export function tokenValue(source: string, token: LexToken): string {
+	return dequote(source.slice(token.start, token.end));
 }
 
 /** SQLite compares names without regard to the case of ASCII letters, as `sqlite3StrICmp` does. Other letters keep their case. */

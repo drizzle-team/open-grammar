@@ -5,7 +5,7 @@ import { format as formatPostgres } from '../../dialects/postgres/src/index.ts';
 import { formatText } from '../../dialects/sqlite/src/format.ts';
 import { format as formatLibsql } from '../../dialects/libsql/src/index.ts';
 import { createDocument, format, parse, tokenize, type FormatOptions } from '../../dialects/sqlite/src/index.ts';
-import { openDatabase, type Database } from './sqlite-database.ts';
+import { openDatabase, type Database } from './conformance/database.ts';
 
 /** Checks the result, and that a second run changes nothing. */
 function formatsTo(source: string, expected: string, options?: FormatOptions): void {

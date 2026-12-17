@@ -1,6 +1,6 @@
 import type { CstNode } from '../../../../../shared/parser/types.ts';
-import { integerOf, nodeAt } from '../../cst-helpers.ts';
-import { type BuildContext, childOf, createImpliedNode, createNode, createNodeAt, findChild, findFilledChild, hasToken, productionOf, unexpectedNode } from '../cst.ts';
+import { integerOf, nodeAt, type BuildContext } from '../cst.ts';
+import { childOf, createImpliedNode, createNode, createNodeAt, findChild, findFilledChild, hasToken, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { Expression, IntegerLiteral, IntervalFields, TypeName } from '../types/expressions.ts';
 import type { QualifiedName } from '../types/node.ts';
 import { buildExpressionList } from './expressions.ts';

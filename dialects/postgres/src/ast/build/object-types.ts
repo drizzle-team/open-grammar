@@ -1,6 +1,6 @@
 import type { CstNode } from '../../../../../shared/parser/types.ts';
-import { nodeAt } from '../../cst-helpers.ts';
-import { hasToken, productionOf, unexpectedNode } from '../cst.ts';
+import { nodeAt } from '../cst.ts';
+import { hasToken, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { BuildContext } from '../cst.ts';
 import type { ObjectType } from '../types/utility.ts';
 

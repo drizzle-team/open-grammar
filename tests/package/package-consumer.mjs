@@ -29,7 +29,7 @@ console.log(
 		astKind: document.ast(statement).kind,
 		firstSuggestion: completion.suggest(11).suggestions[0]?.label,
 		hasParseWith: typeof core.parseWith === 'function',
-		removedFunctions: ['parse', 'suggest', 'completeSyntax', 'completeScope', 'readDocument', 'highlightTokens', 'expectedAt', 'buildAst'].filter((name) => name in postgres || name in core),
+		removedFunctions: ['suggest', 'completeSyntax', 'completeScope', 'readDocument', 'highlightTokens', 'expectedAt', 'buildAst'].filter((name) => name in postgres || name in core),
 		queryAstKind: view.ast(0).kind,
 		sqliteError: sqlite.parse('selec 1').errors[0].message,
 		sqliteTokenCount: sqlite.tokenize('select 1').tokens.length,

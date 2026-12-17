@@ -2,7 +2,7 @@ import type { QualifiedName } from '../../../../shared/ast/node.ts';
 import type { SchemaDescription } from '../../../../shared/completion/types.ts';
 import * as shared from '../../../../shared/utils/names.ts';
 import type { AstNode } from '../ast/types/nodes.ts';
-import { nameRulesOf, schemaForRules, type LowerCaseTableNames } from '../name-rules.ts';
+import { nameRulesOf, schemaForRules, type LowerCaseTableNames } from '../names.ts';
 
 export type { RelationAccess, VisibleRelationKind, VisibleRelationRole } from '../../../../shared/utils/names.ts';
 export type { LowerCaseTableNames };

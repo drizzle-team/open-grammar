@@ -5,14 +5,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { skipBraces, skipComment, skipQuoted } from '../../generator/c-text.ts';
-import { importedFile, importGrammar, readUpstream, repositoryDir } from '../../dialects/postgres/import/import.ts';
+import { importedFile, importGrammar, readUpstream } from '../../dialects/postgres/import/import.ts';
+import { repositoryDir } from '../../generator/writer.ts';
 
 test('the committed imported files are the files that the import writes, so nobody edited them by hand', () => {
 	const { gramText, kwlistText, scanText } = readUpstream();
 	const files = importGrammar(gramText, kwlistText, scanText);
 	assert.ok(files.has(importedFile));
 	for (const [path, text] of files) {
-		assert.ok(readFileSync(join(repositoryDir, path), 'utf8') === text, `${path} differs from the import. Run npm run grammar:import, and put your own changes into dialects/postgres/grammar/changes/.`);
+		assert.ok(readFileSync(join(repositoryDir, path), 'utf8') === text, `${path} differs from the import. Run npm run grammar:import, and put your own changes into dialects/postgres/grammar/.`);
 	}
 });
 
@@ -64,11 +65,11 @@ test('the build reads only the TypeScript rules: it works in a copy without the 
 		for (const path of ['package.json', 'generator', 'shared/parser', ...grammars]) cpSync(join(repositoryDir, path), join(dir, path), { recursive: true });
 		assert.ok(!existsSync(join(dir, 'dialects', 'postgres', 'upstream')) && !existsSync(join(dir, 'dialects', 'sqlite', 'upstream')));
 		execFileSync(process.execPath, [join(dir, 'generator', 'main.ts')], { cwd: dir, stdio: 'pipe' });
-		const query = ['--grammar', 'dialects/postgres/grammar/dialects/query.ts', '--output', 'dialects/postgres/src/query/generated'];
+		const query = ['--grammar', 'dialects/postgres/grammar/query.ts', '--output', 'dialects/postgres/src/query/generated'];
 		execFileSync(process.execPath, [join(dir, 'generator', 'main.ts'), ...query], { cwd: dir, stdio: 'pipe' });
-		execFileSync(process.execPath, [join(dir, 'generator', 'main.ts'), '--grammar', 'dialects/sqlite/grammar/dialects/sqlite.ts', '--output', 'dialects/sqlite/src/generated'], { cwd: dir, stdio: 'pipe' });
-		execFileSync(process.execPath, [join(dir, 'generator', 'main.ts'), '--grammar', 'dialects/libsql/grammar/dialects/libsql.ts', '--output', 'dialects/libsql/src/generated'], { cwd: dir, stdio: 'pipe' });
-		execFileSync(process.execPath, [join(dir, 'generator', 'main.ts'), '--grammar', 'dialects/mysql/grammar/dialects/mysql.ts', '--output', 'dialects/mysql/src/generated'], { cwd: dir, stdio: 'pipe' });
+		execFileSync(process.execPath, [join(dir, 'generator', 'main.ts'), '--grammar', 'dialects/sqlite/grammar/index.ts', '--output', 'dialects/sqlite/src/generated'], { cwd: dir, stdio: 'pipe' });
+		execFileSync(process.execPath, [join(dir, 'generator', 'main.ts'), '--grammar', 'dialects/libsql/grammar/index.ts', '--output', 'dialects/libsql/src/generated'], { cwd: dir, stdio: 'pipe' });
+		execFileSync(process.execPath, [join(dir, 'generator', 'main.ts'), '--grammar', 'dialects/mysql/grammar/index.ts', '--output', 'dialects/mysql/src/generated'], { cwd: dir, stdio: 'pipe' });
 		const outputs = ['dialects/postgres/src/generated/tables.ts', 'dialects/postgres/src/generated/keywords.ts', 'dialects/postgres/src/query/generated/tables.ts', 'dialects/sqlite/src/generated/tables.ts', 'dialects/libsql/src/generated/tables.ts', 'dialects/mysql/src/generated/tables.ts'];
 		for (const path of outputs) {
 			assert.ok(readFileSync(join(dir, path), 'utf8') === readFileSync(join(repositoryDir, path), 'utf8'), `${path} differs. Run npm run generate.`);

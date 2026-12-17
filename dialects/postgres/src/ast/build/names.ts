@@ -1,6 +1,6 @@
 import type { CstElement, CstNode } from '../../../../../shared/parser/types.ts';
-import { childrenOfKind, wordOf } from '../../cst-helpers.ts';
-import { type BuildContext, productionOf, unexpectedNode } from '../cst.ts';
+import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
+import { productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { QualifiedName } from '../types/node.ts';
 
 const wordKinds = new Set([

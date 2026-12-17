@@ -1,6 +1,6 @@
 import type { CstNode } from '../../../../../shared/parser/types.ts';
-import { childrenOfKind, wordOf } from '../../cst-helpers.ts';
-import { type BuildContext, childOf, createNode, createNodeAt, findChild, hasToken, unexpectedNode } from '../cst.ts';
+import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
+import { childOf, createNode, createNodeAt, findChild, hasToken, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { CastReference, Comment, DomainConstraintReference, ObjectReference, ObjectType, TransformReference } from '../types/utility.ts';
 import { buildQualifiedName } from './names.ts';
 import { buildObjectTypeAnyName, buildObjectTypeName, buildObjectTypeOnName } from './object-types.ts';

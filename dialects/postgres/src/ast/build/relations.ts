@@ -1,7 +1,7 @@
 // The clauses that CREATE TABLE, CREATE TABLE AS, CREATE VIEW, CREATE MATERIALIZED VIEW, CREATE INDEX and CREATE SEQUENCE share.
 import type { CstNode } from '../../../../../shared/parser/types.ts';
-import { wordOf } from '../../cst-helpers.ts';
-import { type BuildContext, findChild, hasToken } from '../cst.ts';
+import { wordOf, type BuildContext } from '../cst.ts';
+import { findChild, hasToken } from '../../../../../shared/ast/cst.ts';
 import type { DefinitionElement } from '../types/options.ts';
 import type { RelationPersistence } from '../types/tables.ts';
 import { buildNameList } from './names.ts';

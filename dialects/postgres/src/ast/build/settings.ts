@@ -1,6 +1,6 @@
 import type { CstNode } from '../../../../../shared/parser/types.ts';
-import { childrenOfKind, nodeAt, wordOf } from '../../cst-helpers.ts';
-import { type BuildContext, childOf, createNode, findChild, hasToken, productionOf, unexpectedNode } from '../cst.ts';
+import { childrenOfKind, nodeAt, wordOf, type BuildContext } from '../cst.ts';
+import { childOf, createNode, findChild, hasToken, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { NullLiteral, StringLiteral } from '../types/expressions.ts';
 import type { QualifiedName } from '../types/node.ts';
 import type {

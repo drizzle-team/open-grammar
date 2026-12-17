@@ -6,7 +6,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parse } from '../../../dialects/postgres/src/parse.ts';
+import { parse } from '../../../dialects/postgres/src/dialect.ts';
 
 export interface CorpusEntry {
 	readonly sql: string;

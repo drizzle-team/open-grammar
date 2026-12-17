@@ -3,7 +3,7 @@
 //
 // node tests/mysql/conformance/completion.ts --oracle   asks the servers and writes tests/mysql/conformance/completion-oracle.json
 //
-// tests/mysql/completion-oracle.test.ts reads the answers. It needs an answer for each statement that it asks about, so a
+// tests/mysql/conformance/completion.test.ts reads the answers. It needs an answer for each statement that it asks about, so a
 // change of the completion that offers other names needs a new run of the oracle.
 
 import { readFileSync, writeFileSync } from 'node:fs';

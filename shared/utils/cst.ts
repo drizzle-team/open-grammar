@@ -1,5 +1,8 @@
-import type { CstElement, CstNode, CstToken, TriviaKind } from '../parser/types.ts';
+import type { CstElement, CstNode, TriviaKind } from '../parser/types.ts';
 import type { NodeBase } from '../ast/node.ts';
+import { tokensOf } from '../ast/cst.ts';
+
+export { tokensOf };
 
 /** Where an element is in the CST. A path stays valid after the walk. */
 export interface CstPath<T extends CstElement = CstElement> {
@@ -153,21 +156,6 @@ export function nodeAt(element: CstElement, offset: number): { readonly node: Cs
 		if (index < 0) return { node: current, path };
 		path = new CstPathInstance(children[index], path, index);
 	}
-}
-
-/** The tokens of the element in source order, without the zero-width tokens that the recovery inserted. */
-export function tokensOf(element: CstElement): CstToken[] {
-	const tokens: CstToken[] = [];
-	const pending: CstElement[] = [element];
-	while (pending.length > 0) {
-		const current = pending.pop() as CstElement;
-		if (current.type === 'node') {
-			for (let index = current.children.length - 1; index >= 0; index--) pending.push(current.children[index]);
-		} else if (!current.isMissing) {
-			tokens.push(current);
-		}
-	}
-	return tokens;
 }
 
 export interface CstComment {

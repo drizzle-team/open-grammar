@@ -25,7 +25,7 @@ The grammar rules that an import writes from the upstream snapshot: `dialects/po
 _Avoid_: base files, generated grammar
 
 **Own rules**:
-The grammar rules of MySQL in `dialects/mysql/grammar/mysql/`. We write them by hand from the syntax of the MySQL manual, and real servers decide each case. No import writes them, and they follow no grammar of the MySQL server.
+The grammar rules of MySQL in `dialects/mysql/grammar/`. We write them by hand from the syntax of the MySQL manual, and real servers decide each case. No import writes them, and they follow no grammar of the MySQL server.
 _Avoid_: hand-written grammar, manual grammar
 
 **Grammar change**:

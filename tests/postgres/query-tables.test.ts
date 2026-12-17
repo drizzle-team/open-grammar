@@ -5,17 +5,17 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { bisonPath, runBison } from '../../generator/bison/bison.ts';
 import { compareWithBisonReport } from '../../generator/bison/compare.ts';
-import { grammarPath } from '../../dialects/postgres/import/bison/main.ts';
+import { grammarPath } from '../../dialects/postgres/import/bison.ts';
 import { compileGrammar } from '../../generator/compile.ts';
 import { buildTables, defaultSubsetModes } from '../../generator/main.ts';
-import { grammar as queryGrammar } from '../../dialects/postgres/grammar/dialects/query.ts';
+import { grammar as queryGrammar } from '../../dialects/postgres/grammar/query.ts';
 import { grammarOf } from '../../shared/parser/parser.ts';
 import { rightSideOfRule, type Tables } from '../../shared/parser/tables.ts';
-import { queryChecks } from '../../dialects/postgres/src/checks.ts';
-import { nestedListKinds } from '../../dialects/postgres/src/cst-helpers.ts';
+import { queryChecks } from '../../dialects/postgres/src/checks/queries.ts';
+import { nestedListKinds } from '../../dialects/postgres/src/ast/cst.ts';
 import { tables as postgresTables } from '../../dialects/postgres/src/generated/tables.ts';
 import { tables as queryTables } from '../../dialects/postgres/src/query/generated/tables.ts';
-import { checkedProductions } from '../../dialects/postgres/src/statement-checks.ts';
+import { checkedProductions } from '../../dialects/postgres/src/checks/index.ts';
 
 const skip = existsSync(bisonPath) ? false : `Bison is not installed at ${bisonPath}. Set BISON to the path of Bison 3.8.2.`;
 

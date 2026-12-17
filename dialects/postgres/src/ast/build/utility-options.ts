@@ -1,6 +1,6 @@
 import type { CstElement, CstNode } from '../../../../../shared/parser/types.ts';
-import { childrenOfKind, nodeAt, wordOf } from '../../cst-helpers.ts';
-import { type BuildContext, childOf, createNode, findChild, productionOf, unexpectedNode } from '../cst.ts';
+import { childrenOfKind, nodeAt, wordOf, type BuildContext } from '../cst.ts';
+import { childOf, createNode, findChild, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { AllColumns, StringLiteral } from '../types/expressions.ts';
 import type { UtilityOption, UtilityOptionList, UtilityOptionValue } from '../types/utility.ts';
 import { buildStringLiteral } from './expressions.ts';

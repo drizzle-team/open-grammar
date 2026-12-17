@@ -1,6 +1,6 @@
 import type { CstNode } from '../../../../../shared/parser/types.ts';
-import { wordOf } from '../../cst-helpers.ts';
-import { type BuildContext, childOf, createImpliedNode, createNode, findChild, unexpectedNode } from '../cst.ts';
+import { wordOf, type BuildContext } from '../cst.ts';
+import { childOf, createImpliedNode, createNode, findChild, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { AlterPolicy, CreatePolicy, RoleSpecification } from '../types/access.ts';
 import type { Expression } from '../types/expressions.ts';
 import { buildOptionalExpression } from './expressions.ts';

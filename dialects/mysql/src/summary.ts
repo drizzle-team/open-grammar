@@ -9,10 +9,10 @@ import type { FunctionCall } from './ast/types/expressions.ts';
 import type { MysqlOptions } from './dialect.ts';
 import { buildAst } from './ast/index.ts';
 import { calledTokensOf } from './completion/marks.ts';
-import { dataVersions, serverFunctions } from './completion/server-data.ts';
-import { nativeFunctionArguments } from './functions.ts';
+import { dataVersions, serverFunctions } from './completion/data.ts';
+import { nativeFunctionArguments } from './checks/functions.ts';
 import { tables } from './generated/tables.ts';
-import { parse, tokenize } from './parse.ts';
+import { parse, tokenize } from './dialect.ts';
 
 // The rules of this file come from the manual pages "EXPLAIN Statement" (EXPLAIN ANALYZE runs the statement, and INTO
 // writes a user variable), "Optimizer Hints" (SET_VAR changes a variable for one statement only) and "Comments" (a

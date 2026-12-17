@@ -1,6 +1,6 @@
 import type { CstNode } from '../../../../../shared/parser/types.ts';
-import { nodeAt } from '../../cst-helpers.ts';
-import { type BuildContext, childOf, createNode, findChild, findFilledChild } from '../cst.ts';
+import { nodeAt, type BuildContext } from '../cst.ts';
+import { childOf, createNode, findChild, findFilledChild } from '../../../../../shared/ast/cst.ts';
 import { buildStatementNode } from '../builder.ts';
 import type { Explain, ExplainableStatement, UtilityOption } from '../types/utility.ts';
 import { buildUtilityOptionList, flagOption } from './utility-options.ts';

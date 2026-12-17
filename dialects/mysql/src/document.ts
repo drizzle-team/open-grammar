@@ -1,4 +1,3 @@
-import { grammarOf } from '../../../shared/parser/parser.ts';
 import type { DocumentDialect } from '../../../shared/dialect.ts';
 import { createSqlDocument, type DocumentOptions as SharedDocumentOptions, type EditorDialect, type SqlDocument as SharedSqlDocument } from '../../../shared/sql-document.ts';
 import { AstBuildError } from '../../../shared/ast/errors.ts';
@@ -8,11 +7,11 @@ import { buildAst } from './ast/index.ts';
 import type { Statement } from './ast/types/statement.ts';
 import { completionRulesOf } from './completion/marks.ts';
 import { readStatementNames, scopeAt } from './completion/scope.ts';
-import { createMysqlDialect, defaultVersion, lexicalModeOfOptions, mysqlDialect, type MysqlOptions } from './dialect.ts';
+import { createMysqlDialect, defaultVersion, lexicalModeOfOptions, mysqlDialect, mysqlGrammar, type MysqlOptions } from './dialect.ts';
 import { highlightRules } from './highlight.ts';
 import { keywords } from './keywords.ts';
 import { unquote } from './ast/build/names.ts';
-import { nameDialectOf, problemRules, schemaForRules, type LowerCaseTableNames } from './name-rules.ts';
+import { nameDialectOf, problemRules, schemaForRules, type LowerCaseTableNames } from './names.ts';
 import { summarizeMysql, summaryWords, viewCanWrite } from './summary.ts';
 
 /**
@@ -29,8 +28,6 @@ export interface DocumentOptions extends SharedDocumentOptions, MysqlOptions {
 	 */
 	readonly lowerCaseTableNames?: LowerCaseTableNames;
 }
-
-const mysqlGrammar = grammarOf(mysqlDialect.tables);
 
 /** The most options that each cache keeps. A sql_mode is free text, so the caches drop their oldest entry beyond it. */
 const cacheLimit = 32;

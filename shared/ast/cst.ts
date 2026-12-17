@@ -22,6 +22,31 @@ export interface BuildContext<S> extends SourceContext {
 	readonly builders: BuildersByKind<S>;
 }
 
+/** The first token of the element, also a token that the recovery inserted. */
+export function firstToken(element: CstElement): CstToken | undefined {
+	if (element.type === 'token') return element;
+	for (const child of element.children) {
+		const token = firstToken(child);
+		if (token !== undefined) return token;
+	}
+	return undefined;
+}
+
+/** The tokens of the element in source order, without the zero-width tokens that the recovery inserted. */
+export function tokensOf(element: CstElement): CstToken[] {
+	const tokens: CstToken[] = [];
+	const pending: CstElement[] = [element];
+	while (pending.length > 0) {
+		const current = pending.pop() as CstElement;
+		if (current.type === 'node') {
+			for (let index = current.children.length - 1; index >= 0; index--) pending.push(current.children[index]);
+		} else if (!current.isMissing) {
+			tokens.push(current);
+		}
+	}
+	return tokens;
+}
+
 /** The right side of each production of the tables, with one space between the symbols. Index 0 is unused. */
 export function readProductionTexts(tables: Tables): string[] {
 	return Array.from({ length: tables.ruleCount + 1 }, (_, production) => Array.from(rightSideOfRule(tables, production), (symbol) => tables.symbolNames[symbol]).join(' '));

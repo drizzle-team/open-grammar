@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { acceptedCorpusStatements, runAudit, type AuditExample } from '../../kit/ast-audit.ts';
-import { createRandom } from '../conformance/mutate.ts';
+import { createRandom } from '../../kit/random.ts';
 
 const sampleSize = 3000;
 

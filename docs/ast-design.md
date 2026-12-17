@@ -105,7 +105,7 @@ export const tableBuilders: BuildersByKind = {
 
 A builder is `(ctx: BuildContext, node: CstNode) => Statement`. Pass `ctx` down to every builder. `createAstBuilder(tables, builders)` in `builder.ts` makes the AST build for the CSTs of one set of tables, with the builders of an entry point. The context holds the source, the production texts of these tables and the builders.
 
-CST helpers in `shared/ast/cst.ts`, which `dialects/postgres/src/ast/cst.ts` exports with the `BuildContext` of Postgres:
+The shared CST helpers are in `shared/ast/cst.ts`, and `dialects/postgres/src/ast/cst.ts` gives the `BuildContext` of Postgres. The shared helpers:
 
 - `productionOf(ctx, node)` gives the right side of the production, such as `'a_expr IS NOT NULL_P'` or `''` for an empty one. Switch on it, and end every switch with `throw unexpectedNode(node)`.
 - `childOf(node, kind)` returns a child or throws. `findChild` returns a child or `null`. `findFilledChild` also gives `null` for an empty optional rule.
@@ -113,7 +113,7 @@ CST helpers in `shared/ast/cst.ts`, which `dialects/postgres/src/ast/cst.ts` exp
 - `tokenAt(node, index)` and `sourceText(ctx, element)`.
 - `createNode<T>(cst, fields)`, `createNodeAt<T>(cst, start, end, fields)` and `createImpliedNode<T>(cst, fields)` make nodes.
 
-CST helpers in `dialects/postgres/src/cst-helpers.ts`, which the grammar checks share:
+The CST helpers of Postgres in `dialects/postgres/src/ast/cst.ts`, which the grammar checks share:
 
 - `childrenOfKind(list, itemKind)` gives the items of a list without the separators, in the written order. Most list rules give one flat node. Some list rules nest once per item, because their recursive production has a nonterminal between the items or more than 3 symbols: `values_clause`, `opt_array_bounds`, `transform_type_list`, `pub_except_obj_list` and `routine_body_stmt_list`. `childrenOfKind` walks into the nested node of the same kind, so it gives all items for these rules too. `opt_array_bounds` needs its own walk, because `[]` has no `Iconst`.
 - `wordOf(ctx.source, node)` gives the value of a one-token rule (`ColId`, `ColLabel`, `name`, `Sconst`, ...). `valueOf(ctx.source, token)` gives the value of a token, also for `U&` tokens. `integerOf(ctx.source, node)` parses an `Iconst`.
@@ -128,7 +128,7 @@ Rules that several families use have one owner. The owner writes the types into 
 - C: role names (`RoleSpec`, `role_list`) and privileges, also for OWNER TO and policies.
 - D: setting values (`var_value`, `var_list`, `set_rest`), also for ALTER ROLE SET and function SET clauses, and the object types of DROP, COMMENT and SECURITY LABEL (`object_type_any_name`, `object_type_name`).
 
-Testing: use `tests/postgres/ast/helpers.ts`. Compare `statementData(sql)` or `expressionData(text)` (the AST without offsets) with the expected data written out, add a few offset checks, and use `assertSameAst` for spellings that must give one AST. Then run `node dialects/postgres/tools/ast-coverage.ts` and `node tests/kit/ast-audit.ts`. The audit checks that every value token of the source (identifiers, strings, numbers, parameters and operators) is in the AST, after the normalizations in its table. It checks the node shape, and it finds keywords that the AST ignores. Add a row to its tables only for a normalization that the design describes. An exception other than `AstNotImplementedError` on SQL that Postgres accepts is a bug, and the count for the family must be zero. `node dialects/postgres/tools/ast-coverage.ts --kinds` lists every statement kind with its corpus count and builder state.
+Testing: use `tests/postgres/ast/helpers.ts`. Compare `statementData(sql)` or `expressionData(text)` (the AST without offsets) with the expected data written out, add a few offset checks, and use `assertSameAst` for spellings that must give one AST. Then run `node dialects/postgres/tools/ast.ts` and `node tests/kit/ast-audit.ts`. The audit checks that every value token of the source (identifiers, strings, numbers, parameters and operators) is in the AST, after the normalizations in its table. It checks the node shape, and it finds keywords that the AST ignores. Add a row to its tables only for a normalization that the design describes. An exception other than `AstNotImplementedError` on SQL that Postgres accepts is a bug, and the count for the family must be zero. `node dialects/postgres/tools/ast.ts --kinds` lists every statement kind with its corpus count and builder state.
 
 ## Statement families
 
@@ -261,7 +261,7 @@ The canonical forms of SQLite:
 
 The chains that the parser nests on one side are loops, as in Postgres: the operators with a left operand (also COLLATE, IS and the null tests), AND and OR, redundant parentheses, the joins of FROM, compound selects, and the lists that nest once per item (`selcollist`, `sortlist`, `setlist`, `columnlist`, `conslist`, `mvalues`, `case_exprlist`) and the ON CONFLICT clauses, which nest on the right. Nesting that the SQL writes recurses, and the builders reach deeper than SQLite itself allows: SQLite stops at 43 nested subqueries, 831 nested calls and 415 nested subqueries in FROM.
 
-`node dialects/sqlite/tools/sqlite-ast.ts` runs the builders on the SQLite corpus. It lists the statement kinds with their counts, the productions of the built kinds that no corpus statement reaches, the values of the source that the AST does not hold, the shape errors and the keywords that the AST ignores. Its tables name each normalization above. `tests/sqlite/ast/audit.test.ts` runs the audit on a sample of the corpus, and checks that the corpus and a few more statements reach every production of the built kinds. The tests of the constructs check the AST of these statements. `collate` in a list of column names and an index clause in a trigger step are not reachable, because grammar checks reject them.
+`node dialects/sqlite/tools/ast.ts` runs the builders on the SQLite corpus. It lists the statement kinds with their counts, the productions of the built kinds that no corpus statement reaches, the values of the source that the AST does not hold, the shape errors and the keywords that the AST ignores. Its tables name each normalization above. `tests/sqlite/ast/audit.test.ts` runs the audit on a sample of the corpus, and checks that the corpus and a few more statements reach every production of the built kinds. The tests of the constructs check the AST of these statements. `collate` in a list of column names and an index clause in a trigger step are not reachable, because grammar checks reject them.
 
 ## libSQL
 
@@ -322,5 +322,5 @@ The joins group as the servers group them. One token of lookahead makes the CST 
 
 The chains that the parser nests on one side are loops: the operators with a left operand, AND and OR, the upper bound of BETWEEN, the prefix operators, `:=`, `INTERVAL ... + x`, redundant parentheses around expressions and queries, set operations, both sides of a chain of joins, and the lists. They build at 50,000 levels. The commands of ALTER TABLE, which nest once per command, and the branches of IF and CASE, which nest to the right, are loops too. Blocks and loops that the body writes inside each other recurse.
 
-`node dialects/mysql/tools/mysql-ast.ts` runs the builders on the statements of `tests/mysql/conformance/`, and `--audit --keywords` also runs the audit of the keywords. It lists the statement kinds, the productions of the built kinds that no statement reaches, the values of the source that the AST does not hold, the shape errors and the keywords that the AST ignores. Its tables name each normalization above. `tests/mysql/ast/audit.test.ts` runs the audit on a sample, and lists the productions that only grammar checks keep out of these statements.
+`node dialects/mysql/tools/ast.ts` runs the builders on the statements of `tests/mysql/conformance/`, and `--audit --keywords` also runs the audit of the keywords. It lists the statement kinds, the productions of the built kinds that no statement reaches, the values of the source that the AST does not hold, the shape errors and the keywords that the AST ignores. Its tables name each normalization above. `tests/mysql/ast/audit.test.ts` runs the audit on a sample, and lists the productions that only grammar checks keep out of these statements.
 

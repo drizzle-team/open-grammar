@@ -9,9 +9,10 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { keywords } from '../../../dialects/postgres/src/generated/keywords.ts';
-import { parse, tokenize } from '../../../dialects/postgres/src/parse.ts';
+import { parse, tokenize } from '../../../dialects/postgres/src/dialect.ts';
 import { Oracle, writeJsonList, type OracleResult } from './oracle.ts';
 import { corpusPath, oraclePath, readJson, type CorpusEntry, type OracleEntry } from './report.ts';
+import { createRandom } from '../../kit/random.ts';
 
 const maxStatementLength = 2000;
 const healthCheckInterval = 500;
@@ -36,18 +37,6 @@ export interface MutationResult {
 	readonly total: number;
 	readonly agree: number;
 	readonly disagreements: Disagreement[];
-}
-
-/** The mulberry32 generator: a small seeded generator of numbers in [0, 1). */
-export function createRandom(seed: number): () => number {
-	let state = seed >>> 0;
-	return () => {
-		state = (state + 0x6d2b79f5) >>> 0;
-		let value = state;
-		value = Math.imul(value ^ (value >>> 15), value | 1);
-		value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
-		return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
-	};
 }
 
 const replacements = [...keywords.map((keyword) => keyword.name.toUpperCase()), '(', ')', ','];

@@ -67,7 +67,7 @@ test('the query entry point imports no completion, highlight, recovery, expected
 	}
 	const names = [...reached].map((file) => file.slice(distDir.length + 1)).sort();
 	assert.ok(names.includes('dialects/postgres/src/query/generated/tables.js') && names.includes('dialects/postgres/src/ast/build/views.js'), names.join(', '));
-	const forbidden = [/^dialects\/postgres\/src\/completion\//, /^shared\/completion\//, /^dialects\/postgres\/src\/(highlight|document)\.js$/, /^shared\/(highlight|sql-document)\.js$/, /^shared\/parser\/(recovery|expected)\.js$/, /^dialects\/postgres\/src\/generated\/tables\.js$/, /^dialects\/postgres\/src\/ast\/statements\//, /^dialects\/postgres\/src\/statement-checks\.js$/];
+	const forbidden = [/^dialects\/postgres\/src\/completion\//, /^shared\/completion\//, /^dialects\/postgres\/src\/(highlight|document)\.js$/, /^shared\/(highlight|sql-document)\.js$/, /^shared\/parser\/(recovery|expected)\.js$/, /^dialects\/postgres\/src\/generated\/tables\.js$/, /^dialects\/postgres\/src\/ast\/statements\//, /^dialects\/postgres\/src\/checks\/statements\.js$/];
 	assert.deepEqual(
 		names.filter((name) => forbidden.some((pattern) => pattern.test(name))),
 		[],
@@ -103,7 +103,7 @@ test('a consumer that does not use utils bundles none of it, and a consumer of u
 	}
 	assert.ok(plain.includes('dialects/postgres/src/ast/build/views.ts'), plain.join(', '));
 	assert.deepEqual(
-		plain.filter((file) => file.startsWith('dialects/postgres/src/utils/') || file.startsWith('shared/utils/') || file === 'dialects/postgres/src/names.ts'),
+		plain.filter((file) => file.startsWith('dialects/postgres/src/utils/') || file.startsWith('shared/utils/') || file === 'dialects/postgres/src/utils/names.ts'),
 		[],
 	);
 	const withUtils = bundledFiles(`import { createQueryDocument, utils } from ${JSON.stringify(entry)};\nutils.ast.walk(createQueryDocument('select 1').ast(0), {});\n`) ?? [];

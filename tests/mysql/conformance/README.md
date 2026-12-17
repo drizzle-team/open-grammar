@@ -2,7 +2,7 @@
 
 Real MySQL servers decide which statements are valid. The data here holds
 statements and the answer of each supported server version.
-`tests/mysql/conformance/parser.test.ts` compares the MySQL parser with these
+`tests/mysql/conformance/run.test.ts` compares the MySQL parser with these
 answers (see "The comparison with the parser" below).
 
 ## Servers
@@ -335,7 +335,7 @@ engines that are not loaded). 280 are 1064.
 
 ## The summary
 
-`dialects/mysql/tools/summary-check.ts [version]` runs each statement of the
+`dialects/mysql/tools/summary.ts [version]` runs each statement of the
 files above that the summary calls a read on a server with super_read_only,
 in a container of its own, and counts the answers by error code. A server
 refuses a write with error 1290, so such an answer is a write that the
@@ -401,7 +401,7 @@ node tests/mysql/conformance/names.ts [--write]
 ## Completion
 
 `completion-oracle.json` holds the answers for the completion, which
-`tests/mysql/completion-oracle.test.ts` reads. `tests/mysql/conformance/completion.ts`
+`tests/mysql/conformance/completion.test.ts` reads. `tests/mysql/conformance/completion.ts`
 writes it with `--oracle`, and the test asks for no statement that the file
 lacks. A change of the completion that offers other names needs a new run.
 
@@ -436,9 +436,9 @@ node tests/mysql/conformance/oracle.ts tests/mysql/conformance/programs.sql.json
 node tests/mysql/conformance/keywords.ts
 node tests/mysql/conformance/structure.ts
 node tests/mysql/conformance/completion.ts --oracle
-node dialects/mysql/tools/mysql-server-data.ts
+node dialects/mysql/tools/completion-data.ts
 node tests/mysql/conformance/mysql-test.ts [download directory]
-node dialects/mysql/tools/summary-check.ts [version]
+node dialects/mysql/tools/summary.ts [version]
 ```
 
 The port needs the mysql-test download, because it removes the statements
