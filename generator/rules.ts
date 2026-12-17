@@ -3,16 +3,14 @@ import { fileURLToPath } from 'node:url';
 import type { Associativity, ConflictRules, KeywordCategory } from './grammar-reader.ts';
 
 /**
- * The helpers in which the grammar rules are written. A rule is data: the generator expands it into
+ * The helpers in which the grammar rules of every dialect are written. A rule is data: the generator expands it into
  * the productions that the table builder reads. The words follow the grammar DSL of tree-sitter.
  *
- * - `sequence(a, b)` matches `a`, then `b`. `choice(a, b)` matches `a` or `b`. `nothing` matches empty text.
- *   Both expand in place: they never make a node of their own.
- * - `optional(x)` and `list(x)` make a node. As the whole body of a rule, they make the rule itself:
- *   `optional(x)` has the alternatives of `x`, then an empty one, and `list(x, { separator: ',' })`
- *   has the alternatives `x` and `<the rule> ',' x`. Inside a sequence, they make a helper rule
- *   with a generated name, for example `PurgeStmt_optional_CASCADE`.
- * - `bindsLike(token, x)` gives each alternative of `x` the precedence of the token, as `%prec` does.
+ * `sequence`, `choice` and `nothing` expand in place and never make a node of their own. `optional` and `list` make a node:
+ * as the whole body of a rule they make the rule itself, and inside a sequence they make a helper rule with a generated name.
+ *
+ * Two parser generators are named here, because the grammars that we import are written for them: Bison (Postgres) and
+ * Lemon (SQLite). They resolve conflicts in different ways, and Lemon has features that Bison lacks.
  */
 
 const repositoryDir = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -41,7 +39,7 @@ export interface Token {
 	/** The text that rules write for the token, for example `'::'` for `TYPECAST`. */
 	readonly literal: Punctuation | undefined;
 	/**
-	 * True for a token that only names a precedence, as `UMINUS` does. No token declaration of gram.y lists it,
+	 * True for a token that only names a precedence, as `UMINUS` does. The grammar does not declare it as a token,
 	 * so its number comes from its place in the precedence levels.
 	 */
 	readonly isPrecedenceName: boolean;
@@ -149,76 +147,176 @@ export function callerLocation(): Location {
 	return { file: 'unknown', line: 0 };
 }
 
-/** A token. `literal` is its text, when rules write the token as that text. */
+/**
+ * Declares a token of the lexer that is not a keyword. `literal` is its text, when rules write the token as that text.
+ *
+ * @example
+ * export const IDENT = token('IDENT');
+ * export const TYPECAST = token('TYPECAST', '::');
+ * // Rules write '::' and not TYPECAST:
+ * export const cast = rule(() => sequence(IDENT, '::', IDENT)); // price::text
+ */
 export function token(name: string, literal?: Punctuation): Token {
 	return { kind: 'token', name, keyword: undefined, literal, isPrecedenceName: false, location: callerLocation() };
 }
 
-/** A token that no text has. It only gives a precedence to the alternatives that bind like it. */
+/**
+ * Declares a name for a precedence level that no token of the input has. An alternative gets the level with `bindsLike`.
+ *
+ * @example
+ * // The minus sign of `-a * b` binds stronger than the one of `a - b`, although both are the token '-'.
+ * export const UMINUS = precedenceName('UMINUS');
+ * export const precedence = [left('+', '-'), left('*', '/'), right(UMINUS)];
+ * export const expression = rule(() => choice(NUMBER, sequence(expression, '-', expression), bindsLike(UMINUS, sequence('-', expression))));
+ */
 export function precedenceName(name: string): Token {
 	return { kind: 'token', name, keyword: undefined, literal: undefined, isPrecedenceName: true, location: callerLocation() };
 }
 
 /**
- * A keyword token. Its name in the tables is the keyword in upper case, unless `tokenName` gives another one,
- * for example `NULL_P` for `null`.
+ * Declares a keyword token. Its name in the tables is the keyword in upper case, unless `tokenName` gives another one.
+ * The category says where the word can still be a name, and the label says if it can be an alias without AS.
+ *
+ * @example
+ * export const ARCHIVE = keyword('archive', 'unreserved', 'bare label'); // create table archive (...) stays valid
+ * export const NULL = keyword('null', 'reserved', 'bare label', 'NULL_P');
  */
 export function keyword(text: string, category: KeywordCategory, label: BareLabel, tokenName = text.toUpperCase()): Token {
 	return { kind: 'token', name: tokenName, keyword: { text, category, isBareLabel: label === 'bare label' }, literal: undefined, isPrecedenceName: false, location: callerLocation() };
 }
 
 /**
- * A grammar rule. The body is a function, so that rules can refer to each other in any order and across files.
- * The rule gets its name from the constant that a grammar module exports it as.
+ * Declares a grammar rule. The body is a function, so that rules can refer to each other in any order and across files.
+ * The rule gets its name from the constant that a grammar module exports it as. `name` gives it when a constant cannot have it.
+ *
+ * @example
+ * export const where_clause = rule(() => optional(sequence(WHERE, expression)));
+ * // `with` is a reserved word of TypeScript.
+ * export const with_ = rule(() => sequence(WITH, cte_list), 'with');
  */
 export function rule(body: () => Element, name?: string): Rule {
 	return { kind: 'rule', body, name, location: callerLocation() };
 }
 
 /**
- * Adds alternatives to a rule of the same grammar at the place of the call. A Lemon grammar can spread the lines of
- * one rule over the file, and the productions keep the order of the lines.
+ * Adds alternatives to a rule of the same grammar at the place of the call. With it, a grammar can keep the statements of
+ * one rule next to their parts, or in several files. To change the grammar of another dialect, use `addAlternatives`.
+ *
+ * @example
+ * export const statement = rule(() => choice(select_statement, insert_statement));
+ * // Further down, or in another file of the same grammar:
+ * export const drop_statement = rule(() => sequence(DROP, TABLE, IDENT));
+ * export const dropStatements = continueRule(statement, () => drop_statement);
  */
 export function continueRule(rule: Rule, body: () => Element): RulePart {
 	return { kind: 'rulePart', rule, body, location: callerLocation() };
 }
 
+/**
+ * Matches all items, one after the other. It expands in place, so the CST has the items as children of the rule.
+ *
+ * @example
+ * export const drop_table = rule(() => sequence(DROP, TABLE, IDENT)); // drop table users
+ */
 export function sequence(...items: Element[]): Sequence {
 	return { kind: 'sequence', items };
 }
 
+/**
+ * Matches one of the alternatives. It expands in place, so the CST has the chosen alternative as children of the rule.
+ *
+ * @example
+ * export const sort_direction = rule(() => choice(ASC, DESC)); // asc, or desc
+ */
 export function choice(...alternatives: Element[]): Choice {
 	return { kind: 'choice', alternatives };
 }
 
+/**
+ * Matches the content or empty text. As the whole body of a rule, it makes the rule itself. Inside a sequence, it makes a
+ * helper rule with a generated name. The CST has a node in both cases, and the node has no children for empty text.
+ *
+ * @example
+ * export const alias = rule(() => optional(sequence(AS, IDENT)));
+ * // The node of `cascade` has the kind drop_table_optional_CASCADE.
+ * export const drop_table = rule(() => sequence(DROP, TABLE, IDENT, optional(CASCADE)));
+ */
 export function optional(content: Element): Optional {
 	return { kind: 'optional', content };
 }
 
+/**
+ * Matches one or more items, with the separator between them if one is given. It makes a node as `optional` does, and the
+ * node holds all items and separators. For a list that can be empty, write `optional(list(...))`.
+ *
+ * @example
+ * export const column_list = rule(() => list(IDENT, { separator: ',' })); // id, name, email
+ * export const column_options = rule(() => list(column_option)); // not null unique
+ */
 export function list(item: Element, options?: { readonly separator: Element }): List {
 	return { kind: 'list', item, separator: options?.separator };
 }
 
+/**
+ * Matches empty text. It is for an empty alternative that is not the last one. Otherwise `optional` says the same.
+ *
+ * @example
+ * export const set_quantifier = rule(() => choice(nothing, ALL, DISTINCT));
+ */
 export const nothing: Nothing = { kind: 'nothing' };
 
+/**
+ * Gives each alternative of the content the precedence of the token, in place of the precedence of its own tokens.
+ * Bison writes this as `%prec`, and Lemon as `[TOKEN]`.
+ *
+ * @example
+ * // `-a * b` is `(-a) * b`.
+ * export const expression = rule(() => choice(NUMBER, sequence(expression, '*', expression), bindsLike(UMINUS, sequence('-', expression))));
+ */
 export function bindsLike(token: Token | Punctuation, content: Element): BindsLike {
 	return { kind: 'bindsLike', token, content };
 }
 
-/** The tokens that use the target token when the parser cannot shift them, as a Lemon `%fallback` line lists them. */
+/**
+ * Lets keywords stand for another token at each place where the grammar does not expect the keyword. SQLite allows most of
+ * its keywords as names in this way: its grammar does this with the `%fallback` directive of Lemon, its parser generator.
+ * The grammar takes the result as `fallbacks`.
+ *
+ * @example
+ * export const fallbacks = fallback(ID, KEY, VIEW);
+ * // create view v as ...   VIEW is the keyword here
+ * // select view from t     VIEW is read as ID here, so it is a column name
+ */
 export function fallback(target: Token, ...tokens: Token[]): ReadonlyMap<Token, Token> {
 	return new Map(tokens.map((item) => [item, target]));
 }
 
+/**
+ * A precedence level whose operators group from the left. The grammar lists its levels from the weakest to the strongest.
+ *
+ * @example
+ * export const precedence = [left('+', '-'), left('*', '/')]; // a - b - c is (a - b) - c
+ */
 export function left(...tokens: (Token | Punctuation)[]): PrecedenceLevel {
 	return { associativity: 'left', tokens };
 }
 
+/**
+ * A precedence level whose operators group from the right.
+ *
+ * @example
+ * export const precedence = [right(NOT)]; // not not a is not (not a)
+ */
 export function right(...tokens: (Token | Punctuation)[]): PrecedenceLevel {
 	return { associativity: 'right', tokens };
 }
 
-/** A level whose operators cannot follow each other: `a < b < c` is a syntax error. */
+/**
+ * A precedence level whose operators cannot follow each other.
+ *
+ * @example
+ * export const precedence = [nonAssociative('<', '>')]; // a < b < c is a syntax error
+ */
 export function nonAssociative(...tokens: (Token | Punctuation)[]): PrecedenceLevel {
 	return { associativity: 'nonassoc', tokens };
 }
@@ -226,27 +324,36 @@ export function nonAssociative(...tokens: (Token | Punctuation)[]): PrecedenceLe
 /** A grammar module: the exported values of one file of rules. */
 export type GrammarModule = Readonly<Record<string, unknown>>;
 
-/** The imported Postgres grammar. */
+/**
+ * The complete grammar of one dialect, imported from its database or written by hand: Postgres, MySQL and SQLite have one each.
+ * It is the base that a `DerivedGrammar` changes.
+ */
 export interface BaseGrammar {
 	readonly kind: 'base';
 	/**
 	 * The modules of rules and tokens. A rule gets the name of its export. The tokens and the rules are numbered
-	 * in the order of their places in the files, as Bison numbers them in the order of gram.y.
+	 * in the order of their places in the files, so an imported grammar keeps the numbers of its source.
 	 */
 	readonly modules: readonly GrammarModule[];
 	readonly start: Rule;
 	/** The levels from the weakest to the strongest binding. */
 	readonly precedence: readonly PrecedenceLevel[];
-	/** The number of shift/reduce conflicts that the grammar has on purpose, as `%expect` gives it. */
+	/** The number of shift/reduce conflicts that the grammar has on purpose. The build stops at any other number. */
 	readonly expectedConflicts: number;
-	/** For each token: the token to use when the parser cannot shift it, as the Lemon `%fallback` does. */
+	/** For each token: the token to use when the parser cannot shift it. See `fallback`. */
 	readonly fallbacks?: ReadonlyMap<Token, Token>;
-	/** The token that matches any other token when that token has no action, as the Lemon `%wildcard` does. */
+	/** The token that matches any other token when that token has no action. SQLite uses it for the arguments of virtual tables. */
 	readonly wildcard?: Token;
-	/** `lemon` resolves conflicts as Lemon does. The default is `bison`. See `ConflictRules` in grammar-reader.ts. */
+	/** Whose way of resolving conflicts the grammar was written for. The default is `bison`. See `ConflictRules` in grammar-reader.ts. */
 	readonly conflictRules?: ConflictRules;
 }
 
+/**
+ * Defines the complete grammar of a dialect.
+ *
+ * @example
+ * export const mysqlGrammar = baseGrammar({ modules: [tokens, keywords, queries], start: root, precedence, expectedConflicts: 0 });
+ */
 export function baseGrammar(definition: Omit<BaseGrammar, 'kind'>): BaseGrammar {
 	return { kind: 'base', ...definition };
 }
@@ -257,9 +364,9 @@ export interface DerivedGrammar {
 	readonly base: BaseGrammar;
 	/** The change sets. Each is a module whose exported changes, rules and keywords are added to the base. */
 	readonly changes: readonly GrammarModule[];
-	/** The alternatives of `stmt` to keep. Undefined keeps all. */
+	/** Only for Postgres: the alternatives of its rule `stmt` to keep. Undefined keeps all. */
 	readonly statements: readonly Rule[] | undefined;
-	/** The `MODE_` tokens of `parse_toplevel` to keep, with `statements`. */
+	/** Only for Postgres: the `MODE_` tokens of its rule `parse_toplevel` to keep, with `statements`. */
 	readonly modes: readonly Token[] | undefined;
 }
 
@@ -270,7 +377,13 @@ export interface GrammarOptions {
 	readonly modes?: readonly Token[];
 }
 
-/** The result does not depend on the order of the change sets. */
+/**
+ * Defines a grammar that builds on another one. The result does not depend on the order of the change sets.
+ *
+ * @example
+ * // libSQL is SQLite with more syntax.
+ * export const grammar = defineGrammar({ base: sqlite, changes: [libsql] });
+ */
 export function defineGrammar(options: GrammarOptions): DerivedGrammar {
 	const { base } = options;
 	if (base.kind === 'derived' && base.statements !== undefined) {
@@ -292,27 +405,57 @@ export type Change =
 	| { readonly kind: 'change'; readonly operation: 'removeRule'; readonly rule: Rule; readonly expected: Element; readonly location: Location }
 	| { readonly kind: 'change'; readonly operation: 'addPrecedence'; readonly levels: readonly PrecedenceLevel[]; readonly location: Location };
 
-/** Adds alternatives after the alternatives of the rule. Each argument is one alternative. */
+/**
+ * Adds alternatives after the alternatives of a rule of the base grammar. Each argument is one alternative.
+ *
+ * @example
+ * export const archiveStatement = addAlternatives(stmt, sequence(ARCHIVE, TABLE, qualified_name));
+ */
 export function addAlternatives(rule: Rule, ...alternatives: Element[]): Change {
 	return { kind: 'change', operation: 'addAlternatives', rule, alternatives, location: callerLocation() };
 }
 
-/** Removes alternatives of the rule. Each argument must be an alternative that the rule has. */
+/**
+ * Removes alternatives of a rule of the base grammar. Each argument must be an alternative that the rule has.
+ *
+ * @example
+ * export const withoutListen = removeAlternatives(stmt, ListenStmt, UnlistenStmt);
+ */
 export function removeAlternatives(rule: Rule, ...alternatives: Element[]): Change {
 	return { kind: 'change', operation: 'removeAlternatives', rule, alternatives, location: callerLocation() };
 }
 
-/** Gives the rule a new body. `expected` is the body that the change was written against, and it must still match. */
+/**
+ * Gives a rule of the base grammar a new body. `expected` is the body that the change was written against, and the build
+ * stops when the rule has another one, for example after an import of a new version.
+ *
+ * @example
+ * export const dropBehavior = replaceRule(opt_drop_behavior, {
+ * 	expected: optional(choice(CASCADE, RESTRICT)),
+ * 	replacement: optional(CASCADE),
+ * });
+ */
 export function replaceRule(rule: Rule, options: { readonly expected: Element; readonly replacement: Element }): Change {
 	return { kind: 'change', operation: 'replaceRule', rule, expected: options.expected, replacement: options.replacement, location: callerLocation() };
 }
 
-/** Removes the rule. No other rule may use it any more. `expected` is the body that the change was written against. */
+/**
+ * Removes a rule of the base grammar. No other rule may still use it. `expected` is the body that the change was written against.
+ *
+ * @example
+ * export const withoutListen = removeAlternatives(stmt, ListenStmt);
+ * export const withoutListenRule = removeRule(ListenStmt, { expected: sequence(LISTEN, ColId) });
+ */
 export function removeRule(rule: Rule, options: { readonly expected: Element }): Change {
 	return { kind: 'change', operation: 'removeRule', rule, expected: options.expected, location: callerLocation() };
 }
 
-/** Adds precedence levels above all levels of the base, from the weakest to the strongest. */
+/**
+ * Adds precedence levels above all levels of the base grammar, from the weakest to the strongest.
+ *
+ * @example
+ * export const matchLevel = addPrecedence(left(MATCHES));
+ */
 export function addPrecedence(...levels: PrecedenceLevel[]): Change {
 	return { kind: 'change', operation: 'addPrecedence', levels, location: callerLocation() };
 }
