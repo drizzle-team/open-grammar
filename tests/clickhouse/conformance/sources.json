@@ -1,0 +1,20 @@
+{
+	"repository": "ClickHouse/ClickHouse",
+	"tag": "v26.11.23.9-stable",
+	"commit": "b183bc947209c5000b1ba2eaf967efdfe523dbdd",
+	"path": "tests/queries/0_stateless",
+	"license": "Apache-2.0",
+	"copyright": "Copyright 2016-2026 ClickHouse, Inc.",
+	"licenseSha256": "af5d33e7f3dbbd25e889d8bdc61c83562c257d20c22386bb04106cd22937341a",
+	"files": 13938,
+	"notUtf8": 9,
+	"statements": 296101,
+	"otherDialect": 4274,
+	"inlineData": 14689,
+	"inlineDataConfirmed": 14689,
+	"distinct": 244646,
+	"accepted": 244204,
+	"kept": 6304,
+	"keptAccepted": 5862,
+	"hintMismatches": 7
+}

@@ -48,3 +48,5 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+The test data in tests/clickhouse/conformance holds statements of the stateless tests of ClickHouse at the tag v26.11.23.9-stable. ClickHouse is Copyright 2016-2026 ClickHouse, Inc., and it is licensed under the Apache License, Version 2.0, whose text is in the LICENSE file of this repository. tests/clickhouse/conformance/port.ts ports the rules of the split of statements from the source of clickhouse-client at the same tag. tests/clickhouse/conformance/NOTICE describes the changes.

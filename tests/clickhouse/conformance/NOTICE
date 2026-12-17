@@ -1,0 +1,24 @@
+The file corpus.json holds statements of the stateless tests of ClickHouse,
+from the directory tests/queries/0_stateless of the repository
+ClickHouse/ClickHouse at the tag v26.11.23.9-stable (commit
+b183bc947209c5000b1ba2eaf967efdfe523dbdd). The statements were split from
+the .sql files of that directory as clickhouse-client splits them, and a
+part of them was chosen. Comments before a statement stay with it, and the
+error hints of the tests are kept in the field "hint". No other change was
+made to the text of a statement. sources.json gives the tag, the commit and
+the SHA-256 hash of the license.
+
+port.ts ports the rules of the split from src/Client/ClientBase.cpp,
+src/Client/TestHint.cpp, src/Client/TestTags.cpp, src/Parsers/Lexer.cpp,
+src/Parsers/ParserInsertQuery.cpp,
+src/Processors/Formats/Impl/ValuesBlockInputFormat.cpp and
+src/IO/ReadHelpers.cpp at the same tag. It is written in TypeScript and
+records the hash of each of these files.
+
+The repository has no NOTICE file. It carries the Apache License, Version
+2.0. A copy of that license is in the LICENSE file at the root of this
+repository, and it is also at http://www.apache.org/licenses/LICENSE-2.0.
+
+ClickHouse: ClickHouse/ClickHouse, tests/queries/0_stateless/*.sql
+    Copyright 2016-2026 ClickHouse, Inc.
+    Licensed under the Apache License, Version 2.0.

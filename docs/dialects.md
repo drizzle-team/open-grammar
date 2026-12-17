@@ -96,6 +96,8 @@ The cases that prove shared code with the SQL of one dialect are in `tests/share
 | libSQL | `lexer.test.ts`, `token-filter.test.ts`, `split.test.ts`, `checks.test.ts`, `grammar.test.ts`, `knowledge.test.ts`, `conformance/data.test.ts`, `conformance/names.test.ts`, `conformance/README.md` |
 | MySQL | `token-filter.test.ts`, `grammar.test.ts` |
 
+ClickHouse has no directory in `dialects/` yet. `tests/clickhouse/conformance/` holds its judge, its corpus with the stored answers and the data for its parser, and `data.test.ts` checks that data.
+
 ## The test kit
 
 The checks that every dialect needs are in `tests/kit/`. A check knows no dialect: `tests/package/layers.test.ts` checks that `tests/kit/` imports no file of `dialects/` and no test of a dialect. A dialect gives the kit its functions, its corpus, its judges and its known exceptions with reasons in `tests/<name>/kit.ts`, which exports `kit`, a `DialectKit` of `tests/kit/dialect.ts`:
