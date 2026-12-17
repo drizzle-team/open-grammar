@@ -13,13 +13,13 @@ join order_totals t on t.user_id = u.id
 where t.total > 20 and u.name like 'A%'
 ```
 
-`format` of `pg-parser/sqlite` formats SQLite SQL with the same options and the same rules. The parts below hold for both dialects.
+`format` of `pg-parser/sqlite` formats SQLite SQL, and `format` of `pg-parser/mysql` formats MySQL SQL, with the same options and the same rules. The parts below hold for all dialects.
 
 ## Options
 
 - `lineWidth`: the width that a line should not exceed, 80 by default. A long name, string or comment can exceed it.
 - `indent`: the text of one indentation step, two spaces by default.
-- `keywordCase`: `preserve` (the default), `upper` or `lower`. Names, types and function names keep their case.
+- `keywordCase`: `preserve` (the default), `upper` or `lower`. Names and function names keep their case. Types keep their case in Postgres and SQLite, where they are names.
 
 ## What it keeps
 
@@ -48,3 +48,19 @@ where t.total > 20 and u.name like 'A%'
 - SQLite names a result column without an alias by the text of its expression. So in CREATE VIEW without a column list and in CREATE TABLE ... AS, each result expression without an alias that is not a plain column keeps its text, also in a subquery or a CTE of the statement. Then the created view or table keeps its column names. In other statements the text changes, so the column headers of a plain SELECT can change, for example from `a+1` to `a + 1`.
 - `LIMIT 5, 10` stays on one line when it fits.
 - The arguments of a virtual table, as in `using fts5(a, b)`, are tokens like any others, so the space between them can change.
+
+## MySQL
+
+- The options also take `sqlMode` and `version`, as `parse` does, because they decide what the text means: `"x"` is a name with ANSI_QUOTES, and a version comment holds SQL only for the versions that it names.
+- A construct that MySQL shares with Postgres gets the same layout: clauses, joins, CTEs, CASE, window definitions, VALUES lists and `ON DUPLICATE KEY UPDATE` in the place of `ON CONFLICT`. A statement without clauses, such as `DROP TABLE a, b`, stays on one line when it fits.
+- UPDATE and DELETE of several tables give each join a line, as FROM does. WITH ROLLUP stays on the line of GROUP BY.
+- The columns, indexes and constraints of CREATE TABLE get one line each. The table options follow the closing parenthesis and get one line each when they do not fit. The partitions start a line and get one line each.
+- The statements of a program body are indented: in BEGIN ... END, IF, CASE, LOOP, WHILE, REPEAT and a handler. CREATE TRIGGER and CREATE EVENT put the body on a line of its own.
+- The parts of LOAD DATA after the file each get a line when the statement does not fit.
+- The space between a function name and `(` stays as the source has it. For a built-in function such as COUNT, it decides whether the word is a call or a name, and with IGNORE_SPACE it can decide which function is called.
+- `-- ` and `#` comments end their line. A version comment `/*!80000 ... */` is SQL, so its start and its end stay at their tokens, and no comma moves across them. An optimizer hint `/*+ ... */` stays directly after its keyword.
+- `@a`, `@@global.x`, the account `'u'@'h'`, a character set introducer such as `_utf8mb4`, a name after `.` and the `:` of a label or of the host and port of CLONE keep the space that the source has, also no space.
+- Types, interval units and the values of ROW_FORMAT, INSERT_METHOD, ALGORITHM and LOCK get the keyword case, because a reader reads them as keywords. A keyword that the parser reads as a name keeps its case, and so do a character set such as `binary`, a system variable such as `sql_buffer_result` and the name of a function such as `left` or `now`.
+- MySQL names a result column without an alias by the text of its expression. So in CREATE VIEW or ALTER VIEW without a column list and in CREATE TABLE ... SELECT, each result expression without an alias that is not a column name keeps its text, also in a subquery or a CTE of the statement.
+- In a script with `DELIMITER` lines of the mysql client, the lines stay as they are, and each statement keeps its delimiter.
+- The text of a program between dollar quotes, as in `AS $$ ... $$`, is a string, so it keeps its text.

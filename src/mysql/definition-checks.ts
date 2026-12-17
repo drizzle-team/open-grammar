@@ -390,14 +390,13 @@ const optionKinds = new Set(['definition_option', 'tablespace_option', 'index_op
 /** The options of a statement in their order, without the options inside the nodes for which `isBoundary` is true. */
 function optionsOf(node: CstNode, isBoundary: (node: CstNode) => boolean): CstNode[] {
 	const found: CstNode[] = [];
-	const visit = (current: CstNode): void => {
-		for (const child of current.children) {
-			if (!isNode(child)) continue;
-			if (optionKinds.has(child.kind)) found.push(child);
-			else if (!isBoundary(child)) visit(child);
-		}
-	};
-	visit(node);
+	// The walk uses its own stack, because the commands of ALTER TABLE nest once per command.
+	const pending: CstNode[] = node.children.filter((child) => isNode(child)).reverse();
+	while (pending.length > 0) {
+		const current = pending.pop() as CstNode;
+		if (optionKinds.has(current.kind)) found.push(current);
+		else if (!isBoundary(current)) pending.push(...current.children.filter((child) => isNode(child)).reverse());
+	}
 	return found;
 }
 

@@ -7,7 +7,7 @@ export interface FormatOptions {
 	readonly lineWidth?: number;
 	/** The text of one indentation step. The default is two spaces. */
 	readonly indent?: string;
-	/** The case of the keywords. Names, types and function names keep theirs. The default is `preserve`. */
+	/** The case of the keywords. Names and function names keep theirs, and so do types where the grammar reads them as names. The default is `preserve`. */
 	readonly keywordCase?: 'preserve' | 'upper' | 'lower';
 }
 
@@ -57,6 +57,8 @@ export interface FormatRules {
 	readonly itemListRules: ReadonlySet<string>;
 	/** A text that is an expression is formatted as the list `listRule` after `prefix`. */
 	readonly expression: { readonly prefix: string; readonly listRule: string };
+	/** True for a comment that stays on the line of the token after it, such as the start `/*!80000` of a MySQL version comment. */
+	readonly isLeadingComment?: (text: string) => boolean;
 }
 
 function isEmpty(element: CstElement): boolean {
@@ -602,10 +604,14 @@ export function formatText(dialect: FormatDialect, source: string, options: Form
 	};
 	for (const statement of statements) {
 		const first = tokensIn(statement.cst).find((token) => !token.isMissing) ?? (statement.terminator as CstToken);
-		for (const trivia of comments.before.get(first) ?? []) add(source.slice(trivia.start, trivia.end).trimEnd(), trivia.start, trivia.end, false);
+		const before = comments.before.get(first) ?? [];
+		const leading = before[before.length - 1];
+		const isLeading = leading !== undefined && dialect.rules.isLeadingComment?.(source.slice(leading.start, leading.end)) === true && !source.slice(leading.end, first.start).includes('\n');
+		for (const trivia of isLeading ? before.slice(0, -1) : before) add(source.slice(trivia.start, trivia.end).trimEnd(), trivia.start, trivia.end, false);
 		const last = statement.terminator ?? { end: statement.end };
 		const after = statement.terminator !== undefined ? comments.after.get(statement.terminator) : undefined;
-		add(formatStatement(dialect, result, statement, comments, resolved, onKept), first.start, after !== undefined ? after[after.length - 1].end : last.end, true);
+		const text = formatStatement(dialect, result, statement, comments, resolved, onKept);
+		add(isLeading ? `${source.slice(leading.start, leading.end)} ${text}` : text, isLeading ? leading.start : first.start, after !== undefined ? after[after.length - 1].end : last.end, true);
 	}
 	for (const trivia of comments.trailing) add(source.slice(trivia.start, trivia.end).trimEnd(), trivia.start, trivia.end, false);
 	return output;

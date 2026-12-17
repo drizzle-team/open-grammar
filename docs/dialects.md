@@ -10,7 +10,7 @@ src/shared/    the shared parts: document, name logic, completion, tree helpers,
 src/postgres/  the Postgres dialect: lexer, token filter, splitter, checks, AST, and the data of the shared parts
 src/sqlite/    the SQLite dialect: lexer, token filter, splitter, checks, AST, and the data of the shared parts
 src/sqlite/libsql/  the libSQL dialect: SQLite with the syntax that libSQL adds
-src/mysql/     the MySQL dialect: lexer, token filter, splitter, checks and AST
+src/mysql/     the MySQL dialect: lexer, token filter, splitter, checks, AST and formatter
 ```
 
 - `src/core/` knows no AST and imports nothing from the other layers.

@@ -298,6 +298,16 @@ The name rules of `src/mysql/name-rules.ts` and the MySQL parts of `src/shared/u
 - Derived Tables: https://dev.mysql.com/doc/refman/9.7/en/derived-tables.html
 - Lateral Derived Tables, also for JSON_TABLE: https://dev.mysql.com/doc/refman/9.7/en/lateral-derived-tables.html
 
+## Pages of the manual for the formatter
+
+The rules of `src/mysql/format.ts`, which keep the meaning of a statement, come from these pages, besides the pages above:
+
+- Comments, for `#`, `-- ` and the version comments with five and six digits: https://dev.mysql.com/doc/refman/9.7/en/comments.html
+- Function Name Parsing and Resolution, for the space before `(` of a built-in function and IGNORE_SPACE: https://dev.mysql.com/doc/refman/8.4/en/function-resolution.html
+- CREATE VIEW Statement, for the column names of a view: https://dev.mysql.com/doc/refman/9.7/en/create-view.html
+
+The 9.7.4 server shows that a view and a table from a query name a result column without an alias by the text of its expression: a view of `SELECT a+1` has the column `a+1`, and a view of `SELECT a + 1` has the column `a + 1`.
+
 ## Answers of the servers
 
 The servers of `tools/corpus/mysql/servers.ts` (8.0.46, 8.4.13 and 9.7.4) were asked through the oracle of `tools/corpus/mysql/oracle.ts`, which never runs a statement. Their answers verify each rule, and they decide where the manual and a server disagree. Two examples: the manual says that a version comment with fewer than five digits is a comment, and the servers read the digits as SQL. The manual gives `NESTED [PATH]` in JSON_TABLE, and the servers reject NESTED without PATH.

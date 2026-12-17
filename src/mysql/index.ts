@@ -8,3 +8,4 @@ export { createMysqlDialect, mysqlDialect, type MysqlOptions } from './dialect.t
 export type { LowerCaseTableNames } from './name-rules.ts';
 export { parse, tokenize } from './parse.ts';
 export * as utils from './utils/index.ts';
+export { format, type FormatOptions } from './format.ts';
