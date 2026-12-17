@@ -238,6 +238,24 @@ const normalizations: readonly Normalization[] = [
 		alternatives: () => [],
 	},
 	{
+		name: 'scope of SET',
+		reason: 'GLOBAL, SESSION, LOCAL, PERSIST and PERSIST_ONLY after `@@` in SET are the scope of the variable, and LOCAL is SESSION.',
+		applies: (token) => parentKind(token) === 'identifier' && token.ancestors.some((node) => node.kind === 'set_assignment') && /^(global|session|local|persist|persist_only)$/i.test(token.text),
+		alternatives: () => [],
+	},
+	{
+		name: 'end label',
+		reason: 'The label after END repeats the label before BEGIN, LOOP, WHILE or REPEAT.',
+		applies: (token) => token.ancestors.some((node) => endLabelRules.test(node.kind)),
+		alternatives: () => [],
+	},
+	{
+		name: 'upper case',
+		reason: 'The name of a replication option and of a privilege is in upper case.',
+		applies: (token) => hasAncestor(token, 'option_setting') || hasAncestor(token, 'grant_item'),
+		alternatives: (token) => unquotedForms(token.text).map((form) => form.toUpperCase()),
+	},
+	{
 		name: 'parameter',
 		reason: 'A parameter `?` has its number.',
 		applies: (token) => token.token.kind === 'PARAM_MARKER',
@@ -295,6 +313,8 @@ const keywordsWithoutEffect: Readonly<Record<string, { readonly keywords: readon
 	cast_target: { keywords: ['INT', 'INTEGER', 'PRECISION'], reason: 'SIGNED INTEGER is SIGNED, and DOUBLE PRECISION is DOUBLE.' },
 	data_type: { keywords: ['VARCHAR', 'VARCHARACTER', 'PRECISION'], reason: 'LONG VARCHAR is LONG, which is MEDIUMTEXT, and DOUBLE PRECISION is DOUBLE.' },
 	number_attribute_list: { keywords: ['SIGNED', 'UNSIGNED', 'ZEROFILL'], reason: 'SIGNED adds nothing, ZEROFILL implies UNSIGNED, and an attribute counts once.' },
+	type_name: { keywords: ['VARCHAR', 'VARCHARACTER', 'PRECISION'], reason: 'LONG VARCHAR is LONG, which is MEDIUMTEXT, and DOUBLE PRECISION is DOUBLE.' },
+	type_attribute: { keywords: ['SIGNED', 'UNSIGNED', 'ZEROFILL'], reason: 'SIGNED adds nothing, ZEROFILL implies UNSIGNED, and an attribute counts once.' },
 	reserved_option_name: { keywords: ['DEFAULT'], reason: 'DEFAULT before CHARACTER SET, COLLATE and ENCRYPTION of a table adds nothing.' },
 	option_name: { keywords: ['STORAGE'], reason: 'STORAGE ENGINE is ENGINE.' },
 	column_attribute: { keywords: ['PRIMARY', 'KEY', 'VIRTUAL', 'ENFORCED'], reason: 'KEY in a column is PRIMARY KEY, UNIQUE KEY is UNIQUE, a generated column is VIRTUAL and a CHECK is ENFORCED by default.' },
@@ -303,6 +323,25 @@ const keywordsWithoutEffect: Readonly<Record<string, { readonly keywords: readon
 	index_option: { keywords: ['VISIBLE', 'INVISIBLE'], reason: 'An index is visible by default, and of several, the last decides.' },
 	file_format_option: { keywords: ['FIELDS', 'COLUMNS'], reason: 'COLUMNS is FIELDS, and a second FIELDS clause continues the options of the first.' },
 	special_function: { keywords: ['INTERVAL'], reason: 'The manual gives `AT TIME ZONE INTERVAL zone` and `AT TIME ZONE zone` one meaning.' },
+	alter_table_command: { keywords: ['COLUMN', 'TO', 'AS'], reason: 'ADD COLUMN is ADD, and TO, AS and = after RENAME add nothing.' },
+	order_by_command: { keywords: ['ASC'], reason: 'ASC is the default order.' },
+	commit_statement: { keywords: ['WORK'], reason: 'WORK adds nothing.' },
+	rollback_statement: { keywords: ['WORK', 'SAVEPOINT'], reason: 'WORK and SAVEPOINT after ROLLBACK TO add nothing.' },
+	drop_option_list: { keywords: ['RESTRICT', 'CASCADE'], reason: 'The manual page "DROP TABLE Statement": RESTRICT and CASCADE do nothing.' },
+	view_definition: { keywords: ['CASCADED'], reason: 'WITH CHECK OPTION is CASCADED.' },
+	view_kind: { keywords: ['RELATIONAL'], reason: 'JSON RELATIONAL DUALITY VIEW is JSON DUALITY VIEW.' },
+	privilege: { keywords: ['PRIVILEGES'], reason: 'ALL PRIVILEGES is ALL.' },
+	signal_condition: { keywords: ['VALUE'], reason: 'SQLSTATE VALUE is SQLSTATE.' },
+	condition_value: { keywords: ['VALUE'], reason: 'SQLSTATE VALUE is SQLSTATE.' },
+	truncate_statement: { keywords: ['TABLE'], reason: 'TRUNCATE TABLE is TRUNCATE.' },
+	statement: { keywords: ['CONNECTION'], reason: 'KILL without a word is KILL CONNECTION.' },
+	require_clause: { keywords: ['AND'], reason: 'AND between the TLS options adds nothing.' },
+	show_modifier_list: { keywords: ['STORAGE'], reason: 'SHOW STORAGE ENGINES is SHOW ENGINES.' },
+	load_source: { keywords: ['FROM'], reason: 'FROM before the source of LOAD adds nothing.' },
+	fetch_statement: { keywords: ['NEXT', 'FROM'], reason: 'FETCH NEXT FROM is FETCH.' },
+	library_reference: { keywords: ['AS'], reason: 'AS before the alias of a library adds nothing.' },
+	get_diagnostics_statement: { keywords: ['CURRENT'], reason: 'GET DIAGNOSTICS is GET CURRENT DIAGNOSTICS.' },
+	event_status: { keywords: ['ENABLE'], reason: 'The manual page "CREATE EVENT Statement": ENABLE is the default status of a new event.' },
 };
 
 /** The entry of the table for a rule or for a helper rule of it, such as `insert_target_optional_INTO`. */
@@ -313,12 +352,16 @@ function knownKeywordsOf(kind: string): { readonly keywords: readonly string[]; 
 	return rule === undefined ? undefined : keywordsWithoutEffect[rule];
 }
 
-/** The keyword tokens with the rule that holds them. */
+/** The helper rules of the label after END, which repeats the label before BEGIN, LOOP, WHILE or REPEAT. */
+const endLabelRules = /^(block|loop_statement|while_statement|repeat_statement)_optional_identifier$/;
+
+/** The keyword tokens with the rule that holds them. A keyword in an end label is a name that adds nothing, so it is left out. */
 function keywordsOf(root: CstNode): { readonly token: CstToken; readonly parent: CstNode }[] {
 	const found: { token: CstToken; parent: CstNode }[] = [];
 	const stack: CstNode[] = [root];
 	while (stack.length > 0) {
 		const node = stack.pop() as CstNode;
+		if (endLabelRules.test(node.kind)) continue;
 		for (const child of node.children) {
 			if (child.type === 'node') stack.push(child);
 			else if (child.tokenClass === 'keyword') found.push({ token: child, parent: node });

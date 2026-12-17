@@ -54,3 +54,6 @@ export const some = shared.some as (node: NodeLike, test: (node: AstNode, path: 
  * A node holds the offsets from its start to its end. When two children touch at the offset, the one that starts there wins.
  */
 export const nodeAt = shared.nodeAt as (node: NodeLike, offset: number) => { readonly node: AstNode; readonly path: NodePath } | null;
+
+/** The nodes that make a statement more than a read, in source order, by the rules of the summary. An empty list means a read. */
+export { writesOf } from '../summary.ts';

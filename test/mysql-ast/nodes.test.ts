@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { AstBuildError, AstNotImplementedError, createDocument, type AstNode, type Statement } from '../../src/mysql/index.ts';
+import { AstBuildError, createDocument, utils, type AstNode, type Statement } from '../../src/mysql/index.ts';
 import { assertSameAst, ast, statementData } from './helpers.ts';
 
 type ChildTypes<T> = T extends unknown ? { [K in keyof T]-?: K extends 'cst' ? never : NodesIn<T[K]> }[keyof T] : never;
@@ -46,13 +46,31 @@ test('the JSON of an AST is pure data with positions and without the CST link', 
 	assert.equal(statement.cst.type, 'node');
 });
 
-test('the document builds each AST once, with its options, and throws for errors and for the statements of other families', () => {
+test('the document builds each AST once, with its options, and throws for errors and for an empty statement', () => {
 	const document = createDocument("select 'a\\tb'; show tables; selec 1; ;", { sqlMode: 'NO_BACKSLASH_ESCAPES' });
 	assert.equal(document.ast(0), document.ast(document.statements[0]));
 	assert.deepEqual(statementData("select 'a\\tb'", { sqlMode: 'NO_BACKSLASH_ESCAPES' }), statementData("select 'a\\\\tb'"));
-	assert.throws(() => document.ast(1), AstNotImplementedError);
+	assert.equal(document.ast(1).kind, 'show');
 	assert.throws(() => document.ast(2), AstBuildError);
 	assert.throws(() => document.ast(3), AstBuildError);
 	document.update('select 1');
 	assert.equal(document.ast(0).kind, 'select');
+});
+
+test('every node of the AST links to its CST element', () => {
+	const sources = [
+		'ALTER USER u DEFAULT ROLE r1, r2',
+		"ALTER USER USER() IDENTIFIED BY 'x'",
+		'RENAME USER a TO b, c TO d',
+		'SET DEFAULT ROLE ALL TO u',
+		"CREATE PROCEDURE p(a INT) BEGIN DECLARE x INT; SELECT a INTO x; END",
+		'SHOW GRANTS FOR u USING r',
+	];
+	for (const sql of sources) {
+		utils.ast.walk(ast(sql), {
+			enter(node) {
+				assert.equal(typeof node.cst?.type, 'string', `${node.kind} of ${sql} has no CST element`);
+			},
+		});
+	}
 });

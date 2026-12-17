@@ -4,6 +4,7 @@ export { AstBuildError, AstNotImplementedError } from '../shared/ast/errors.ts';
 export type * from '../shared/completion/types.ts';
 export type { NameProblem, NameProblemKind, NameReplacement } from '../shared/name-problems.ts';
 export { createDocument, mysqlEditorDialect, type DocumentOptions, type SqlDocument } from './document.ts';
+export type { StatementSummary, StatementWrite } from '../shared/summary.ts';
 export { createMysqlDialect, mysqlDialect, type MysqlOptions } from './dialect.ts';
 export type { LowerCaseTableNames } from './name-rules.ts';
 export { parse, tokenize } from './parse.ts';

@@ -20,6 +20,13 @@ const combinationModes: Readonly<Record<string, readonly string[]>> = {
 	ANSI: ['REAL_AS_FLOAT', 'PIPES_AS_CONCAT', 'ANSI_QUOTES', 'IGNORE_SPACE', 'ONLY_FULL_GROUP_BY'],
 };
 
+/**
+ * The comment tokens of version comments for a later version than the version of the lexer. A later server reads them as
+ * SQL, so the splitter keeps them in a statement. A token has the kind `block_comment` like any comment, so the set tells
+ * them apart.
+ */
+export const skippedVersionComments: WeakSet<LexToken> = new WeakSet();
+
 /** Reads a sql_mode text, such as `ANSI_QUOTES,PIPES_AS_CONCAT`, and a version such as `8.4.13`. */
 export function lexicalModeOf(sqlMode: string, version: string): LexicalMode {
 	const flags = new Set<string>();
@@ -338,6 +345,7 @@ class Scanner {
 				index++;
 				if (--depth === 0) {
 					this.pushTrivia('block_comment', index + 1);
+					skippedVersionComments.add(this.tokens[this.tokens.length - 1]);
 					return;
 				}
 			}

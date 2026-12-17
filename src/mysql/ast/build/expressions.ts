@@ -1,9 +1,10 @@
 import type { CstElement, CstNode, CstToken } from '../../../core/types.ts';
 import { createImpliedNode, unexpectedNode } from '../../../shared/ast/cst.ts';
-import { createNodeOf, createNodeOfAt, endOfParts, findNode, nodeOf, nodesOf, onlyToken, partsOf, textOf, tokenOf, tokensOf, type BuildContext } from '../cst.ts';
+import { createNodeOf, createNodeOfAt, descendantsOf, endOfParts, findNode, nodeOf, nodesOf, onlyToken, partsOf, textOf, tokenOf, tokensOf, type BuildContext } from '../cst.ts';
 import type {
 	AliasedArgument,
 	CaseExpression,
+	ColumnReference,
 	Expression,
 	FrameBound,
 	FunctionArgument,
@@ -15,6 +16,8 @@ import type {
 	Interval,
 	IntervalUnit,
 	JsonBehavior,
+	JsonDualityObject,
+	LocalVariable,
 	NumericLiteral,
 	SortItem,
 	TypeName,
@@ -230,13 +233,24 @@ function buildFrame(ctx: BuildContext, frame: Frame, spine: Expression): Express
 	return createNodeOf(node, { kind: 'binaryExpression', operator: [symbol], left: spine, right: buildOperandPart(ctx, parts[2]) });
 }
 
+/**
+ * A `column_ref`. In a program body, a name of one part that a parameter or a local variable has is the variable, as the
+ * manual page "Local Variable Scope and Resolution" says: the servers read such a name as the variable, also when a
+ * column has it.
+ */
+export function buildColumnReference(ctx: BuildContext, node: CstNode): ColumnReference | LocalVariable {
+	const name = qualifiedNameOf(ctx, node);
+	if (name.length === 1 && ctx.localNames.has(name[0].toLowerCase())) return createNodeOf(node, { kind: 'localVariable', name: name[0] });
+	return createNodeOf(node, { kind: 'columnReference', name });
+}
+
 /** The node of a value that the chain of `buildExpression` ends in. */
 function buildLeaf(ctx: BuildContext, node: CstNode): Expression {
 	switch (node.kind) {
 		case 'constant':
 			return buildConstant(ctx, node);
 		case 'column_ref':
-			return createNodeOf(node, { kind: 'columnReference', name: qualifiedNameOf(ctx, node) });
+			return buildColumnReference(ctx, node);
 		case 'function_call':
 			return buildFunctionCall(ctx, node);
 		case 'variable':
@@ -260,7 +274,7 @@ function buildLeaf(ctx: BuildContext, node: CstNode): Expression {
 		if (token !== null) return buildNumber(ctx, node, token, true);
 	}
 	if (isNodePart(first, 'column_ref') && isTokenPart(parts[1], 'JSON_EXTRACT_OPERATOR', 'JSON_UNQUOTE_OPERATOR')) {
-		const left = createNodeOf(first, { kind: 'columnReference', name: qualifiedNameOf(ctx, first) });
+		const left = buildColumnReference(ctx, first);
 		return createNodeOf(node, { kind: 'binaryExpression', operator: [textOf(ctx, parts[1])], left, right: buildStringToken(ctx, parts[2] as CstToken) });
 	}
 	if (isTokenPart(first, '(') || isTokenPart(first, 'ROW')) {
@@ -431,7 +445,7 @@ export function buildInterval(ctx: BuildContext, node: CstNode): Interval {
 }
 
 function callFields(name: readonly string[], args: readonly FunctionArgument[]): Omit<FunctionCall, 'start' | 'end' | 'cst'> {
-	return { kind: 'functionCall', name, arguments: args, hasStar: false, isDistinct: false, orderBy: [], over: null, separator: null, characterSet: null, nullTreatment: null, isFromLast: false };
+	return { kind: 'functionCall', name, arguments: args, hasStar: false, isDistinct: false, orderBy: [], over: null, separator: null, characterSet: null, nullTreatment: null, isAbsentOnNull: false, isFromLast: false };
 }
 
 /** The alias of `target_alias`: a name, or a string, in the spelling of the source. */
@@ -478,8 +492,27 @@ export function buildFunctionCall(ctx: BuildContext, node: CstNode): Expression 
 			return buildWindowFunctionCall(ctx, first);
 		case 'function_name':
 			return buildNamedCall(ctx, node, first);
+		case 'duality_object':
+			return buildDualityObject(ctx, first);
 	}
 	throw unexpectedNode(node);
+}
+
+/** `JSON_DUALITY_OBJECT(...)`: the annotations without parentheses stand without commas, and NO adds the negation. */
+function buildDualityObject(ctx: BuildContext, node: CstNode): JsonDualityObject {
+	const annotations: JsonDualityObject['annotations'][number][] = [];
+	const pairList = descendantsOf(node, 'duality_pair_list')[0];
+	// The annotations stand before the pairs. The pairs can hold the annotations of a nested object.
+	for (const annotation of descendantsOf(node, 'duality_annotation').filter((item) => item.start < pairList.start)) {
+		const words = tokensOf(annotation).map((token) => token.kind);
+		const change = words[words.length - 1] === 'INSERT' ? 'Insert' : words[words.length - 1] === 'UPDATE' ? 'Update' : 'Delete';
+		annotations.push(words[0] === 'NO' ? `no${change}` : (change.toLowerCase() as 'insert' | 'update' | 'delete'));
+	}
+	const pairs = descendantsOf(pairList, 'duality_pair').map((pair) => {
+		const parts = partsOf(pair);
+		return createNodeOf(pair, { kind: 'jsonDualityPair', key: buildStringToken(ctx, parts[0] as CstToken), value: buildExpression(ctx, nodeOf(pair, 'expression')) });
+	});
+	return createNodeOf(node, { kind: 'jsonDualityObject', name: nameOf(ctx, nodeOf(node, 'function_name')), annotations, pairs });
 }
 
 function buildNamedCall(ctx: BuildContext, node: CstNode, nameNode: CstNode): Expression {
@@ -625,7 +658,6 @@ function buildAggregateCall(ctx: BuildContext, node: CstNode): FunctionCall {
 	const name = [nameOf(ctx, parts[0])];
 	const over = findNode(node, 'over_clause');
 	const nullClause = findNode(node, 'null_clause');
-	if (nullClause !== null && tokensOf(nullClause)[0].kind !== 'NULL') throw unexpectedNode(nullClause);
 	return createNodeOf(node, {
 		...callFields(
 			name,
@@ -634,6 +666,7 @@ function buildAggregateCall(ctx: BuildContext, node: CstNode): FunctionCall {
 		hasStar: hasToken(parts, '*'),
 		isDistinct: findNode(node, 'distinct_word') !== null,
 		over: over === null ? null : buildOver(ctx, over),
+		isAbsentOnNull: nullClause !== null && tokensOf(nullClause)[0].kind === 'ABSENT',
 	});
 }
 

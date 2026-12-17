@@ -93,7 +93,10 @@ export interface SystemVariable extends NodeBase {
 	readonly name: readonly string[];
 }
 
-/** The name of a local variable or a parameter of a stored program, where the grammar takes only a variable: INTO and LIMIT. */
+/**
+ * The name of a local variable or a parameter of a stored program: in INTO, LIMIT and FETCH, where the grammar takes only a
+ * variable, and in a body for a name of one part that a declaration or a parameter has.
+ */
 export interface LocalVariable extends NodeBase {
 	readonly kind: 'localVariable';
 	readonly name: string;
@@ -219,6 +222,8 @@ export interface FunctionCall extends SharedFunctionCall<MysqlNodes> {
 	readonly characterSet: string | null;
 	/** `RESPECT NULLS` or `IGNORE NULLS` of a window function, or null. */
 	readonly nullTreatment: 'respect' | 'ignore' | null;
+	/** True for `ABSENT ON NULL` of JSON_ARRAYAGG in a JSON duality view. `NULL ON NULL` is the default. */
+	readonly isAbsentOnNull: boolean;
 	/** True for `NTH_VALUE(...) FROM LAST`. `FROM FIRST` is the default. */
 	readonly isFromLast: boolean;
 }
@@ -382,6 +387,25 @@ export interface TypeName extends NodeBase {
 	readonly isArray: boolean;
 }
 
+/** `'key': value` of JSON_DUALITY_OBJECT. */
+export interface JsonDualityPair extends NodeBase {
+	readonly kind: 'jsonDualityPair';
+	readonly key: StringLiteral;
+	readonly value: Expression;
+}
+
+/**
+ * `JSON_DUALITY_OBJECT([WITH (annotations)] 'key': value, ...)` of a JSON duality view of 9.x. An annotation is the change
+ * that the view allows or forbids on the table of the object, such as `insert` or `noUpdate`, in the written order. The
+ * name keeps the spelling of the source.
+ */
+export interface JsonDualityObject extends NodeBase {
+	readonly kind: 'jsonDualityObject';
+	readonly name: string;
+	readonly annotations: readonly ('insert' | 'update' | 'delete' | 'noInsert' | 'noUpdate' | 'noDelete')[];
+	readonly pairs: readonly JsonDualityPair[];
+}
+
 export type Expression =
 	| IntegerLiteral
 	| NumericLiteral
@@ -430,4 +454,5 @@ export type Expression =
 	| GetFormat
 	| TrimExpression
 	| JsonValue
-	| FullTextMatch;
+	| FullTextMatch
+	| JsonDualityObject;

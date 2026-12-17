@@ -1,8 +1,8 @@
 import type { CstNode, CstToken } from '../../../core/types.ts';
 import { unexpectedNode } from '../../../shared/ast/cst.ts';
-import { allTokens, createNodeOf, findNode, partsOf, textOf, tokensOf, type BuildContext } from '../cst.ts';
+import { allTokens, createNodeOf, findNode, nodesOf, partsOf, textOf, tokensOf, type BuildContext } from '../cst.ts';
 import type { BitValueLiteral, HexadecimalLiteral, StringLiteral, TypeName } from '../types/expressions.ts';
-import { buildStringToken, encodingNameOf, nationalCharacterSet } from './names.ts';
+import { buildStringConstant, buildStringToken, encodingNameOf, nationalCharacterSet } from './names.ts';
 import { buildBinaryValue } from './expressions.ts';
 
 /**
@@ -166,3 +166,64 @@ export function buildCastTarget(ctx: BuildContext, node: CstNode): TypeName {
 	return buildType(ctx, node);
 }
 
+
+/**
+ * The type of a parameter, a return value or a local variable: `parameter_type`, which has the words of the type, its
+ * numbers or values in parentheses, and its attributes. COLLATE is not a part of the type, so it comes back apart.
+ */
+export function buildParameterType(ctx: BuildContext, node: CstNode): { type: TypeName; collation: string | null } {
+	const words = tokensOf(findNode(node, 'type_name') as CstNode).map((token) => token.kind);
+	const argumentsNode = findNode(node, 'type_arguments');
+	const argumentTokens = argumentsNode === null ? [] : allTokens(argumentsNode);
+	const numbers = argumentTokens.filter((token) => token.kind === 'NUM').map((token) => Number(textOf(ctx, token)));
+	const attributes = findNode(node, 'type_attribute_list');
+	const attributeNodes = attributes === null ? [] : allNodesOf(attributes, 'type_attribute');
+	const flags = attributeNodes.map((attribute) => tokensOf(attribute)[0].kind);
+	let characterSet: string | null = null;
+	let collation: string | null = null;
+	for (const attribute of attributeNodes) {
+		const encoding = findNode(attribute, 'encoding_name');
+		const word = tokensOf(attribute)[0].kind;
+		if (word === 'COLLATE') collation = encodingNameOf(ctx, encoding as CstNode);
+		else if (encoding !== null) characterSet = encodingNameOf(ctx, encoding);
+		else if (word === 'ASCII') characterSet = 'latin1';
+		else if (word === 'UNICODE') characterSet = 'ucs2';
+	}
+	const first = words[0];
+	const isZerofill = flags.includes('ZEROFILL');
+	let name = typeNameOf(ctx, words);
+	if (flags.includes('BYTE')) name = 'binary';
+	const isEnum = first === 'ENUM' || first === 'SET';
+	const isBoolean = first === 'BOOL' || first === 'BOOLEAN';
+	const type = createNodeOf(node, {
+		kind: 'typeName',
+		name,
+		length: isBoolean ? 1 : isEnum ? null : (numbers[0] ?? null),
+		scale: isEnum ? null : (numbers[1] ?? null),
+		isUnsigned: flags.includes('UNSIGNED') || isZerofill,
+		isZerofill,
+		characterSet: nationalWords.has(first) ? nationalCharacterSet : characterSet,
+		isBinary: flags.includes('BINARY'),
+		values: isEnum && argumentsNode !== null ? nodesOf(argumentsNode, 'string_constant').map((value) => buildStringConstant(ctx, value)) : [],
+		isArray: false,
+	});
+	return { type, collation };
+}
+
+/** The nodes of the kind below a list that nests once per item, in the written order. */
+function allNodesOf(node: CstNode, kind: string): CstNode[] {
+	const found: CstNode[] = [];
+	const pending: CstNode[] = [node];
+	while (pending.length > 0) {
+		const current = pending.pop() as CstNode;
+		if (current.kind === kind) {
+			found.push(current);
+			continue;
+		}
+		for (let index = current.children.length - 1; index >= 0; index--) {
+			const child = current.children[index];
+			if (child.type === 'node') pending.push(child);
+		}
+	}
+	return found;
+}

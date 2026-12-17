@@ -31,6 +31,13 @@ export interface BuildContext extends SourceContext {
 	readonly mode: LexicalMode;
 	/** The number of each `?` of the statement, keyed by the start of its token. */
 	readonly parameters: ReadonlyMap<number, number>;
+	/**
+	 * The parameters and the local variables that a program body sees at the node, in lower case, because their names
+	 * ignore the case. Empty outside a body.
+	 */
+	readonly localNames: ReadonlySet<string>;
+	/** True in the body of a trigger, where `NEW.a` and `OLD.a` name the columns of the row. */
+	readonly isTriggerBody: boolean;
 }
 
 /**
@@ -135,4 +142,32 @@ export function endOfParts(node: CstNode, parts: readonly CstElement[]): number 
 		if (part.type === 'token' || part.children.length > 0) return part.end;
 	}
 	return node.start;
+}
+
+/** True for a part that is a node of the kind. */
+export function isNodePart<K extends string>(part: CstElement | undefined, kind: K): part is CstNode & { readonly kind: K } {
+	return part !== undefined && part.type === 'node' && part.kind === kind;
+}
+
+/** True for a part that is a token of one of the kinds. */
+export function isTokenPart<K extends string>(part: CstElement | undefined, ...kinds: K[]): part is CstToken & { readonly kind: K } {
+	return part !== undefined && part.type === 'token' && (kinds as readonly string[]).includes(part.kind);
+}
+
+/** The kinds of the tokens among the parts of the node, such as `['SHOW', 'FULL']`. */
+export function wordsOf(node: CstNode): string[] {
+	return tokensOf(node).map((token) => token.kind);
+}
+
+/** The descendants of the kind, without a walk into a node of the kind. */
+export function descendantsOf(node: CstNode, kind: string): CstNode[] {
+	const found: CstNode[] = [];
+	const pending: CstElement[] = [...node.children].reverse();
+	while (pending.length > 0) {
+		const current = pending.pop() as CstElement;
+		if (current.type !== 'node') continue;
+		if (current.kind === kind) found.push(current);
+		else for (let index = current.children.length - 1; index >= 0; index--) pending.push(current.children[index]);
+	}
+	return found;
 }

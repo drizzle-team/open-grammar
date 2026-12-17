@@ -668,7 +668,7 @@ class StatementChecker {
 			});
 			if (statement.kind === 'copy' && statement.relation !== null) this.#checkRelation(statement.relation);
 		} else if (statement.kind === 'truncate' || statement.kind === 'lock') {
-			for (const relation of statement.relations) this.#checkRelation(relation);
+			if ('relations' in statement) for (const relation of statement.relations) this.#checkRelation(relation);
 		} else if (statement.kind === 'vacuum' || statement.kind === 'analyze') {
 			if ('relations' in statement) for (const item of statement.relations) this.#checkRelation(item.relation);
 		} else if (statement.kind === 'refreshMaterializedView') {

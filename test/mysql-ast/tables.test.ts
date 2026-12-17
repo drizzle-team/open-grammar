@@ -34,7 +34,7 @@ test('a column has its type with its attributes, and the attributes in the writt
 		constraints: [{ kind: 'columnDefault', expression: string('a'), isExpression: false }, { kind: 'columnVisibility', isVisible: false }],
 	});
 	assert.deepEqual(data(total.constraints), [{ kind: 'columnGenerated', expression: binary('+', column('id'), integer(1)), storage: 'stored' }]);
-	const now = (name: string) => ({ kind: 'functionCall', name: [name], arguments: [integer(3)], hasStar: false, isDistinct: false, orderBy: [], over: null, separator: null, characterSet: null, nullTreatment: null, isFromLast: false });
+	const now = (name: string) => ({ kind: 'functionCall', name: [name], arguments: [integer(3)], hasStar: false, isDistinct: false, orderBy: [], over: null, separator: null, characterSet: null, nullTreatment: null, isAbsentOnNull: false, isFromLast: false });
 	assert.deepEqual(data(changed.constraints), [{ kind: 'columnDefault', expression: now('current_timestamp'), isExpression: false }, { kind: 'columnOnUpdate', expression: now('now') }]);
 });
 

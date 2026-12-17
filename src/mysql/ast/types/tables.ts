@@ -10,11 +10,12 @@ import type {
 	SharedColumnNull,
 	SharedColumnPrimaryKey,
 	SharedColumnUnique,
+	SharedCreateIndex,
 	SharedCreateTable,
 	SharedCreateTableAs,
 } from '../../../shared/ast/tables.ts';
 import type { NodeBase, QualifiedName } from '../../../shared/ast/node.ts';
-import type { BitValueLiteral, Expression, FunctionCall, HexadecimalLiteral, IntegerLiteral, NullLiteral, NumericLiteral, StringLiteral, DefaultValue, TypeName } from './expressions.ts';
+import type { BitValueLiteral, SortItem, Expression, FunctionCall, HexadecimalLiteral, IntegerLiteral, NullLiteral, NumericLiteral, StringLiteral, DefaultValue, TypeName } from './expressions.ts';
 import type { MysqlNodes } from './nodes.ts';
 import type { IndexElement } from './queries.ts';
 
@@ -342,5 +343,260 @@ export interface CreateTableLike extends NodeBase {
 	readonly table: QualifiedName;
 }
 
-export type TableStatement = CreateTable | CreateTableAs | CreateTableLike;
+/**
+ * `CREATE [UNIQUE | FULLTEXT | SPATIAL] INDEX name [USING method] ON table (key) [options]`. The method after the name and
+ * after the key are one, and of several, the last decides.
+ */
+export interface CreateIndex extends SharedCreateIndex<MysqlNodes>, IndexProperties {
+	readonly name: string;
+	/** `fulltext` and `spatial`, or null for a plain or UNIQUE index. */
+	readonly indexType: 'fulltext' | 'spatial' | null;
+}
+
+/** `FIRST` (with `after` null) or `AFTER column` after a column of ALTER TABLE. */
+export interface ColumnPosition extends NodeBase {
+	readonly kind: 'columnPosition';
+	readonly after: string | null;
+}
+
+/** `ADD [COLUMN] definition [position]`. */
+export interface AddColumn extends NodeBase {
+	readonly kind: 'addColumn';
+	readonly column: ColumnDefinition;
+	readonly position: ColumnPosition | null;
+}
+
+/** `ADD [COLUMN] (elements)`, which can hold columns and constraints. */
+export interface AddColumns extends NodeBase {
+	readonly kind: 'addColumns';
+	readonly elements: readonly TableElement[];
+}
+
+/** `ADD constraint`. */
+export interface AddConstraint extends NodeBase {
+	readonly kind: 'addConstraint';
+	readonly constraint: TableConstraint;
+}
+
+/**
+ * `DROP CHECK name`, `DROP CONSTRAINT name` (a constraint of any kind), `DROP {INDEX | KEY} name`, `DROP PRIMARY KEY` and
+ * `DROP FOREIGN KEY name`. KEY is INDEX.
+ */
+export interface DropConstraint extends NodeBase {
+	readonly kind: 'dropConstraint';
+	readonly constraintType: 'check' | 'constraint' | 'index' | 'primaryKey' | 'foreignKey';
+	/** Null for PRIMARY KEY. */
+	readonly name: string | null;
+}
+
+/** `ALTER {CHECK | CONSTRAINT} name [NOT] ENFORCED`. */
+export interface AlterConstraint extends NodeBase {
+	readonly kind: 'alterConstraint';
+	readonly constraintType: 'check' | 'constraint';
+	readonly name: string;
+	readonly isEnforced: boolean;
+}
+
+/** `ALTER [COLUMN] name SET DEFAULT value`, `DROP DEFAULT`, `SET {VISIBLE | INVISIBLE}`, `SET MASKING POLICY p` and `DROP MASKING POLICY`. */
+export interface AlterColumnAttribute extends NodeBase {
+	readonly kind: 'alterColumnAttribute';
+	readonly column: string;
+	readonly action: 'setDefault' | 'dropDefault' | 'setVisible' | 'setInvisible' | 'setMaskingPolicy' | 'dropMaskingPolicy';
+	/** The default of SET DEFAULT, or null. */
+	readonly default: ColumnDefault | null;
+	/** The policy of SET MASKING POLICY, or null. */
+	readonly policy: string | null;
+}
+
+/** `ALTER INDEX name {VISIBLE | INVISIBLE}`. */
+export interface AlterIndex extends NodeBase {
+	readonly kind: 'alterIndex';
+	readonly name: string;
+	readonly isVisible: boolean;
+}
+
+/** `CHANGE [COLUMN] old definition [position]`. */
+export interface ChangeColumn extends NodeBase {
+	readonly kind: 'changeColumn';
+	readonly column: string;
+	readonly definition: ColumnDefinition;
+	readonly position: ColumnPosition | null;
+}
+
+/** `MODIFY [COLUMN] definition [position]`. */
+export interface ModifyColumn extends NodeBase {
+	readonly kind: 'modifyColumn';
+	readonly definition: ColumnDefinition;
+	readonly position: ColumnPosition | null;
+}
+
+/** `CONVERT TO CHARACTER SET name [COLLATE name]`. CHARSET and CHAR SET are CHARACTER SET. DEFAULT is a null character set. */
+export interface ConvertCharacterSet extends NodeBase {
+	readonly kind: 'convertCharacterSet';
+	readonly characterSet: string | null;
+	readonly collation: string | null;
+}
+
+/** `ENABLE KEYS` and `DISABLE KEYS`. */
+export interface AlterKeys extends NodeBase {
+	readonly kind: 'alterKeys';
+	readonly isEnabled: boolean;
+}
+
+/** `DROP [COLUMN] name [RESTRICT | CASCADE]`. */
+export interface DropColumn extends NodeBase {
+	readonly kind: 'dropColumn';
+	readonly column: string;
+	readonly behavior: 'restrict' | 'cascade' | null;
+}
+
+/** `FORCE`, which rebuilds the table. */
+export interface ForceRebuild extends NodeBase {
+	readonly kind: 'forceRebuild';
+}
+
+/** `RENAME COLUMN old TO new`. */
+export interface RenameColumn extends NodeBase {
+	readonly kind: 'renameColumn';
+	readonly column: string;
+	readonly newName: string;
+}
+
+/** `RENAME {INDEX | KEY} old TO new`. */
+export interface RenameIndex extends NodeBase {
+	readonly kind: 'renameIndex';
+	readonly name: string;
+	readonly newName: string;
+}
+
+/** `RENAME [TO | AS | =] name`. */
+export interface RenameTo extends NodeBase {
+	readonly kind: 'renameTo';
+	readonly newName: QualifiedName;
+}
+
+/** `WITH VALIDATION` and `WITHOUT VALIDATION`. */
+export interface Validation extends NodeBase {
+	readonly kind: 'validation';
+	readonly isValidated: boolean;
+}
+
+/** `ORDER BY columns` of ALTER TABLE. */
+export interface AlterOrderBy extends NodeBase {
+	readonly kind: 'alterOrderBy';
+	readonly items: readonly SortItem[];
+}
+
+/** `REMOVE PARTITIONING`. */
+export interface RemovePartitioning extends NodeBase {
+	readonly kind: 'removePartitioning';
+}
+
+/** The fields of the partition operations that LOCAL or NO_WRITE_TO_BINLOG keeps out of the binary log. */
+interface PartitionLogging {
+	/** True for LOCAL and NO_WRITE_TO_BINLOG, which keep the operation out of the binary log. */
+	readonly isLocal: boolean;
+}
+
+/** `ADD PARTITION [LOCAL] [(definitions) | PARTITIONS n]`. */
+export interface AddPartition extends NodeBase, PartitionLogging {
+	readonly kind: 'addPartition';
+	readonly partitions: readonly PartitionDefinition[];
+	readonly count: number | null;
+}
+
+/** `DROP PARTITION names`. */
+export interface DropPartition extends NodeBase {
+	readonly kind: 'dropPartition';
+	readonly partitions: readonly string[];
+}
+
+/**
+ * `DISCARD TABLESPACE`, `IMPORT TABLESPACE` and the same with `PARTITION {names | ALL}`. A statement without PARTITION has
+ * no partitions and `isAllPartitions` false.
+ */
+export interface TablespaceAction extends NodeBase {
+	readonly kind: 'tablespaceAction';
+	readonly action: 'discard' | 'import';
+	readonly partitions: readonly string[];
+	readonly isAllPartitions: boolean;
+}
+
+/** `{TRUNCATE | CHECK | ANALYZE | OPTIMIZE | REBUILD | REPAIR} PARTITION [LOCAL] {names | ALL}`. */
+export interface PartitionMaintenance extends NodeBase, PartitionLogging {
+	readonly kind: 'partitionMaintenance';
+	readonly operation: 'truncate' | 'check' | 'analyze' | 'optimize' | 'rebuild' | 'repair';
+	readonly partitions: readonly string[];
+	readonly isAllPartitions: boolean;
+}
+
+/** `COALESCE PARTITION [LOCAL] n`. */
+export interface CoalescePartition extends NodeBase, PartitionLogging {
+	readonly kind: 'coalescePartition';
+	readonly count: number;
+}
+
+/** `REORGANIZE PARTITION [LOCAL] [names INTO (definitions)]`. */
+export interface ReorganizePartition extends NodeBase, PartitionLogging {
+	readonly kind: 'reorganizePartition';
+	readonly partitions: readonly string[];
+	readonly definitions: readonly PartitionDefinition[];
+}
+
+/** `EXCHANGE PARTITION name WITH TABLE table [WITH | WITHOUT VALIDATION]`. */
+export interface ExchangePartition extends NodeBase {
+	readonly kind: 'exchangePartition';
+	readonly partition: string;
+	readonly table: QualifiedName;
+	/** Null when not written. */
+	readonly isValidated: boolean | null;
+}
+
+/** `SECONDARY_LOAD [PARTITION (names)]` and `SECONDARY_UNLOAD [PARTITION (names)]` of HeatWave. */
+export interface SecondaryEngineAction extends NodeBase {
+	readonly kind: 'secondaryEngineAction';
+	readonly action: 'load' | 'unload';
+	readonly partitions: readonly string[];
+}
+
+/** A command of ALTER TABLE. A table option is a `definitionOption`, and PARTITION BY is a `partitionBy`. */
+export type AlterTableAction =
+	| AddColumn
+	| AddColumns
+	| AddConstraint
+	| DropConstraint
+	| AlterConstraint
+	| AlterColumnAttribute
+	| AlterIndex
+	| ChangeColumn
+	| ModifyColumn
+	| ConvertCharacterSet
+	| AlterKeys
+	| DropColumn
+	| ForceRebuild
+	| RenameColumn
+	| RenameIndex
+	| RenameTo
+	| Validation
+	| DefinitionOption
+	| AlterOrderBy
+	| PartitionBy
+	| RemovePartitioning
+	| AddPartition
+	| DropPartition
+	| TablespaceAction
+	| PartitionMaintenance
+	| CoalescePartition
+	| ReorganizePartition
+	| ExchangePartition
+	| SecondaryEngineAction;
+
+/** `ALTER TABLE name [commands]`, with the commands in the written order. */
+export interface AlterTable extends NodeBase {
+	readonly kind: 'alterTable';
+	readonly name: QualifiedName;
+	readonly actions: readonly AlterTableAction[];
+}
+
+export type TableStatement = CreateTable | CreateTableAs | CreateTableLike | AlterTable | CreateIndex;
 

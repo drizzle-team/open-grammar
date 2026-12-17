@@ -1,7 +1,9 @@
 import { grammarOf } from '../core/parser.ts';
 import type { DocumentDialect } from '../shared/dialect.ts';
 import { createSqlDocument, type DocumentOptions as SharedDocumentOptions, type EditorDialect, type SqlDocument as SharedSqlDocument } from '../shared/sql-document.ts';
-import type { SummaryWords } from '../shared/summary.ts';
+import { AstBuildError } from '../shared/ast/errors.ts';
+import type { StatementSummary } from '../shared/summary.ts';
+import type { ParsedStatement } from '../core/types.ts';
 import { buildAst } from './ast/index.ts';
 import type { Statement } from './ast/types/statement.ts';
 import { completionRulesOf } from './completion/marks.ts';
@@ -12,10 +14,12 @@ import { keywords } from './keywords.ts';
 import { unquote } from './ast/build/names.ts';
 import { lexicalModeOf } from './lexer.ts';
 import { nameDialectOf, problemRules, schemaForRules, type LowerCaseTableNames } from './name-rules.ts';
+import { summarizeMysql, summaryWords } from './summary.ts';
 
 /**
  * One MySQL SQL text with all results about it. The options of the document decide what the text means: with ANSI_QUOTES
- * `"x"` is a name, with PIPES_AS_CONCAT `||` joins strings.
+ * `"x"` is a name, with PIPES_AS_CONCAT `||` joins strings. An option of `parse` that is not given is not known to the
+ * summary, which then counts each reading of the other values.
  */
 export interface SqlDocument extends SharedSqlDocument<Statement> {}
 
@@ -28,17 +32,6 @@ export interface DocumentOptions extends SharedDocumentOptions, MysqlOptions {
 }
 
 const mysqlGrammar = grammarOf(mysqlDialect.tables);
-
-/** The words that name a command. The other words of MySQL statements count as the command itself. */
-const summaryWords: SummaryWords = {
-	objectWords: new Set([
-		'DATABASE', 'EVENT', 'FUNCTION', 'GROUP', 'INDEX', 'INSTANCE', 'LIBRARY', 'POLICY', 'PROCEDURE', 'ROLE', 'SCHEMA', 'SERVER', 'SYSTEM', 'TABLE', 'TABLES',
-		'TABLESPACE', 'TRIGGER', 'USER', 'VIEW',
-	]),
-	modifiers: new Set(['OR', 'REPLACE', 'TEMPORARY', 'UNIQUE', 'FULLTEXT', 'SPATIAL', 'UNDO', 'EXTERNAL', 'AGGREGATE', 'MATERIALIZED', 'JSON', 'RELATIONAL', 'DUALITY']),
-	aliases: { VALUES: 'SELECT', TABLE: 'SELECT', REPLACE: 'INSERT', DESCRIBE: 'EXPLAIN', DESC: 'EXPLAIN' },
-	effectOf: () => null,
-};
 
 const dialects = new Map<string, DocumentDialect<Statement>>();
 
@@ -81,6 +74,31 @@ export function createDocument(source: string, options: DocumentOptions = {}): S
 	const document = createSqlDocument(documentDialectOf(options), mysqlGrammar, source, { ...options, schema: schemaForRules(options.schema, lowerCaseTableNames) });
 	const setSchema = document.setSchema.bind(document);
 	document.setSchema = (schema) => setSchema(schemaForRules(schema, lowerCaseTableNames));
+	const astOrUndefined = (statement: ParsedStatement): Statement | undefined => {
+		try {
+			return document.ast(statement);
+		} catch (error) {
+			if (error instanceof AstBuildError) return undefined;
+			throw error;
+		}
+	};
+	// The summary needs the text around the statement and the options that were not given, which the document dialect
+	// does not see.
+	document.summary = (statement): StatementSummary => {
+		const index = typeof statement === 'number' ? statement : statement.index;
+		const statements = document.statements;
+		const current = statements[index];
+		if (current === undefined || (typeof statement !== 'number' && current !== statement)) {
+			throw new RangeError('The statement is not part of the current text. Take the statement from `statements` after the last update.');
+		}
+		const previous = statements[index - 1];
+		const next = statements[index + 1];
+		const text = {
+			start: previous === undefined ? 0 : (previous.terminator?.end ?? previous.end),
+			end: current.terminator?.end ?? (next === undefined ? document.source.length : current.end),
+		};
+		return summarizeMysql(document.source, current, text, astOrUndefined(current), options);
+	};
 	return document;
 }
 

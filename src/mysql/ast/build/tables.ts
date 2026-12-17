@@ -1,9 +1,16 @@
 import type { CstElement, CstNode, CstToken } from '../../../core/types.ts';
 import { createNodeAt, unexpectedNode } from '../../../shared/ast/cst.ts';
-import { allTokens, createNodeOf, createNodeOfAt, endOfParts, findNode, nodeOf, nodesOf, partsOf, textOf, tokensOf, type BuildContext } from '../cst.ts';
+import { allTokens, createNodeOf, createNodeOfAt, endOfParts, findNode, nodeOf, nodesOf, partsOf, textOf, tokensOf, wordsOf, type BuildContext } from '../cst.ts';
 import type { Expression, FunctionCall } from '../types/expressions.ts';
 import type { IndexElement } from '../types/queries.ts';
 import type {
+	AlterColumnAttribute,
+	AlterTable,
+	AlterTableAction,
+	ColumnDefault,
+	ColumnPosition,
+	CreateIndex,
+	PartitionMaintenance,
 	ColumnConstraint,
 	ColumnDefinition,
 	ColumnFormat,
@@ -21,7 +28,7 @@ import type {
 	TableConstraint,
 	TableElement,
 } from '../types/tables.ts';
-import { buildBinaryValue, buildConstant, buildExpression, buildNumber } from './expressions.ts';
+import { buildBinaryValue, buildColumnReference, buildConstant, buildExpression, buildNumber } from './expressions.ts';
 import { buildStringConstant, buildStringToken, encodingNameOf, nameListOf, nameOf, nameOfToken, qualifiedNameOf } from './names.ts';
 import { buildExportOptions, buildSelectStatement } from './queries.ts';
 import { buildDataType, buildTypeLength } from './types.ts';
@@ -52,12 +59,12 @@ const optionSynonyms: Readonly<Record<string, string>> = {
 };
 
 /** The name of an option from the words of its name. `DEFAULT` before a character set, a collation and ENCRYPTION adds nothing. */
-function optionNameOf(words: readonly string[]): string {
+export function optionNameOf(words: readonly string[]): string {
 	const rest = words[0] === 'DEFAULT' && words.length > 1 ? words.slice(1) : words;
 	return optionSynonyms[rest.join(' ')] ?? camelCase(rest);
 }
 
-function buildOptionValue(ctx: BuildContext, node: CstNode): OptionValue {
+export function buildOptionValue(ctx: BuildContext, node: CstNode): OptionValue {
 	const parts = partsOf(node);
 	const first = parts[0];
 	if (isNodePart(first, 'identifier')) return createNodeOf(node, { kind: 'optionWord', word: nameOf(ctx, first) });
@@ -188,6 +195,7 @@ function buildCurrentTime(ctx: BuildContext, node: CstNode): FunctionCall {
 		separator: null,
 		characterSet: null,
 		nullTreatment: null,
+		isAbsentOnNull: false,
 		isFromLast: false,
 	});
 }
@@ -563,3 +571,204 @@ export function buildCreateTable(ctx: BuildContext, node: CstNode): CreateTable 
 	});
 }
 
+
+/** The kinds of the nodes of a list of ALTER TABLE commands. Each nests once per item. */
+const alterListKinds: ReadonlySet<string> = new Set(['alter_table_actions', 'alter_table_command_list', 'alter_command_items', 'alter_option_items', 'alter_order_items', 'alter_table_actions_optional_partition_change']);
+const alterItemKinds: ReadonlySet<string> = new Set(['alter_table_command', 'definition_option', 'order_by_command', 'alter_table_single_command', 'partition_change']);
+
+/** The commands of `alter_table_actions` in the written order, without recursion. */
+function alterItemsOf(node: CstNode): CstNode[] {
+	const items: CstNode[] = [];
+	const pending: CstElement[] = [node];
+	while (pending.length > 0) {
+		const current = pending.pop() as CstElement;
+		if (current.type !== 'node') continue;
+		if (alterItemKinds.has(current.kind)) items.push(current);
+		else if (alterListKinds.has(current.kind)) for (let index = current.children.length - 1; index >= 0; index--) pending.push(current.children[index]);
+	}
+	return items;
+}
+
+function buildColumnPosition(ctx: BuildContext, node: CstNode): ColumnPosition | null {
+	const position = findNode(node, 'column_position');
+	if (position === null) return null;
+	const after = findNode(position, 'identifier');
+	return createNodeOf(position, { kind: 'columnPosition', after: after === null ? null : nameOf(ctx, after) });
+}
+
+function partitionNamesOf(ctx: BuildContext, node: CstNode | null): { partitions: string[]; isAllPartitions: boolean } {
+	if (node === null) return { partitions: [], isAllPartitions: false };
+	const names = findNode(node, 'name_list');
+	return { partitions: names === null ? [] : nameListOf(ctx, names), isAllPartitions: names === null && tokensOf(node).some((token) => token.kind === 'ALL') };
+}
+
+function buildPartitionDefinitions(ctx: BuildContext, node: CstNode): PartitionDefinition[] {
+	const list = findNode(node, 'partition_definition_list');
+	return list === null ? [] : nodesOf(list, 'partition_definition').map((item) => buildPartitionDefinition(ctx, item));
+}
+
+const partitionOperations: Readonly<Record<string, PartitionMaintenance['operation']>> = {
+	TRUNCATE: 'truncate',
+	CHECK: 'check',
+	ANALYZE: 'analyze',
+	OPTIMIZE: 'optimize',
+	REBUILD: 'rebuild',
+	REPAIR: 'repair',
+};
+
+function buildSingleCommand(ctx: BuildContext, node: CstNode): AlterTableAction {
+	const parts = partsOf(node);
+	const words = wordsOf(node);
+	const isLocal = findNode(node, 'binlog_modifier') !== null || findNode(node, 'partition_target')?.children.some((part) => isTokenPart(part, 'LOCAL', 'NO_WRITE_TO_BINLOG')) === true;
+	switch (words[0]) {
+		case 'ADD': {
+			const count = parts.find((part, index) => isTokenPart(part, 'NUM') && isTokenPart(parts[index - 1], 'PARTITIONS'));
+			return createNodeOf(node, { kind: 'addPartition', isLocal, partitions: buildPartitionDefinitions(ctx, node), count: count === undefined ? null : Number(textOf(ctx, count as CstToken)) });
+		}
+		case 'DROP':
+			return createNodeOf(node, { kind: 'dropPartition', partitions: nameListOf(ctx, nodeOf(node, 'name_list')) });
+		case 'DISCARD':
+		case 'IMPORT':
+			return createNodeOf(node, { kind: 'tablespaceAction', action: words[0] === 'DISCARD' ? 'discard' : 'import', ...partitionNamesOf(ctx, findNode(node, 'partition_names')) });
+		case 'COALESCE':
+			return createNodeOf(node, { kind: 'coalescePartition', isLocal, count: Number(textOf(ctx, tokensOf(node).find((token) => token.kind === 'NUM') as CstToken)) });
+		case 'REORGANIZE': {
+			const names = findNode(node, 'name_list');
+			return createNodeOf(node, { kind: 'reorganizePartition', isLocal, partitions: names === null ? [] : nameListOf(ctx, names), definitions: buildPartitionDefinitions(ctx, node) });
+		}
+		case 'EXCHANGE':
+			return createNodeOf(node, {
+				kind: 'exchangePartition',
+				partition: nameOf(ctx, nodeOf(node, 'identifier')),
+				table: qualifiedNameOf(ctx, nodeOf(node, 'qualified_name')),
+				isValidated: words.includes('VALIDATION') ? words.lastIndexOf('WITH') > words.indexOf('TABLE') : null,
+			});
+		case 'SECONDARY_LOAD':
+		case 'SECONDARY_UNLOAD': {
+			const names = findNode(node, 'name_list_in_parentheses');
+			return createNodeOf(node, { kind: 'secondaryEngineAction', action: words[0] === 'SECONDARY_LOAD' ? 'load' : 'unload', partitions: names === null ? [] : nameListOf(ctx, names) });
+		}
+	}
+	const operation = partitionOperations[words[0]];
+	if (operation === undefined) throw unexpectedNode(node);
+	const target = findNode(node, 'partition_target');
+	return createNodeOf(node, { kind: 'partitionMaintenance', operation, isLocal, ...partitionNamesOf(ctx, target === null ? findNode(node, 'partition_names') : findNode(target, 'partition_names')) });
+}
+
+const alterColumnActions: Readonly<Record<string, AlterColumnAttribute['action']>> = {
+	'SET DEFAULT': 'setDefault',
+	'DROP DEFAULT': 'dropDefault',
+	'SET VISIBLE': 'setVisible',
+	'SET INVISIBLE': 'setInvisible',
+	'SET MASKING': 'setMaskingPolicy',
+	'DROP MASKING': 'dropMaskingPolicy',
+};
+
+function buildAlterCommand(ctx: BuildContext, node: CstNode): AlterTableAction {
+	const parts = partsOf(node);
+	const words = wordsOf(node);
+	const names = nodesOf(node, 'identifier');
+	const definition = findNode(node, 'column_definition');
+	switch (words[0]) {
+		case 'ADD': {
+			const constraint = findNode(node, 'table_constraint');
+			if (constraint !== null) return createNodeOf(node, { kind: 'addConstraint', constraint: buildTableConstraint(ctx, constraint) });
+			if (definition !== null) return createNodeOf(node, { kind: 'addColumn', column: buildColumnDefinition(ctx, definition), position: buildColumnPosition(ctx, node) });
+			return createNodeOf(node, { kind: 'addColumns', elements: buildTableElements(ctx, node) });
+		}
+		case 'DROP': {
+			if (words[1] === 'CHECK' || words[1] === 'CONSTRAINT') return createNodeOf(node, { kind: 'dropConstraint', constraintType: words[1] === 'CHECK' ? 'check' : 'constraint', name: nameOf(ctx, names[0]) });
+			if (words[1] === 'INDEX' || words[1] === 'KEY') return createNodeOf(node, { kind: 'dropConstraint', constraintType: 'index', name: nameOf(ctx, names[0]) });
+			if (words[1] === 'PRIMARY') return createNodeOf(node, { kind: 'dropConstraint', constraintType: 'primaryKey', name: null });
+			if (words[1] === 'FOREIGN') return createNodeOf(node, { kind: 'dropConstraint', constraintType: 'foreignKey', name: nameOf(ctx, names[0]) });
+			const behavior = findNode(node, 'drop_behavior');
+			return createNodeOf(node, { kind: 'dropColumn', column: nameOf(ctx, names[0]), behavior: behavior === null ? null : wordsOf(behavior).includes('CASCADE') ? 'cascade' : 'restrict' });
+		}
+		case 'ALTER': {
+			if (words[1] === 'CHECK' || words[1] === 'CONSTRAINT') {
+				return createNodeOf(node, { kind: 'alterConstraint', constraintType: words[1] === 'CHECK' ? 'check' : 'constraint', name: nameOf(ctx, names[0]), isEnforced: findNode(node, 'not_keyword') === null });
+			}
+			if (words[1] === 'INDEX') return createNodeOf(node, { kind: 'alterIndex', name: nameOf(ctx, names[0]), isVisible: words.includes('VISIBLE') });
+			const rest = words.filter((word) => word !== 'ALTER' && word !== 'COLUMN');
+			const action = alterColumnActions[rest.slice(0, 2).join(' ')];
+			const literal = findNode(node, 'literal_default');
+			let value: ColumnDefault | null = null;
+			if (literal !== null) {
+				const { expression, isExpression } = buildDefault(ctx, node);
+				value = createNodeOfAt(node, (parts.find((part) => isTokenPart(part, 'DEFAULT')) as CstToken).start, literal.end, { kind: 'columnDefault', expression, isExpression });
+			}
+			return createNodeOf(node, { kind: 'alterColumnAttribute', column: nameOf(ctx, names[0]), action, default: value, policy: action === 'setMaskingPolicy' ? nameOf(ctx, names[1]) : null });
+		}
+		case 'CHANGE':
+			return createNodeOf(node, { kind: 'changeColumn', column: nameOf(ctx, names[0]), definition: buildColumnDefinition(ctx, definition as CstNode), position: buildColumnPosition(ctx, node) });
+		case 'MODIFY':
+			return createNodeOf(node, { kind: 'modifyColumn', definition: buildColumnDefinition(ctx, definition as CstNode), position: buildColumnPosition(ctx, node) });
+		case 'CONVERT': {
+			const encodings = nodesOf(node, 'encoding_name');
+			const isDefault = words.includes('DEFAULT');
+			return createNodeOf(node, {
+				kind: 'convertCharacterSet',
+				characterSet: isDefault ? null : encodingNameOf(ctx, encodings[0]),
+				collation: words.includes('COLLATE') ? encodingNameOf(ctx, encodings[encodings.length - 1]) : null,
+			});
+		}
+		case 'DISABLE':
+		case 'ENABLE':
+			return createNodeOf(node, { kind: 'alterKeys', isEnabled: words[0] === 'ENABLE' });
+		case 'FORCE':
+			return createNodeOf(node, { kind: 'forceRebuild' });
+		case 'RENAME':
+			if (words[1] === 'COLUMN') return createNodeOf(node, { kind: 'renameColumn', column: nameOf(ctx, names[0]), newName: nameOf(ctx, names[1]) });
+			if (words[1] === 'INDEX' || words[1] === 'KEY') return createNodeOf(node, { kind: 'renameIndex', name: nameOf(ctx, names[0]), newName: nameOf(ctx, names[1]) });
+			return createNodeOf(node, { kind: 'renameTo', newName: qualifiedNameOf(ctx, nodeOf(node, 'qualified_name')) });
+		case 'WITH':
+		case 'WITHOUT':
+			return createNodeOf(node, { kind: 'validation', isValidated: words[0] === 'WITH' });
+	}
+	throw unexpectedNode(node);
+}
+
+function buildAlterItem(ctx: BuildContext, node: CstNode): AlterTableAction {
+	switch (node.kind) {
+		case 'alter_table_command':
+			return buildAlterCommand(ctx, node);
+		case 'definition_option':
+			return buildDefinitionOption(ctx, node);
+		case 'alter_table_single_command':
+			return buildSingleCommand(ctx, node);
+		case 'order_by_command':
+			return createNodeOf(node, {
+				kind: 'alterOrderBy',
+				items: nodesOf(node, 'column_ref').map((column) => {
+					const parts = partsOf(node);
+					const next = parts[parts.indexOf(column) + 1];
+					const word = next?.type === 'node' ? tokensOf(next)[0] : undefined;
+					return createNodeOfAt(column, column.start, word?.end ?? column.end, { kind: 'sortItem', expression: buildColumnReference(ctx, column), direction: word?.kind === 'DESC' ? 'desc' : 'asc' });
+				}),
+			});
+		case 'partition_change': {
+			const clause = findNode(node, 'partition_clause');
+			return clause === null ? createNodeOf(node, { kind: 'removePartitioning' }) : (buildPartitionClause(ctx, clause) as PartitionBy);
+		}
+	}
+	throw unexpectedNode(node);
+}
+
+export function buildAlterTable(ctx: BuildContext, node: CstNode): AlterTable {
+	const actions = findNode(node, 'alter_table_actions');
+	return createNodeOf(node, { kind: 'alterTable', name: qualifiedNameOf(ctx, nodeOf(node, 'qualified_name')), actions: actions === null ? [] : alterItemsOf(actions).map((item) => buildAlterItem(ctx, item)) });
+}
+
+export function buildCreateIndex(ctx: BuildContext, node: CstNode): CreateIndex {
+	const words = wordsOf(node);
+	const type = findNode(node, 'index_type');
+	return createNodeOf(node, {
+		kind: 'createIndex',
+		isUnique: words.includes('UNIQUE'),
+		indexType: words.includes('FULLTEXT') ? 'fulltext' : words.includes('SPATIAL') ? 'spatial' : null,
+		name: nameOf(ctx, nodeOf(node, 'identifier')),
+		table: qualifiedNameOf(ctx, nodeOf(node, 'qualified_name')),
+		elements: buildKeyParts(ctx, nodeOf(node, 'key_part_list')),
+		...indexPropertiesOf(ctx, type, findNode(node, 'index_option_list')),
+	});
+}

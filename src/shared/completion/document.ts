@@ -208,6 +208,10 @@ class AstReader {
 				);
 				return;
 			case 'createFunction': {
+				if (!('isProcedure' in node)) {
+					this.otherDefinition(node as unknown as AnyNode, defaultSchema);
+					return;
+				}
 				const returns = node.returns === null ? '' : ` returns ${this.textOf(node.returns)}`;
 				this.defineFunction(node.name, `${this.parameters(node.parameters)}${node.isProcedure ? '' : returns}`, defaultSchema);
 				this.isInRoutine = true;
@@ -234,7 +238,8 @@ class AstReader {
 			}
 			case 'drop':
 				for (const object of node.objects) {
-					if (node.objectType === 'schema') {
+					// MySQL calls a schema a database.
+					if (node.objectType === 'schema' || node.objectType === 'database') {
 						if (object.kind === 'objectName' && object.name.length === 1) this.operations.push({ kind: 'dropSchema', name: object.name[0] });
 						continue;
 					}
@@ -265,12 +270,12 @@ class AstReader {
 				this.use(target, columns);
 				const level: Level = { names: new Map([[this.key(target.name), target]]), single: target, outputNames: emptyNames };
 				this.walk(node.elements, [level]);
-				this.walk(node.where, [level]);
+				this.walk('where' in node ? node.where : null, [level]);
 				return;
 			}
 			case 'prepare':
 				this.operations.push({ kind: 'addSessionName', category: 'preparedStatement', name: node.name, origin: 'definition' });
-				this.walk(node.statement, []);
+				if ('statement' in node) this.walk(node.statement, []);
 				return;
 			case 'deallocate':
 				this.operations.push({ kind: 'removeSessionName', category: 'preparedStatement', name: node.name });
@@ -310,12 +315,16 @@ class AstReader {
 			case 'alterView':
 				this.createFromQuery(node.name as QualifiedName, 'view', node.columns as string[], node.query as SelectStatement, defaultSchema);
 				return true;
+			case 'createLoadableFunction':
+				this.defineFunction(node.name as QualifiedName, '', defaultSchema);
+				return true;
 			case 'createProcedure':
+			case 'createFunction':
 			case 'createTrigger':
 			case 'createEvent':
 			case 'alterEvent':
 				// A name in a body can be a parameter or a local variable, so the body teaches no column.
-				if (node.kind === 'createProcedure' && Array.isArray(node.name)) this.defineFunction(node.name as QualifiedName, '', defaultSchema);
+				if ((node.kind === 'createProcedure' || node.kind === 'createFunction') && Array.isArray(node.name)) this.defineFunction(node.name as QualifiedName, '', defaultSchema);
 				this.isInRoutine = true;
 				this.walk(node, []);
 				return true;

@@ -321,6 +321,41 @@ The completion and the highlighting of `src/mysql/completion/`, `src/mysql/docum
 - Index Hints: https://dev.mysql.com/doc/refman/9.7/en/index-hints.html
 - Privileges Provided by MySQL, for the static and the dynamic privileges: https://dev.mysql.com/doc/refman/9.7/en/privileges-provided.html
 
+The AST of the other statements and the summary of MySQL come from these pages, besides the pages of the grammar above:
+
+- EXPLAIN Statement, for DESCRIBE, EXPLAIN ANALYZE, INTO and FOR SCHEMA: https://dev.mysql.com/doc/refman/9.7/en/explain.html
+- Optimizer Hints, for SET_VAR, which changes a variable for one statement: https://dev.mysql.com/doc/refman/9.7/en/optimizer-hints.html
+- Local Variable Scope and Resolution, for a name of a local variable that a column also has: https://dev.mysql.com/doc/refman/9.7/en/local-variable-scope.html
+- SET Syntax for Variable Assignment, for the scopes and `:=`: https://dev.mysql.com/doc/refman/9.7/en/set-variable.html
+- DROP TABLE Statement, for RESTRICT and CASCADE: https://dev.mysql.com/doc/refman/9.7/en/drop-table.html
+- SHOW COLUMNS Statement, for `FROM t FROM db`: https://dev.mysql.com/doc/refman/9.7/en/show-columns.html
+- SHOW Statements, for the forms of SHOW: https://dev.mysql.com/doc/refman/8.4/en/show.html
+- SHOW BINARY LOG STATUS Statement: https://dev.mysql.com/doc/refman/8.4/en/show-binary-log-status.html
+- SHOW BINARY LOGS Statement, for SHOW MASTER LOGS: https://dev.mysql.com/doc/refman/8.0/en/show-binary-logs.html
+- SHOW INDEX Statement, for INDEX, INDEXES and KEYS: https://dev.mysql.com/doc/refman/8.0/en/show-index.html
+- SHOW DATABASES Statement, for SHOW SCHEMAS: https://dev.mysql.com/doc/refman/8.0/en/show-databases.html
+- SHOW REPLICA STATUS Statement, for SHOW SLAVE STATUS: https://dev.mysql.com/doc/refman/8.0/en/show-replica-status.html
+- SHOW REPLICAS Statement, for SHOW SLAVE HOSTS: https://dev.mysql.com/doc/refman/8.0/en/show-replicas.html
+- CHANGE REPLICATION SOURCE TO Statement, for CHANGE MASTER TO: https://dev.mysql.com/doc/refman/8.0/en/change-replication-source-to.html
+- PURGE BINARY LOGS Statement, for MASTER: https://dev.mysql.com/doc/refman/8.0/en/purge-binary-logs.html
+- START REPLICA Statement, for START SLAVE: https://dev.mysql.com/doc/refman/8.0/en/start-replica.html
+- KILL Statement: https://dev.mysql.com/doc/refman/9.7/en/kill.html
+- XA Transaction SQL Statements, for XA BEGIN and the parts of an xid: https://dev.mysql.com/doc/refman/9.7/en/xa-statements.html
+- DEALLOCATE PREPARE Statement, for DROP PREPARE: https://dev.mysql.com/doc/refman/9.7/en/deallocate-prepare.html
+- START TRANSACTION, COMMIT, and ROLLBACK Statements, for BEGIN WORK, CHAIN, RELEASE and completion_type: https://dev.mysql.com/doc/refman/9.7/en/commit.html
+- Specifying Account Names, for a name without a host: https://dev.mysql.com/doc/refman/9.7/en/account-names.html
+- CREATE EVENT Statement, for the defaults and DISABLE ON SLAVE: https://dev.mysql.com/doc/refman/9.7/en/create-event.html
+- GET DIAGNOSTICS Statement: https://dev.mysql.com/doc/refman/9.7/en/get-diagnostics.html
+- Cursor FETCH Statement: https://dev.mysql.com/doc/refman/9.7/en/fetch.html
+- SIGNAL Statement, for SQLSTATE VALUE and the condition items: https://dev.mysql.com/doc/refman/9.7/en/signal.html
+- CREATE DATABASE Statement and DROP DATABASE Statement, for SCHEMA: https://dev.mysql.com/doc/refman/9.7/en/create-database.html, https://dev.mysql.com/doc/refman/9.7/en/drop-database.html
+- Privileges Provided by MySQL, for ALL PRIVILEGES: https://dev.mysql.com/doc/refman/9.7/en/privileges-provided.html
+- LOCK TABLES and UNLOCK TABLES Statements: https://dev.mysql.com/doc/refman/9.7/en/lock-tables.html
+- RENAME TABLE Statement: https://dev.mysql.com/doc/refman/9.7/en/rename-table.html
+- TRUNCATE TABLE Statement: https://dev.mysql.com/doc/refman/9.7/en/truncate-table.html
+- CREATE JSON DUALITY VIEW Statement, for RELATIONAL and the annotations: https://dev.mysql.com/doc/refman/9.7/en/create-json-duality-view.html
+- ALTER TABLE Statement, for the optional COLUMN, TO and AS and the order of ALTER TABLE ... ORDER BY: https://dev.mysql.com/doc/refman/9.7/en/alter-table.html
+
 ## Answers of the servers
 
 The servers of `tools/corpus/mysql/servers.ts` (8.0.46, 8.4.13 and 9.7.4) were asked through the oracle of `tools/corpus/mysql/oracle.ts`, which never runs a statement. Their answers verify each rule, and they decide where the manual and a server disagree. Two examples: the manual says that a version comment with fewer than five digits is a comment, and the servers read the digits as SQL. The manual gives `NESTED [PATH]` in JSON_TABLE, and the servers reject NESTED without PATH.
@@ -346,5 +381,7 @@ The data that comes from the servers:
 
 - The names that the completion offers, in `src/mysql/completion/server-data.ts`, which `tools/mysql-server-data.ts` writes: the functions of the help topics that each version takes as a call, the engines of SHOW ENGINES, the character sets of SHOW CHARACTER SET, the collations of SHOW COLLATION, the privileges of SHOW PRIVILEGES, and the system variables with their scopes, from the answers to `SELECT @@global.name` and `SELECT @@session.name`.
 - Which tables a name in ON and in a derived table sees, and which column names need backticks: the answers of `tools/corpus/mysql/completion.ts` in `test/conformance/mysql/completion-oracle.json`. They decide what the pages leave open: a join without ON or USING joins the tables before it with the left side of the join after it, a LATERAL derived table on the left of a RIGHT JOIN sees the table on the right, and a name such as `1a` or `1e` needs no backticks, while `1e5`, `0x1f` and `123` need them.
+- Which statements a server refuses as a write: `tools/corpus/mysql/summary-check.ts` runs each statement of `test/conformance/mysql/` that the summary calls a read on a server with super_read_only, for each of the three versions. These servers refuse EXPLAIN of INSERT, REPLACE, UPDATE and DELETE, so the summary counts it as a write.
+- The forms of the trigger rows `NEW.a` and `OLD.a`: Trigger Syntax and Examples, https://dev.mysql.com/doc/refman/9.7/en/trigger-syntax.html
 
 `test/conformance/mysql-parser.test.ts` compares the parser with the answers of the servers on the statements of `test/conformance/mysql/`, and a local run compares it on the statements of mysql-test (see the README there).

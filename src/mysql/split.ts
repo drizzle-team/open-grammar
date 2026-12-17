@@ -1,5 +1,6 @@
 import type { StatementRange } from '../core/dialect.ts';
 import type { LexToken } from '../core/types.ts';
+import { skippedVersionComments } from './lexer.ts';
 
 const programKinds = new Set(['PROCEDURE', 'FUNCTION', 'TRIGGER', 'EVENT']);
 /** The words of an account name after DEFINER =. */
@@ -32,8 +33,14 @@ export function splitStatements(tokens: readonly LexToken[]): StatementRange[] {
 	const ranges: StatementRange[] = [];
 	let index = 0;
 	for (;;) {
+		const triviaStart = index;
 		while (index < tokens.length && tokens[index].isTrivia) index++;
-		if (index >= tokens.length) break;
+		if (index >= tokens.length) {
+			// A later server reads a version comment that the lexer skips as SQL, so the comments after the last
+			// statement that hold one are an empty statement of their own.
+			if (tokens.slice(triviaStart).some((token) => skippedVersionComments.has(token))) ranges.push({ start: tokens.length, end: tokens.length });
+			break;
+		}
 		const first = index;
 		if (isTerminator(tokens[first].kind)) {
 			ranges.push({ start: first, end: first, terminator: first });

@@ -333,6 +333,17 @@ versions. Most rejections by 9.7.4 are 1193 (5,505, mostly variables of
 debug builds and plugins that are not loaded) and 1286 (1,726, storage
 engines that are not loaded). 280 are 1064.
 
+## The summary
+
+`tools/corpus/mysql/summary-check.ts [version]` runs each statement of the
+files above that the summary calls a read on a server with super_read_only,
+in a container of its own, and counts the answers by error code. A server
+refuses a write with error 1290, so such an answer is a write that the
+summary misses. The other errors, such as a table that does not exist, end
+the statement before it runs. On the three versions, no read is refused:
+2,883 reads on 9.7.4 and 8.4.13, of which 1,947 run, and 2,887 on 8.0.46,
+of which 1,956 run.
+
 ## Name problems
 
 `tools/corpus/mysql/names.ts` compares the name problems of the document with the server. It takes the statements of
@@ -427,6 +438,7 @@ node tools/corpus/mysql/structure.ts
 node tools/corpus/mysql/completion.ts --oracle
 node tools/mysql-server-data.ts
 node tools/corpus/mysql/mysql-test.ts [download directory]
+node tools/corpus/mysql/summary-check.ts [version]
 ```
 
 The port needs the mysql-test download, because it removes the statements

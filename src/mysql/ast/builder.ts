@@ -1,11 +1,11 @@
 import type { Tables } from '../../core/tables.ts';
 import type { CstElement, CstNode, ParsedStatement } from '../../core/types.ts';
 import type { AstBuilder } from '../../shared/ast/builder.ts';
-import { assertBuildable, buildStatementWith, findChild, productionOf, readProductionTexts } from '../../shared/ast/cst.ts';
-import { AstBuildError, AstNotImplementedError } from '../../shared/ast/errors.ts';
+import { assertBuildable, buildStatementWith, findChild, readProductionTexts } from '../../shared/ast/cst.ts';
+import { AstBuildError } from '../../shared/ast/errors.ts';
 import { lexicalModeOf, type LexicalMode } from '../lexer.ts';
 import { defaultVersion } from '../dialect.ts';
-import type { BuildContext, BuildersByKind } from './cst.ts';
+import { createNodeOf, type BuildContext, type BuildersByKind } from './cst.ts';
 import type { Statement } from './types/statement.ts';
 
 const defaultMode = lexicalModeOf('', defaultVersion);
@@ -26,6 +26,16 @@ function numberParameters(root: CstNode): Map<number, number> {
 }
 
 /**
+ * Builds a `statement` node, at the top level or in a program body. A statement that a file adds to `statement` without
+ * a rule of its own has the builder of the kind `statement`.
+ */
+export function buildStatementNode(ctx: BuildContext, node: CstNode): Statement {
+	const child = node.children[0];
+	if (child.type === 'node') return buildStatementWith<BuildContext, Statement>(ctx, child.kind, child);
+	return buildStatementWith<BuildContext, Statement>(ctx, 'statement', node);
+}
+
+/**
  * The AST build for the CSTs of MySQL tables. A statement kind is the rule name of the child of `statement`, such as
  * `select_statement`, or the production of `statement` for a statement without a rule of its own.
  */
@@ -34,13 +44,12 @@ export function createAstBuilder(tables: Tables, builders: BuildersByKind): AstB
 	const buildWith = (source: string, statement: ParsedStatement, mode: LexicalMode): Statement => {
 		assertBuildable(statement);
 		const root = statement.cst;
+		const ctx: BuildContext = { source, productionTexts, builders, mode, parameters: numberParameters(root), localNames: new Set(), isTriggerBody: false };
 		const node = findChild(root, 'statement');
-		if (node === null) throw new AstBuildError('The statement is empty, so it has no AST.');
-		const child = node.children[0];
-		const ctx: BuildContext = { source, productionTexts, builders, mode, parameters: numberParameters(root) };
-		// A statement that a file adds to `statement` without a rule of its own is keyed by its production.
-		if (child.type !== 'node') throw new AstNotImplementedError(productionOf(ctx, node));
-		return buildStatementWith<BuildContext, Statement>(ctx, child.kind, child);
+		if (node !== null) return buildStatementNode(ctx, node);
+		// BEGIN [WORK] starts a transaction only at the top level, so it is a production of the start rule.
+		if (root.children.some((child) => child.type === 'token' && child.kind === 'BEGIN')) return createNodeOf(root, { kind: 'beginTransaction', hasConsistentSnapshot: false, accessMode: null });
+		throw new AstBuildError('The statement is empty, so it has no AST.');
 	};
 	return {
 		buildWith,
