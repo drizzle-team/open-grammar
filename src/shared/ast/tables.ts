@@ -100,3 +100,23 @@ export interface SharedCreateView<D extends DialectNodes> extends NodeBase {
 	readonly columns: readonly string[];
 	readonly query: D['selectStatement'];
 }
+
+/** `CREATE [UNIQUE] INDEX [IF NOT EXISTS] name ON table (elements) [WHERE condition]`. */
+export interface SharedCreateIndex<D extends DialectNodes> extends NodeBase {
+	readonly kind: 'createIndex';
+	readonly isUnique: boolean;
+	readonly hasIfNotExists: boolean;
+	readonly table: QualifiedName;
+	readonly elements: readonly D['indexElement'][];
+	readonly where: D['expression'] | null;
+}
+
+/** `CREATE TRIGGER name timing event ON table [WHEN condition] ...`. */
+export interface SharedCreateTrigger<D extends DialectNodes> extends NodeBase {
+	readonly kind: 'createTrigger';
+	readonly timing: 'before' | 'after' | 'insteadOf';
+	/** The columns of `UPDATE OF columns`. */
+	readonly updateColumns: readonly string[];
+	readonly table: QualifiedName;
+	readonly when: D['expression'] | null;
+}

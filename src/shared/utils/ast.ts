@@ -221,9 +221,9 @@ export function nodeAt(node: NodeLike, offset: number): { readonly node: AstNode
 const readKinds: ReadonlySet<string> = new Set(['select', 'values', 'setOperation', 'show']);
 const changeKinds: ReadonlySet<string> = new Set(['insert', 'update', 'delete', 'merge', 'into', 'lockingClause']);
 
-/** True when one of the ANALYZE options is not switched off, so EXPLAIN runs the statement. */
+/** True when one of the ANALYZE options is not switched off, so EXPLAIN runs the statement. EXPLAIN of SQLite has no options and never runs it. */
 function runsStatement(explain: NodeOfKind<'explain'>): boolean {
-	return explain.options.some(({ name, value }) => {
+	return 'options' in explain && explain.options.some(({ name, value }) => {
 		if (name !== 'analyze') return false;
 		if (value?.kind === 'stringLiteral') return !/^(false|off)$/i.test(value.value);
 		return !(value?.kind === 'integerLiteral' && value.value === 0);

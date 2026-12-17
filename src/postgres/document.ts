@@ -35,6 +35,7 @@ const summaryWords: SummaryWords = {
 	]),
 	modifiers: new Set(['OR', 'REPLACE', 'TEMP', 'TEMPORARY', 'LOCAL', 'GLOBAL', 'UNLOGGED', 'UNIQUE', 'RECURSIVE', 'CONSTRAINT', 'TRUSTED', 'PROCEDURAL']),
 	aliases: { VALUES: 'SELECT', TABLE: 'SELECT', START: 'BEGIN', END: 'COMMIT', ABORT: 'ROLLBACK' },
+	effectOf: () => null,
 };
 
 /** The dialect with the AST builders, the completion data and the name rules of Postgres. These cover the rules of gram.y. */

@@ -4,13 +4,14 @@ import { createAstBuilder } from './builder.ts';
 import type { BuildersByKind } from './cst.ts';
 import { queryBuilders } from './statements/queries.ts';
 import { tableBuilders } from './statements/tables.ts';
+import { utilityBuilders } from './statements/utility.ts';
 import type { Statement } from './types/statement.ts';
 
 export { AstBuildError, AstNotImplementedError } from '../../shared/ast/errors.ts';
 export type * from './types/index.ts';
 
 /** The builders of all statement families. */
-export const sqliteBuilders: BuildersByKind = { ...queryBuilders, ...tableBuilders };
+export const sqliteBuilders: BuildersByKind = { ...queryBuilders, ...tableBuilders, ...utilityBuilders };
 
 /** The AST build for the CSTs of the SQLite tables. */
 export const sqliteAstBuilder = createAstBuilder(tables, sqliteBuilders);

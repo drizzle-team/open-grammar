@@ -298,6 +298,18 @@ const normalizations: readonly Normalization[] = [
 		alternatives: () => [],
 	},
 	{
+		name: 'virtual table argument',
+		reason: 'An argument of CREATE VIRTUAL TABLE is its text, as SQLite passes it to the module.',
+		applies: (token) => hasAncestor(token, 'vtabarglist'),
+		alternatives: () => [],
+	},
+	{
+		name: 'transaction name',
+		reason: 'SQLite parses the name in `BEGIN TRANSACTION name` and ignores it.',
+		applies: (token) => hasAncestor(token, 'trans_opt'),
+		alternatives: () => [],
+	},
+	{
 		name: 'MATCH in REFERENCES',
 		reason: 'SQLite parses `MATCH name` of a foreign key and ignores it.',
 		applies: (token) => hasAncestor(token, 'refarg'),
@@ -342,6 +354,12 @@ const keywordsWithoutEffect: Readonly<Record<string, { readonly keywords: readon
 	generated: { keywords: ['VIRTUAL'], reason: 'A generated column without STORED is virtual.' },
 	init_deferred_pred_opt: { keywords: ['IMMEDIATE'], reason: '`INITIALLY IMMEDIATE` is the default.' },
 	refarg: { keywords: ['MATCH', 'ON', 'INSERT'], reason: 'SQLite parses `MATCH name` and `ON INSERT action` of a foreign key and ignores them.' },
+	trigger_time: { keywords: ['BEFORE'], reason: 'A trigger without a timing is BEFORE.' },
+	kwcolumn_opt: { keywords: ['COLUMNKW'], reason: 'COLUMN in ALTER TABLE adds nothing.' },
+	database_kw_opt: { keywords: ['DATABASE'], reason: 'DATABASE in ATTACH and DETACH adds nothing.' },
+	trans_opt: { keywords: ['TRANSACTION'], reason: 'TRANSACTION after BEGIN, COMMIT and ROLLBACK adds nothing.' },
+	savepoint_opt: { keywords: ['SAVEPOINT'], reason: 'SAVEPOINT after RELEASE and ROLLBACK TO adds nothing.' },
+	transtype: { keywords: ['DEFERRED'], reason: 'A transaction without a mode is DEFERRED.' },
 };
 
 /** The keyword tokens with the rule that holds them. For a keyword that is a name, the rule is the one that holds the name. */

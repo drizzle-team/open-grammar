@@ -27,9 +27,20 @@ const extraStatements = [
 	'select indexed(a) over w, indexed(a order by b) over w, left(a order by b) over w, indexed(*) over w, left(*) over w, a >> b, a is distinct from b',
 	'select f() over (w partition by a) from t',
 	'select cast(a as real(+1.5)), cast(a as real(1.5)), cast(a as real(-1.5))',
+	'pragma a = default',
+	'pragma a = +1.5',
+	'pragma a(1.5)',
+	'pragma a = -1.5',
+	"attach 'f' as s key 'k'",
+	'create virtual table v using m(a (b (c)))',
 ];
 
 test('the corpus and a few statements reach every production of the statement kinds with a builder', () => {
-	// A grammar check rejects COLLATE in a list of column names, so no valid statement reaches these.
-	assert.deepEqual(unreachedProductions(acceptedStatements([...corpusSources(), ...extraStatements])), ['collate ::= COLLATE ID', 'collate ::= COLLATE STRING']);
+	// Grammar checks reject COLLATE in a list of column names and an index clause in a trigger step, so no valid statement reaches these.
+	assert.deepEqual(unreachedProductions(acceptedStatements([...corpusSources(), ...extraStatements])), [
+		'collate ::= COLLATE ID',
+		'collate ::= COLLATE STRING',
+		'tridxby ::= INDEXED BY nm',
+		'tridxby ::= NOT INDEXED',
+	]);
 });

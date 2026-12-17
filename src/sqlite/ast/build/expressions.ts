@@ -113,6 +113,12 @@ export function buildExpressionList(ctx: BuildContext, node: CstNode): Expressio
  * or `x COLLATE a COLLATE b`, on the left side, and the chain can be very long. So the walk goes down the left operands
  * and through redundant parentheses in a loop, and builds the operators on the way back.
  */
+/** The expression of an optional clause such as `where_opt`, or null when the clause is empty. */
+export function buildOptionalExpression(ctx: BuildContext, node: CstNode): Expression | null {
+	const expression = findChild(node, 'expr');
+	return expression === null ? null : buildExpression(ctx, expression);
+}
+
 export function buildExpression(ctx: BuildContext, node: CstNode): Expression {
 	const frames: CstNode[] = [];
 	let current = node;

@@ -2,7 +2,7 @@ import type { CstNode, CstToken } from '../../../core/types.ts';
 import { childOf, findChild, findFilledChild, hasToken, productionOf, unexpectedNode } from '../../../shared/ast/cst.ts';
 import { createNodeOf, createNodeOfAt, type BuildContext } from '../cst.ts';
 import type { Expression } from '../types/expressions.ts';
-import type { ConflictAction, Delete, Insert, OnConflict, Relation, ReturningClause, SetItem, Update } from '../types/queries.ts';
+import type { ConflictAction, Delete, Insert, OnConflict, Relation, ReturningClause, SetItem, Update, WithClause } from '../types/queries.ts';
 import { buildExpression } from './expressions.ts';
 import { childNodes, firstToken, levelsOf, nameOf } from './names.ts';
 import { buildFrom, buildIndexElements, buildOptionalWithClause, buildSelectStatement, buildTargetList } from './queries.ts';
@@ -74,29 +74,42 @@ export function buildSetList(ctx: BuildContext, node: CstNode): SetItem[] {
 	});
 }
 
-/** `where_opt_ret`: the WHERE condition and the RETURNING clause. */
+/**
+ * `where_opt_ret`, or `where_opt` in a trigger step: the WHERE condition and the RETURNING clause.
+ * A step of a trigger has `tridxby` for the index clause, which a grammar check keeps empty, and no WITH.
+ */
 function whereAndReturning(ctx: BuildContext, node: CstNode): { readonly where: Expression | null; readonly returning: ReturningClause | null } {
-	const where = findChild(node, 'expr');
-	return { where: where === null ? null : buildExpression(ctx, where), returning: buildReturning(ctx, node) };
+	const clause = findChild(node, 'where_opt_ret') ?? childOf(node, 'where_opt');
+	const where = findChild(clause, 'expr');
+	return { where: where === null ? null : buildExpression(ctx, where), returning: buildReturning(ctx, clause) };
+}
+
+function optionalWith(ctx: BuildContext, node: CstNode): WithClause | null {
+	const clause = findChild(node, 'with');
+	return clause === null ? null : buildOptionalWithClause(ctx, clause);
+}
+
+function targetRelation(ctx: BuildContext, node: CstNode): Relation {
+	return buildTargetRelation(ctx, childOf(node, 'xfullname'), findChild(node, 'indexed_opt') ?? childOf(node, 'tridxby'));
 }
 
 export function buildDelete(ctx: BuildContext, node: CstNode): Delete {
 	return createNodeOf(node, {
 		kind: 'delete',
-		with: buildOptionalWithClause(ctx, childOf(node, 'with')),
-		table: buildTargetRelation(ctx, childOf(node, 'xfullname'), childOf(node, 'indexed_opt')),
-		...whereAndReturning(ctx, childOf(node, 'where_opt_ret')),
+		with: optionalWith(ctx, node),
+		table: targetRelation(ctx, node),
+		...whereAndReturning(ctx, node),
 	});
 }
 
 export function buildUpdate(ctx: BuildContext, node: CstNode): Update {
 	return createNodeOf(node, {
 		kind: 'update',
-		with: buildOptionalWithClause(ctx, childOf(node, 'with')),
-		table: buildTargetRelation(ctx, childOf(node, 'xfullname'), childOf(node, 'indexed_opt')),
+		with: optionalWith(ctx, node),
+		table: targetRelation(ctx, node),
 		assignments: buildSetList(ctx, childOf(node, 'setlist')),
 		from: buildFrom(ctx, childOf(node, 'from')),
-		...whereAndReturning(ctx, childOf(node, 'where_opt_ret')),
+		...whereAndReturning(ctx, node),
 		conflictAction: optionalConflictAction(childOf(node, 'orconf')),
 	});
 }
@@ -153,7 +166,7 @@ export function buildInsert(ctx: BuildContext, node: CstNode): Insert {
 	}
 	return createNodeOf(node, {
 		kind: 'insert',
-		with: buildOptionalWithClause(ctx, childOf(node, 'with')),
+		with: optionalWith(ctx, node),
 		table: createNodeOfAt(tableNode, tableNode.start, nameEnd, { kind: 'insertTarget', name }),
 		alias: alias === null ? null : nameOf(ctx, alias),
 		columns: columns === null ? [] : childNodes(childOf(columns, 'idlist'), 'nm').map((item) => createNodeOf(item, { kind: 'assignmentTarget', name: nameOf(ctx, item) })),

@@ -49,6 +49,8 @@ utils.ast.writesOf(document.ast(0)).map((node) => node.kind);
 
 A function that a query calls can still write. Only a read-only transaction stops that.
 
+In `pg-parser/sqlite`, `writesOf` follows the rules of the summary (see `api.md`): a PRAGMA that only reads, such as `pragma table_info(t)`, gives an empty list, a PRAGMA that sets a value is its own node, also inside EXPLAIN, and a query that reads the table `pragma_optimize` gives the node of that table.
+
 ## The CST
 
 `utils.cst` has `walk`, `find`, `findAll`, `some` and `nodeAt` in the same shape, with rule names as kinds. The functions by rule name are called for nodes only. `enter` and `exit` are called for tokens too.

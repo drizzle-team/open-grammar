@@ -1,7 +1,6 @@
 import * as shared from '../../shared/utils/ast.ts';
 import type { NodeLike } from '../../shared/utils/ast.ts';
 import type { AstNode } from '../ast/types/nodes.ts';
-import type { Statement } from '../ast/types/statement.ts';
 
 export type { AstNode };
 export type { NodeLike, VisitResult } from '../../shared/utils/ast.ts';
@@ -57,7 +56,10 @@ export const some = shared.some as (node: NodeLike, test: (node: AstNode, path: 
 export const nodeAt = shared.nodeAt as (node: NodeLike, offset: number) => { readonly node: AstNode; readonly path: NodePath } | null;
 
 /**
- * The nodes that make a statement more than a read. An empty list means that the statement only reads: a query, which in SQLite
- * holds no INSERT, UPDATE or DELETE. Any other statement is its own node.
+ * The nodes that make a statement more than a read, by the rules of the summary. An empty list means that the statement only reads:
+ * a query, EXPLAIN, or a PRAGMA that only reads, such as `PRAGMA table_info(t)`. A PRAGMA that sets a value or acts is its own node,
+ * also inside EXPLAIN, because SQLite applies some of them when it prepares the statement. A query that reads the table
+ * `pragma_optimize` writes there. Any other statement is its own node. A function that a query calls, such as `load_extension`,
+ * can still write, and the rules do not see it.
  */
-export const writesOf = shared.writesOf as (statement: Statement) => AstNode[];
+export { writesOf } from '../summary.ts';

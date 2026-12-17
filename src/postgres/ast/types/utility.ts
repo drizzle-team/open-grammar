@@ -5,6 +5,20 @@ import type { DefinitionElement } from './options.ts';
 import type { PreparableStatement, Relation, SelectStatement } from './queries.ts';
 import type { AggregateSignature, FunctionSignature, OperatorSignature } from './routines.ts';
 import type { CreateMaterializedView, CreateTableAs, OnCommitAction, RelationPersistence } from './tables.ts';
+import type {
+	ObjectName,
+	ReleaseSavepoint,
+	RollbackToSavepoint,
+	Savepoint,
+	SharedBeginTransaction,
+	SharedCommitTransaction,
+	SharedDrop,
+	SharedExplain,
+	SharedRollbackTransaction,
+} from '../../../shared/ast/utility.ts';
+import type { PostgresNodes } from './nodes.ts';
+
+export type { ObjectName, ReleaseSavepoint, RollbackToSavepoint, Savepoint };
 
 /**
  * A value of a setting. A word, `TRUE`, `FALSE` and `ON` are string literals, as in Postgres:
@@ -138,12 +152,6 @@ export type ObjectType =
 	| 'type'
 	| 'view';
 
-/** A dotted or single name of an object, such as a schema, a collation or a column `t.a`. */
-export interface ObjectName extends NodeBase {
-	readonly kind: 'objectName';
-	readonly name: QualifiedName;
-}
-
 /** A name on a table: a column, constraint, trigger, policy or rule, such as `tr ON t`. */
 export interface ObjectMember extends NodeBase {
 	readonly kind: 'objectMember';
@@ -262,39 +270,18 @@ export interface SetConstraints extends NodeBase {
 }
 
 /** `BEGIN [WORK | TRANSACTION] [modes]` and `START TRANSACTION [modes]`. */
-export interface BeginTransaction extends NodeBase {
-	readonly kind: 'beginTransaction';
+export interface BeginTransaction extends SharedBeginTransaction {
 	readonly modes: readonly TransactionMode[];
 }
 
 /** `COMMIT` and `END` with `[WORK | TRANSACTION] [AND [NO] CHAIN]`. `AND NO CHAIN` adds nothing. */
-export interface CommitTransaction extends NodeBase {
-	readonly kind: 'commitTransaction';
+export interface CommitTransaction extends SharedCommitTransaction {
 	readonly isChained: boolean;
 }
 
 /** `ROLLBACK` and `ABORT` with `[WORK | TRANSACTION] [AND [NO] CHAIN]`. */
-export interface RollbackTransaction extends NodeBase {
-	readonly kind: 'rollbackTransaction';
+export interface RollbackTransaction extends SharedRollbackTransaction {
 	readonly isChained: boolean;
-}
-
-/** `SAVEPOINT name`. */
-export interface Savepoint extends NodeBase {
-	readonly kind: 'savepoint';
-	readonly name: string;
-}
-
-/** `RELEASE [SAVEPOINT] name`. */
-export interface ReleaseSavepoint extends NodeBase {
-	readonly kind: 'releaseSavepoint';
-	readonly name: string;
-}
-
-/** `ROLLBACK [WORK | TRANSACTION] TO [SAVEPOINT] name`. */
-export interface RollbackToSavepoint extends NodeBase {
-	readonly kind: 'rollbackToSavepoint';
-	readonly name: string;
 }
 
 /** `PREPARE TRANSACTION 'id'`. */
@@ -337,10 +324,8 @@ export type ExplainableStatement =
 	| Execute;
 
 /** `EXPLAIN [options] statement`. `EXPLAIN ANALYZE VERBOSE` and `EXPLAIN (ANALYZE, VERBOSE)` give the same options. */
-export interface Explain extends NodeBase {
-	readonly kind: 'explain';
+export interface Explain extends SharedExplain<PostgresNodes> {
 	readonly options: readonly UtilityOption[];
-	readonly statement: ExplainableStatement;
 }
 
 /**
@@ -569,11 +554,9 @@ export interface WaitForLsn extends NodeBase {
 }
 
 /** `DROP type [IF EXISTS] objects [CASCADE | RESTRICT]` for the object types without a statement of their own. */
-export interface Drop extends NodeBase {
-	readonly kind: 'drop';
+export interface Drop extends SharedDrop {
 	readonly objectType: ObjectType;
 	readonly objects: readonly ObjectReference[];
-	readonly hasIfExists: boolean;
 	/** True for `DROP INDEX CONCURRENTLY`. */
 	readonly isConcurrent: boolean;
 	readonly behavior: 'cascade' | 'restrict';

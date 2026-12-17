@@ -240,7 +240,7 @@ class AstReader {
 			case 'createIndex': {
 				const target = referenceOf(node.table);
 				if (target === undefined) return;
-				const columns = [...node.elements, ...node.include].map((element) => element.column).filter((column) => column !== null);
+				const columns = [...node.elements, ...('include' in node ? node.include : [])].map((element) => element.column).filter((column) => column !== null);
 				this.use(target, columns);
 				const level: Level = { names: new Map([[target.name, target]]), single: target, outputNames: emptyNames };
 				this.walk(node.elements, [level]);
@@ -428,7 +428,7 @@ class AstReader {
 	}
 
 	alterTable(node: Extract<Statement, { kind: 'alterTable' }>): void {
-		if (relationObjectTypes[node.objectType] === undefined) return;
+		if ('objectType' in node && relationObjectTypes[node.objectType] === undefined) return;
 		const target = referenceOf(node.name);
 		if (target === undefined) return;
 		this.use(target);

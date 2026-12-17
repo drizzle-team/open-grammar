@@ -1,5 +1,7 @@
 import type { Expression, IntegerLiteral, NumericLiteral, TypeName } from './expressions.ts';
+import type { SharedCreateTrigger } from '../../../shared/ast/tables.ts';
 import type { NodeBase, QualifiedName } from './node.ts';
+import type { PostgresNodes } from './nodes.ts';
 import type { DefinitionElement } from './options.ts';
 import type { Delete, FunctionColumn, Insert, SelectStatement, Update } from './queries.ts';
 import type { Statement } from './statement.ts';
@@ -658,21 +660,15 @@ export interface TriggerTransition extends NodeBase {
  * `CREATE [OR REPLACE] [CONSTRAINT] TRIGGER`. `EXECUTE FUNCTION` and `EXECUTE PROCEDURE` are one form.
  * A constraint trigger is `after` and `isForEachRow`.
  */
-export interface CreateTrigger extends NodeBase {
-	readonly kind: 'createTrigger';
+export interface CreateTrigger extends SharedCreateTrigger<PostgresNodes> {
 	readonly hasOrReplace: boolean;
 	readonly isConstraint: boolean;
 	readonly name: string;
-	readonly timing: 'before' | 'after' | 'insteadOf';
 	/** The events in the order insert, update, delete, truncate, whatever the written order. */
 	readonly events: readonly TriggerEvent[];
-	/** The columns of `UPDATE OF columns`. */
-	readonly updateColumns: readonly string[];
-	readonly table: QualifiedName;
 	readonly transitions: readonly TriggerTransition[];
 	/** False for `FOR EACH STATEMENT` and for no `FOR` clause. */
 	readonly isForEachRow: boolean;
-	readonly when: Expression | null;
 	readonly function: QualifiedName;
 	/** The arguments as strings, as Postgres passes them: `f(0x10)` gives `'16'`. */
 	readonly arguments: readonly string[];

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CreateTable } from '../../src/sqlite/index.ts';
-import { assertSameAst, ast, binary, column, integer, select, statementData, string, target } from './helpers.ts';
+import { assertSameAst, ast, binary, column, data, integer, relation, select, statementData, string, target } from './helpers.ts';
+
+const textOf = (sql: string, node: { start: number; end: number }) => sql.slice(node.start, node.end);
 
 const numeric = (value: string) => ({ kind: 'numericLiteral', value });
 const type = (name: string, modifiers: unknown[] = []) => ({ kind: 'typeName', name, modifiers });
@@ -135,4 +137,121 @@ test('a string in the key of PRIMARY KEY and UNIQUE is a column name, as SQLite 
 	]);
 	const insert = statementData("insert into t values (1) on conflict ('a') do nothing") as { upserts: { target: { elements: unknown[] } }[] };
 	assert.deepStrictEqual(insert.upserts[0].target.elements, [{ ...element('a'), column: null, expression: string('a') }]);
+});
+
+test('CREATE VIEW', () => {
+	assert.deepEqual(statementData('create temp view if not exists s.v (a, "B") as select 1'), {
+		kind: 'createView',
+		isTemporary: true,
+		hasIfNotExists: true,
+		name: ['s', 'v'],
+		columns: ['a', 'B'],
+		query: select({ targets: [target(integer(1))] }),
+	});
+	assert.deepEqual(statementData('create view v as values (1)'), { kind: 'createView', isTemporary: false, hasIfNotExists: false, name: ['v'], columns: [], query: { kind: 'values', with: null, rows: [[integer(1)]] } });
+});
+
+test('CREATE INDEX: the table takes the schema of the index, and a string is a column', () => {
+	assert.deepEqual(statementData("create unique index if not exists s.i on t (a desc, 'b' collate nocase, a + 1) where a > 0"), {
+		kind: 'createIndex',
+		isUnique: true,
+		hasIfNotExists: true,
+		name: ['s', 'i'],
+		table: ['s', 't'],
+		elements: [
+			{ kind: 'indexElement', column: 'a', expression: null, collation: null, direction: 'desc', nulls: null },
+			{ kind: 'indexElement', column: 'b', expression: null, collation: ['nocase'], direction: null, nulls: null },
+			{ kind: 'indexElement', column: null, expression: binary('+', column('a'), integer(1)), collation: null, direction: null, nulls: null },
+		],
+		where: binary('>', column('a'), integer(0)),
+	});
+	assert.deepEqual(statementData('create index i on t (a)'), {
+		kind: 'createIndex',
+		isUnique: false,
+		hasIfNotExists: false,
+		name: ['i'],
+		table: ['t'],
+		elements: [{ kind: 'indexElement', column: 'a', expression: null, collation: null, direction: null, nulls: null }],
+		where: null,
+	});
+});
+
+test('CREATE VIRTUAL TABLE keeps the text of each argument and skips an empty one', () => {
+	assert.deepEqual(statementData("create virtual table if not exists s.v using fts5(a b, tokenize = 'porter (x, y)', , (c, d))"), {
+		kind: 'createVirtualTable',
+		name: ['s', 'v'],
+		hasIfNotExists: true,
+		module: 'fts5',
+		arguments: ['a b', "tokenize = 'porter (x, y)'", '(c, d)'],
+	});
+	assertSameAst(['create virtual table v using m', 'create virtual table v using m()', 'create virtual table v using m( , )']);
+	assert.deepEqual(statementData('create virtual table v using m'), { kind: 'createVirtualTable', name: ['v'], hasIfNotExists: false, module: 'm', arguments: [] });
+});
+
+test('ALTER TABLE has one action, with the shapes of Postgres', () => {
+	const alter = (action: unknown, name = ['t']) => ({ kind: 'alterTable', name, actions: [action] });
+	assert.deepEqual(statementData('alter table s.t rename to "U"'), alter({ kind: 'renameTable', newName: 'U' }, ['s', 't']));
+	assert.deepEqual(
+		statementData('alter table t add column b text not null default 1'),
+		alter({
+			kind: 'addColumn',
+			column: columnDefinition('b', {
+				type: type('text'),
+				constraints: [
+					{ kind: 'columnNotNull', name: null, conflictAction: null },
+					{ kind: 'columnDefault', name: null, expression: integer(1) },
+				],
+			}),
+		}),
+	);
+	assertSameAst(['alter table t add b', 'alter table t add column b']);
+	assert.deepEqual(statementData('alter table t add b'), alter({ kind: 'addColumn', column: columnDefinition('b') }));
+	assertSameAst(['alter table t drop b', 'alter table t drop column b']);
+	assert.deepEqual(statementData('alter table t drop b'), alter({ kind: 'dropColumn', column: 'b' }));
+	assertSameAst(['alter table t rename b to c', 'alter table t rename column b to c']);
+	assert.deepEqual(statementData('alter table t rename b to c'), alter({ kind: 'renameColumn', column: 'b', newName: 'c' }));
+	assert.deepEqual(statementData('alter table t drop constraint c'), alter({ kind: 'dropConstraint', name: 'c' }));
+	assertSameAst(['alter table t alter b drop not null', 'alter table t alter column b drop not null']);
+	assert.deepEqual(statementData('alter table t alter b drop not null'), alter({ kind: 'dropNotNull', column: 'b' }));
+	assert.deepEqual(statementData('alter table t alter b set not null on conflict ignore'), alter({ kind: 'setNotNull', column: 'b', conflictAction: 'ignore' }));
+	assert.deepEqual(statementData('alter table t alter b set not null'), alter({ kind: 'setNotNull', column: 'b', conflictAction: null }));
+	assertSameAst(['alter table t add constraint c check (b > 0)', 'alter table t add constraint c check (b > 0) on conflict fail']);
+	assert.deepEqual(statementData('alter table t add constraint c check (b > 0)'), alter({ kind: 'addConstraint', constraint: { kind: 'checkConstraint', name: 'c', expression: binary('>', column('b'), integer(0)) } }));
+	assert.deepEqual(statementData('alter table t add check (b)'), alter({ kind: 'addConstraint', constraint: { kind: 'checkConstraint', name: null, expression: column('b') } }));
+});
+
+test('CREATE TRIGGER holds the statements of its body', () => {
+	const trigger = ast(
+		'create temp trigger if not exists s.r after update of a, b on t for each row when new.a > 0 begin ' +
+			'update or ignore u set x = new.a where y = 1; insert into u (x) select 1 on conflict do nothing; delete from u where x = old.a; select raise(ignore); end',
+	);
+	assert.deepEqual(data({ ...trigger, steps: [] }), {
+		kind: 'createTrigger',
+		isTemporary: true,
+		hasIfNotExists: true,
+		name: ['s', 'r'],
+		timing: 'after',
+		event: 'update',
+		updateColumns: ['a', 'b'],
+		table: ['t'],
+		when: binary('>', column('new', 'a'), integer(0)),
+		steps: [],
+	});
+	assert.ok(trigger.kind === 'createTrigger');
+	assert.deepEqual(
+		trigger.steps.map((step) => step.kind),
+		['update', 'insert', 'delete', 'select'],
+	);
+	assert.deepEqual(data(trigger.steps[2]), { kind: 'delete', with: null, table: relation(['u']), where: binary('=', column('x'), column('old', 'a')), returning: null });
+	assertSameAst(['create trigger r insert on t begin select 1; end', 'create trigger r before insert on t for each row begin select 1; end']);
+	const plain = ast('create trigger r instead of delete on v begin select 1; end');
+	assert.ok(plain.kind === 'createTrigger');
+	assert.deepEqual([plain.timing, plain.event, plain.isTemporary, plain.name], ['insteadOf', 'delete', false, ['r']]);
+	assert.equal(textOf('create trigger r instead of delete on v begin select 1; end', plain.steps[0]), 'select 1');
+});
+
+test('a trigger step keeps RETURNING, which SQLite accepts when the trigger exists and IF NOT EXISTS skips the statement', () => {
+	const trigger = ast('create trigger if not exists r after insert on t begin insert into t values (1) returning a; end');
+	assert.ok(trigger.kind === 'createTrigger' && trigger.steps[0].kind === 'insert');
+	assert.deepEqual(data(trigger.steps[0].returning), { kind: 'returning', targets: [target(column('a'))] });
 });

@@ -358,7 +358,7 @@ class Analysis implements NameAnalysis {
 			},
 		});
 		const isOpaque = !transparentKinds.has(statement.kind);
-		const commonTableExpressions: CommonTableExpressionEntry[] = statement.kind === 'createView' && statement.isRecursive ? [{ name: lastOf(statement.name), definition: statement }] : [];
+		const commonTableExpressions: CommonTableExpressionEntry[] = statement.kind === 'createView' && 'isRecursive' in statement && statement.isRecursive ? [{ name: lastOf(statement.name), definition: statement }] : [];
 		const chain = isOpaque || commonTableExpressions.length > 0 ? { level: { query: null, items: [], commonTableExpressions, isOpaque }, outer: null } : null;
 		this.#contexts.set(statement, { kind: 'expression', chain });
 	}

@@ -28,6 +28,8 @@ export interface DialectNodes {
 	readonly selectStatement: unknown;
 	/** The statements that can be inside a WITH query. */
 	readonly preparableStatement: unknown;
+	/** The statements that EXPLAIN can hold. */
+	readonly explainableStatement: unknown;
 	readonly fromItem: unknown;
 	readonly alias: unknown;
 	readonly relation: unknown;

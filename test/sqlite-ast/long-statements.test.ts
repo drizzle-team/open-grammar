@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { CreateTable, Expression, FromItem, Insert, Select, SelectStatement, Update, Values } from '../../src/sqlite/index.ts';
+import { createDocument, type CreateTable, type Expression, type FromItem, type Insert, type Select, type SelectStatement, type Update, type Values } from '../../src/sqlite/index.ts';
 import { ast } from './helpers.ts';
 
 // The ASTs of these statements are too deep for `deepStrictEqual` and `JSON.stringify`, so the tests walk them in loops.
@@ -20,7 +20,7 @@ test('VALUES and INSERT with 100,000 rows', () => {
 	assert.equal((insert.query as Values).rows.length, 100_000);
 });
 
-test('long lists: targets, ORDER BY, SET, IN, columns and ON CONFLICT clauses', () => {
+test('long lists: targets, ORDER BY, SET, IN, columns, ON CONFLICT clauses and trigger steps', () => {
 	const items = Array.from({ length: count }, (_, index) => `c${index}`);
 	const select = ast(`select ${items.join(', ')} from t order by ${items.join(', ')}`) as Select;
 	assert.equal(select.targets.length, count);
@@ -28,13 +28,16 @@ test('long lists: targets, ORDER BY, SET, IN, columns and ON CONFLICT clauses', 
 	assert.equal((ast(`update t set ${items.map((item) => `${item} = 1`).join(', ')}`) as Update).assignments.length, count);
 	const list = targetOf(`select a in (${items.join(', ')})`);
 	assert.equal(list.kind === 'inList' && list.values.length, count);
-	// SQLite allows at most 2,000 columns in a table.
-	const columns = items.slice(0, 2_000);
-	const table = ast(`create table t (${columns.map((item) => `${item} int not null`).join(', ')}, primary key (${items.join(', ')}))`) as CreateTable;
-	assert.equal(table.elements.length, 2_001);
-	assert.equal(table.elements[2_000].kind === 'primaryKeyConstraint' && table.elements[2_000].columns.length, count);
-	const upserts = Array.from({ length: 5_000 }, (_, index) => `on conflict (c${index}) do nothing`).join(' ');
-	assert.equal((ast(`insert into t select 1 where true ${upserts}`) as Insert).upserts.length, 5_000);
+	// SQLite allows at most 2,000 columns in a table when it runs the statement, but its parser takes more.
+	const table = ast(`create table t (${items.map((item) => `${item} int not null`).join(', ')}, primary key (${items.join(', ')}))`) as CreateTable;
+	assert.equal(table.elements.length, count + 1);
+	assert.equal(table.elements[count].kind === 'primaryKeyConstraint' && table.elements[count].columns.length, count);
+	const duplicate = createDocument(`create table t (${items.join(', ')}, c5)`);
+	assert.deepEqual(duplicate.errors.map((error) => error.message), ['duplicate column name: c5']);
+	const upserts = Array.from({ length: count }, (_, index) => `on conflict (c${index}) do nothing`).join(' ');
+	assert.equal((ast(`insert into t select 1 where true ${upserts}`) as Insert).upserts.length, count);
+	const trigger = ast(`create trigger r after insert on t begin ${'delete from u; '.repeat(count)}end`);
+	assert.equal(trigger.kind === 'createTrigger' && trigger.steps.length, count);
 });
 
 test('a chain of 20,000 joins and of 20,000 commas', () => {

@@ -75,11 +75,29 @@ export function terminalOf(grammar: Grammar, kind: string): number {
 export function resolveFallback(tables: Tables, states: readonly number[], depth: number, terminal: number): number {
 	const fallback = tables.fallback;
 	if (fallback === undefined || fallback[terminal] < 0 || actionFor(tables, states[depth - 1], terminal) > 0) return terminal;
-	if (advanceWithoutFallback(tables, states.slice(0, depth), depth, terminal) >= 0) return terminal;
+	if (shiftsWithoutFallback(tables, states, depth, terminal)) return terminal;
 	for (let candidate = fallback[terminal]; candidate >= 0 && candidate !== terminal; candidate = fallback[candidate]) {
-		if (advanceWithoutFallback(tables, states.slice(0, depth), depth, candidate) >= 0) return candidate;
+		if (shiftsWithoutFallback(tables, states, depth, candidate)) return candidate;
 	}
 	return terminal;
+}
+
+/**
+ * True when the terminal would be shifted, without a fallback. The states that the reductions write are kept apart from the stack,
+ * so the test does not copy a deep stack: a copy for each token gives quadratic time on a list that nests on the right.
+ * Every entry below `depth` is either one of the stack or one that a reduction wrote.
+ */
+function shiftsWithoutFallback(tables: Tables, states: readonly number[], depth: number, terminal: number): boolean {
+	const written = new Map<number, number>();
+	for (;;) {
+		const action = actionWithWildcard(tables, written.get(depth - 1) ?? states[depth - 1], terminal);
+		if (action === errorAction) return false;
+		if (action === acceptAction || action > 0) return true;
+		const rule = -action;
+		depth -= tables.r2[rule];
+		written.set(depth, gotoFor(tables, written.get(depth - 1) ?? states[depth - 1], tables.r1[rule]));
+		depth++;
+	}
 }
 
 /**

@@ -408,6 +408,7 @@ import type {
 	Drop,
 	Execute,
 	Explain,
+	ExplainableStatement,
 	Fetch,
 	LargeObjectReference,
 	Listen,
@@ -907,6 +908,7 @@ export interface PostgresNodes extends DialectNodes {
 	readonly expression: Expression;
 	readonly selectStatement: SelectStatement;
 	readonly preparableStatement: PreparableStatement;
+	readonly explainableStatement: ExplainableStatement;
 	readonly fromItem: FromItem;
 	readonly alias: Alias;
 	readonly relation: Relation;

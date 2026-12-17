@@ -71,6 +71,9 @@ import type {
 } from './queries.ts';
 import type { Statement } from './statement.ts';
 import type {
+	AddColumn,
+	AddConstraint,
+	AlterTable,
 	CheckConstraint,
 	ColumnCheck,
 	ColumnConstraint,
@@ -83,21 +86,55 @@ import type {
 	ColumnNull,
 	ColumnPrimaryKey,
 	ColumnUnique,
+	CreateIndex,
 	CreateTable,
 	CreateTableAs,
+	CreateTrigger,
+	CreateView,
+	CreateVirtualTable,
+	DropColumn,
+	DropConstraint,
+	DropNotNull,
 	ForeignKeyConstraint,
 	PrimaryKeyConstraint,
+	RenameColumn,
+	RenameTable,
+	SetNotNull,
 	TableElement,
 	UniqueConstraint,
 } from './tables.ts';
+import type {
+	Analyze,
+	Attach,
+	BeginTransaction,
+	CommitTransaction,
+	Detach,
+	Drop,
+	Explain,
+	ExplainableStatement,
+	ObjectName,
+	Pragma,
+	Reindex,
+	ReleaseSavepoint,
+	RollbackToSavepoint,
+	RollbackTransaction,
+	Savepoint,
+	Vacuum,
+} from './utility.ts';
 
 /** Every node type of the SQLite AST. A test checks that each node interface of the type files is in this union. */
 export type AstNode =
+	| AddColumn
+	| AddConstraint
 	| Alias
 	| AllColumns
+	| AlterTable
+	| Analyze
 	| AndExpression
 	| Assignment
 	| AssignmentTarget
+	| Attach
+	| BeginTransaction
 	| BetweenExpression
 	| BinaryExpression
 	| BlobLiteral
@@ -117,13 +154,24 @@ export type AstNode =
 	| ColumnPrimaryKey
 	| ColumnReference
 	| ColumnUnique
+	| CommitTransaction
 	| CommonTableExpression
 	| ConflictTarget
+	| CreateIndex
 	| CreateTable
 	| CreateTableAs
+	| CreateTrigger
+	| CreateView
+	| CreateVirtualTable
 	| Delete
+	| Detach
 	| DistinctFrom
+	| Drop
+	| DropColumn
+	| DropConstraint
+	| DropNotNull
 	| ExistsExpression
+	| Explain
 	| ForeignKeyConstraint
 	| FrameBound
 	| FunctionCall
@@ -142,17 +190,27 @@ export type AstNode =
 	| NullLiteral
 	| NullTest
 	| NumericLiteral
+	| ObjectName
 	| OnConflict
 	| OrExpression
 	| Parameter
 	| PatternMatch
+	| Pragma
 	| PrimaryKeyConstraint
 	| Raise
+	| Reindex
 	| Relation
+	| ReleaseSavepoint
+	| RenameColumn
+	| RenameTable
 	| ReturningClause
+	| RollbackToSavepoint
+	| RollbackTransaction
 	| RowConstructor
+	| Savepoint
 	| ScalarSubquery
 	| Select
+	| SetNotNull
 	| SetOperation
 	| SortItem
 	| SqlValueFunction
@@ -163,6 +221,7 @@ export type AstNode =
 	| UnaryExpression
 	| UniqueConstraint
 	| Update
+	| Vacuum
 	| Values
 	| WhenClause
 	| WindowDefinition
@@ -178,6 +237,7 @@ export interface SqliteNodes extends DialectNodes {
 	readonly expression: Expression;
 	readonly selectStatement: SelectStatement;
 	readonly preparableStatement: PreparableStatement;
+	readonly explainableStatement: ExplainableStatement;
 	readonly fromItem: FromItem;
 	readonly alias: Alias;
 	readonly relation: Relation;

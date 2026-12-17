@@ -12,6 +12,7 @@ import type {
 	SharedColumnNotNull,
 	SharedColumnPrimaryKey,
 	SharedColumnUnique,
+	SharedCreateIndex,
 	SharedCreateTable,
 	SharedCreateTableAs,
 	SharedCreateView,
@@ -388,21 +389,15 @@ export interface CreateView extends SharedCreateView<PostgresNodes> {
  * `CREATE [UNIQUE] INDEX [CONCURRENTLY] [[IF NOT EXISTS] name] ON [ONLY] table [USING method] (elements) ...`.
  * A missing method is `btree`.
  */
-export interface CreateIndex extends NodeBase {
-	readonly kind: 'createIndex';
-	readonly isUnique: boolean;
+export interface CreateIndex extends SharedCreateIndex<PostgresNodes> {
 	readonly isConcurrent: boolean;
-	readonly hasIfNotExists: boolean;
 	readonly name: string | null;
-	readonly table: QualifiedName;
 	readonly isOnly: boolean;
 	readonly accessMethod: string;
-	readonly elements: readonly IndexElement[];
 	readonly include: readonly IndexElement[];
 	readonly areNullsDistinct: boolean;
 	readonly options: readonly DefinitionElement[];
 	readonly tablespace: string | null;
-	readonly where: Expression | null;
 }
 
 /** An item of CREATE STATISTICS. `(a)` is the column `a`. */

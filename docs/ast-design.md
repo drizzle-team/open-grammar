@@ -19,7 +19,7 @@ The AST follows ADR 0001. This document makes its rules concrete. `src/postgres/
 
 ## Shared nodes
 
-ADR 0006 gives the rules. The shared nodes are in `src/shared/ast/`: `expressions.ts`, `queries.ts` and `tables.ts`. A Postgres node of a shared construct extends its shared node with `PostgresNodes` (`src/postgres/ast/types/nodes.ts`) and adds the fields that only Postgres has:
+ADR 0006 gives the rules. The shared nodes are in `src/shared/ast/`: `expressions.ts`, `queries.ts`, `tables.ts` and `utility.ts`. A Postgres node of a shared construct extends its shared node with `PostgresNodes` (`src/postgres/ast/types/nodes.ts`) and adds the fields that only Postgres has:
 
 ```ts
 export interface Relation extends SharedRelation<PostgresNodes> {
@@ -28,7 +28,7 @@ export interface Relation extends SharedRelation<PostgresNodes> {
 }
 ```
 
-A shared node without children, such as `ColumnReference`, is re-exported as it is. The shared constructs are the literals except bit strings, column references, `*`, parameters, the operators, AND, OR, NOT, IS NULL, IS DISTINCT FROM, LIKE, BETWEEN, IN, EXISTS, subqueries, rows, CASE, CAST, COLLATE, function calls, sort items and windows; SELECT, VALUES, the set operations, targets, WITH, FROM items (relation, subquery, function, join), the SET items, RETURNING, index elements, ON CONFLICT, INSERT, UPDATE and DELETE; and column definitions with their constraints, CHECK in a table, CREATE TABLE, CREATE TABLE AS and CREATE VIEW. A new shared construct moves the fields that all dialects have into a shared node, and a new child type of a shared node gets a key in `DialectNodes`.
+A shared node without children, such as `ColumnReference`, is re-exported as it is. The shared constructs are the literals except bit strings, column references, `*`, parameters, the operators, AND, OR, NOT, IS NULL, IS DISTINCT FROM, LIKE, BETWEEN, IN, EXISTS, subqueries, rows, CASE, CAST, COLLATE, function calls, sort items and windows; SELECT, VALUES, the set operations, targets, WITH, FROM items (relation, subquery, function, join), the SET items, RETURNING, index elements, ON CONFLICT, INSERT, UPDATE and DELETE; column definitions with their constraints, CHECK in a table, CREATE TABLE, CREATE TABLE AS, CREATE VIEW, CREATE INDEX and CREATE TRIGGER; and BEGIN, COMMIT, ROLLBACK, the savepoint statements, DROP with its `objectName`, and EXPLAIN. A new shared construct moves the fields that all dialects have into a shared node, and a new child type of a shared node gets a key in `DialectNodes`.
 
 ## Names
 
@@ -218,7 +218,7 @@ The forms of family C. The shared rules are in `build/roles.ts` and `build/privi
 
 ## SQLite
 
-The builders are in `src/sqlite/ast/`, with the layout of `src/postgres/ast/`: `types/` holds the nodes and `SqliteNodes`, `build/` the builders of the clauses, and `statements/` the builders of the statement kinds. Every SQLite statement is a production of `cmd`, so a statement kind is the text of that production, such as `create_table create_table_args`, and `explain cmdx` is the kind of EXPLAIN. SELECT, VALUES, INSERT, REPLACE, UPDATE, DELETE, CREATE TABLE and CREATE TABLE AS have builders. The other kinds throw `AstNotImplementedError`.
+The builders are in `src/sqlite/ast/`, with the layout of `src/postgres/ast/`: `types/` holds the nodes and `SqliteNodes`, `build/` the builders of the clauses, and `statements/` the builders of the statement kinds. Every SQLite statement is a production of `cmd`, so a statement kind is the text of that production, such as `create_table create_table_args`, and `explain cmdx` is the kind of EXPLAIN. Every statement kind has a builder.
 
 SQLite has no field of Postgres, such as `isOnly`, `into` or `locking`, and Postgres has none of SQLite. The nodes and fields of SQLite only:
 
@@ -231,6 +231,10 @@ SQLite has no field of Postgres, such as `isOnly`, `into` or `locking`, and Post
 - `relation` has `indexedBy`, and `canUseIndex`, which is false for NOT INDEXED.
 - `values` has only `rows` and `with`, because SQLite has no ORDER BY or LIMIT on VALUES. `select` has `isDistinct`. `createTable` has `isTemporary`, `hasRowid` (false for WITHOUT ROWID) and `isStrict`. A column PRIMARY KEY has `direction` and `isAutoincrement`, and the PRIMARY KEY and UNIQUE of a table have `indexElement` columns, because their columns can have COLLATE, ASC and DESC.
 - `columnDeferral` is the `DEFERRABLE ...` clause of a column, an item of its constraints, because SQLite applies it to the foreign key before it. The table foreign key has `isDeferred`. Only `DEFERRABLE INITIALLY DEFERRED` defers the check in SQLite, so the other forms are not deferred.
+
+- The other statements: `createView` with `isTemporary` and `hasIfNotExists`; `createIndex` with a `name` that can have a schema; `createTrigger` with `isTemporary`, `hasIfNotExists`, `name`, one `event` and the `steps` of its body; `createVirtualTable` with the `module` and its `arguments`; `alterTable`; `drop`; `beginTransaction` with its `mode`; `pragma`; `attach` and `detach`; `vacuum` with its `schema` and `into`; `reindex` and `analyze` with a name or null; `explain` with `isQueryPlan`.
+- `alterTable` has the list `actions`, as in Postgres, but SQLite has one action in a statement. The actions `addColumn`, `dropColumn` and `addConstraint` have the shapes of Postgres. The other actions are `renameTable`, `renameColumn`, `dropConstraint`, `setNotNull` with its `conflictAction`, and `dropNotNull`. `drop` has the list `objects` with one `objectName`, as in Postgres.
+- A step of a trigger body is an `insert`, `update`, `delete` or a query. It has no WITH, and the grammar checks reject an index clause there. SQLite rejects RETURNING in a step in build.c, but not when the trigger exists and the statement has IF NOT EXISTS, so the step keeps it.
 
 Names and the forms that depend on the schema:
 
@@ -246,10 +250,15 @@ The canonical forms of SQLite:
 - `==` is `=`, and `!=` is `<>`. `LIMIT a, b` is `LIMIT b OFFSET a`. ALL after SELECT, AS before an alias, INNER and OUTER add nothing.
 - A hexadecimal integer is a 64-bit integer, so `0xffffffffffffffff` is -1. A decimal integer that does not fit 64 bits is a real number in SQLite, and an integer that JavaScript cannot hold exactly is a `numericLiteral` with its digits. A minus before a number folds into it, and `DEFAULT +1` is `DEFAULT 1`.
 - In a compound select, the ORDER BY and LIMIT of the last select belong to the `setOperation`, as in SQLite, and the last select ends before them.
+- The table of CREATE INDEX is in the schema of the index, so it has the schema of the index name when it has one: `CREATE INDEX s.i ON t (a)` has the table `['s', 't']`. A string in the elements is a column name, as in PRIMARY KEY.
+- A trigger without a timing is `before`, and `FOR EACH ROW` adds nothing, because every trigger of SQLite runs for each row. BEGIN without a mode is `deferred`. The name of `BEGIN TRANSACTION name`, `TRANSACTION`, `SAVEPOINT` after RELEASE and ROLLBACK TO, `COLUMN` in ALTER TABLE and `DATABASE` in ATTACH and DETACH add nothing.
+- A PRAGMA has `value` as `sqlite3Pragma` gets it: `= v` and `(v)` are one form, a name or a string loses its quotes, `+5` is `5`, and `-5` keeps the minus. In ATTACH and DETACH, a whole name is a string, as `resolveAttachExpr` of attach.c makes it, so `AS s` is `AS 's'`.
+- An argument of CREATE VIRTUAL TABLE is its text from its first token to its last, as SQLite passes it to the module. SQLite skips an empty argument, so `USING m`, `USING m()` and `USING m(,)` have no arguments.
+- ON CONFLICT after a CHECK of ALTER TABLE ADD adds nothing, as in CREATE TABLE. ON CONFLICT after SET NOT NULL is the `conflictAction`, because SQLite writes it into the schema.
 - Parentheses around a join keep the alias after them. When the parentheses hold one item and something comes before or after them, SQLite moves the item out with the alias after the parentheses and drops the alias and the index clause inside them: `x JOIN (t AS y)` has the relation `t` without alias.
 - `CONSTRAINT name` names the constraint after it, also with a COLLATE clause between them. Of two CONSTRAINT clauses in a row the second wins, and one without a constraint after it names nothing. The constraint node covers its CONSTRAINT clause. Of two COLLATE clauses of a column, the last is the collation.
 - `MATCH name` and `ON INSERT action` of a foreign key and ON CONFLICT of a CHECK in a table add nothing, because SQLite parses and ignores them. A generated column without STORED is `virtual`. SQLite rejects another word than STORED and VIRTUAL there in `sqlite3AddGenerated` of build.c. The errors of build.c are no grammar checks (see `dialects.md`), so the parse accepts the word, and the AST of the statement throws `AstBuildError`.
 
 The chains that the parser nests on one side are loops, as in Postgres: the operators with a left operand (also COLLATE, IS and the null tests), AND and OR, redundant parentheses, the joins of FROM, compound selects, and the lists that nest once per item (`selcollist`, `sortlist`, `setlist`, `columnlist`, `conslist`, `mvalues`, `case_exprlist`) and the ON CONFLICT clauses, which nest on the right. Nesting that the SQL writes recurses, and the builders reach deeper than SQLite itself allows: SQLite stops at 43 nested subqueries, 831 nested calls and 415 nested subqueries in FROM.
 
-`node tools/sqlite-ast.ts` runs the builders on the SQLite corpus. It lists the statement kinds with their counts, the productions of the built kinds that no corpus statement reaches, the values of the source that the AST does not hold, the shape errors and the keywords that the AST ignores. Its tables name each normalization above. `test/sqlite-ast/audit.test.ts` runs the audit on a sample of the corpus, and checks that the corpus and a few more statements reach every production of the built kinds. The tests of the constructs check the AST of these statements. `collate` in a list of column names is not reachable, because a grammar check rejects it.
+`node tools/sqlite-ast.ts` runs the builders on the SQLite corpus. It lists the statement kinds with their counts, the productions of the built kinds that no corpus statement reaches, the values of the source that the AST does not hold, the shape errors and the keywords that the AST ignores. Its tables name each normalization above. `test/sqlite-ast/audit.test.ts` runs the audit on a sample of the corpus, and checks that the corpus and a few more statements reach every production of the built kinds. The tests of the constructs check the AST of these statements. `collate` in a list of column names and an index clause in a trigger step are not reachable, because grammar checks reject them.

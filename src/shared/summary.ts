@@ -22,7 +22,15 @@ export interface StatementWrite {
 	readonly end: number;
 }
 
-/** The keywords that name the command of a statement. All words are in upper case. */
+/** The effect of a statement as the dialect knows it, beyond the kinds of its nodes. */
+export interface DialectEffect {
+	/** The nodes that write, in source order. A null command is the one that the words give. */
+	readonly writes: readonly { readonly node: AstNode; readonly command: string | null }[];
+	/** Null when the shared rule holds. */
+	readonly returnsRows: boolean | null;
+}
+
+/** The keywords that name the command of a statement, and the effects that only the dialect knows. All words are in upper case. */
 export interface SummaryWords {
 	/** The last word of each kind of object in CREATE, ALTER and DROP. */
 	readonly objectWords: ReadonlySet<string>;
@@ -30,6 +38,8 @@ export interface SummaryWords {
 	readonly modifiers: ReadonlySet<string>;
 	/** The command for a first word that is another spelling of it, such as `SELECT` for `VALUES`. */
 	readonly aliases: Readonly<Record<string, string>>;
+	/** The effect of a statement when the kinds of its nodes do not tell it, or null. A PRAGMA of SQLite reads or writes by its name. */
+	readonly effectOf: (statement: Statement) => DialectEffect | null;
 }
 
 const queryKinds: ReadonlySet<string> = new Set(['select', 'values', 'setOperation']);
@@ -72,9 +82,11 @@ function commandOf(words: SummaryWords, source: string, statement: ParsedStateme
 export function summarize(words: SummaryWords, source: string, statement: ParsedStatement, ast: Statement | undefined): StatementSummary {
 	if (ast === undefined) return { command: commandByWords(words, source, statement), returnsRows: false };
 	const isInto = ast.kind === 'select' && 'into' in ast && ast.into !== null;
+	const effect = words.effectOf(ast);
+	const writes = effect?.writes ?? writesOf(ast).map((node) => ({ node, command: null }));
 	return {
 		command: commandOf(words, source, statement, ast),
-		writes: writesOf(ast).map((node) => ({ command: commandOf(words, source, statement, node), isLock: node.kind === 'lockingClause', start: node.start, end: node.end })),
-		returnsRows: (queryKinds.has(ast.kind) && !isInto) || rowKinds.has(ast.kind) || ('returning' in ast && ast.returning !== null),
+		writes: writes.map(({ node, command }) => ({ command: command ?? commandOf(words, source, statement, node), isLock: node.kind === 'lockingClause', start: node.start, end: node.end })),
+		returnsRows: effect?.returnsRows ?? ((queryKinds.has(ast.kind) && !isInto) || rowKinds.has(ast.kind) || ('returning' in ast && ast.returning !== null)),
 	};
 }

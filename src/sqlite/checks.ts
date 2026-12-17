@@ -201,18 +201,44 @@ function checkFromItem(node: CstNode): CheckError | undefined {
 	return errorAt(condition, `a JOIN clause is required before ${keyword.type === 'token' && keyword.kind === 'ON' ? 'ON' : 'USING'}`);
 }
 
-/** `sqlite3AddColumn`: two columns of CREATE TABLE cannot have the same name. */
+/** The folded names of the columns of a `columnlist` node, and the node that the set belongs to. */
+interface ColumnNames {
+	owner: CstNode;
+	readonly names: Set<string>;
+}
+
+const columnNamesOf = new WeakMap<CstNode, ColumnNames>();
+
+/** The `nm` node of the column of one level of `columnlist`. */
+function columnNameOf(level: CstNode): CstNode | undefined {
+	return childNode(level, 'columnname')?.children[0] as CstNode | undefined;
+}
+
+/**
+ * `sqlite3AddColumn`: two columns of CREATE TABLE cannot have the same name. The list nests once per column, and the check runs on
+ * each level, so a level takes over the set of names of the level inside it. A set is taken over only from its owner, so a level
+ * that the parser checks a second time builds its set again.
+ */
 function checkColumnNames(node: CstNode, source: string): CheckError | undefined {
-	const names: CstNode[] = [];
-	for (let current: CstNode | undefined = node; current !== undefined; ) {
-		const column = childNode(current, 'columnname');
-		if (column !== undefined) names.unshift(column.children[0] as CstNode);
-		current = childNode(current, 'columnlist');
+	const inner = childNode(node, 'columnlist');
+	let entry = inner === undefined ? undefined : columnNamesOf.get(inner);
+	if (inner !== undefined && (entry === undefined || entry.owner !== inner)) {
+		const names = new Set<string>();
+		for (let current: CstNode | undefined = inner; current !== undefined; current = childNode(current, 'columnlist')) {
+			const column = columnNameOf(current);
+			if (column !== undefined) names.add(foldName(dequote(textOf(source, column))));
+		}
+		entry = { owner: inner, names };
 	}
-	const last = names.pop();
+	entry ??= { owner: node, names: new Set() };
+	entry.owner = node;
+	columnNamesOf.set(node, entry);
+	const last = columnNameOf(node);
 	if (last === undefined) return undefined;
 	const name = dequote(textOf(source, last));
-	return names.some((other) => foldName(dequote(textOf(source, other))) === foldName(name)) ? errorAt(last, `duplicate column name: ${name}`) : undefined;
+	if (entry.names.has(foldName(name))) return errorAt(last, `duplicate column name: ${name}`);
+	entry.names.add(foldName(name));
+	return undefined;
 }
 
 /** The PRIMARY KEY clauses of the columns and of the constraints of a table, in the order of the text. */
