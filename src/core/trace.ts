@@ -216,7 +216,7 @@ class StatementTracer {
 function statementTokens(dialect: Dialect, source: string, tokens: readonly LexToken[]): { tokens: StatementToken[]; endOffset: number }[] {
 	const result: { tokens: StatementToken[]; endOffset: number }[] = [];
 	let cursor = 0;
-	for (const range of dialect.splitStatements(tokens)) {
+	for (const range of dialect.splitStatements(tokens, source)) {
 		const sourceTokens: LexToken[] = [];
 		for (let index = range.start; index < range.end; index++) {
 			if (!tokens[index].isTrivia) sourceTokens.push(tokens[index]);

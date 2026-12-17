@@ -165,13 +165,44 @@ test('without the sql_mode option, the writes of a reading with NO_BACKSLASH_ESC
 	assert.deepEqual(writes(sql, { sqlMode: '', version: '9.7.4' }), []);
 	// With multi-statements, a server runs the statements of the reading before a statement with an error.
 	assert.deepEqual(writes("SELECT 'a\\'; DELETE FROM t; x '", { version: '9.7.4' }), ['SQL_MODE']);
-	assert.deepEqual(writes('SELECT "a\\"; DELETE FROM t; -- "', { version: '9.7.4' }), ['SQL_MODE']);
+	// With NO_BACKSLASH_ESCAPES the string ends at the second quote, and with ANSI_QUOTES the name ends there.
+	assert.deepEqual(writes('SELECT "a\\"; DELETE FROM t; -- "', { version: '9.7.4' }), ['SQL_MODE', 'SQL_MODE']);
 	assert.deepEqual(writes("SELECT 'it''s'", { version: '9.7.4' }), []);
 	assert.deepEqual(writes("SELECT 'a\\'b'", { version: '9.7.4' }), []);
 });
 
-test('the summary does not see the writes of a function that a query calls', () => {
-	assert.deepEqual(writes("SELECT GET_LOCK('a', 1), SLEEP(1), db.f()"), []);
+/** The commands and the texts of the writes of each statement of a text. */
+function writeTexts(sql: string): string[][] {
+	const document = createDocument(sql, { sqlMode: '', version: '9.7.4' });
+	return document.statements.map((statement) => (document.summary(statement).writes ?? []).map((write) => `${write.command} ${sql.slice(write.start, write.end)}`));
+}
+
+test('a call of a function that is not built into every supported version is a write, because a stored function can write', () => {
+	assert.deepEqual(writeTexts('SELECT fw()'), [['FUNCTION fw()']]);
+	assert.deepEqual(writeTexts('SELECT a FROM t WHERE db.fw(a) = 1'), [['FUNCTION db.fw(a)']]);
+	assert.deepEqual(writeTexts('SELECT * FROM t WHERE a IN (SELECT fw() FROM u)'), [['FUNCTION fw()']]);
+	assert.deepEqual(writeTexts('EXPLAIN SELECT fw()'), [['FUNCTION fw()']]);
+	assert.deepEqual(writeTexts('EXPLAIN ANALYZE SELECT * FROM (SELECT fw()) AS d'), [['FUNCTION fw()']]);
+	// MD5 is no function of 9.7.
+	assert.deepEqual(writeTexts("SELECT MD5('a')"), [["FUNCTION MD5('a')"]]);
+	assert.deepEqual(writeTexts("SELECT ABS(-1), CONCAT('a', 'b'), COUNT(*), ROW_NUMBER() OVER (), CURRENT_DATE, IF(1, 2, 3), DATE_ADD(NOW(), INTERVAL 1 DAY), SLEEP(0), BENCHMARK(1, 1), LAST_INSERT_ID()"), [[]]);
+});
+
+test('the built-in functions that change the session or the server are writes', () => {
+	assert.deepEqual(writeTexts("SELECT GET_LOCK('a', 1), RELEASE_LOCK('a'), RELEASE_ALL_LOCKS(), LAST_INSERT_ID(5), UUID_SHORT()"), [
+		["FUNCTION GET_LOCK('a', 1)", "FUNCTION RELEASE_LOCK('a')", 'FUNCTION RELEASE_ALL_LOCKS()', 'FUNCTION LAST_INSERT_ID(5)', 'FUNCTION UUID_SHORT()'],
+	]);
+});
+
+test('EXPLAIN without ANALYZE evaluates assignments and calls, but takes no lock', () => {
+	assert.deepEqual(writeTexts('EXPLAIN SELECT @a := 1'), [['SET @a := 1']]);
+	assert.deepEqual(writeTexts('EXPLAIN SELECT * FROM t FOR UPDATE'), [[]]);
+});
+
+test('a query of a view that the text defines before it is a write when the view calls a function that can write', () => {
+	assert.deepEqual(writeTexts('CREATE VIEW v AS SELECT fw() AS x; SELECT * FROM V; SELECT * FROM w'), [['CREATE VIEW CREATE VIEW v AS SELECT fw() AS x'], ['FUNCTION V'], []]);
+	assert.deepEqual(writeTexts('CREATE VIEW v AS SELECT fw() AS x; CREATE VIEW w AS SELECT * FROM v; EXPLAIN SELECT * FROM db.w'), [['CREATE VIEW CREATE VIEW v AS SELECT fw() AS x'], ['CREATE VIEW CREATE VIEW w AS SELECT * FROM v'], ['FUNCTION db.w']]);
+	assert.deepEqual(writeTexts('SELECT * FROM v; CREATE VIEW v AS SELECT 1 AS x; SELECT * FROM v'), [[], ['CREATE VIEW CREATE VIEW v AS SELECT 1 AS x'], []]);
 });
 
 test('utils.ast.writesOf gives the nodes of the writes of the summary', () => {

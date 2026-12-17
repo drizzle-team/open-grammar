@@ -98,6 +98,8 @@ export interface ScopeCompletion extends SyntaxCompletion {
 	readonly usingJoins: readonly UsingJoin[];
 	/** The two sides of the join whose whole condition after ON is the word at the cursor. Absent everywhere else. */
 	readonly joinSides?: JoinSides;
+	/** The two sides of the join whose USING list holds the word at the cursor. A column there must be a column of both sides. */
+	readonly usingSides?: JoinSides;
 	/**
 	 * The relations that the word at the cursor cannot name, but whose columns make a plain column name ambiguous, such as the
 	 * FROM items after an ON of an outer join in SQLite. Absent when there are none.
@@ -300,6 +302,8 @@ export interface KnownFunction {
 	readonly schema?: string;
 	/** A short signature of a definition, for example `(id int) returns text`. */
 	readonly signature?: string;
+	/** True for a procedure of the text, which CALL runs and an expression cannot call. */
+	readonly isProcedure?: boolean;
 	readonly origin: KnowledgeOrigin;
 }
 

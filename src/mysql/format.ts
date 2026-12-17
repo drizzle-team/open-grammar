@@ -1,5 +1,5 @@
 import type { CstElement, CstNode, CstToken, Trivia } from '../core/types.ts';
-import { childrenOf, formatText as formatWith, innermost, isOfKind, LayoutBuilder, type FormatDialect, type FormatOptions as LayoutOptions, type FormatRules } from '../shared/format/format.ts';
+import { childrenOf, formatText as formatWith, innermost, isOfKind, LayoutBuilder, quotedNamesOf, type FormatDialect, type FormatOptions as LayoutOptions, type FormatRules } from '../shared/format/format.ts';
 import { comment, concat, group, hardLine, indent, join, line, type Layout } from '../shared/format/layout.ts';
 import { highlightStatement, type HighlightToken } from '../shared/highlight.ts';
 import type { MysqlOptions } from './dialect.ts';
@@ -72,11 +72,13 @@ function isColumnName(expression: CstNode): boolean {
 }
 
 /**
- * The result expressions of CREATE VIEW and ALTER VIEW without a column list and of CREATE TABLE ... SELECT that have no
- * alias and are no column name. MySQL names such a column by the text of its expression. A star over a subquery or a
- * CTE takes the names of the inner select list, so the expressions of every select list of the statement count.
+ * The result expressions without an alias that are no column name and whose text names their column: in CREATE VIEW and
+ * ALTER VIEW without a column list and in CREATE TABLE ... SELECT, and where a quoted name of the statement has the text
+ * of the expression, as `d.\`a+1\`` in `SELECT d.\`a+1\` FROM (SELECT a+1 FROM t) d`. MySQL names such a column by the
+ * text of its expression. A star over a subquery or a CTE takes the names of the inner select list, so the expressions
+ * of every select list of the statement count.
  */
-function namingExpressionsOf(root: CstNode): Set<CstNode> {
+function namingExpressionsOf(source: string, root: CstNode): Set<CstNode> {
 	const found = new Set<CstNode>();
 	const statement = innermost(root, (node) => node.kind === 'statement');
 	const command = statement.type === 'node' ? childrenOf(statement)[0] : undefined;
@@ -85,14 +87,16 @@ function namingExpressionsOf(root: CstNode): Set<CstNode> {
 	const isView = view !== undefined && !childrenOf(view).some((child) => child.type === 'node' && child.kind.endsWith('name_list_in_parentheses'));
 	const body = command.kind === 'create_table_statement' ? childrenOf(command).find((child) => isOfKind(child, 'create_table_body')) : undefined;
 	const isTableFromQuery = body !== undefined && childrenOf(body).some((child) => isOfKind(innermost(child, (node) => node.kind === 'table_query'), 'table_query'));
-	if (!isView && !isTableFromQuery) return found;
+	const quotedNames = quotedNamesOf(source, command);
+	if (!isView && !isTableFromQuery && quotedNames.size === 0) return found;
+	const isNamedByText = (expression: CstNode) => isView || isTableFromQuery || quotedNames.has(source.slice(expression.start, expression.end));
 	const pending: CstElement[] = [command];
 	while (pending.length > 0) {
 		const element = pending.pop() as CstElement;
 		if (element.type === 'token') continue;
 		if (element.kind === 'target_el') {
 			const [expression, alias] = element.children;
-			if (isOfKind(expression, 'expression') && (alias === undefined || alias.start === alias.end) && !isColumnName(expression)) found.add(expression);
+			if (isOfKind(expression, 'expression') && (alias === undefined || alias.start === alias.end) && !isColumnName(expression) && isNamedByText(expression)) found.add(expression);
 		}
 		pending.push(...element.children);
 	}
@@ -146,7 +150,7 @@ class MysqlLayout extends LayoutBuilder {
 
 	constructor(...[rules, source, options, comments, statement, tokens]: ConstructorParameters<typeof LayoutBuilder>) {
 		super(rules, source, options, withVersionPartsMoved(source, comments, [...tokens, ...(statement.terminator !== undefined ? [statement.terminator] : [])]), statement, tokens);
-		this.namingExpressions = namingExpressionsOf(statement.cst);
+		this.namingExpressions = namingExpressionsOf(source, statement.cst);
 		if (options.keywordCase !== 'preserve') {
 			for (const token of optionWordsOf(source, statement.cst)) this.keywords.add(token.start);
 			// The names of the types are keyword tokens, so the keyword case changes them too.

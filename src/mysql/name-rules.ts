@@ -3,9 +3,9 @@ import type { NameDialect } from '../shared/dialect.ts';
 import type { NameClause, ProblemMessage, ProblemRules } from '../shared/name-problems.ts';
 import type { NameRules } from '../shared/utils/names.ts';
 import { cstOf, find, tokensOf } from '../shared/utils/cst.ts';
-import { defaultVersion } from './dialect.ts';
+import { lexicalModeOfOptions } from './dialect.ts';
 import { reservedKeywords } from './keywords.ts';
-import { lexicalModeOf, tokenize } from './lexer.ts';
+import { tokenize } from './lexer.ts';
 
 /**
  * The value of the server variable lower_case_table_names. With 0, database, table and alias names and CTE names compare with
@@ -56,6 +56,7 @@ export function nameRulesOf(lowerCaseTableNames: LowerCaseTableNames): NameRules
 		isSetOperationOrderLimitedToOutputs: true,
 		areSystemColumnsVisibleThroughJoins: false,
 		isOutputNameFromText: true,
+		isDatabaseSchema: true,
 		unnamedColumn: '',
 		valuesColumnName: (index) => `column_${index}`,
 		expressionName: () => undefined,
@@ -145,7 +146,7 @@ export const problemRules: ProblemRules = {
 /** The keywords that the servers do not reserve, but that stand for an option of SELECT where a column can stand. */
 const selectOptionWords: ReadonlySet<string> = new Set(['SQL_BUFFER_RESULT', 'SQL_NO_CACHE']);
 
-const defaultMode = lexicalModeOf('', defaultVersion);
+const defaultMode = lexicalModeOfOptions({});
 
 /**
  * True when a name needs backticks to be read back as the same name: a name that the lexer does not read as one word, such as

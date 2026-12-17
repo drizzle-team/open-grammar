@@ -1,7 +1,8 @@
 import type { CstElement, CstNode, CstToken } from '../../../core/types.ts';
 import { unexpectedNode } from '../../../shared/ast/cst.ts';
 import type { QualifiedName } from '../../../shared/ast/node.ts';
-import { allTokens, createNodeOf, nodesOf, onlyToken, textOf, type BuildContext } from '../cst.ts';
+import { createNodeOf, nodePartsOf, onlyToken, type BuildContext } from '../cst.ts';
+import { tokensOf, textOf } from '../../../shared/utils/cst.ts';
 import type { StringLiteral } from '../types/expressions.ts';
 
 /** The characters of the escapes of the manual page "String Literals". `\%` and `\_` keep their backslash. */
@@ -33,8 +34,8 @@ export function unquote(text: string, hasEscapes: boolean): string {
 
 /** The value of a string token in quotes: TEXT_STRING, or NCHAR_STRING without its `N`. */
 export function stringOf(ctx: BuildContext, token: CstToken): string {
-	const text = textOf(ctx, token);
-	return unquote(token.kind === 'NCHAR_STRING' ? text.slice(1) : text, !ctx.mode.hasNoBackslashEscapes);
+	const text = textOf(ctx.source, token);
+	return unquote(token.kind === 'NCHAR_STRING' ? text.slice(1) : text, ctx.mode.hasBackslashEscapes);
 }
 
 /**
@@ -42,7 +43,7 @@ export function stringOf(ctx: BuildContext, token: CstToken): string {
  * loses its quotes, and a keyword keeps the case in which it is written.
  */
 export function nameOfToken(ctx: BuildContext, token: CstToken): string {
-	const text = textOf(ctx, token);
+	const text = textOf(ctx.source, token);
 	const quote = text[0];
 	return (quote === '`' || quote === '"') && text.length >= 2 ? unquote(text, false) : text;
 }
@@ -54,13 +55,13 @@ export function nameOf(ctx: BuildContext, element: CstElement): string {
 
 /** The parts of a dotted name: `qualified_name`, `column_ref` or the identifiers before `.*`. */
 export function qualifiedNameOf(ctx: BuildContext, node: CstNode): QualifiedName {
-	return nodesOf(node, 'identifier').map((part) => nameOf(ctx, part));
+	return nodePartsOf(node, 'identifier').map((part) => nameOf(ctx, part));
 }
 
 /** The names of `name_list` or `name_list_in_parentheses`. */
 export function nameListOf(ctx: BuildContext, node: CstNode): string[] {
-	const list = node.kind === 'name_list' ? node : nodesOf(node, 'name_list')[0];
-	return list === undefined ? [] : nodesOf(list, 'identifier').map((part) => nameOf(ctx, part));
+	const list = node.kind === 'name_list' ? node : nodePartsOf(node, 'name_list')[0];
+	return list === undefined ? [] : nodePartsOf(list, 'identifier').map((part) => nameOf(ctx, part));
 }
 
 /** The name of a character set or a collation of `encoding_name`: a name, a string or BINARY in the spelling of the source. */
@@ -71,7 +72,7 @@ export function encodingNameOf(ctx: BuildContext, node: CstNode): string {
 
 /** The character set of an introducer token, such as `utf8mb4` of `_utf8mb4`, in the spelling of the source. */
 export function introducerOf(ctx: BuildContext, token: CstToken): string {
-	return textOf(ctx, token).slice(1);
+	return textOf(ctx.source, token).slice(1);
 }
 
 /** The national character set of `N'text'`, after the manual page "String Literals". */
@@ -84,7 +85,7 @@ export const nationalCharacterSet = 'utf8mb3';
 export function buildStringConstant(ctx: BuildContext, node: CstNode): StringLiteral {
 	let characterSet: string | null = null;
 	let value = '';
-	for (const token of allTokens(node)) {
+	for (const token of tokensOf(node)) {
 		if (token.kind === 'UNDERSCORE_CHARSET') characterSet = introducerOf(ctx, token);
 		else if (token.kind === 'NCHAR_STRING') {
 			characterSet = nationalCharacterSet;

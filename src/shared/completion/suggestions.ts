@@ -525,7 +525,7 @@ class Catalog {
 			}
 		}
 		for (const fn of this.knowledge.functions) {
-			if (seen.has(this.key(fn.name)) || !this.isVisible(fn, schemaName)) continue;
+			if (seen.has(this.key(fn.name)) || !this.isVisible(fn, schemaName) || (hasBuiltIns && fn.isProcedure === true)) continue;
 			seen.add(this.key(fn.name));
 			result.push(nameSuggestion(this.quoting, 'function', fn.name, fn.origin, textDetail(fn.origin, fn.signature), fn));
 		}
@@ -711,7 +711,12 @@ export function buildSuggestions(scope: ScopeCompletion, analysis: SyntaxAnalysi
 		// A place without a function position takes a plain column name, which has no qualifier.
 		const isExpression = has(positions, 'function');
 		const qualified = qualifyAmbiguous(catalog.quoting, catalog.key, scope, columnLists, hiddenLists, isExpression);
-		const columns = isExpression ? qualified : qualified.filter((suggestion, index, all) => all.findIndex((other) => catalog.key(other.label) === catalog.key(suggestion.label)) === index);
+		let columns = isExpression ? qualified : qualified.filter((suggestion, index, all) => all.findIndex((other) => catalog.key(other.label) === catalog.key(suggestion.label)) === index);
+		if (scope.usingSides !== undefined) {
+			const keysOf = (relations: readonly ScopeRelation[]) => new Set(relations.flatMap((relation) => catalog.scopeColumnsOf(relation).map((suggestion) => catalog.key(suggestion.label))));
+			const [left, right] = [keysOf(scope.usingSides.left), keysOf(scope.usingSides.right)];
+			columns = columns.filter((suggestion) => left.has(catalog.key(suggestion.label)) && right.has(catalog.key(suggestion.label)));
+		}
 		const columnNames = new Set(columns.map((suggestion) => suggestion.label));
 		for (const { name } of scope.selectAliases) {
 			if (!columnNames.has(name)) result.push(nameSuggestion(catalog.quoting, 'column', name, 'statement', 'alias in the select list'));

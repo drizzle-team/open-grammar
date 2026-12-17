@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { parse, tokenize, type CstElement, type MysqlOptions } from '../src/mysql/index.ts';
+import { createDocument, parse, tokenize, type CstElement, type MysqlOptions } from '../src/mysql/index.ts';
 import { reservedKeywords } from '../src/mysql/keywords.ts';
 
 function kinds(source: string, options?: MysqlOptions): string[] {
@@ -128,6 +128,27 @@ test('ANSI_QUOTES makes a double-quoted text an identifier', () => {
 	assert.deepEqual(kinds('SELECT "a" FROM t', { sqlMode: 'ANSI' }), ['SELECT:SELECT', 'IDENT:"a"', 'FROM:FROM', 'IDENT:t']);
 });
 
+test('with ANSI_QUOTES a backslash is no escape in a name in double quotes', () => {
+	const text = 'SELECT @"a\\"; DELETE FROM t; SELECT "';
+	for (const sqlMode of ['ANSI_QUOTES', 'ANSI']) {
+		const statements = createDocument(text, { sqlMode }).statements.map((statement) => text.slice(statement.start, statement.end));
+		assert.deepEqual(statements, ['SELECT @"a\\"', 'DELETE FROM t', 'SELECT "'], sqlMode);
+	}
+	assert.deepEqual(kinds('SELECT 1 AS "a\\"', { sqlMode: 'ANSI_QUOTES' }), ['SELECT:SELECT', 'NUM:1', 'AS:AS', 'IDENT:"a\\"']);
+	assert.deepEqual(kinds("CREATE USER \"u\\\"@\"h\\\"", { sqlMode: 'ANSI_QUOTES' }), ['CREATE:CREATE', 'USER:USER', 'IDENT:"u\\"', 'USER_VARIABLE:@"h\\"']);
+	assert.equal(createDocument('SELECT "a\\"b"').statements.length, 1);
+});
+
+test('a user variable in double quotes is a string without ANSI_QUOTES and a name with it', () => {
+	const nameOf = (sql: string, sqlMode: string) => {
+		const json = JSON.stringify(createDocument(sql, { sqlMode }).ast(0));
+		return JSON.parse(/\{"kind":"userVariable","name":("(?:[^"\\]|\\.)*")/.exec(json)?.[1] ?? 'null');
+	};
+	assert.equal(nameOf('SELECT @"a\\nb"', ''), 'a\nb');
+	assert.equal(nameOf('SELECT @"a\\nb"', 'ANSI_QUOTES'), 'a\\nb');
+	assert.equal(nameOf("SELECT @'a\\nb'", 'ANSI_QUOTES'), 'a\nb');
+});
+
 test('PIPES_AS_CONCAT, HIGH_NOT_PRECEDENCE and IGNORE_SPACE change the tokens', () => {
 	assert.deepEqual(kinds('a || b'), ['IDENT:a', 'OR_OPERATOR:||', 'IDENT:b']);
 	assert.deepEqual(kinds('a || b', { sqlMode: 'PIPES_AS_CONCAT' }), ['IDENT:a', 'CONCAT_OPERATOR:||', 'IDENT:b']);
@@ -188,6 +209,14 @@ test('a program body keeps the ; between its statements', () => {
 		'CREATE PROCEDURE p() SELECT 1',
 	];
 	for (const body of bodies) assert.deepEqual(statementTexts(`${body}; SELECT 9`), [body, 'SELECT 9'], body);
+});
+
+test('a ; inside a version comment that the server reads ends no statement, and is a syntax error', () => {
+	assert.deepEqual(statementTexts('SELECT 1 /*!80000 ; SELECT 2 */'), ['SELECT 1 /*!80000 ; SELECT 2']);
+	assert.equal(firstError('SELECT 1 /*!80000 ; SELECT 2 */')?.text, ';');
+	assert.equal(firstError('/*!80000 SELECT 1; SET @a = 1 */')?.text, ';');
+	assert.deepEqual(statementTexts('SELECT 1 /*!99999 ; SELECT 2 */; SELECT 3'), ['SELECT 1', 'SELECT 3']);
+	assert.equal(parse('SELECT 1 /*!90000 ; SELECT 2 */', { version: '8.4.13' }).errors.length, 0);
 });
 
 test('a syntax error names the token where the servers stop, with the SQLSTATE of error 1064', () => {

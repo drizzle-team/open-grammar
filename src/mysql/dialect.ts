@@ -5,7 +5,7 @@ import { programChecks } from './program-checks.ts';
 import { statementChecks } from './statement-checks.ts';
 import { tables } from './generated/tables.ts';
 import { keywords } from './keywords.ts';
-import { filterTokens, lexicalModeOf, tokenize } from './lexer.ts';
+import { filterTokens, lexicalModeOf, tokenize, type LexicalMode } from './lexer.ts';
 import { splitStatements } from './split.ts';
 
 export interface MysqlOptions {
@@ -16,6 +16,11 @@ export interface MysqlOptions {
 }
 
 export const defaultVersion = '9.7.4';
+
+/** The lexical mode of the options. An option that is not given has the value of the servers by default. */
+export function lexicalModeOfOptions(options: MysqlOptions): LexicalMode {
+	return lexicalModeOf(options.sqlMode ?? '', options.version ?? defaultVersion);
+}
 
 /** An identifier and a closing parenthesis are the cheapest insertions, and a keyword is the most expensive one. */
 const recoveryCosts: RecoveryCosts = {
@@ -56,7 +61,7 @@ for (const [rule, check] of [...Object.entries(statementChecks), ...Object.entri
 
 /** The MySQL dialect for a sql_mode and a server version. */
 export function createMysqlDialect(options: MysqlOptions = {}): Dialect {
-	const mode = lexicalModeOf(options.sqlMode ?? '', options.version ?? defaultVersion);
+	const mode = lexicalModeOfOptions(options);
 	return {
 		tables,
 		tokenize: (source) => tokenize(source, mode),

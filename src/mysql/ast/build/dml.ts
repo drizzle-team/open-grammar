@@ -1,6 +1,7 @@
 import type { CstNode, CstToken } from '../../../core/types.ts';
 import { unexpectedNode } from '../../../shared/ast/cst.ts';
-import { createNodeOf, createNodeOfAt, endOfParts, findNode, nodeOf, nodesOf, partsOf, textOf, tokensOf, type BuildContext } from '../cst.ts';
+import { createNodeOf, createNodeOfAt, endOfParts, findNode, nodeOf, nodePartsOf, partsOf, tokenPartsOf, type BuildContext } from '../cst.ts';
+import { textOf } from '../../../shared/utils/cst.ts';
 import type { Expression } from '../types/expressions.ts';
 import type { AssignmentTarget, Delete, DeleteTarget, Insert, SetItem, Update, Values, WriteModifier } from '../types/queries.ts';
 import { buildExpression, buildSortClause, buildValueList } from './expressions.ts';
@@ -19,13 +20,13 @@ const modifierOrder = Object.values(modifierNames);
 
 /** The modifiers of a write statement in a fixed order, from all its `modifier_list` nodes and QUICK. */
 function modifiersOf(nodes: readonly (CstNode | null)[]): WriteModifier[] {
-	const words = nodes.flatMap((node) => (node === null ? [] : tokensOf(node).map((token) => token.kind)));
+	const words = nodes.flatMap((node) => (node === null ? [] : tokenPartsOf(node).map((token) => token.kind)));
 	return modifierOrder.filter((modifier) => words.some((word) => modifierNames[word] === modifier));
 }
 
 function hintOf(ctx: BuildContext, node: CstNode): string | null {
-	const hint = tokensOf(node).find((token) => token.kind === 'HINT');
-	return hint === undefined ? null : textOf(ctx, hint);
+	const hint = tokenPartsOf(node).find((token) => token.kind === 'HINT');
+	return hint === undefined ? null : textOf(ctx.source, hint);
 }
 
 /** A column of an INSERT column list or of SET, with the table or the database and the table before it. */
@@ -36,7 +37,7 @@ function buildAssignmentTarget(ctx: BuildContext, node: CstNode): AssignmentTarg
 
 /** The items of `set_clause_list`. `:=` is `=`, and DEFAULT is the default of the column. */
 export function buildSetClauses(ctx: BuildContext, node: CstNode): SetItem[] {
-	return nodesOf(node, 'set_clause').map((item) => {
+	return nodePartsOf(node, 'set_clause').map((item) => {
 		const parts = partsOf(item);
 		const value = parts[2];
 		return createNodeOf(item, {
@@ -49,8 +50,8 @@ export function buildSetClauses(ctx: BuildContext, node: CstNode): SetItem[] {
 
 /** The rows of `VALUES (...), (...)` as a `values` node. `VALUE` is `VALUES`. */
 function buildInsertRows(ctx: BuildContext, node: CstNode): Values {
-	const rows = nodesOf(node, 'insert_row');
-	const keyword = tokensOf(node).find((token) => token.kind === 'VALUES' || token.kind === 'VALUE') as CstToken;
+	const rows = nodePartsOf(node, 'insert_row');
+	const keyword = tokenPartsOf(node).find((token) => token.kind === 'VALUES' || token.kind === 'VALUE') as CstToken;
 	return createNodeOfAt(node, keyword.start, rows[rows.length - 1].end, {
 		kind: 'values',
 		rows: rows.map((row) => {
@@ -81,7 +82,7 @@ export function buildInsert(ctx: BuildContext, node: CstNode): Insert {
 	return createNodeOf(node, {
 		kind: 'insert',
 		table: createNodeOf(name, { kind: 'insertTarget', name: qualifiedNameOf(ctx, name) }),
-		columns: columns === null ? [] : nodesOf(columns, 'column_ref').map((item) => buildAssignmentTarget(ctx, item)),
+		columns: columns === null ? [] : nodePartsOf(columns, 'column_ref').map((item) => buildAssignmentTarget(ctx, item)),
 		query: query !== null ? buildSelectStatement(ctx, query) : setList !== null ? null : buildInsertRows(ctx, rest),
 		isReplace: (partsOf(node)[0] as CstToken).kind === 'REPLACE',
 		hint: hintOf(ctx, target),
@@ -137,7 +138,7 @@ export function buildDelete(ctx: BuildContext, node: CstNode): Delete {
 		...sortAndLimit(ctx, rest),
 	} as const;
 	const list = findNode(rest, 'from_list');
-	if (list !== null) return createNodeOf(node, { ...fields, targets: nodesOf(rest, 'delete_target').map((item) => buildDeleteTarget(ctx, item)), from: buildFromList(ctx, list) });
+	if (list !== null) return createNodeOf(node, { ...fields, targets: nodePartsOf(rest, 'delete_target').map((item) => buildDeleteTarget(ctx, item)), from: buildFromList(ctx, list) });
 	const parts = partsOf(rest);
 	const name = nodeOf(rest, 'qualified_name');
 	const partition = findNode(rest, 'name_list_in_parentheses');

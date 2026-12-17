@@ -1,32 +1,18 @@
 import type { CheckContext, CheckError, GrammarCheck } from '../core/dialect.ts';
 import type { CstElement, CstNode, CstToken } from '../core/types.ts';
-import { findNodes, firstToken, isNode, isToken, nameOf, nodesOf, partsOf, syntaxError } from './checks.ts';
+import { checkError, findNodes, firstToken, isNode, isToken, nameOf, syntaxError } from './checks.ts';
+import { nodePartsOf, partsOf } from './ast/cst.ts';
+import { textOf, tokensOf } from '../shared/utils/cst.ts';
 import { characterSets } from './keywords.ts';
-
-/** The SQLSTATE of each error of these checks, as the 9.7.4 server gives it. */
-const sqlStates: Readonly<Record<number, string>> = {
-	1105: 'HY000',
-	1115: '42000',
-	1225: 'HY000',
-	1470: 'HY000',
-	1277: 'HY000',
-	1525: 'HY000',
-	1791: 'HY000',
-	6006: '0A000',
-	6007: '0A000',
-};
-
-function statementError(mysqlCode: number, message: string, element: CstElement): CheckError {
-	return { kind: 'check', message, code: sqlStates[mysqlCode], start: element.start, end: element.end };
-}
+import { unquote } from './ast/build/names.ts';
 
 /** The element as a node of the kind, or undefined. Unlike the type guard `isNode`, a miss says nothing about the element. */
-export function nodeOf(element: CstElement | undefined, kind: string): CstNode | undefined {
+export function asNode(element: CstElement | undefined, kind: string): CstNode | undefined {
 	return element !== undefined && element.type === 'node' && element.kind === kind ? element : undefined;
 }
 
 /** The start of the first token at or after the offset: white space and comments come before it. */
-export function nextTokenStart(source: string, offset: number): number {
+function nextTokenStart(source: string, offset: number): number {
 	let index = offset;
 	for (;;) {
 		while (index < source.length && /\s/.test(source[index])) index++;
@@ -52,11 +38,7 @@ function tokenWord(element: CstElement | undefined): string {
 	return token === undefined ? '' : token.kind;
 }
 
-export function textOf(element: CstElement, source: string): string {
-	return source.slice(element.start, element.end);
-}
-
-// Transactions.
+// COMMIT and ROLLBACK.
 
 /** AND CHAIN and RELEASE together would end the session and start a transaction. NO before one of them makes it valid. */
 function checkTransactionEnd(node: CstNode, source: string): CheckError | undefined {
@@ -77,9 +59,9 @@ function checkCreateLibrary(node: CstNode, source: string): CheckError | undefin
 
 /** A function of a library has no DEFINER and no schema. The servers stop at RETURNS. */
 function checkLoadableFunction(node: CstNode, source: string): CheckError | undefined {
-	const rest = nodesOf(node, 'function_rest')[0];
+	const rest = nodePartsOf(node, 'function_rest')[0];
 	if (rest === undefined || isNode(rest.children[0], 'function_parameters')) return undefined;
-	const name = nodesOf(node, 'qualified_name')[0];
+	const name = nodePartsOf(node, 'qualified_name')[0];
 	const hasDefiner = partsOf(node).some((part) => isNode(part, 'definer_clause'));
 	if (!hasDefiner && name.children.length === 1) return undefined;
 	return syntaxError(rest, source);
@@ -87,7 +69,7 @@ function checkLoadableFunction(node: CstNode, source: string): CheckError | unde
 
 /** ALTER EVENT changes at least one part. */
 function checkAlterEvent(node: CstNode, source: string): CheckError | undefined {
-	const name = nodesOf(node, 'qualified_name')[0];
+	const name = nodePartsOf(node, 'qualified_name')[0];
 	return node.end === name.end ? syntaxErrorAfter(node, source) : undefined;
 }
 
@@ -107,13 +89,13 @@ function checkExplain(node: CstNode, source: string): CheckError | undefined {
 		previous = current;
 		if (current === 1) {
 			const value = option.children[2];
-			const text = textOf(value, source);
+			const text = textOf(source, value);
 			format = (value.type === 'token' && value.kind === 'TEXT_STRING' ? text.slice(1, -1) : nameOf(value, source)).toUpperCase();
-			if (!explainFormats.has(format)) return statementError(1791, `Unknown EXPLAIN format name: '${value.type === 'token' && value.kind === 'TEXT_STRING' ? text.slice(1, -1) : text}'`, value);
+			if (!explainFormats.has(format)) return checkError(1791, `Unknown EXPLAIN format name: '${value.type === 'token' && value.kind === 'TEXT_STRING' ? text.slice(1, -1) : text}'`, value);
 		}
 		if (current === 2) {
-			if (format === null) return statementError(6006, 'EXPLAIN INTO does not support implicit FORMAT.', option);
-			if (format !== 'JSON') return statementError(6007, `EXPLAIN INTO does not support FORMAT=${format}.`, option);
+			if (format === null) return checkError(6006, 'EXPLAIN INTO does not support implicit FORMAT.', option);
+			if (format !== 'JSON') return checkError(6007, `EXPLAIN INTO does not support FORMAT=${format}.`, option);
 		}
 	}
 	return undefined;
@@ -128,32 +110,19 @@ const privilegeWords = new Set(['EVENT', 'EXECUTE', 'FILE', 'PROCESS', 'PROXY', 
 /** The words that are no privilege after GRANT and before ON. */
 const nonPrivilegeWords = new Set(['NONE', 'REPLICATION', 'RESOURCE', 'RESTART']);
 
-/** The tokens of an element in their order, by a walk without recursion. */
-export function tokensOf(element: CstElement): CstToken[] {
-	const tokens: CstToken[] = [];
-	const pending: CstElement[] = [element];
-	while (pending.length > 0) {
-		const current = pending.pop()!;
-		if (current.type === 'token') tokens.push(current);
-		else for (let index = current.children.length - 1; index >= 0; index--) pending.push(current.children[index]);
-	}
-	return tokens;
-}
-
 /** The tokens of an account name: the user, and the host when it has one. It reads the tokens, not the rules. */
 function accountParts(account: CstNode, source: string): { user: string; host: string | null; userToken: CstToken } {
 	const [userToken, ...rest] = tokensOf(account);
-	const user = unquote(textOf(userToken, source));
+	const user = unquotedName(textOf(source, userToken));
 	if (rest.length === 0) return { user, host: null, userToken };
-	return { user, host: unquote(textOf(rest[rest.length - 1], source).replace(/^@/, '')), userToken };
+	const hostToken = rest[rest.length - 1];
+	return { user, host: unquotedName(textOf(source, hostToken).replace(/^@/, '')), userToken };
 }
 
-/** A name or a string without its quotes, doubled quotes and backslash escapes. */
-function unquote(text: string): string {
+/** A part of an account name without its quotes. A check does not know the sql_mode, so a string escapes as in the default mode. */
+function unquotedName(text: string): string {
 	const quote = text[0];
-	if (quote !== "'" && quote !== '"' && quote !== '`') return text;
-	const inner = text.slice(1, -1).replaceAll(quote + quote, quote);
-	return quote === '`' ? inner : inner.replace(/\\(.)/gs, '$1');
+	return quote === "'" || quote === '"' ? unquote(text, true) : quote === '`' ? unquote(text, false) : text;
 }
 
 function isPlainAccount(account: CstNode): boolean {
@@ -175,9 +144,9 @@ function checkAccountName(node: CstNode, source: string, context: CheckContext):
 
 function accountNameError(node: CstNode, source: string): CheckError | undefined {
 	const { user, host } = accountParts(node, source);
-	if (host !== null && host.includes('@')) return statementError(1105, "Malformed hostname (illegal symbol: '@')", node);
-	if ([...user].length > 32) return statementError(1470, `String '${user}' is too long for user name (should be no longer than 32)`, node);
-	if (host !== null && [...host].length > 255) return statementError(1470, `String '${host}' is too long for host name (should be no longer than 255)`, node);
+	if (host !== null && host.includes('@')) return checkError(1105, "Malformed hostname (illegal symbol: '@')", node);
+	if ([...user].length > 32) return checkError(1470, `String '${user}' is too long for user name (should be no longer than 32)`, node);
+	if (host !== null && [...host].length > 255) return checkError(1470, `String '${host}' is too long for host name (should be no longer than 255)`, node);
 	return undefined;
 }
 
@@ -203,7 +172,7 @@ function checkRequire(node: CstNode, source: string): CheckError | undefined {
 	const seen = new Set<string>();
 	for (const option of findNodes(node, 'tls_option', () => false)) {
 		const word = tokenWord(option);
-		if (seen.has(word)) return statementError(1225, `Option '${word}' used twice in statement`, option);
+		if (seen.has(word)) return checkError(1225, `Option '${word}' used twice in statement`, option);
 		seen.add(word);
 	}
 	return undefined;
@@ -232,12 +201,12 @@ function checkAuthentication(node: CstNode, source: string, context: CheckContex
 	const parts = node.children.filter((part): part is CstNode => isNode(part, 'authentication_part'));
 	for (const part of parts) {
 		const factor = part.children.find((child): child is CstToken => isToken(child, 'NUM'));
-		if (factor !== undefined && !['2', '3'].includes(textOf(factor, source))) return statementError(1525, `Incorrect nth factor value: '${textOf(factor, source)}'`, factor);
+		if (factor !== undefined && !['2', '3'].includes(textOf(source, factor))) return checkError(1525, `Incorrect nth factor value: '${textOf(source, factor)}'`, factor);
 	}
 	const isCreate = isToken(context.at(0), 'CREATE');
 	const kinds = parts.map(authenticationKind);
 	const first = parts[0];
-	const firstIdentification = nodeOf(first.children[0], 'identification');
+	const firstIdentification = asNode(first.children[0], 'identification');
 	const allowed = (index: number): boolean => {
 		const kind = kinds[index];
 		if (isCreate) {
@@ -268,7 +237,7 @@ function grantItems(node: CstNode): CstNode[] {
 
 /** A role, or a privilege whose word is no keyword or not reserved, such as SUPER. */
 function itemAccount(item: CstNode): CstNode | undefined {
-	return nodeOf(item.children[0], 'account_name');
+	return asNode(item.children[0], 'account_name');
 }
 
 /**
@@ -299,7 +268,7 @@ function checkGrant(node: CstNode, source: string): CheckError | undefined {
 	const isRevoke = isToken(parts[0], 'REVOKE');
 	if (isRevoke && isToken(firstToken(items[0]), 'ALL') && isNode(items[0].children[0], 'privilege')) {
 		const second = items[1];
-		if (second !== undefined && textOf(second, source).toUpperCase().replace(/\s+/g, ' ') === 'GRANT OPTION' && items.length === 2) return undefined;
+		if (second !== undefined && textOf(source, second).toUpperCase().replace(/\s+/g, ' ') === 'GRANT OPTION' && items.length === 2) return undefined;
 		return syntaxError(second ?? parts.find((part) => isToken(part, 'FROM'))!, source);
 	}
 	for (const item of items) {
@@ -421,12 +390,12 @@ const translations = new Set(['cp1250_latin2', 'cp1251_koi8']);
 function checkCharacterSet(node: CstNode, source: string): CheckError | undefined {
 	const word = tokenWord(node);
 	if (!['NAMES', 'CHARACTER', 'CHAR', 'CHARSET'].includes(word)) return undefined;
-	const name = nodesOf(node, 'encoding_name')[0];
+	const name = nodePartsOf(node, 'encoding_name')[0];
 	if (name === undefined || isToken(name.children[0], 'BINARY')) return undefined;
 	const text = nameOf(name, source);
 	const value = /^'.*'$/s.test(text) ? text.slice(1, -1) : text;
 	if (characterSets.has(value.toLowerCase()) || (word !== 'NAMES' && translations.has(value.toLowerCase()))) return undefined;
-	return statementError(1115, `Unknown character set: '${value}'`, name);
+	return checkError(1115, `Unknown character set: '${value}'`, name);
 }
 
 /** GLOBAL, SESSION, LOCAL, PERSIST and PERSIST_ONLY before a dot are the scope of the next name, so the dot is a syntax error. */
@@ -464,7 +433,7 @@ const optionNames: Readonly<Record<string, ReadonlySet<string>>> = {
 };
 
 /** The values that an option takes, by the end of its name or by its name: a string, a number, or a list of words. */
-function valueKind(name: string): 'string' | 'number' | 'account' | 'list' | readonly string[] {
+function allowedValueKinds(name: string): 'string' | 'number' | 'account' | 'list' | readonly string[] {
 	if (name === 'PRIVILEGE_CHECKS_USER') return 'account';
 	if (name === 'REQUIRE_TABLE_PRIMARY_KEY_CHECK') return ['STREAM', 'ON', 'OFF', 'GENERATE'];
 	if (name === 'ASSIGN_GTIDS_TO_ANONYMOUS_TRANSACTIONS') return ['OFF', 'LOCAL', 'string'];
@@ -486,7 +455,7 @@ function valueKindOf(value: CstNode, source: string): string {
 }
 
 function isValueAllowed(name: string, value: CstNode, source: string): boolean {
-	const expected = valueKind(name);
+	const expected = allowedValueKinds(name);
 	const actual = valueKindOf(value, source);
 	if (Array.isArray(expected)) return expected.includes(actual);
 	if (expected === 'account') return actual !== 'number' && actual !== 'list';
@@ -506,7 +475,7 @@ function checkStartReplica(node: CstNode, source: string): CheckError | undefine
 		else if (isNode(part, 'option_setting')) names.push(nameOf(part.children[0], source).toUpperCase());
 	}
 	if (untilCombinations.includes([...names].sort().join(' ')) || untilCombinations.includes(names.join(' '))) return undefined;
-	return statementError(1277, 'Incorrect parameter or combination of parameters for START REPLICA UNTIL', tail);
+	return checkError(1277, 'Incorrect parameter or combination of parameters for START REPLICA UNTIL', tail);
 }
 
 /** The statement of an option on the stack: the word after CHANGE REPLICATION or CHANGE, or after START. */
@@ -533,7 +502,7 @@ function checkOptionSetting(node: CstNode, source: string, context: CheckContext
 	if (!isValueAllowed(name, value, source)) return syntaxError(value, source);
 	if (statement !== 'FILTER') return undefined;
 	for (const item of findNodes(node, 'option_list_item', (child) => child.kind === 'option_list_item')) {
-		const qualified = nodeOf(item.children[0], 'qualified_name');
+		const qualified = asNode(item.children[0], 'qualified_name');
 		if ((name.endsWith('_DO_DB') || name.endsWith('_IGNORE_DB')) && (qualified === undefined || qualified.children.length > 1)) return syntaxError(item, source);
 		if (name.endsWith('_DO_TABLE') || name.endsWith('_IGNORE_TABLE')) {
 			if (name.includes('WILD')) {

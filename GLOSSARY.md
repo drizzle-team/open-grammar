@@ -1,6 +1,6 @@
 # pg-parser
 
-A SQL lexer and parser library for JS/TS runtimes with the dialects Postgres, SQLite and libSQL, used by drizzle-kit and drizzle-studio.
+A SQL lexer and parser library for JS/TS runtimes with the dialects Postgres, SQLite, libSQL and MySQL, used by drizzle-kit and drizzle-studio.
 
 ## Language
 
@@ -33,7 +33,7 @@ A change set in its own TypeScript module that adds, replaces or removes rules, 
 _Avoid_: fragment, patch, grammar extension
 
 **Tables**:
-The generated data that describes one grammar: the parse actions, the goto data, the rules and the symbol names. The build writes them from the imported rules and the grammar changes, and the runtime runs them.
+The generated data that describes one grammar: the parse actions, the goto data, the rules and the symbol names. The build writes them from the rules of the dialect, and the runtime runs them: for Postgres and SQLite from the imported rules and the grammar changes, and for MySQL from the rules that we write by hand.
 _Avoid_: parse tables, automaton, grammar data
 
 **Token filter**:

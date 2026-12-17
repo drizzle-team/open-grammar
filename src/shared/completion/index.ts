@@ -26,7 +26,7 @@ function findPlaceholder(root: CstElement, start: number, identifierKind: string
  * Parses the statement at the cursor with the placeholder in place of the word at the cursor, and reads its scope.
  * The ranges of the relations are offsets of `source`.
  */
-export function scopeOf(dialect: DocumentDialect, parser: DialectParser, source: string, replace: TextRange, statement: TextRange): Pick<ScopeCompletion, 'relations' | 'commonTableExpressions' | 'selectAliases' | 'usingJoins' | 'joinSides' | 'hiddenRelations' | 'localNames'> {
+export function scopeOf(dialect: DocumentDialect, parser: DialectParser, source: string, replace: TextRange, statement: TextRange): Pick<ScopeCompletion, 'relations' | 'commonTableExpressions' | 'selectAliases' | 'usingJoins' | 'joinSides' | 'usingSides' | 'hiddenRelations' | 'localNames'> {
 	// The spaces keep the placeholder apart from a number or a word next to it.
 	const text = `${source.slice(statement.start, replace.start)} ${placeholder} ${source.slice(replace.end, statement.end)}`;
 	const before = replace.start - statement.start;
@@ -55,13 +55,14 @@ export function scopeOf(dialect: DocumentDialect, parser: DialectParser, source:
 		const scope = dialect.scopeAt(text, statement.cst, token);
 		const usingJoins = scope.usingJoins.map((join) => ({ ...join, ...rangeToSource(join) }));
 		const selectAliases = scope.selectAliases.map((alias) => ({ ...alias, expression: rangeToSource(alias.expression) }));
-		const sides = scope.joinSides;
+		const { joinSides: sides, usingSides } = scope;
 		return {
 			relations: scope.relations.map(placed),
 			commonTableExpressions: scope.commonTableExpressions.map(placed),
 			selectAliases,
 			usingJoins,
 			...(sides !== undefined ? { joinSides: { left: sides.left.map(placed), right: sides.right.map(placed) } } : {}),
+			...(usingSides !== undefined ? { usingSides: { left: usingSides.left.map(placed), right: usingSides.right.map(placed) } } : {}),
 			...(scope.hiddenRelations !== undefined ? { hiddenRelations: scope.hiddenRelations.map(placed) } : {}),
 			...(scope.localNames !== undefined ? { localNames: scope.localNames } : {}),
 		};

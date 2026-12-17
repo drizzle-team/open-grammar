@@ -657,3 +657,8 @@ test('each pragma value that the completion offers sets a setting of its own in 
 		rmSync(directory, { recursive: true });
 	}
 });
+
+test('a trigger body teaches the columns of a table that the text never creates, in the order of the text', () => {
+	const text = 'CREATE TRIGGER g BEFORE UPDATE ON t7 BEGIN DELETE FROM t7 WHERE a = 1; END; UPDATE t7 SET b = 7; UPDATE t7 SET |';
+	assert.deepEqual(labels(suggestAt(text), 'column'), ['a', 'b']);
+});

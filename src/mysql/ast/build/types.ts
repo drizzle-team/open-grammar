@@ -1,6 +1,7 @@
 import type { CstNode, CstToken } from '../../../core/types.ts';
 import { unexpectedNode } from '../../../shared/ast/cst.ts';
-import { allTokens, createNodeOf, findNode, nodesOf, partsOf, textOf, tokensOf, type BuildContext } from '../cst.ts';
+import { createNodeOf, findNode, nodePartsOf, partsOf, tokenPartsOf, type BuildContext } from '../cst.ts';
+import { tokensOf, textOf } from '../../../shared/utils/cst.ts';
 import type { BitValueLiteral, HexadecimalLiteral, StringLiteral, TypeName } from '../types/expressions.ts';
 import { buildStringConstant, buildStringToken, encodingNameOf, nationalCharacterSet } from './names.ts';
 import { buildBinaryValue } from './expressions.ts';
@@ -53,15 +54,15 @@ const nationalWords: ReadonlySet<string> = new Set(['NCHAR', 'NVARCHAR', 'NATION
 
 /** The number of `type_size`, `type_length` or `fractional_seconds_precision`: `(n)`. A length can have a decimal point. */
 export function buildTypeLength(ctx: BuildContext, node: CstNode): number {
-	const number = tokensOf(node).find((token) => token.kind === 'NUM' || token.kind === 'DECIMAL_NUM');
+	const number = tokenPartsOf(node).find((token) => token.kind === 'NUM' || token.kind === 'DECIMAL_NUM');
 	if (number === undefined) throw unexpectedNode(node);
-	return Number(textOf(ctx, number));
+	return Number(textOf(ctx.source, number));
 }
 
 /** The two numbers of `(m, d)`, or the one number of `(m)`. */
 function sizeOf(ctx: BuildContext, node: CstNode): { readonly length: number; readonly scale: number | null } {
-	const numbers = allTokens(node).filter((token) => token.kind === 'NUM' || token.kind === 'DECIMAL_NUM');
-	return { length: Number(textOf(ctx, numbers[0])), scale: numbers[1] === undefined ? null : Number(textOf(ctx, numbers[1])) };
+	const numbers = tokensOf(node).filter((token) => token.kind === 'NUM' || token.kind === 'DECIMAL_NUM');
+	return { length: Number(textOf(ctx.source, numbers[0])), scale: numbers[1] === undefined ? null : Number(textOf(ctx.source, numbers[1])) };
 }
 
 interface Attributes {
@@ -80,7 +81,7 @@ function readCharsetOption(ctx: BuildContext, node: CstNode | null, into: Attrib
 			continue;
 		}
 		const encoding = findNode(part, 'encoding_name');
-		const word = tokensOf(part)[0]?.kind;
+		const word = tokenPartsOf(part)[0]?.kind;
 		into.characterSet = encoding !== null ? encodingNameOf(ctx, encoding) : word === 'ASCII' ? 'latin1' : word === 'UNICODE' ? 'ucs2' : into.characterSet;
 	}
 }
@@ -93,7 +94,7 @@ function typeWordsOf(node: CstNode): string[] {
 			if (part.tokenClass !== 'keyword') break;
 			words.push(part.kind);
 		} else if (part.kind === 'varchar_keyword' || part.kind === 'national_varchar_keyword') {
-			words.push(...allTokens(part).map((token) => token.kind));
+			words.push(...tokensOf(part).map((token) => token.kind));
 		} else {
 			break;
 		}
@@ -110,7 +111,7 @@ function typeNameOf(ctx: BuildContext, words: readonly string[]): string {
 
 /** The values of ENUM and SET. */
 function enumValuesOf(ctx: BuildContext, node: CstNode): (StringLiteral | HexadecimalLiteral | BitValueLiteral)[] {
-	return tokensOf(node).flatMap((token: CstToken): (StringLiteral | HexadecimalLiteral | BitValueLiteral)[] => {
+	return tokenPartsOf(node).flatMap((token: CstToken): (StringLiteral | HexadecimalLiteral | BitValueLiteral)[] => {
 		if (token.kind === 'TEXT_STRING') return [buildStringToken(ctx, token)];
 		if (token.kind === 'HEX_NUMBER' || token.kind === 'BIN_NUMBER') return [buildBinaryValue(ctx, token, [token])];
 		return [];
@@ -128,7 +129,7 @@ function buildType(ctx: BuildContext, node: CstNode): TypeName {
 	const size = findNode(node, 'type_size') ?? findNode(node, 'number_size') ?? findNode(node, 'decimal_pair') ?? findNode(node, 'decimal_size') ?? findNode(node, 'type_length') ?? findNode(node, 'fractional_seconds_precision');
 	const numbers = size === null ? null : sizeOf(ctx, size);
 	const flags = findNode(node, 'number_attribute_list');
-	const flagWords = flags === null ? [] : tokensOf(flags).map((token) => token.kind);
+	const flagWords = flags === null ? [] : tokenPartsOf(flags).map((token) => token.kind);
 	const isZerofill = flagWords.includes('ZEROFILL');
 	const first = words[0];
 	let name = typeNameOf(ctx, words);
@@ -172,18 +173,18 @@ export function buildCastTarget(ctx: BuildContext, node: CstNode): TypeName {
  * numbers or values in parentheses, and its attributes. COLLATE is not a part of the type, so it comes back apart.
  */
 export function buildParameterType(ctx: BuildContext, node: CstNode): { type: TypeName; collation: string | null } {
-	const words = tokensOf(findNode(node, 'type_name') as CstNode).map((token) => token.kind);
+	const words = tokenPartsOf(findNode(node, 'type_name') as CstNode).map((token) => token.kind);
 	const argumentsNode = findNode(node, 'type_arguments');
-	const argumentTokens = argumentsNode === null ? [] : allTokens(argumentsNode);
-	const numbers = argumentTokens.filter((token) => token.kind === 'NUM').map((token) => Number(textOf(ctx, token)));
+	const argumentTokens = argumentsNode === null ? [] : tokensOf(argumentsNode);
+	const numbers = argumentTokens.filter((token) => token.kind === 'NUM').map((token) => Number(textOf(ctx.source, token)));
 	const attributes = findNode(node, 'type_attribute_list');
 	const attributeNodes = attributes === null ? [] : allNodesOf(attributes, 'type_attribute');
-	const flags = attributeNodes.map((attribute) => tokensOf(attribute)[0].kind);
+	const flags = attributeNodes.map((attribute) => tokenPartsOf(attribute)[0].kind);
 	let characterSet: string | null = null;
 	let collation: string | null = null;
 	for (const attribute of attributeNodes) {
 		const encoding = findNode(attribute, 'encoding_name');
-		const word = tokensOf(attribute)[0].kind;
+		const word = tokenPartsOf(attribute)[0].kind;
 		if (word === 'COLLATE') collation = encodingNameOf(ctx, encoding as CstNode);
 		else if (encoding !== null) characterSet = encodingNameOf(ctx, encoding);
 		else if (word === 'ASCII') characterSet = 'latin1';
@@ -204,7 +205,7 @@ export function buildParameterType(ctx: BuildContext, node: CstNode): { type: Ty
 		isZerofill,
 		characterSet: nationalWords.has(first) ? nationalCharacterSet : characterSet,
 		isBinary: flags.includes('BINARY'),
-		values: isEnum && argumentsNode !== null ? nodesOf(argumentsNode, 'string_constant').map((value) => buildStringConstant(ctx, value)) : [],
+		values: isEnum && argumentsNode !== null ? nodePartsOf(argumentsNode, 'string_constant').map((value) => buildStringConstant(ctx, value)) : [],
 		isArray: false,
 	});
 	return { type, collation };

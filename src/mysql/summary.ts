@@ -1,16 +1,25 @@
 import type { ParsedStatement } from '../core/types.ts';
+import type { QualifiedName } from '../shared/ast/node.ts';
 import type { AstNode as AnyDialectNode, Statement as AnyDialectStatement } from '../shared/ast/dialects.ts';
 import { summarize, type DialectEffect, type StatementSummary, type StatementWrite, type SummaryWords } from '../shared/summary.ts';
 import * as shared from '../shared/utils/ast.ts';
 import type { AstNode } from './ast/types/nodes.ts';
 import type { Statement } from './ast/types/statement.ts';
+import type { FunctionCall } from './ast/types/expressions.ts';
 import type { MysqlOptions } from './dialect.ts';
 import { buildAst } from './ast/index.ts';
+import { calledTokensOf } from './completion/marks.ts';
+import { dataVersions, serverFunctions } from './completion/server-data.ts';
+import { nativeFunctionArguments } from './functions.ts';
+import { tables } from './generated/tables.ts';
 import { parse, tokenize } from './parse.ts';
 
 // The rules of this file come from the manual pages "EXPLAIN Statement" (EXPLAIN ANALYZE runs the statement, and INTO
 // writes a user variable), "Optimizer Hints" (SET_VAR changes a variable for one statement only) and "Comments" (a
-// version comment is SQL for a server of that version or a later one).
+// version comment is SQL for a server of that version or a later one), "Function Name Parsing and Resolution" (a name
+// that is no built-in function names a stored function, which can write), "Locking Functions", "Information Functions"
+// (LAST_INSERT_ID with an argument sets the value of the next call) and "Miscellaneous Functions" (UUID_SHORT counts up a
+// value of the server).
 
 /** The queries, which read unless a part of them writes. */
 const queryKinds: ReadonlySet<string> = new Set(['select', 'values', 'setOperation', 'parenthesizedQuery']);
@@ -49,11 +58,39 @@ const partCommands: Readonly<Record<string, string | null>> = {
 
 type Write = DialectEffect['writes'][number];
 
-function partWrites(statement: AnyDialectNode): Write[] {
+/** The versions of a function of the server data that every supported version has. */
+const allVersions = (1 << dataVersions.length) - 1;
+
+let builtInFunctions: ReadonlySet<string> | undefined;
+
+/**
+ * The functions that every supported version has, in upper case: the functions of the help tables that the servers take
+ * a call of, the native functions, and the functions whose name is a keyword of the grammar.
+ */
+function builtInFunctionNames(): ReadonlySet<string> {
+	builtInFunctions ??= new Set([...serverFunctions.filter(([, versions]) => versions === allVersions).map(([name]) => name), ...nativeFunctionArguments.keys(), ...calledTokensOf(tables)]);
+	return builtInFunctions;
+}
+
+/** The built-in functions that change the session or the server, which the servers answered and the manual names. */
+const writingFunctions: ReadonlySet<string> = new Set(['GET_LOCK', 'RELEASE_LOCK', 'RELEASE_ALL_LOCKS', 'UUID_SHORT']);
+
+/** True for a call that can write: a stored or a loadable function, or a built-in function that changes a state. */
+function canWrite(call: FunctionCall): boolean {
+	if (call.name.length !== 1) return true;
+	const name = call.name[0].toUpperCase();
+	if (name === 'LAST_INSERT_ID') return call.arguments.length > 0;
+	return writingFunctions.has(name) || !builtInFunctionNames().has(name);
+}
+
+/** The parts of the statement that write. EXPLAIN without ANALYZE evaluates the assignments and the calls, and takes no lock and fills no variable of INTO. */
+function partWrites(statement: AnyDialectNode, isEvaluatedOnly = false): Write[] {
 	const writes: Write[] = [];
 	shared.walk(statement, {
 		enter(node) {
-			if (Object.hasOwn(partCommands, node.kind)) writes.push({ node, command: partCommands[node.kind] });
+			// The trees of the MySQL builders hold MySQL nodes only.
+			if (node.kind === 'functionCall' && canWrite(node as FunctionCall)) writes.push({ node, command: 'FUNCTION' });
+			else if (Object.hasOwn(partCommands, node.kind) && (!isEvaluatedOnly || node.kind === 'variableAssignment')) writes.push({ node, command: partCommands[node.kind] });
 		},
 	});
 	return writes;
@@ -85,6 +122,7 @@ export function commandOf(statement: Statement): string {
 		case 'createTableAs':
 		case 'createTableLike':
 			return 'CREATE TABLE';
+		case 'createStoredFunction':
 		case 'createLoadableFunction':
 			return 'CREATE FUNCTION';
 		case 'alterRoutine':
@@ -172,12 +210,12 @@ function effectOf(statement: AnyDialectStatement): DialectEffect {
 		const writes: Write[] = node.into === null ? [] : [{ node: node.into, command: 'INTO' }];
 		// A server with super_read_only refuses EXPLAIN of a change of rows, although EXPLAIN without ANALYZE runs nothing.
 		if (!readKinds.has(node.statement.kind)) writes.push({ node: node.statement, command: commandOf(node.statement) });
-		else if (node.isAnalyze) writes.push(...partWrites(node.statement));
+		else writes.push(...partWrites(node.statement, !node.isAnalyze));
 		return { writes: writes.sort((left, right) => left.node.start - right.node.start), returnsRows: node.into === null };
 	}
 	if (readKinds.has(node.kind)) {
 		const writes = partWrites(node);
-		const isInto = writes.some((write) => write.node.kind !== 'lockingClause' && write.node.kind !== 'variableAssignment');
+		const isInto = writes.some((write) => write.node.kind.startsWith('into'));
 		return { writes, returnsRows: !queryKinds.has(node.kind) || !isInto };
 	}
 	const returnsRows = rowKinds.has(node.kind) || (node.kind === 'xa' && node.action === 'recover');
@@ -203,7 +241,7 @@ export function writesOf(statement: AnyDialectStatement): AnyDialectNode[] {
 const alternativeModes = ['NO_BACKSLASH_ESCAPES', 'ANSI_QUOTES'];
 
 /** The text of a statement: from the end of the statement before it to its terminator, with the comments around it. */
-export interface StatementText {
+interface StatementText {
 	readonly start: number;
 	readonly end: number;
 }
@@ -230,6 +268,14 @@ function versionCommentWrites(source: string, text: StatementText, options: Mysq
 		writes.push({ command: 'VERSION COMMENT', isLock: false, start: text.start + token.start, end: text.start + end });
 	}
 	return writes;
+}
+
+/** True for a view that the text defines before the statement with a call that can write. */
+export type ViewTest = (name: QualifiedName) => boolean;
+
+/** True when the view calls a function that can write, also through another view that the test knows. */
+export function viewCanWrite(query: AnyDialectNode, isWritingView: ViewTest): boolean {
+	return shared.some(query, (node) => (node.kind === 'functionCall' && canWrite(node as FunctionCall)) || (node.kind === 'relation' && isWritingView(node.name)));
 }
 
 /** The writes of the text when the server reads it with another sql_mode. */
@@ -265,10 +311,10 @@ function otherModeWrites(source: string, statement: ParsedStatement, options: My
  * text cannot decide counts as a write: without the version option, a version comment that the supported servers read
  * differently, also one that the parse skips, because a later server reads it as SQL; without the sql_mode option, the writes of the text with NO_BACKSLASH_ESCAPES and with
  * ANSI_QUOTES, which can move the end of a string, and another split into statements. A reading whose first statement has
- * a parse error adds nothing, because the server then rejects the text. The functions that a statement calls can still write, such as a stored
- * function or GET_LOCK, and the summary does not see that.
+ * a parse error adds nothing, because the server then rejects the text. A query of a view for which `isWritingView` is
+ * true writes, because the view calls a function that can write.
  */
-export function summarizeMysql(source: string, statement: ParsedStatement, text: StatementText, ast: Statement | undefined, options: MysqlOptions): StatementSummary {
+export function summarizeMysql(source: string, statement: ParsedStatement, text: StatementText, ast: Statement | undefined, options: MysqlOptions, isWritingView: ViewTest): StatementSummary {
 	const summary = summarize(summaryWords, source, statement, ast);
 	if (ast === undefined && statement.cst.children.length === 0 && options.version === undefined) {
 		// An empty statement of comments only holds a version comment that a later server reads, which the splitter keeps.
@@ -276,7 +322,11 @@ export function summarizeMysql(source: string, statement: ParsedStatement, text:
 		if (writes.length > 0) return { command: 'VERSION COMMENT', writes, returnsRows: false };
 	}
 	if (ast === undefined || summary.writes === undefined) return summary;
-	const extra = [...(options.version === undefined ? versionCommentWrites(source, text, options) : []), ...(options.sqlMode === undefined ? otherModeWrites(source, statement, options) : [])];
+	const views: StatementWrite[] = [];
+	if (readKinds.has(ast.kind) || ast.kind === 'explain') {
+		for (const relation of shared.findAll(ast, 'relation')) if (isWritingView(relation.name)) views.push({ command: 'FUNCTION', isLock: false, start: relation.start, end: relation.end });
+	}
+	const extra = [...views, ...(options.version === undefined ? versionCommentWrites(source, text, options) : []), ...(options.sqlMode === undefined ? otherModeWrites(source, statement, options) : [])];
 	const writes = [...summary.writes, ...extra].sort((left, right) => left.start - right.start);
 	return { command: commandOf(ast), writes, returnsRows: summary.returnsRows };
 }

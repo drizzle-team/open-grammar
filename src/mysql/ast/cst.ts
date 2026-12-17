@@ -72,13 +72,13 @@ export function partsOf(node: CstNode): CstElement[] {
 }
 
 /** The parts of the node that are nodes of the kind. */
-export function nodesOf(node: CstNode, kind: string): CstNode[] {
+export function nodePartsOf(node: CstNode, kind: string): CstNode[] {
 	return partsOf(node).filter((part): part is CstNode => part.type === 'node' && part.kind === kind);
 }
 
 /** The first part of the node that is a node of the kind, or null. */
 export function findNode(node: CstNode, kind: string): CstNode | null {
-	return nodesOf(node, kind)[0] ?? null;
+	return nodePartsOf(node, kind)[0] ?? null;
 }
 
 /** The first part of the node that is a node of the kind. Throws when there is none. */
@@ -89,18 +89,18 @@ export function nodeOf(node: CstNode, kind: string): CstNode {
 }
 
 /** The parts of the node that are tokens. */
-export function tokensOf(node: CstNode): CstToken[] {
+export function tokenPartsOf(node: CstNode): CstToken[] {
 	return partsOf(node).filter((part): part is CstToken => part.type === 'token');
 }
 
 /** True when a part of the node is a token of one of the kinds. */
 export function hasPart(node: CstNode, ...kinds: string[]): boolean {
-	return tokensOf(node).some((token) => kinds.includes(token.kind));
+	return tokenPartsOf(node).some((token) => kinds.includes(token.kind));
 }
 
 /** The first part of the node that is a token of the kind. Throws when there is none. */
 export function tokenOf(node: CstNode, kind: string): CstToken {
-	const token = tokensOf(node).find((part) => part.kind === kind);
+	const token = tokenPartsOf(node).find((part) => part.kind === kind);
 	if (token === undefined) throw unexpectedNode(node);
 	return token;
 }
@@ -113,26 +113,6 @@ export function onlyToken(element: CstElement): CstToken {
 		current = current.children[0];
 	}
 	return current;
-}
-
-/** All tokens below the element in the written order. */
-export function allTokens(element: CstElement): CstToken[] {
-	const tokens: CstToken[] = [];
-	const pending: CstElement[] = [element];
-	while (pending.length > 0) {
-		const current = pending.pop() as CstElement;
-		if (current.type === 'token') {
-			tokens.push(current);
-			continue;
-		}
-		for (let index = current.children.length - 1; index >= 0; index--) pending.push(current.children[index]);
-	}
-	return tokens;
-}
-
-/** The text of a token. */
-export function textOf(ctx: SourceContext, token: CstToken): string {
-	return ctx.source.slice(token.start, token.end);
 }
 
 /** The end of the last part that holds a token, or the start of the node. An empty node has the offset of the next token. */
@@ -156,7 +136,7 @@ export function isTokenPart<K extends string>(part: CstElement | undefined, ...k
 
 /** The kinds of the tokens among the parts of the node, such as `['SHOW', 'FULL']`. */
 export function wordsOf(node: CstNode): string[] {
-	return tokensOf(node).map((token) => token.kind);
+	return tokenPartsOf(node).map((token) => token.kind);
 }
 
 /** The descendants of the kind, without a walk into a node of the kind. */

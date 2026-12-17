@@ -62,8 +62,8 @@ export interface RecoveryCosts {
 export interface Dialect {
 	readonly tables: Tables;
 	tokenize(source: string): LexResult;
-	/** Splits the tokens of the input into statements, in input order. */
-	splitStatements(tokens: readonly LexToken[]): readonly StatementRange[];
+	/** Splits the tokens of the input into statements, in input order. `source` is the input of the tokens. */
+	splitStatements(tokens: readonly LexToken[], source: string): readonly StatementRange[];
 	/** Maps the non-trivia tokens of one statement, followed by its terminator if it has one, to the tokens that the grammar sees. */
 	filterTokens(source: string, tokens: readonly LexToken[]): FilterResult;
 	/** Grammar checks keyed by rule name. */

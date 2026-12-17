@@ -1,4 +1,4 @@
-import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -81,9 +81,9 @@ function writeAtomically(path: string, text: string): void {
 export function renderTables(tables: Tables, header: string, tablesModule = '../../core/tables.ts'): string {
 	return [
 		header,
-		`import type { Tables } from '${tablesModule}';`,
+		`import { loadTables, type Tables } from '${tablesModule}';`,
 		'',
-		'export const tables: Tables = {',
+		'export const tables: Tables = loadTables({',
 		`\tpact: ${typedArray(tables.pact)},`,
 		`\tdefact: ${typedArray(tables.defact)},`,
 		`\tpgoto: ${typedArray(tables.pgoto)},`,
@@ -102,12 +102,11 @@ export function renderTables(tables: Tables, header: string, tablesModule = '../
 		`\truleCount: ${tables.ruleCount},`,
 		`\tsymbolNames: ${JSON.stringify(tables.symbolNames)},`,
 		`\truleRightSides: ${typedArray(tables.ruleRightSides)},`,
-		`\truleRightSideOffsets: new Int32Array([${tables.ruleRightSideOffsets.join(',')}]),`,
 		`\tgotoNonterminals: ${typedArray(tables.gotoNonterminals)},`,
 		`\tgotoOffsets: new Int32Array([${tables.gotoOffsets.join(',')}]),`,
 		...(tables.fallback === undefined ? [] : [`\tfallback: ${typedArray(tables.fallback)},`]),
 		...(tables.wildcard === undefined ? [] : [`\twildcard: ${tables.wildcard},`]),
-		'};',
+		'});',
 		'',
 	].join('\n');
 }
@@ -144,8 +143,10 @@ function shownPath(path: string): string {
 	return shown.startsWith('..') ? path : shown;
 }
 
+/** The import of the file from the directory. The real paths count, because Node resolves an import from the real path of a module. */
 function importPath(fromDir: string, file: string): string {
-	const path = relative(fromDir, file).split('\\').join('/');
+	mkdirSync(fromDir, { recursive: true });
+	const path = relative(realpathSync(fromDir), realpathSync(file)).split('\\').join('/');
 	return path.startsWith('.') ? path : `./${path}`;
 }
 

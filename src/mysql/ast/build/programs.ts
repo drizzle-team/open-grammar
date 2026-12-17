@@ -1,7 +1,8 @@
 import type { CstElement, CstNode, CstToken } from '../../../core/types.ts';
 import { unexpectedNode } from '../../../shared/ast/cst.ts';
 import { buildStatementNode } from '../builder.ts';
-import { createNodeOf, createNodeOfAt, findNode, isNodePart, isTokenPart, nodeOf, nodesOf, partsOf, textOf, tokensOf, wordsOf, type BuildContext } from '../cst.ts';
+import { createNodeOf, createNodeOfAt, findNode, isNodePart, isTokenPart, nodeOf, nodePartsOf, partsOf, tokenPartsOf, wordsOf, type BuildContext } from '../cst.ts';
+import { textOf } from '../../../shared/utils/cst.ts';
 import type { Expression, LocalVariable } from '../types/expressions.ts';
 import type {
 	Block,
@@ -31,7 +32,7 @@ function withNames(ctx: BuildContext, names: readonly string[]): BuildContext {
 
 function buildParameters(ctx: BuildContext, node: CstNode | null): RoutineParameter[] {
 	if (node === null) return [];
-	return [...nodesOf(node, 'procedure_parameter'), ...nodesOf(node, 'function_parameter')]
+	return [...nodePartsOf(node, 'procedure_parameter'), ...nodePartsOf(node, 'function_parameter')]
 		.sort((left, right) => left.start - right.start)
 		.map((parameter) => {
 			const words = wordsOf(parameter);
@@ -48,7 +49,7 @@ function buildCharacteristic(ctx: BuildContext, node: CstNode): RoutineCharacter
 			return createNodeOf(node, { kind: 'routineComment', comment: buildStringConstant(ctx, nodeOf(node, 'string_constant')) });
 		case 'LANGUAGE': {
 			const name = findNode(node, 'identifier');
-			return createNodeOf(node, { kind: 'routineLanguage', language: name === null ? tokensOf(node)[1].kind : nameOf(ctx, name) });
+			return createNodeOf(node, { kind: 'routineLanguage', language: name === null ? tokenPartsOf(node)[1].kind : nameOf(ctx, name) });
 		}
 		case 'DETERMINISTIC':
 			return createNodeOf(node, { kind: 'routineDeterminism', isDeterministic: findNode(node, 'not_keyword') === null });
@@ -65,7 +66,7 @@ function buildCharacteristic(ctx: BuildContext, node: CstNode): RoutineCharacter
 		case 'USING':
 			return createNodeOf(node, {
 				kind: 'routineLibraries',
-				libraries: nodesOf(node, 'library_reference').map((library) => {
+				libraries: nodePartsOf(node, 'library_reference').map((library) => {
 					const alias = findNode(library, 'identifier');
 					return createNodeOf(library, { kind: 'libraryReference', name: qualifiedNameOf(ctx, nodeOf(library, 'qualified_name')), alias: alias === null ? null : nameOf(ctx, alias) });
 				}),
@@ -76,7 +77,7 @@ function buildCharacteristic(ctx: BuildContext, node: CstNode): RoutineCharacter
 }
 
 function buildCharacteristics(ctx: BuildContext, node: CstNode | null): RoutineCharacteristic[] {
-	return node === null ? [] : nodesOf(node, 'routine_characteristic').map((item) => buildCharacteristic(ctx, item));
+	return node === null ? [] : nodePartsOf(node, 'routine_characteristic').map((item) => buildCharacteristic(ctx, item));
 }
 
 /** The text of a program in another language, or the bytes of a library. */
@@ -85,7 +86,7 @@ function buildProgramText(ctx: BuildContext, node: CstNode): ProgramText {
 	const first = parts[0];
 	if (isNodePart(first, 'string_constant')) return buildStringConstant(ctx, first);
 	if (isTokenPart(first, 'DOLLAR_QUOTED_STRING')) {
-		const text = textOf(ctx, first);
+		const text = textOf(ctx.source, first);
 		const tagEnd = text.indexOf('$', 1) + 1;
 		return createNodeOf(node, { kind: 'stringLiteral', value: text.slice(tagEnd, text.length - tagEnd), characterSet: null });
 	}
@@ -101,7 +102,7 @@ function buildRoutineBody(ctx: BuildContext, node: CstNode): ProgramStatement | 
 
 function buildStatementList(ctx: BuildContext, node: CstNode | null): ProgramStatement[] {
 	if (node === null) return [];
-	return nodesOf(node, 'terminated_statement').map((item) => buildProgramStatement(ctx, nodeOf(item, 'program_statement')));
+	return nodePartsOf(node, 'terminated_statement').map((item) => buildProgramStatement(ctx, nodeOf(item, 'program_statement')));
 }
 
 function labelOf(ctx: BuildContext, node: CstNode): string | null {
@@ -115,7 +116,7 @@ function buildCondition(ctx: BuildContext, node: CstNode): HandlerCondition {
 		const condition = value ?? node;
 		const string = findNode(condition, 'string_constant');
 		if (string !== null) return createNodeOf(condition, { kind: 'sqlStateCondition', sqlState: buildStringConstant(ctx, string).value });
-		return createNodeOf(condition, { kind: 'errorCondition', code: Number(textOf(ctx, tokensOf(condition)[0])) });
+		return createNodeOf(condition, { kind: 'errorCondition', code: Number(textOf(ctx.source, tokenPartsOf(condition)[0])) });
 	}
 	const name = findNode(node, 'identifier');
 	if (name !== null) return createNodeOf(node, { kind: 'namedCondition', name: nameOf(ctx, name) });
@@ -128,7 +129,7 @@ function buildDeclarations(ctx: BuildContext, node: CstNode | null): { declarati
 	let context = ctx;
 	const declarations: Declaration[] = [];
 	if (node === null) return { declarations, context };
-	for (const item of nodesOf(node, 'terminated_declaration')) {
+	for (const item of nodePartsOf(node, 'terminated_declaration')) {
 		const declaration = nodeOf(item, 'declaration');
 		const words = wordsOf(declaration);
 		if (words.includes('HANDLER')) {
@@ -136,7 +137,7 @@ function buildDeclarations(ctx: BuildContext, node: CstNode | null): { declarati
 				createNodeOf(declaration, {
 					kind: 'declareHandler',
 					action: words.includes('EXIT') ? 'exit' : 'continue',
-					conditions: nodesOf(declaration, 'handler_condition').map((condition) => buildCondition(context, condition)),
+					conditions: nodePartsOf(declaration, 'handler_condition').map((condition) => buildCondition(context, condition)),
 					statement: buildProgramStatement(context, nodeOf(declaration, 'program_statement')),
 				}),
 			);
@@ -205,17 +206,17 @@ function buildCase(ctx: BuildContext, node: CstNode): ProgramStatement {
 }
 
 function buildFetch(ctx: BuildContext, node: CstNode): ProgramStatement {
-	const names = nodesOf(node, 'identifier');
+	const names = nodePartsOf(node, 'identifier');
 	const into = nodeOf(node, 'fetch_into');
 	return createNodeOf(node, {
 		kind: 'fetchCursor',
 		cursor: nameOf(ctx, names[0]),
-		variables: nodesOf(into, 'identifier').map((name): LocalVariable => createNodeOf(name, { kind: 'localVariable', name: nameOf(ctx, name) })),
+		variables: nodePartsOf(into, 'identifier').map((name): LocalVariable => createNodeOf(name, { kind: 'localVariable', name: nameOf(ctx, name) })),
 	});
 }
 
 /** A `program_statement`. */
-export function buildProgramStatement(ctx: BuildContext, node: CstNode): ProgramStatement {
+function buildProgramStatement(ctx: BuildContext, node: CstNode): ProgramStatement {
 	const part = partsOf(node)[0];
 	if (part.type === 'token') {
 		const name = nameOf(ctx, nodeOf(node, 'identifier'));
@@ -298,7 +299,7 @@ function buildCreateFunction(ctx: BuildContext, node: CstNode): ProgramDefinitio
 	const tail = nodeOf(rest, 'routine_tail');
 	const { type, collation } = buildParameterType(ctx, nodeOf(rest, 'parameter_type'));
 	return createNodeOf(node, {
-		kind: 'createFunction',
+		kind: 'createStoredFunction',
 		definer: buildDefiner(ctx, findNode(node, 'definer_clause')),
 		hasIfNotExists,
 		name,
@@ -312,7 +313,7 @@ function buildCreateFunction(ctx: BuildContext, node: CstNode): ProgramDefinitio
 
 function buildCreateTrigger(ctx: BuildContext, node: CstNode): ProgramDefinitionStatement {
 	const parts = partsOf(node);
-	const names = nodesOf(node, 'qualified_name');
+	const names = nodePartsOf(node, 'qualified_name');
 	const words = wordsOf(node);
 	const orderIndex = parts.findIndex((part) => isTokenPart(part, 'FOLLOWS', 'PRECEDES'));
 	return createNodeOf(node, {
@@ -385,7 +386,7 @@ function buildCreateEvent(ctx: BuildContext, node: CstNode): ProgramDefinitionSt
 }
 
 function buildAlterEvent(ctx: BuildContext, node: CstNode): ProgramDefinitionStatement {
-	const names = nodesOf(node, 'qualified_name');
+	const names = nodePartsOf(node, 'qualified_name');
 	const body = findNode(node, 'program_statement');
 	return createNodeOf(node, {
 		kind: 'alterEvent',
@@ -402,7 +403,7 @@ function buildCreateLibrary(ctx: BuildContext, node: CstNode): ProgramDefinition
 		kind: 'createLibrary',
 		hasIfNotExists: hasIfNotExistsOf(node),
 		name: qualifiedNameOf(ctx, nodeOf(node, 'qualified_name')),
-		options: nodesOf(node, 'library_option').map((option) => {
+		options: nodePartsOf(node, 'library_option').map((option) => {
 			const characteristic = buildCharacteristic(ctx, option);
 			if (characteristic.kind !== 'routineLanguage' && characteristic.kind !== 'routineComment') throw unexpectedNode(option);
 			return characteristic;
@@ -418,14 +419,14 @@ function buildSimpleValue(ctx: BuildContext, node: CstNode): Expression {
 	if (isNodePart(first, 'string_constant')) return buildStringConstant(ctx, first);
 	if (isNodePart(first, 'identifier')) {
 		if (parts.length === 1) return buildColumnReference(ctx, node);
-		return createNodeOf(node, { kind: 'columnReference', name: nodesOf(node, 'identifier').map((part) => nameOf(ctx, part)) });
+		return createNodeOf(node, { kind: 'columnReference', name: nodePartsOf(node, 'identifier').map((part) => nameOf(ctx, part)) });
 	}
 	if (isTokenPart(first, 'USER_VARIABLE')) return buildUserVariable(ctx, first);
 	if (isTokenPart(first, 'AT_AT')) return createNodeOf(node, { kind: 'systemVariable', scope: null, name: [nameOf(ctx, nodeOf(node, 'identifier'))] });
 	if (isTokenPart(first, 'NULL')) return createNodeOf(node, { kind: 'nullLiteral' });
 	if (isTokenPart(first, 'HEX_NUMBER', 'BIN_NUMBER')) return buildBinaryValue(ctx, node, [first]);
 	if (isTokenPart(first, 'NUM', 'DECIMAL_NUM', 'FLOAT_NUM')) {
-		const text = textOf(ctx, first);
+		const text = textOf(ctx.source, first);
 		if (first.kind === 'NUM') {
 			const value = BigInt(text);
 			return Number.isSafeInteger(Number(value)) ? createNodeOf(node, { kind: 'integerLiteral', value: Number(value) }) : createNodeOf(node, { kind: 'numericLiteral', value: value.toString() });
@@ -463,7 +464,7 @@ function buildGetDiagnostics(ctx: BuildContext, node: CstNode): ProgramDefinitio
 	const words = wordsOf(node);
 	const conditionIndex = partsOf(node).findIndex((part) => isTokenPart(part, 'CONDITION'));
 	const condition = conditionIndex < 0 ? null : findNode(node, 'simple_value');
-	const items = [...nodesOf(node, 'statement_diagnostics_item'), ...nodesOf(node, 'condition_diagnostics_item')]
+	const items = [...nodePartsOf(node, 'statement_diagnostics_item'), ...nodePartsOf(node, 'condition_diagnostics_item')]
 		.sort((left, right) => left.start - right.start)
 		.map((item) => {
 			const target = partsOf(nodeOf(item, 'diagnostics_target'))[0];

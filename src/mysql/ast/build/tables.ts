@@ -1,6 +1,7 @@
 import type { CstElement, CstNode, CstToken } from '../../../core/types.ts';
 import { createNodeAt, unexpectedNode } from '../../../shared/ast/cst.ts';
-import { allTokens, createNodeOf, createNodeOfAt, endOfParts, findNode, nodeOf, nodesOf, partsOf, textOf, tokensOf, wordsOf, type BuildContext } from '../cst.ts';
+import { createNodeOf, createNodeOfAt, endOfParts, findNode, nodeOf, nodePartsOf, partsOf, tokenPartsOf, wordsOf, type BuildContext } from '../cst.ts';
+import { tokensOf, textOf } from '../../../shared/utils/cst.ts';
 import type { Expression, FunctionCall } from '../types/expressions.ts';
 import type { IndexElement } from '../types/queries.ts';
 import type {
@@ -86,9 +87,9 @@ export function buildOptionValue(ctx: BuildContext, node: CstNode): OptionValue 
 			return createNodeOf(node, { kind: 'nullLiteral' });
 		case 'ON':
 		case 'BINARY':
-			return createNodeOf(node, { kind: 'optionWord', word: textOf(ctx, first) });
+			return createNodeOf(node, { kind: 'optionWord', word: textOf(ctx.source, first) });
 		case '(':
-			return createNodeOf(node, { kind: 'optionTables', tables: nodesOf(node, 'qualified_name').map((name) => qualifiedNameOf(ctx, name)) });
+			return createNodeOf(node, { kind: 'optionTables', tables: nodePartsOf(node, 'qualified_name').map((name) => qualifiedNameOf(ctx, name)) });
 	}
 	throw unexpectedNode(node);
 }
@@ -96,7 +97,7 @@ export function buildOptionValue(ctx: BuildContext, node: CstNode): OptionValue 
 /** An option of FILE_FORMAT: its leading words are its name, and the rest is its value. */
 function buildFileFormatOptions(ctx: BuildContext, node: CstNode): DefinitionOption[] {
 	const options: DefinitionOption[] = [];
-	for (const item of nodesOf(node, 'file_format_option')) {
+	for (const item of nodePartsOf(node, 'file_format_option')) {
 		const parts = partsOf(item);
 		const words = parts.filter((part): part is CstToken => part.type === 'token' && part.tokenClass === 'keyword').map((token) => token.kind);
 		const first = words[0];
@@ -123,7 +124,7 @@ function buildFileFormatOptions(ctx: BuildContext, node: CstNode): DefinitionOpt
 		if (encoding !== null) optionValue = createNodeOf(encoding, { kind: 'optionWord', word: encodingNameOf(ctx, encoding) });
 		else if (isTokenPart(value, 'TEXT_STRING')) optionValue = buildStringToken(ctx, value);
 		else if (first === 'IGNORE') optionValue = buildNumber(ctx, parts[1], parts[1] as CstToken, false);
-		else optionValue = createNodeOf(value, { kind: 'optionWord', word: value.type === 'token' ? textOf(ctx, value) : nameOf(ctx, value) });
+		else optionValue = createNodeOf(value, { kind: 'optionWord', word: value.type === 'token' ? textOf(ctx.source, value) : nameOf(ctx, value) });
 		const name = first === 'IGNORE' ? camelCase(['IGNORE', words[words.length - 1]]) : optionNameOf(words.filter((word) => word !== 'ON' && word !== 'OFF'));
 		options.push(createNodeOf(item, { kind: 'definitionOption', name, value: optionValue }));
 	}
@@ -135,13 +136,13 @@ export function buildDefinitionOption(ctx: BuildContext, node: CstNode): Definit
 	const parts = partsOf(node);
 	const nameNode = findNode(node, 'option_name');
 	if (nameNode !== null) {
-		const words = allTokens(nameNode).map((token) => token.kind);
+		const words = tokensOf(nameNode).map((token) => token.kind);
 		return createNodeOf(node, { kind: 'definitionOption', name: optionNameOf(words), value: buildOptionValue(ctx, nodeOf(node, 'option_value')) });
 	}
 	const first = parts[0] as CstToken;
 	switch (first.kind) {
 		case 'STORAGE':
-			return createNodeOf(node, { kind: 'definitionOption', name: 'storage', value: createNodeOf(parts[1], { kind: 'optionWord', word: textOf(ctx, parts[1] as CstToken) }) });
+			return createNodeOf(node, { kind: 'definitionOption', name: 'storage', value: createNodeOf(parts[1], { kind: 'optionWord', word: textOf(ctx.source, parts[1] as CstToken) }) });
 		case 'START':
 			return createNodeOf(node, { kind: 'definitionOption', name: 'startTransaction', value: null });
 		case 'WAIT':
@@ -157,10 +158,10 @@ export function buildDefinitionOption(ctx: BuildContext, node: CstNode): Definit
 		}
 		case 'FILES': {
 			const open = parts.find((part) => isTokenPart(part, '(')) as CstToken;
-			const files = nodesOf(node, 'file_specification').map((file) =>
+			const files = nodePartsOf(node, 'file_specification').map((file) =>
 				createNodeOf(file, {
 					kind: 'fileSpecification',
-					attributes: nodesOf(file, 'file_attribute').map((attribute) => {
+					attributes: nodePartsOf(file, 'file_attribute').map((attribute) => {
 						const attributeParts = partsOf(attribute);
 						const value = attributeParts[attributeParts.length - 1] as CstToken;
 						const optionValue: OptionValue =
@@ -177,7 +178,7 @@ export function buildDefinitionOption(ctx: BuildContext, node: CstNode): Definit
 
 /** The options of `definition_option_list`, in the written order. A comma between two options adds nothing. */
 export function buildDefinitionOptions(ctx: BuildContext, node: CstNode | null): DefinitionOption[] {
-	return node === null ? [] : nodesOf(node, 'definition_option').map((item) => buildDefinitionOption(ctx, item));
+	return node === null ? [] : nodePartsOf(node, 'definition_option').map((item) => buildDefinitionOption(ctx, item));
 }
 
 /** The current time of DEFAULT and ON UPDATE: CURRENT_TIMESTAMP, LOCALTIME, LOCALTIMESTAMP and NOW, with the precision. */
@@ -216,7 +217,7 @@ function buildDefault(ctx: BuildContext, node: CstNode): { expression: Expressio
 
 /** The items of `key_part_list`: a column with an optional prefix length, or `(expression)`, with a direction. */
 function buildKeyParts(ctx: BuildContext, node: CstNode): IndexElement[] {
-	return nodesOf(node, 'key_part').map((part) => {
+	return nodePartsOf(node, 'key_part').map((part) => {
 		const parts = partsOf(part);
 		const direction = parts.find((item) => isTokenPart(item, 'ASC', 'DESC'));
 		const identifier = findNode(part, 'identifier');
@@ -232,7 +233,7 @@ function buildKeyParts(ctx: BuildContext, node: CstNode): IndexElement[] {
 }
 
 function referentialActionOf(node: CstNode): ReferentialAction {
-	const words = tokensOf(node).map((token) => token.kind);
+	const words = tokenPartsOf(node).map((token) => token.kind);
 	if (words.includes('RESTRICT')) return 'restrict';
 	if (words.includes('CASCADE')) return 'cascade';
 	if (words.includes('NULL')) return 'setNull';
@@ -241,7 +242,7 @@ function referentialActionOf(node: CstNode): ReferentialAction {
 }
 
 function matchOf(node: CstNode): 'full' | 'partial' | 'simple' | null {
-	const words = tokensOf(node).map((token) => token.kind);
+	const words = tokenPartsOf(node).map((token) => token.kind);
 	return words.includes('FULL') ? 'full' : words.includes('PARTIAL') ? 'partial' : words.includes('SIMPLE') ? 'simple' : null;
 }
 
@@ -249,7 +250,7 @@ function matchOf(node: CstNode): 'full' | 'partial' | 'simple' | null {
 function actionsOf(actions: readonly CstNode[]): { onUpdate: ReferentialAction; onDelete: ReferentialAction } {
 	const result: { onUpdate: ReferentialAction; onDelete: ReferentialAction } = { onUpdate: 'noAction', onDelete: 'noAction' };
 	for (const action of actions) {
-		if (tokensOf(action)[1].kind === 'DELETE') result.onDelete = referentialActionOf(action);
+		if (tokenPartsOf(action)[1].kind === 'DELETE') result.onDelete = referentialActionOf(action);
 		else result.onUpdate = referentialActionOf(action);
 	}
 	return result;
@@ -289,7 +290,7 @@ function buildColumnAttributes(ctx: BuildContext, list: CstNode | null): { const
 		}
 		throw unexpectedNode(attribute);
 	};
-	for (const attribute of list === null ? [] : nodesOf(list, 'column_attribute')) {
+	for (const attribute of list === null ? [] : nodePartsOf(list, 'column_attribute')) {
 		const parts = partsOf(attribute);
 		const first = parts[0];
 		if (isNodePart(first, 'not_keyword')) {
@@ -304,7 +305,7 @@ function buildColumnAttributes(ctx: BuildContext, list: CstNode | null): { const
 			if (time !== null) constraints.push(createNodeOf(attribute, { kind: 'columnOnUpdate', expression: buildCurrentTime(ctx, time) }));
 			else {
 				const action = referentialActionOf(first);
-				const isDelete = tokensOf(first)[1].kind === 'DELETE';
+				const isDelete = tokenPartsOf(first)[1].kind === 'DELETE';
 				replaceLast('columnForeignKey', attribute, (key) => ({ ...key, ...(isDelete ? { onDelete: action } : { onUpdate: action }) }));
 			}
 			continue;
@@ -410,10 +411,10 @@ function indexPropertiesOf(ctx: BuildContext, nameAndType: CstNode | null, optio
 	let isVisible = true;
 	const readMethod = (node: CstNode | null): void => {
 		const index = node === null ? null : findNode(node, 'index_method');
-		if (index !== null) method = tokensOf(index)[0].kind.toLowerCase() as 'btree' | 'hash' | 'rtree';
+		if (index !== null) method = tokenPartsOf(index)[0].kind.toLowerCase() as 'btree' | 'hash' | 'rtree';
 	};
 	readMethod(nameAndType === null ? null : (findNode(nameAndType, 'index_type') ?? nameAndType));
-	for (const option of optionList === null ? [] : nodesOf(optionList, 'index_option')) {
+	for (const option of optionList === null ? [] : nodePartsOf(optionList, 'index_option')) {
 		const first = partsOf(option)[0];
 		if (isNodePart(first, 'definition_option')) options.push(buildDefinitionOption(ctx, first));
 		else if (isNodePart(first, 'index_type')) readMethod(first);
@@ -458,7 +459,7 @@ function buildTableConstraint(ctx: BuildContext, node: CstNode): TableConstraint
 				referencedTable: qualifiedNameOf(ctx, nodeOf(references, 'qualified_name')),
 				referencedColumns: referencedKeys === null ? [] : buildKeyParts(ctx, referencedKeys),
 				match: matchOf(references),
-				...actionsOf(nodesOf(node, 'on_action_clause')),
+				...actionsOf(nodePartsOf(node, 'on_action_clause')),
 			});
 		}
 		case 'CHECK':
@@ -472,8 +473,8 @@ function buildTableConstraint(ctx: BuildContext, node: CstNode): TableConstraint
 	throw unexpectedNode(node);
 }
 
-export function buildTableElements(ctx: BuildContext, node: CstNode | null): TableElement[] {
-	return (node === null ? [] : nodesOf(node, 'table_element')).map((element) => {
+function buildTableElements(ctx: BuildContext, node: CstNode | null): TableElement[] {
+	return (node === null ? [] : nodePartsOf(node, 'table_element')).map((element) => {
 		const child = element.children[0] as CstNode;
 		return child.kind === 'column_definition' ? buildColumnDefinition(ctx, child) : buildTableConstraint(ctx, child);
 	});
@@ -481,10 +482,10 @@ export function buildTableElements(ctx: BuildContext, node: CstNode | null): Tab
 
 function buildPartitionMethod(ctx: BuildContext, node: CstNode): PartitionMethod {
 	const hash = findNode(node, 'hash_partition_method') ?? node;
-	const words = tokensOf(hash).map((token) => token.kind);
+	const words = tokenPartsOf(hash).map((token) => token.kind);
 	const expression = findNode(hash, 'bounded_expression');
 	const names = findNode(hash, 'name_list_in_parentheses') ?? findNode(hash, 'name_list');
-	const algorithm = words.includes('ALGORITHM') ? tokensOf(hash).find((token) => token.kind === 'NUM') : undefined;
+	const algorithm = words.includes('ALGORITHM') ? tokenPartsOf(hash).find((token) => token.kind === 'NUM') : undefined;
 	const method = words.includes('HASH') ? 'hash' : words.includes('KEY') ? 'key' : words.includes('RANGE') ? 'range' : 'list';
 	return createNodeOf(hash, {
 		kind: 'partitionMethod',
@@ -492,19 +493,19 @@ function buildPartitionMethod(ctx: BuildContext, node: CstNode): PartitionMethod
 		isLinear: words.includes('LINEAR'),
 		expression: expression === null ? null : buildExpression(ctx, expression),
 		columns: names === null ? [] : nameListOf(ctx, names),
-		algorithm: algorithm === undefined ? null : Number(textOf(ctx, algorithm)),
+		algorithm: algorithm === undefined ? null : Number(textOf(ctx.source, algorithm)),
 	});
 }
 
 function countAfter(ctx: BuildContext, parts: readonly CstElement[], keyword: string): number | null {
 	const index = parts.findIndex((part) => isTokenPart(part, keyword));
-	return index < 0 ? null : Number(textOf(ctx, parts[index + 1] as CstToken));
+	return index < 0 ? null : Number(textOf(ctx.source, parts[index + 1] as CstToken));
 }
 
 function buildPartitionDefinition(ctx: BuildContext, node: CstNode): PartitionDefinition {
 	const values = findNode(node, 'partition_values');
 	const options = findNode(node, 'partition_option_list');
-	const optionsOf = (list: CstNode | null) => (list === null ? [] : nodesOf(list, 'definition_option').map((option) => buildDefinitionOption(ctx, option)));
+	const optionsOf = (list: CstNode | null) => (list === null ? [] : nodePartsOf(list, 'definition_option').map((option) => buildDefinitionOption(ctx, option)));
 	return createNodeOf(node, {
 		kind: 'partitionDefinition',
 		name: nameOf(ctx, nodeOf(node, 'identifier')),
@@ -513,7 +514,7 @@ function buildPartitionDefinition(ctx: BuildContext, node: CstNode): PartitionDe
 				? null
 				: createNodeOf(values, {
 						kind: 'partitionValues',
-						operator: tokensOf(values).some((token) => token.kind === 'LESS') ? 'lessThan' : 'in',
+						operator: tokenPartsOf(values).some((token) => token.kind === 'LESS') ? 'lessThan' : 'in',
 						values: partsOf(values).flatMap((part): (Expression | MaxValue)[] => {
 							if (isTokenPart(part, 'MAXVALUE')) return [createNodeOf(part, { kind: 'maxValue' })];
 							if (!isNodePart(part, 'partition_value')) return [];
@@ -522,13 +523,13 @@ function buildPartitionDefinition(ctx: BuildContext, node: CstNode): PartitionDe
 						}),
 					}),
 		options: optionsOf(options),
-		subpartitions: nodesOf(node, 'subpartition_definition').map((item) =>
+		subpartitions: nodePartsOf(node, 'subpartition_definition').map((item) =>
 			createNodeOf(item, { kind: 'subpartitionDefinition', name: nameOf(ctx, nodeOf(item, 'identifier')), options: optionsOf(findNode(item, 'partition_option_list')) }),
 		),
 	});
 }
 
-export function buildPartitionClause(ctx: BuildContext, node: CstNode | null): PartitionBy | null {
+function buildPartitionClause(ctx: BuildContext, node: CstNode | null): PartitionBy | null {
 	if (node === null) return null;
 	const parts = partsOf(node);
 	const subMethod = parts.findIndex((part) => isTokenPart(part, 'SUBPARTITION'));
@@ -539,12 +540,12 @@ export function buildPartitionClause(ctx: BuildContext, node: CstNode | null): P
 		partitionCount: countAfter(ctx, parts, 'PARTITIONS'),
 		subpartitionMethod: subMethod < 0 ? null : buildPartitionMethod(ctx, nodeOf(node, 'hash_partition_method')),
 		subpartitionCount: countAfter(ctx, parts, 'SUBPARTITIONS'),
-		partitions: definitions === null ? [] : nodesOf(definitions, 'partition_definition').map((item) => buildPartitionDefinition(ctx, item)),
+		partitions: definitions === null ? [] : nodePartsOf(definitions, 'partition_definition').map((item) => buildPartitionDefinition(ctx, item)),
 	});
 }
 
 export function buildCreateTable(ctx: BuildContext, node: CstNode): CreateTable | CreateTableAs | CreateTableLike {
-	const head = tokensOf(node).map((token) => token.kind);
+	const head = tokenPartsOf(node).map((token) => token.kind);
 	const body = nodeOf(node, 'create_table_body');
 	const properties = {
 		isTemporary: head.includes('TEMPORARY'),
@@ -562,7 +563,7 @@ export function buildCreateTable(ctx: BuildContext, node: CstNode): CreateTable 
 	};
 	const query = findNode(body, 'table_query');
 	if (query === null) return createNodeOf(node, { kind: 'createTable', ...fields });
-	const duplicates = tokensOf(query).find((token) => token.kind === 'IGNORE' || token.kind === 'REPLACE');
+	const duplicates = tokenPartsOf(query).find((token) => token.kind === 'IGNORE' || token.kind === 'REPLACE');
 	return createNodeOf(node, {
 		kind: 'createTableAs',
 		...fields,
@@ -599,12 +600,12 @@ function buildColumnPosition(ctx: BuildContext, node: CstNode): ColumnPosition |
 function partitionNamesOf(ctx: BuildContext, node: CstNode | null): { partitions: string[]; isAllPartitions: boolean } {
 	if (node === null) return { partitions: [], isAllPartitions: false };
 	const names = findNode(node, 'name_list');
-	return { partitions: names === null ? [] : nameListOf(ctx, names), isAllPartitions: names === null && tokensOf(node).some((token) => token.kind === 'ALL') };
+	return { partitions: names === null ? [] : nameListOf(ctx, names), isAllPartitions: names === null && tokenPartsOf(node).some((token) => token.kind === 'ALL') };
 }
 
 function buildPartitionDefinitions(ctx: BuildContext, node: CstNode): PartitionDefinition[] {
 	const list = findNode(node, 'partition_definition_list');
-	return list === null ? [] : nodesOf(list, 'partition_definition').map((item) => buildPartitionDefinition(ctx, item));
+	return list === null ? [] : nodePartsOf(list, 'partition_definition').map((item) => buildPartitionDefinition(ctx, item));
 }
 
 const partitionOperations: Readonly<Record<string, PartitionMaintenance['operation']>> = {
@@ -623,7 +624,7 @@ function buildSingleCommand(ctx: BuildContext, node: CstNode): AlterTableAction 
 	switch (words[0]) {
 		case 'ADD': {
 			const count = parts.find((part, index) => isTokenPart(part, 'NUM') && isTokenPart(parts[index - 1], 'PARTITIONS'));
-			return createNodeOf(node, { kind: 'addPartition', isLocal, partitions: buildPartitionDefinitions(ctx, node), count: count === undefined ? null : Number(textOf(ctx, count as CstToken)) });
+			return createNodeOf(node, { kind: 'addPartition', isLocal, partitions: buildPartitionDefinitions(ctx, node), count: count === undefined ? null : Number(textOf(ctx.source, count as CstToken)) });
 		}
 		case 'DROP':
 			return createNodeOf(node, { kind: 'dropPartition', partitions: nameListOf(ctx, nodeOf(node, 'name_list')) });
@@ -631,7 +632,7 @@ function buildSingleCommand(ctx: BuildContext, node: CstNode): AlterTableAction 
 		case 'IMPORT':
 			return createNodeOf(node, { kind: 'tablespaceAction', action: words[0] === 'DISCARD' ? 'discard' : 'import', ...partitionNamesOf(ctx, findNode(node, 'partition_names')) });
 		case 'COALESCE':
-			return createNodeOf(node, { kind: 'coalescePartition', isLocal, count: Number(textOf(ctx, tokensOf(node).find((token) => token.kind === 'NUM') as CstToken)) });
+			return createNodeOf(node, { kind: 'coalescePartition', isLocal, count: Number(textOf(ctx.source, tokenPartsOf(node).find((token) => token.kind === 'NUM') as CstToken)) });
 		case 'REORGANIZE': {
 			const names = findNode(node, 'name_list');
 			return createNodeOf(node, { kind: 'reorganizePartition', isLocal, partitions: names === null ? [] : nameListOf(ctx, names), definitions: buildPartitionDefinitions(ctx, node) });
@@ -667,7 +668,7 @@ const alterColumnActions: Readonly<Record<string, AlterColumnAttribute['action']
 function buildAlterCommand(ctx: BuildContext, node: CstNode): AlterTableAction {
 	const parts = partsOf(node);
 	const words = wordsOf(node);
-	const names = nodesOf(node, 'identifier');
+	const names = nodePartsOf(node, 'identifier');
 	const definition = findNode(node, 'column_definition');
 	switch (words[0]) {
 		case 'ADD': {
@@ -704,7 +705,7 @@ function buildAlterCommand(ctx: BuildContext, node: CstNode): AlterTableAction {
 		case 'MODIFY':
 			return createNodeOf(node, { kind: 'modifyColumn', definition: buildColumnDefinition(ctx, definition as CstNode), position: buildColumnPosition(ctx, node) });
 		case 'CONVERT': {
-			const encodings = nodesOf(node, 'encoding_name');
+			const encodings = nodePartsOf(node, 'encoding_name');
 			const isDefault = words.includes('DEFAULT');
 			return createNodeOf(node, {
 				kind: 'convertCharacterSet',
@@ -739,10 +740,10 @@ function buildAlterItem(ctx: BuildContext, node: CstNode): AlterTableAction {
 		case 'order_by_command':
 			return createNodeOf(node, {
 				kind: 'alterOrderBy',
-				items: nodesOf(node, 'column_ref').map((column) => {
+				items: nodePartsOf(node, 'column_ref').map((column) => {
 					const parts = partsOf(node);
 					const next = parts[parts.indexOf(column) + 1];
-					const word = next?.type === 'node' ? tokensOf(next)[0] : undefined;
+					const word = next?.type === 'node' ? tokenPartsOf(next)[0] : undefined;
 					return createNodeOfAt(column, column.start, word?.end ?? column.end, { kind: 'sortItem', expression: buildColumnReference(ctx, column), direction: word?.kind === 'DESC' ? 'desc' : 'asc' });
 				}),
 			});

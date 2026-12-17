@@ -361,7 +361,7 @@ test('schema: a place that takes only a column name gets only columns', () => {
 	}
 	assert.deepEqual(
 		suggestAt('SELECT * FROM users JOIN orders USING (|)', schema).suggestions.map((suggestion) => suggestion.insertText ?? suggestion.label),
-		['id', 'name', 'Email', '`order`', 'user_id', 'total'],
+		['id'],
 	);
 	for (const text of ['CREATE TABLE t (a INT, PRIMARY KEY (|))', 'CREATE TABLE t (a INT, UNIQUE (|))', 'CREATE TABLE t (a INT REFERENCES users (|))', 'WITH x(|) AS (SELECT 1) SELECT 1']) {
 		assert.deepEqual(labels(suggestAt(text, schema), 'function'), [], text);
@@ -640,4 +640,21 @@ test('document: the schema of a document is the description that the caller gave
 		document.setSchema(other);
 		assert.equal(document.schema, other);
 	}
+});
+
+test('CREATE DATABASE makes a schema, and DROP DATABASE drops it', () => {
+	assert.deepEqual(labels(suggestAt('CREATE DATABASE shop; SELECT * FROM |'), 'schema').filter((name) => name === 'shop'), ['shop']);
+	assert.deepEqual(labels(suggestAt('CREATE DATABASE shop; DROP DATABASE shop; SELECT * FROM |'), 'schema').filter((name) => name === 'shop'), []);
+});
+
+test('a procedure of the text is offered after CALL and is no function in an expression', () => {
+	assert.deepEqual(labels(suggestAt('CREATE PROCEDURE p() BEGIN SELECT | FROM users; END', schema), 'function').filter((name) => name === 'p'), []);
+	assert.deepEqual(labels(suggestAt('CREATE PROCEDURE p() SELECT 1; SELECT |', schema), 'function').filter((name) => name === 'p'), []);
+	assert.deepEqual(labels(suggestAt('CREATE PROCEDURE p() SELECT 1; CALL |', schema), 'function').filter((name) => name === 'p'), ['p']);
+	assert.deepEqual(labels(suggestAt('CREATE FUNCTION f() RETURNS INT RETURN 1; SELECT |', schema), 'function').filter((name) => name === 'f'), ['f']);
+});
+
+test('USING offers the columns that both sides of the join have', () => {
+	assert.deepEqual(labels(suggestAt('SELECT * FROM users JOIN orders USING (|)', schema), 'column'), ['id']);
+	assert.deepEqual(labels(suggestAt('SELECT * FROM users u JOIN orders o USING (|)', schema), 'column'), ['id']);
 });

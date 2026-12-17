@@ -3,14 +3,16 @@ import { childOfKind, findFirst, hasMissingToken, pathTo, rangeOf, resolvedRelat
 import type { JoinSides, LocalName, ScopeRelation, SelectAlias, UsingJoin } from '../../shared/completion/types.ts';
 import type { Scope, StatementChange, StatementNames } from '../../shared/dialect.ts';
 import { findAll } from '../../shared/utils/cst.ts';
+import { isSameName, type NameRules } from '../../shared/utils/names.ts';
 import { unquote } from '../ast/build/names.ts';
-import { allTokens, findNode, hasPart, nodesOf, partsOf } from '../ast/cst.ts';
+import { findNode, hasPart, nodePartsOf, partsOf } from '../ast/cst.ts';
+import { tokensOf } from '../../shared/utils/cst.ts';
 import { keywords } from '../keywords.ts';
 
 type MutableRelation = { -readonly [K in keyof ScopeRelation]: ScopeRelation[K] };
 
-/** Names compare without case here, as lower_case_table_names 1 and 2 compare them. A name of the CTE list decides little else. */
-const isSameName = (left: string, right: string): boolean => left.toLowerCase() === right.toLowerCase();
+/** The local variables, the parameters and the labels of a program compare without case on every server. */
+const isSameLocalName = (left: string, right: string): boolean => left.toLowerCase() === right.toLowerCase();
 
 /** The nodes that hold a query of their own. A walk over the FROM items does not go into them. */
 const queryKinds: ReadonlySet<string> = new Set(['select_with_parens', 'with_clause', 'expression', 'json_table_columns']);
@@ -27,7 +29,7 @@ function nameOfToken(source: string, token: CstToken): string {
 
 /** The table_ref nodes of the FROM items of a from_list, left to right. The ODBC form `{ OJ table }` holds one too. */
 function itemsOf(list: CstNode): CstNode[] {
-	return nodesOf(list, 'from_item').flatMap((item) => nodesOf(item, 'table_ref'));
+	return nodePartsOf(list, 'from_item').flatMap((item) => nodePartsOf(item, 'table_ref'));
 }
 
 /** The words of a join_expression in upper case, such as LEFT, NATURAL or STRAIGHT_JOIN. */
@@ -43,15 +45,21 @@ class ScopeReader {
 	/** The ancestors of the placeholder from the root. */
 	readonly ancestry: readonly CstElement[];
 	readonly path: ReadonlySet<CstElement>;
+	readonly names: NameRules;
 	readonly usingJoins: UsingJoin[] = [];
 	/** The CTEs that the query that is being read sees, the innermost WITH clause first. */
 	expressions: readonly ScopeRelation[] = [];
 
-	constructor(source: string, placeholder: CstToken, ancestry: readonly CstElement[]) {
+	constructor(source: string, placeholder: CstToken, ancestry: readonly CstElement[], names: NameRules) {
 		this.source = source;
 		this.placeholder = placeholder;
 		this.ancestry = ancestry;
 		this.path = new Set(ancestry);
+		this.names = names;
+	}
+
+	isSameName(left: string, right: string): boolean {
+		return isSameName(this.names, left, right);
 	}
 
 	nameOf(token: CstToken): string {
@@ -61,14 +69,14 @@ class ScopeReader {
 	/** The name of a node such as `identifier` or `alias_clause`: its last token, after AS. Undefined when it holds the placeholder or nothing. */
 	nameIn(element: CstElement | undefined | null): string | undefined {
 		if (element === undefined || element === null) return undefined;
-		const tokens = allTokens(element).filter((token) => !token.isMissing);
+		const tokens = tokensOf(element).filter((token) => !token.isMissing);
 		if (tokens.length === 0 || tokens.includes(this.placeholder)) return undefined;
 		return this.nameOf(tokens[tokens.length - 1]);
 	}
 
 	/** The names of a dotted name such as `qualified_name` or `column_ref`, without the dots. */
 	dottedNames(element: CstElement): string[] | undefined {
-		const tokens = allTokens(element).filter((token) => !token.isMissing);
+		const tokens = tokensOf(element).filter((token) => !token.isMissing);
 		if (tokens.length === 0 || tokens.includes(this.placeholder)) return undefined;
 		return tokens.filter((token) => token.kind !== '.').map((token) => this.nameOf(token));
 	}
@@ -78,7 +86,7 @@ class ScopeReader {
 		if (node === undefined || node === null) return undefined;
 		const list = findNode(node, 'name_list') ?? node;
 		const names: string[] = [];
-		for (const item of nodesOf(list, 'identifier')) {
+		for (const item of nodePartsOf(list, 'identifier')) {
 			const name = this.nameIn(item);
 			if (name !== undefined) names.push(name);
 		}
@@ -86,7 +94,7 @@ class ScopeReader {
 	}
 
 	resolved(relation: ScopeRelation): ScopeRelation {
-		return resolvedRelation(relation, this.expressions, isSameName);
+		return resolvedRelation(relation, this.expressions, (left, right) => this.isSameName(left, right));
 	}
 
 	/** A table of a FROM item, a target or a definition. `place` is the whole item. */
@@ -182,7 +190,7 @@ class ScopeReader {
 				continue;
 			}
 			if (current.kind !== 'join_expression') return [];
-			const [left, right] = nodesOf(current, 'table_ref');
+			const [left, right] = nodePartsOf(current, 'table_ref');
 			if (inner === left) {
 				// The servers read a RIGHT JOIN as a LEFT JOIN with the sides swapped, so a LATERAL derived table on the left sees the right side.
 				if (joinWordsOf(current).includes('RIGHT') && right !== undefined) {
@@ -211,7 +219,7 @@ class ScopeReader {
 	 * join on its right, as the servers group `a JOIN b JOIN c ON x` as `(a JOIN b) JOIN c ON x`.
 	 */
 	joinSides(join: CstNode): [ScopeRelation[], ScopeRelation[]] {
-		const [left, right] = nodesOf(join, 'table_ref');
+		const [left, right] = nodePartsOf(join, 'table_ref');
 		const leftSide: ScopeRelation[] = [];
 		const rightSide: ScopeRelation[] = [];
 		if (right !== undefined) this.fromItems(right, rightSide);
@@ -221,7 +229,7 @@ class ScopeReader {
 			const reference = this.ancestry[position - 1];
 			const outer = this.ancestry[position - 2];
 			if (reference.type !== 'node' || reference.kind !== 'table_ref' || outer.type !== 'node' || outer.kind !== 'join_expression') break;
-			const [outerLeft, outerRight] = nodesOf(outer, 'table_ref');
+			const [outerLeft, outerRight] = nodePartsOf(outer, 'table_ref');
 			if (outerRight !== reference || findNode(outer, 'join_qual') !== null || joinWordsOf(outer).includes('NATURAL') || outerLeft === undefined) break;
 			const found: ScopeRelation[] = [];
 			this.fromItems(outerLeft, found);
@@ -248,7 +256,7 @@ class ScopeReader {
 		const values = findNode(select, 'values_clause');
 		if (values !== null) {
 			const first = partsOf(values).find((part): part is CstNode => part.type === 'node' && part.kind === 'value_list');
-			const count = first === undefined ? 0 : nodesOf(first, 'expression').length + partsOf(first).filter((part) => part.type === 'token' && part.kind === 'DEFAULT').length;
+			const count = first === undefined ? 0 : nodePartsOf(first, 'expression').length + partsOf(first).filter((part) => part.type === 'token' && part.kind === 'DEFAULT').length;
 			return { columns: Array.from({ length: count }, (_, index) => `column_${index}`) };
 		}
 		const simple = partsOf(select).find((part): part is CstNode => part.type === 'node' && part.kind === 'simple_select');
@@ -261,7 +269,7 @@ class ScopeReader {
 		const columns: string[] = [];
 		const starRelations: ScopeRelation[] = [];
 		if (partsOf(list)[0]?.type === 'token') starRelations.push(...sources);
-		for (const target of nodesOf(list, 'target_el')) {
+		for (const target of nodePartsOf(list, 'target_el')) {
 			const alias = findNode(target, 'target_alias');
 			if (alias !== null) {
 				const name = this.nameIn(alias);
@@ -269,10 +277,10 @@ class ScopeReader {
 				continue;
 			}
 			if (hasPart(target, '*')) {
-				const names = (nodesOf(target, 'identifier').map((node) => this.nameIn(node)).filter((name) => name !== undefined) as string[]).reverse();
+				const names = (nodePartsOf(target, 'identifier').map((node) => this.nameIn(node)).filter((name) => name !== undefined) as string[]).reverse();
 				const source = sources.find((relation) => {
 					const label = relation.alias ?? relation.name;
-					return label !== undefined && isSameName(label, names[0] ?? '') && (names[1] === undefined || (relation.schema !== undefined && isSameName(relation.schema, names[1])));
+					return label !== undefined && this.isSameName(label, names[0] ?? '') && (names[1] === undefined || (relation.schema !== undefined && this.isSameName(relation.schema, names[1])));
 				});
 				if (source !== undefined) starRelations.push(source);
 				continue;
@@ -300,14 +308,14 @@ class ScopeReader {
 		for (const node of nodes) {
 			const nameNode = findNode(node, 'identifier');
 			const name = this.nameIn(nameNode ?? undefined);
-			if (nameNode === null || name === undefined || own.some((expression) => isSameName(expression.name as string, name))) continue;
+			if (nameNode === null || name === undefined || own.some((expression) => this.isSameName(expression.name as string, name))) continue;
 			const query = findNode(node, 'select_with_parens');
 			const columns = this.nameList(findNode(node, 'name_list_in_parentheses'));
-			this.expressions = [...own, ...outer.filter((expression) => !own.some((inner) => isSameName(inner.name as string, expression.name as string)))];
+			this.expressions = [...own, ...outer.filter((expression) => !own.some((inner) => this.isSameName(inner.name as string, expression.name as string)))];
 			const output = columns !== undefined ? { columns } : query !== null && !this.path.has(query) ? this.output(query) : {};
 			own.push({ kind: 'cte', name, ...rangeOf(node), nameRange: rangeOf(nameNode), ...output });
 		}
-		this.expressions = [...own, ...outer.filter((expression) => !own.some((inner) => isSameName(inner.name as string, expression.name as string)))];
+		this.expressions = [...own, ...outer.filter((expression) => !own.some((inner) => this.isSameName(inner.name as string, expression.name as string)))];
 	}
 
 	/**
@@ -372,7 +380,7 @@ class ScopeReader {
 		if (relation === undefined) return;
 		const rest = findNode(node, 'insert_rest');
 		// A query of INSERT ... SELECT sees its own FROM items only.
-		if (rest !== null && this.path.has(rest) && nodesOf(rest, 'select_statement').some((query) => this.path.has(query))) return;
+		if (rest !== null && this.path.has(rest) && nodePartsOf(rest, 'select_statement').some((query) => this.path.has(query))) return;
 		into.push(relation);
 		const assignments = partsOf(node).find((part): part is CstNode => part.type === 'node' && part.kind === 'set_clause_list');
 		const alias = rest === null ? null : findFirst(rest, 'row_alias', new Set(['select_statement']));
@@ -394,7 +402,7 @@ class ScopeReader {
 			const list = findNode(element, 'key_part_list');
 			if (list !== null && this.path.has(list)) return this.table(element, findNode(element, 'qualified_name'));
 		}
-		const names = nodesOf(node, 'qualified_name');
+		const names = nodePartsOf(node, 'qualified_name');
 		const name = node.kind === 'create_index_statement' || node.kind === 'drop_index_statement' ? names[names.length - 1] : names[0];
 		if (node.kind === 'create_table_statement') {
 			const body = findNode(node, 'create_table_body');
@@ -406,12 +414,12 @@ class ScopeReader {
 	/** The table of a trigger as NEW and OLD in its body. An INSERT trigger has no OLD row, and a DELETE trigger no NEW row. */
 	triggerRows(node: CstNode): ScopeRelation[] {
 		const body = findNode(node, 'program_statement');
-		const names = nodesOf(node, 'qualified_name');
+		const names = nodePartsOf(node, 'qualified_name');
 		const table = names.length >= 2 ? this.table(names[1], names[1]) : undefined;
 		if (body === null || !this.path.has(body) || table === undefined) return [];
 		const event = partsOf(node).find((part): part is CstToken => part.type === 'token' && (part.kind === 'INSERT' || part.kind === 'UPDATE' || part.kind === 'DELETE'));
 		// NEW and OLD compare without case for every value of lower_case_table_names, so the row takes the spelling of the body.
-		const tokens = allTokens(body);
+		const tokens = tokensOf(body);
 		const spelling = (word: string): string => {
 			const index = tokens.findIndex((token, position) => this.nameOf(token).toUpperCase() === word && tokens[position + 1]?.kind === '.');
 			return index < 0 ? word : this.nameOf(tokens[index]);
@@ -456,7 +464,7 @@ class ScopeReader {
 
 /** The common_table_expr nodes of a with_clause. */
 function expressionsOf(withClause: CstNode): CstNode[] {
-	return nodesOf(withClause, 'common_table_expr');
+	return nodePartsOf(withClause, 'common_table_expr');
 }
 
 /**
@@ -482,7 +490,7 @@ function aliasQueryOf(ancestors: readonly CstNode[]): CstNode | undefined {
 function selectAliasesOf(reader: ScopeReader, select: CstNode): SelectAlias[] {
 	const list = findNode(select, 'target_list');
 	const aliases: SelectAlias[] = [];
-	for (const target of list === null ? [] : nodesOf(list, 'target_el')) {
+	for (const target of list === null ? [] : nodePartsOf(list, 'target_el')) {
 		const name = reader.nameIn(findNode(target, 'target_alias') ?? undefined);
 		const expression = findNode(target, 'expression');
 		// An item after a comma that the recovery inserted is a guess.
@@ -506,26 +514,26 @@ function localNamesOf(reader: ScopeReader, ancestors: readonly CstNode[], placeh
 	const names: LocalName[] = [];
 	const add = (element: CstElement | null | undefined, kind: LocalName['kind']): void => {
 		const name = reader.nameIn(element ?? undefined);
-		if (name !== undefined && !names.some((known) => known.kind === kind && isSameName(known.name, name))) names.push({ name, kind });
+		if (name !== undefined && !names.some((known) => known.kind === kind && isSameLocalName(known.name, name))) names.push({ name, kind });
 	};
 	for (const node of ancestors) {
 		const isOpen = node.kind === 'error';
 		if (labeledKinds.has(node.kind)) add(findNode(node, 'begin_label')?.children[0], 'label');
-		if (isOpen) for (const label of nodesOf(node, 'begin_label')) if (label.end <= placeholder.start) add(label.children[0], 'label');
+		if (isOpen) for (const label of nodePartsOf(node, 'begin_label')) if (label.end <= placeholder.start) add(label.children[0], 'label');
 		if (node.kind !== 'block' && !isOpen) continue;
 		const content = isOpen ? node : findNode(node, 'block_content');
-		const lists = content === null ? [] : nodesOf(content, 'declaration_list');
-		for (const item of [...lists.flatMap((list) => nodesOf(list, 'terminated_declaration')), ...(content === null ? [] : nodesOf(content, 'terminated_declaration'))]) {
+		const lists = content === null ? [] : nodePartsOf(content, 'declaration_list');
+		for (const item of [...lists.flatMap((list) => nodePartsOf(list, 'terminated_declaration')), ...(content === null ? [] : nodePartsOf(content, 'terminated_declaration'))]) {
 			if (item.end > placeholder.start) continue;
 			const declaration = findNode(item, 'declaration');
 			if (declaration === null || hasPart(declaration, 'CONDITION') || hasPart(declaration, 'HANDLER')) continue;
 			if (hasPart(declaration, 'CURSOR')) add(findNode(declaration, 'identifier'), 'cursor');
-			else for (const variable of nodesOf(findNode(declaration, 'name_list') ?? declaration, 'identifier')) add(variable, 'variable');
+			else for (const variable of nodePartsOf(findNode(declaration, 'name_list') ?? declaration, 'identifier')) add(variable, 'variable');
 		}
 	}
 	const bodyKinds = new Set(['routine_tail', 'program_statement']);
 	const parameterList = findFirst(routine, 'procedure_parameter_list', bodyKinds) ?? findFirst(routine, 'function_parameter_list', bodyKinds);
-	for (const parameter of parameterList === undefined ? [] : [...nodesOf(parameterList, 'procedure_parameter'), ...nodesOf(parameterList, 'function_parameter')]) add(findNode(parameter, 'identifier'), 'parameter');
+	for (const parameter of parameterList === undefined ? [] : [...nodePartsOf(parameterList, 'procedure_parameter'), ...nodePartsOf(parameterList, 'function_parameter')]) add(findNode(parameter, 'identifier'), 'parameter');
 	return names;
 }
 
@@ -535,10 +543,19 @@ function joinSidesOf(reader: ScopeReader, ancestors: readonly CstNode[], placeho
 	if (index < 0) return undefined;
 	const qualifier = ancestors[index];
 	const expression = findNode(qualifier, 'expression');
-	const tokens = expression === null ? [] : allTokens(expression);
+	const tokens = expression === null ? [] : tokensOf(expression);
 	if (!hasPart(qualifier, 'ON') || tokens.length !== 1 || tokens[0] !== placeholder) return undefined;
 	const join = ancestors[index + 1];
 	if (join?.kind !== 'join_expression') return undefined;
+	const [left, right] = reader.joinSides(join).map((side) => side.map((relation) => reader.resolved(relation)));
+	return left.length > 0 && right.length > 0 ? { left, right } : undefined;
+}
+
+/** The sides of the join whose USING list holds the placeholder. */
+function usingSidesOf(reader: ScopeReader, ancestors: readonly CstNode[]): JoinSides | undefined {
+	const index = ancestors.findIndex((node) => node.kind === 'join_qual');
+	const join = ancestors[index + 1];
+	if (index < 0 || !hasPart(ancestors[index], 'USING') || join?.kind !== 'join_expression') return undefined;
 	const [left, right] = reader.joinSides(join).map((side) => side.map((relation) => reader.resolved(relation)));
 	return left.length > 0 && right.length > 0 ? { left, right } : undefined;
 }
@@ -547,10 +564,10 @@ function joinSidesOf(reader: ScopeReader, ancestors: readonly CstNode[], placeho
  * Reads the relations and CTEs that are visible at the placeholder token. The walk goes from the token up through its
  * ancestors, so the innermost query comes first.
  */
-export function scopeAt(source: string, root: CstNode, placeholder: CstToken): Scope {
+export function scopeAt(source: string, root: CstNode, placeholder: CstToken, names: NameRules): Scope {
 	const path: CstElement[] = [];
 	if (!pathTo(root, placeholder, path)) return { relations: [], commonTableExpressions: [], selectAliases: [], usingJoins: [] };
-	const reader = new ScopeReader(source, placeholder, path);
+	const reader = new ScopeReader(source, placeholder, path, names);
 	const ancestors = path.slice(0, -1).reverse() as CstNode[];
 
 	for (const ancestor of ancestors.slice().reverse()) {
@@ -580,6 +597,7 @@ export function scopeAt(source: string, root: CstNode, placeholder: CstToken): S
 	const aliasQuery = aliasQueryOf(ancestors);
 	const usingJoins = reader.usingJoins.filter((join) => relations.some((relation) => relation.start >= join.start && relation.end <= join.end));
 	const joinSides = joinSidesOf(reader, ancestors, placeholder);
+	const usingSides = usingSidesOf(reader, ancestors);
 	const localNames = localNamesOf(reader, ancestors, placeholder);
 	return {
 		relations,
@@ -587,6 +605,7 @@ export function scopeAt(source: string, root: CstNode, placeholder: CstToken): S
 		selectAliases: aliasQuery !== undefined ? selectAliasesOf(reader, aliasQuery) : [],
 		usingJoins,
 		...(joinSides !== undefined ? { joinSides } : {}),
+		...(usingSides !== undefined ? { usingSides } : {}),
 		...(localNames !== undefined ? { localNames } : {}),
 	};
 }
@@ -594,7 +613,7 @@ export function scopeAt(source: string, root: CstNode, placeholder: CstToken): S
 /** The text of the type of a column definition, with single spaces. */
 function typeTextOf(source: string, definition: CstNode): string | undefined {
 	const typeNode = findNode(definition, 'data_type');
-	const tokens = typeNode === null ? [] : allTokens(typeNode).filter((token) => !token.isMissing);
+	const tokens = typeNode === null ? [] : tokensOf(typeNode).filter((token) => !token.isMissing);
 	return tokens.length > 0 ? source.slice(tokens[0].start, tokens[tokens.length - 1].end).replace(/\s+/g, ' ') : undefined;
 }
 
@@ -611,12 +630,12 @@ function changesOf(reader: ScopeReader, root: CstNode): StatementChange[] {
 		for (const command of findAll(statement, 'alter_table_command')) {
 			const parts = partsOf(command);
 			const words = parts.filter((part): part is CstToken => part.type === 'token').map((token) => token.kind);
-			const names = nodesOf(command, 'identifier').map((node) => reader.nameIn(node));
+			const names = nodePartsOf(command, 'identifier').map((node) => reader.nameIn(node));
 			const definition = findNode(command, 'column_definition');
 			const definedName = definition === null ? undefined : reader.nameIn(findNode(definition, 'identifier') ?? undefined);
 			const type = definition === null ? undefined : typeTextOf(source, definition);
 			if (words[0] === 'ADD') {
-				for (const added of definition !== null ? [definition] : nodesOf(command, 'table_element').map((element) => findNode(element, 'column_definition')).filter((node): node is CstNode => node !== null)) {
+				for (const added of definition !== null ? [definition] : nodePartsOf(command, 'table_element').map((element) => findNode(element, 'column_definition')).filter((node): node is CstNode => node !== null)) {
 					const name = reader.nameIn(findNode(added, 'identifier') ?? undefined);
 					const addedType = typeTextOf(source, added);
 					if (name !== undefined) changes.push({ kind: 'addColumn', relation, name, ...(addedType !== undefined ? { type: addedType } : {}) });
@@ -637,7 +656,7 @@ function changesOf(reader: ScopeReader, root: CstNode): StatementChange[] {
 		}
 	}
 	for (const statement of findAll(root, 'rename_table_statement')) {
-		const names = nodesOf(statement, 'qualified_name');
+		const names = nodePartsOf(statement, 'qualified_name');
 		for (let index = 0; index + 1 < names.length; index += 2) {
 			const relation = reader.table(names[index], names[index]);
 			const newName = reader.dottedNames(names[index + 1])?.at(-1);
@@ -662,7 +681,7 @@ function changesOf(reader: ScopeReader, root: CstNode): StatementChange[] {
 		changes.push({ kind: 'defineView', relation, columns: named ?? output.columns ?? [], starRelations: named !== undefined ? [] : (output.starRelations ?? []) });
 	}
 	// The first tokens tell PREPARE, DEALLOCATE PREPARE and SAVEPOINT, and the name follows them.
-	const [first, second, third] = allTokens(root).filter((token) => !token.isMissing).slice(0, 3);
+	const [first, second, third] = tokensOf(root).filter((token) => !token.isMissing).slice(0, 3);
 	const nameToken = second?.kind === 'PREPARE' ? third : second;
 	const nameOfStatement = nameToken === undefined || nameToken.tokenClass === 'string' ? undefined : reader.nameOf(nameToken);
 	if (nameOfStatement !== undefined && first !== undefined) {
@@ -674,7 +693,7 @@ function changesOf(reader: ScopeReader, root: CstNode): StatementChange[] {
 	for (const routine of [...findAll(root, 'create_procedure'), ...findAll(root, 'create_function')]) {
 		const names = reader.dottedNames(findNode(routine, 'qualified_name') ?? routine);
 		const name = names?.at(-1);
-		if (names !== undefined && name !== undefined) changes.push({ kind: 'defineFunction', name, ...(names.length >= 2 ? { schema: names[names.length - 2] } : {}) });
+		if (names !== undefined && name !== undefined) changes.push({ kind: 'defineFunction', name, ...(names.length >= 2 ? { schema: names[names.length - 2] } : {}), ...(routine.kind === 'create_procedure' ? { isProcedure: true } : {}) });
 	}
 	for (const statement of findAll(root, 'create_database_statement')) {
 		const name = reader.nameIn(findNode(statement, 'identifier') ?? undefined);
@@ -689,10 +708,10 @@ const keywordWords: ReadonlySet<string> = new Set([...keywords].map((keyword) =>
 const relationNodeKinds: ReadonlySet<string> = new Set(['simple_select', 'update_statement', 'delete_rest', 'insert_statement', 'replace_statement', 'error']);
 
 /** Reads the relations and the column references of a whole statement, without a cursor. */
-export function readStatementNames(source: string, root: CstNode): StatementNames {
+export function readStatementNames(source: string, root: CstNode, names: NameRules): StatementNames {
 	// A token that is not in the tree, so that no name counts as the cursor.
 	const absent: CstToken = { type: 'token', kind: 'IDENT', tokenClass: 'identifier', start: -1, end: -1, leading: [], isMissing: true };
-	const reader = new ScopeReader(source, absent, []);
+	const reader = new ScopeReader(source, absent, [], names);
 	const found: ScopeRelation[] = [];
 	const commonTableExpressionNames: string[] = [];
 	const targets: { node: CstNode; relations: ScopeRelation[] }[] = [];
@@ -738,7 +757,7 @@ export function readStatementNames(source: string, root: CstNode): StatementName
 	const isReal = (relation: ScopeRelation): boolean =>
 		relation.kind === 'table' &&
 		!(relation.schema === undefined && keywordWords.has((relation.name as string).toLowerCase()) && relation.name === (relation.name as string).toUpperCase()) &&
-		!(relation.schema === undefined && commonTableExpressionNames.some((name) => isSameName(name, relation.name as string)));
+		!(relation.schema === undefined && commonTableExpressionNames.some((name) => reader.isSameName(name, relation.name as string)));
 	const relations = found.filter(isReal);
 	const columns: { relation: ScopeRelation; name: string }[] = [];
 	// A name in a program body can be a parameter or a variable.
@@ -747,7 +766,7 @@ export function readStatementNames(source: string, root: CstNode): StatementName
 		if (bodies.some((body) => body.start <= reference.start && reference.end <= body.end)) continue;
 		const names = reader.dottedNames(reference);
 		if (names === undefined || names.length !== 1 || level.length !== 1 || !isReal(level[0]) || hasMissingToken(reference)) continue;
-		if (outputNames.some((name) => isSameName(name, names[0]))) continue;
+		if (outputNames.some((name) => reader.names.columnKey(name) === reader.names.columnKey(names[0]))) continue;
 		columns.push({ relation: level[0], name: names[0] });
 	}
 	for (const reference of findAll(root, 'column_ref')) {
@@ -756,7 +775,7 @@ export function readStatementNames(source: string, root: CstNode): StatementName
 		const qualifier = names[names.length - 2];
 		const schema = names.length === 3 ? names[0] : undefined;
 		const relation = relations.find((candidate) =>
-			candidate.alias !== undefined ? schema === undefined && isSameName(candidate.alias, qualifier) : isSameName(candidate.name as string, qualifier) && (schema === undefined || (candidate.schema !== undefined && isSameName(candidate.schema, schema))),
+			candidate.alias !== undefined ? schema === undefined && reader.isSameName(candidate.alias, qualifier) : reader.isSameName(candidate.name as string, qualifier) && (schema === undefined || (candidate.schema !== undefined && reader.isSameName(candidate.schema, schema))),
 		);
 		if (relation !== undefined) columns.push({ relation, name: names[names.length - 1] });
 	}
@@ -782,7 +801,7 @@ export function readStatementNames(source: string, root: CstNode): StatementName
 		const name = reader.nameIn(findNode(definition, 'identifier') ?? undefined);
 		if (name === undefined) continue;
 		const typeNode = findNode(definition, 'data_type');
-		const typeTokens = typeNode === null ? [] : allTokens(typeNode).filter((token) => !token.isMissing);
+		const typeTokens = typeNode === null ? [] : tokensOf(typeNode).filter((token) => !token.isMissing);
 		const type = typeTokens.length > 0 ? source.slice(typeTokens[0].start, typeTokens[typeTokens.length - 1].end).replace(/\s+/g, ' ') : undefined;
 		createdColumns.push(type !== undefined ? { name, type } : { name });
 	}

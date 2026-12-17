@@ -239,7 +239,7 @@ export class ParseRunner {
 	 */
 	parse(source: string): ParseResult {
 		const lexed = this.dialect.tokenize(source);
-		const input: SplitText = { tokens: lexed.tokens, lexicalErrors: lexed.errors, ranges: this.dialect.splitStatements(lexed.tokens) };
+		const input: SplitText = { tokens: lexed.tokens, lexicalErrors: lexed.errors, ranges: this.dialect.splitStatements(lexed.tokens, source) };
 		const statements: ParsedStatement[] = [];
 		const errors: ParseError[] = [];
 		let cursor = 0;

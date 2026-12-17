@@ -366,6 +366,15 @@ test('mysql format: a result expression without an alias keeps its text where it
 	formatsTo('select a+1 from t', 'SELECT a + 1\nFROM t', { keywordCase: 'upper' });
 });
 
+test('mysql format: a result expression without an alias keeps its text where a quoted name of the statement names its column', () => {
+	formatsTo('SELECT d.`a+1` FROM (SELECT a+1 FROM t) d', 'SELECT d.`a+1`\nFROM (SELECT a+1 FROM t) d');
+	formatsTo('WITH c AS (SELECT a+1 FROM t) SELECT `a+1` FROM c', 'WITH c AS (SELECT a+1 FROM t)\nSELECT `a+1`\nFROM c');
+	formatsTo('SELECT a+1 FROM t ORDER BY `a+1`', 'SELECT a+1\nFROM t\nORDER BY `a+1`');
+	formatsTo('SELECT a+1, b+1 FROM t HAVING `a+1` > 0', 'SELECT a+1, b + 1\nFROM t\nHAVING `a+1` > 0');
+	formatsTo('SELECT a+1 FROM t ORDER BY "a+1"', 'SELECT a+1\nFROM t\nORDER BY "a+1"', { sqlMode: 'ANSI_QUOTES' });
+	formatsTo('SELECT a+1 FROM t ORDER BY "a+1"', 'SELECT a + 1\nFROM t\nORDER BY "a+1"');
+});
+
 test('mysql format: a statement with an error keeps its text, and a text that is an expression is formatted as one', () => {
 	assert.equal(format('select  1;\nselect  from where  x;\nselect  2 from t'), 'select 1;\nselect  from where  x;\n\nselect 2\nfrom t');
 	assert.equal(format(''), '');

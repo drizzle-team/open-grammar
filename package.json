@@ -1,7 +1,7 @@
 {
 	"name": "pg-parser",
 	"version": "0.0.0",
-	"description": "A SQL lexer and parser for JS/TS runtimes with the dialects Postgres, SQLite and libSQL, generated from the grammars of the databases",
+	"description": "A SQL lexer and parser for JS/TS runtimes with the dialects Postgres, MySQL, SQLite and libSQL",
 	"license": "Apache-2.0",
 	"author": "Drizzle Team",
 	"repository": {

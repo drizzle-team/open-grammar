@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { format as formatPostgres } from '../src/postgres/index.ts';
 import { formatText } from '../src/sqlite/format.ts';
+import { format as formatLibsql } from '../src/sqlite/libsql/index.ts';
 import { createDocument, format, parse, tokenize, type FormatOptions } from '../src/sqlite/index.ts';
 
 /** Checks the result, and that a second run changes nothing. */
@@ -206,6 +207,14 @@ test('sqlite format: a result expression without an alias keeps its text where i
 	);
 	formatsTo('create table c as select a+1 from (select a*2 a from t)', 'create table c as\nselect a+1\nfrom (select a * 2 a from t)');
 	formatsTo('select a+1, cast(a as text) from t', 'SELECT a + 1, CAST(a AS text)\nFROM t', { keywordCase: 'upper' });
+});
+
+test('sqlite format: a result expression without an alias keeps its text where a quoted name of the statement names its column', () => {
+	formatsTo('SELECT d."a+1" FROM (SELECT a+1 FROM t) d', 'SELECT d."a+1"\nFROM (SELECT a+1 FROM t) d');
+	formatsTo('SELECT d.[a+1] FROM (SELECT a+1 FROM t) d', 'SELECT d.[a+1]\nFROM (SELECT a+1 FROM t) d');
+	formatsTo('WITH c AS (SELECT a+1 FROM t) SELECT `a+1` FROM c', 'WITH c AS (SELECT a+1 FROM t)\nSELECT `a+1`\nFROM c');
+	formatsTo('SELECT a+1, b+1 FROM t ORDER BY "a+1"', 'SELECT a+1, b + 1\nFROM t\nORDER BY "a+1"');
+	assert.equal(formatLibsql('SELECT a+1 FROM t ORDER BY [a+1]'), 'SELECT a+1\nFROM t\nORDER BY [a+1]');
 });
 
 test('sqlite format: a statement with an error keeps its text, and a text that is an expression is formatted as one', () => {

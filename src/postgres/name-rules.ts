@@ -100,6 +100,7 @@ export const nameRules: NameRules = {
 	isSetOperationOrderLimitedToOutputs: true,
 	areSystemColumnsVisibleThroughJoins: false,
 	isOutputNameFromText: false,
+	isDatabaseSchema: false,
 	unnamedColumn: '?column?',
 	valuesColumnName: (index) => `column${index + 1}`,
 	expressionName(expression: Expression) {

@@ -5,7 +5,8 @@ import { characterSets, functionKeywords, keywords, keywordSynonyms, spacedFunct
 /** The flags of sql_mode that change how the text is read. */
 export interface LexicalMode {
 	readonly hasAnsiQuotes: boolean;
-	readonly hasNoBackslashEscapes: boolean;
+	/** False with NO_BACKSLASH_ESCAPES, which makes a backslash in a string a plain character. */
+	readonly hasBackslashEscapes: boolean;
 	readonly hasPipesAsConcat: boolean;
 	readonly hasHighNotPrecedence: boolean;
 	readonly hasIgnoreSpace: boolean;
@@ -20,13 +21,6 @@ const combinationModes: Readonly<Record<string, readonly string[]>> = {
 	ANSI: ['REAL_AS_FLOAT', 'PIPES_AS_CONCAT', 'ANSI_QUOTES', 'IGNORE_SPACE', 'ONLY_FULL_GROUP_BY'],
 };
 
-/**
- * The comment tokens of version comments for a later version than the version of the lexer. A later server reads them as
- * SQL, so the splitter keeps them in a statement. A token has the kind `block_comment` like any comment, so the set tells
- * them apart.
- */
-export const skippedVersionComments: WeakSet<LexToken> = new WeakSet();
-
 /** Reads a sql_mode text, such as `ANSI_QUOTES,PIPES_AS_CONCAT`, and a version such as `8.4.13`. */
 export function lexicalModeOf(sqlMode: string, version: string): LexicalMode {
 	const flags = new Set<string>();
@@ -40,7 +34,7 @@ export function lexicalModeOf(sqlMode: string, version: string): LexicalMode {
 	if (match === null) throw new Error(`The version "${version}" is not in the form major.minor.release, such as 8.4.13.`);
 	return {
 		hasAnsiQuotes: flags.has('ANSI_QUOTES'),
-		hasNoBackslashEscapes: flags.has('NO_BACKSLASH_ESCAPES'),
+		hasBackslashEscapes: !flags.has('NO_BACKSLASH_ESCAPES'),
 		hasPipesAsConcat: flags.has('PIPES_AS_CONCAT'),
 		hasHighNotPrecedence: flags.has('HIGH_NOT_PRECEDENCE'),
 		hasIgnoreSpace: flags.has('IGNORE_SPACE'),
@@ -345,7 +339,6 @@ class Scanner {
 				index++;
 				if (--depth === 0) {
 					this.pushTrivia('block_comment', index + 1);
-					skippedVersionComments.add(this.tokens[this.tokens.length - 1]);
 					return;
 				}
 			}
@@ -358,7 +351,8 @@ class Scanner {
 	scanQuoted(start: number, quoteStart: number, kind: string, tokenClass: TokenClass): void {
 		const { source } = this;
 		const quote = source[quoteStart];
-		const hasEscapes = quote !== '`' && !this.mode.hasNoBackslashEscapes;
+		// A backslash escapes in a string only. With ANSI_QUOTES, `"` quotes a name, also in a user variable and an account.
+		const hasEscapes = (quote === "'" || (quote === '"' && !this.mode.hasAnsiQuotes)) && this.mode.hasBackslashEscapes;
 		let index = quoteStart + 1;
 		for (;;) {
 			if (index >= source.length) {

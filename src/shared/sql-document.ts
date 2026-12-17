@@ -270,7 +270,7 @@ class DocumentInstance<S extends Statement> implements SqlDocument<S> {
 	#load(source: string): void {
 		const lexed = this.#dialect.tokenize(source);
 		const tokens = lexed.tokens;
-		const ranges = this.#dialect.splitStatements(tokens);
+		const ranges = this.#dialect.splitStatements(tokens, source);
 		const input: SplitText = { tokens, lexicalErrors: lexed.errors, ranges };
 		// The keys come from the previous text when they are needed, so that no record keeps a slice of an old text alive.
 		const previousSource = this.#source;

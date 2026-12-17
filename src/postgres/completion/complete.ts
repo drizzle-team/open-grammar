@@ -20,7 +20,7 @@ function postgresParser(): DialectParser {
 
 function tokenizedText(source: string): TokenizedText {
 	const tokens = postgresDocumentDialect.tokenize(source).tokens;
-	return { tokens, ranges: postgresDocumentDialect.splitStatements(tokens) };
+	return { tokens, ranges: postgresDocumentDialect.splitStatements(tokens, source) };
 }
 
 /** The grammar at the offset of a Postgres text. */

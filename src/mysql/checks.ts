@@ -2,30 +2,102 @@ import type { CheckError, GrammarCheck } from '../core/dialect.ts';
 import type { CstElement, CstNode, CstToken } from '../core/types.ts';
 import { keywordFunctionArguments, nativeFunctionArguments, rejectedFunctions } from './functions.ts';
 import { isValidDate, isValidDateTime, isValidTime } from './temporal.ts';
+import { hasPart, nodePartsOf, partsOf } from './ast/cst.ts';
+import { unquote } from './ast/build/names.ts';
+import { tokensOf } from '../shared/utils/cst.ts';
 
-/** The SQLSTATE of each MySQL error that a grammar check reports, as the servers give it. */
+/** The SQLSTATE of each MySQL error that a grammar check of a MySQL file reports, as the 9.7.4 server gives it. */
 const sqlStates: Readonly<Record<number, string>> = {
+	1054: '42S22',
+	1059: '42000',
+	1063: '42000',
 	1066: '42000',
+	1067: '42000',
+	1074: '42000',
+	1101: '42000',
+	1105: 'HY000',
 	1109: '42S02',
+	1115: '42000',
 	1221: 'HY000',
+	1225: 'HY000',
 	1234: '42000',
 	1235: '42000',
 	1248: '42000',
+	1253: '42000',
+	1277: 'HY000',
+	1291: 'HY000',
+	1294: 'HY000',
 	1300: 'HY000',
+	1302: 'HY000',
+	1303: '2F003',
+	1308: '42000',
+	1309: '42000',
+	1310: '42000',
+	1313: '42000',
+	1314: '0A000',
+	1319: '42000',
+	1320: '42000',
+	1324: '42000',
 	1327: '42000',
+	1330: '42000',
+	1331: '42000',
+	1332: '42000',
+	1333: '42000',
+	1336: '0A000',
+	1337: '42000',
+	1338: '42000',
+	1350: 'HY000',
+	1351: 'HY000',
+	1357: '2F003',
+	1363: 'HY000',
+	1391: 'HY000',
+	1407: '42000',
+	1413: '42000',
+	1415: '0A000',
+	1422: 'HY000',
 	1425: '42000',
 	1426: '42000',
 	1427: '42000',
+	1439: '42000',
+	1445: 'HY000',
+	1470: 'HY000',
+	1480: 'HY000',
+	1492: 'HY000',
+	1504: 'HY000',
 	1525: 'HY000',
+	1531: 'HY000',
+	1564: 'HY000',
+	1576: 'HY000',
 	1582: '42000',
 	1583: '42000',
+	1641: '42000',
+	1653: 'HY000',
+	1657: 'HY000',
+	1690: '22003',
+	1791: 'HY000',
+	1800: 'HY000',
+	1801: 'HY000',
+	1818: 'HY000',
 	3566: 'HY000',
+	3708: 'SR006',
+	3709: 'SR006',
+	3710: 'SR006',
+	3714: 'SR000',
+	3770: 'HY000',
 	3854: 'HY000',
 	3953: 'HY000',
 	3954: 'HY000',
+	3980: 'HY000',
+	6006: '0A000',
+	6007: '0A000',
+	6448: 'HY000',
+	6477: 'HY000',
+	6484: 'HY000',
+	6513: 'HY000',
 };
 
-function checkError(mysqlCode: number, message: string, element: CstElement): CheckError {
+/** The error of a check with the MySQL error code, which gives its SQLSTATE. */
+export function checkError(mysqlCode: number, message: string, element: CstElement): CheckError {
 	return { kind: 'check', message, code: sqlStates[mysqlCode], start: element.start, end: element.end };
 }
 
@@ -41,27 +113,6 @@ export function isNode(element: CstElement | undefined, kind?: string): element 
 
 export function isToken(element: CstElement | undefined, kind: string): element is CstToken {
 	return element !== undefined && element.type === 'token' && element.kind === kind;
-}
-
-/**
- * The parts of a rule: its children, with the children of the helper nodes that the rule format makes for its inline
- * optional parts and lists in their place. A helper node has the name of its rule as the start of its kind.
- */
-export function partsOf(node: CstNode): CstElement[] {
-	const parts: CstElement[] = [];
-	for (const child of node.children) {
-		if (isNode(child) && child.kind.startsWith(`${node.kind}_`)) parts.push(...partsOf({ ...child, kind: node.kind }));
-		else parts.push(child);
-	}
-	return parts;
-}
-
-export function nodesOf(node: CstNode, kind: string): CstNode[] {
-	return partsOf(node).filter((part): part is CstNode => isNode(part, kind));
-}
-
-function hasPart(node: CstNode, kind: string): boolean {
-	return partsOf(node).some((part) => part.type === 'token' && part.kind === kind);
 }
 
 /** The nodes of a kind below the node, without the parts below the nodes for which `isBoundary` is true. */
@@ -167,7 +218,7 @@ function checkFunctionCall(node: CstNode, source: string): CheckError | undefine
 	const isKeyword = firstToken(nameNode)?.kind !== 'IDENT';
 	const name = isKeyword ? keywordOf(nameNode).replace('INTERVAL_FUNCTION', 'INTERVAL') : written.toUpperCase();
 	const close = parts[parts.length - 1];
-	const argumentsNode = nodesOf(node, 'call_arguments')[0];
+	const argumentsNode = nodePartsOf(node, 'call_arguments')[0];
 	const argumentParts = argumentsNode === undefined ? [] : partsOf(argumentsNode);
 	const list = argumentParts.find((part): part is CstNode => isNode(part, 'function_argument_list'));
 	const listed = listItems(list === undefined ? [] : list.children);
@@ -256,10 +307,6 @@ function checkWindowFunctionCall(node: CstNode, source: string): CheckError | un
 	return undefined;
 }
 
-export function tokensOf(element: CstElement): CstToken[] {
-	return element.type === 'token' ? [element] : element.children.flatMap(tokensOf);
-}
-
 /** A frame with one bound starts there, so it cannot be UNBOUNDED FOLLOWING or n FOLLOWING. */
 function checkFrameClause(node: CstNode, source: string): CheckError | undefined {
 	const parts = partsOf(node);
@@ -307,7 +354,7 @@ function modifierWords(node: CstNode): CstToken[] {
 
 function checkSimpleSelect(node: CstNode, source: string): CheckError | undefined {
 	if (!isToken(node.children[0], 'SELECT')) return checkSetOperation(node, source);
-	const list = nodesOf(node, 'modifier_list')[0];
+	const list = nodePartsOf(node, 'modifier_list')[0];
 	if (list === undefined) return undefined;
 	const words = list.children.filter((child): child is CstToken => child.type === 'token');
 	const error = checkModifiers('SELECT', words, source);
@@ -323,7 +370,7 @@ function checkWriteStatement(statement: string, node: CstNode, source: string): 
 
 /** UPDATE and DELETE take only a count after LIMIT, as their syntax in the manual and the servers show. */
 function checkWriteLimit(node: CstNode, source: string): CheckError | undefined {
-	const limit = nodesOf(node, 'select_limit')[0];
+	const limit = nodePartsOf(node, 'select_limit')[0];
 	const offset = limit === undefined ? undefined : partsOf(limit).find((part) => isToken(part, ',') || isToken(part, 'OFFSET'));
 	return offset === undefined ? undefined : syntaxError(offset, source);
 }
@@ -348,12 +395,12 @@ function queryBlocks(query: CstNode): CstNode[] {
 }
 
 function blockInto(block: CstNode): CstNode | undefined {
-	const into = nodesOf(block, 'block_into')[0];
-	return into === undefined ? undefined : nodesOf(into, 'select_into')[0];
+	const into = nodePartsOf(block, 'block_into')[0];
+	return into === undefined ? undefined : nodePartsOf(into, 'select_into')[0];
 }
 
 function hasModifier(block: CstNode, kind: string): boolean {
-	const list = nodesOf(block, 'modifier_list')[0];
+	const list = nodePartsOf(block, 'modifier_list')[0];
 	return list !== undefined && list.children.some((child) => isToken(child, kind));
 }
 
@@ -365,7 +412,7 @@ function innerQuery(node: CstNode): CstNode | undefined {
 }
 
 function tailParts(query: CstNode): CstNode[] {
-	return nodesOf(query, 'select_tail_part');
+	return nodePartsOf(query, 'select_tail_part');
 }
 
 const misplacedInto = 'Misplaced INTO clause, INTO is not allowed inside subqueries, and must be placed at end of UNION clauses.';
@@ -438,7 +485,7 @@ function checkSelectNoParens(node: CstNode, source: string): CheckError | undefi
 	}
 	const into = parts.find((part) => rank(part) === 2);
 	if (into === undefined) return undefined;
-	let body: CstElement | undefined = nodesOf(node, 'select_clause')[0];
+	let body: CstElement | undefined = nodePartsOf(node, 'select_clause')[0];
 	while (isNode(body) && !(body.kind === 'simple_select' && isToken(body.children[0], 'SELECT'))) {
 		if (body.kind === 'select_with_parens') return undefined;
 		body = body.children[body.children.length - 1];
@@ -528,7 +575,7 @@ function checkUniqueTableNames(list: CstNode, source: string): CheckError | unde
 }
 
 function checkFromList(node: CstNode, source: string): CheckError | undefined {
-	const list = nodesOf(node, 'from_list')[0];
+	const list = nodePartsOf(node, 'from_list')[0];
 	return list === undefined ? undefined : checkUniqueTableNames(list, source);
 }
 
@@ -537,12 +584,12 @@ function checkFromList(node: CstNode, source: string): CheckError | undefined {
  * without a schema there. The servers compare the names with their case.
  */
 function checkDeleteRest(node: CstNode, source: string): CheckError | undefined {
-	const list = nodesOf(node, 'from_list')[0];
+	const list = nodePartsOf(node, 'from_list')[0];
 	if (list === undefined) return undefined;
 	const listError = checkUniqueTableNames(list, source);
 	if (listError !== undefined) return listError;
 	const tables = tableNamesOf(list, source);
-	for (const target of nodesOf(node, 'delete_target')) {
+	for (const target of nodePartsOf(node, 'delete_target')) {
 		const parts = target.children.filter((child) => child.type === 'node');
 		const nameParts = parts.length === 1 && isNode(parts[0], 'qualified_name') ? parts[0].children.filter((child) => child.type === 'node') : parts;
 		const schema = nameParts.length > 1 ? nameOf(nameParts[0], source) : null;
@@ -576,11 +623,9 @@ function checkCastTarget(node: CstNode, source: string): CheckError | undefined 
 	return undefined;
 }
 
-/** The content of a string token without its quotes and escapes. */
-export function stringValue(token: CstToken, source: string): string {
-	const text = source.slice(token.start, token.end);
-	const quote = text[0];
-	return text.slice(1, -1).replace(/\\(.)/gs, '$1').replaceAll(quote + quote, quote);
+/** The value of a string token. A check does not know the sql_mode, so a backslash escapes as in the default mode. */
+export function stringValue(token: CstElement, source: string): string {
+	return unquote(source.slice(token.start, token.end), true);
 }
 
 const temporalChecks: Readonly<Record<string, { readonly name: string; readonly isValid: (value: string) => boolean }>> = {
@@ -628,7 +673,7 @@ function checkUtf8(introducer: CstToken, value: CstToken, node: CstNode, source:
 
 /** The servers keep the name of a result column in utf8mb3, which has no character above U+FFFF. */
 function checkTargetElement(node: CstNode, source: string): CheckError | undefined {
-	const alias = nodesOf(node, 'target_alias')[0];
+	const alias = nodePartsOf(node, 'target_alias')[0];
 	if (alias === undefined) return undefined;
 	for (const character of source.slice(alias.start, alias.end)) {
 		const codePoint = character.codePointAt(0)!;
@@ -650,7 +695,7 @@ function checkJsonTableColumn(node: CstNode): CheckError | undefined {
 
 /** ROLLUP after WITH would be WITH ROLLUP, so it cannot name a common table expression. The servers stop at WITH. */
 function checkWithClause(node: CstNode, source: string): CheckError | undefined {
-	for (const expression of nodesOf(node, 'common_table_expr')) {
+	for (const expression of nodePartsOf(node, 'common_table_expr')) {
 		if (firstToken(expression)?.kind === 'ROLLUP') return syntaxError(node.children[0], source);
 		const error = checkSubqueryChildren(expression, source);
 		if (error !== undefined) return error;
@@ -682,7 +727,7 @@ export const mysqlChecks: Readonly<Record<string, GrammarCheck>> = {
 	operand: checkSubqueryChildren,
 	with_clause: checkWithClause,
 	select_limit: (node, source) => undeclaredVariable(findNodes(node, 'identifier', () => false).sort((left, right) => left.start - right.start)[0], source),
-	select_into: (node, source) => undeclaredVariable(nodesOf(node, 'identifier')[0], source),
+	select_into: (node, source) => undeclaredVariable(nodePartsOf(node, 'identifier')[0], source),
 	cast_target: checkCastTarget,
 	constant: checkConstant,
 	target_el: checkTargetElement,

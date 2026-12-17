@@ -1,5 +1,6 @@
 import type { CstElement, CstNode, CstToken, LexResult, ParsedStatement, ParseResult, Trivia } from '../../core/types.ts';
 import { highlightStatement, lastToken, type HighlightRules, type HighlightToken } from '../highlight.ts';
+import { tokensOf } from '../utils/cst.ts';
 import { comment, concat, group, hardLine, indent, join, line, print, softLine, type Layout } from './layout.ts';
 
 export interface FormatOptions {
@@ -82,6 +83,21 @@ export function innermost(element: CstElement, stop?: (node: CstNode) => boolean
 
 export function isOfKind(element: CstElement | undefined, kind: string): element is CstNode {
 	return element?.type === 'node' && element.kind === kind;
+}
+
+/**
+ * The names of the quoted identifiers below the element, without their quotes. A doubled closing quote is one quote, and
+ * `[...]` has no escape.
+ */
+export function quotedNamesOf(source: string, element: CstElement): Set<string> {
+	const names = new Set<string>();
+	for (const token of tokensOf(element)) {
+		if (token.tokenClass !== 'quoted_identifier') continue;
+		const text = source.slice(token.start, token.end);
+		const close = text[text.length - 1];
+		names.add(text[0] === '[' ? text.slice(1, -1) : text.slice(1, -1).replaceAll(close + close, close));
+	}
+	return names;
 }
 
 type OperatorLevel = 'OR' | 'AND' | 'other';

@@ -74,6 +74,16 @@ export interface Tables {
 	readonly wildcard?: number;
 }
 
+/** The tables as a generated file holds them, without the data that the loader computes from the other fields. */
+export type GeneratedTables = Omit<Tables, 'ruleRightSideOffsets'>;
+
+/** The tables of a generated file, with the offsets of the right sides of the rules, which follow from `r2`. */
+export function loadTables(generated: GeneratedTables): Tables {
+	const ruleRightSideOffsets = new Int32Array(generated.ruleCount + 2);
+	for (let rule = 0; rule <= generated.ruleCount; rule++) ruleRightSideOffsets[rule + 1] = ruleRightSideOffsets[rule] + generated.r2[rule];
+	return Object.assign(generated, { ruleRightSideOffsets });
+}
+
 export const endSymbol = 0;
 export const errorSymbol = 1;
 export const undefinedSymbol = 2;

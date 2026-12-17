@@ -228,6 +228,8 @@ export interface NameRules {
 	 * `count(*)`. The analysis does not see the text, so a list with such a column is not complete.
 	 */
 	readonly isOutputNameFromText: boolean;
+	/** True when a database is a schema, so that CREATE DATABASE and DROP DATABASE create and drop a schema. */
+	readonly isDatabaseSchema: boolean;
 	/** The name of an output column whose expression gives no name. */
 	readonly unnamedColumn: string;
 	/** The name of the column of VALUES at the index from 0. */

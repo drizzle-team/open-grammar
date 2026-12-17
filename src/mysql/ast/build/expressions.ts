@@ -1,6 +1,7 @@
 import type { CstElement, CstNode, CstToken } from '../../../core/types.ts';
 import { createImpliedNode, unexpectedNode } from '../../../shared/ast/cst.ts';
-import { createNodeOf, createNodeOfAt, descendantsOf, endOfParts, findNode, nodeOf, nodesOf, onlyToken, partsOf, textOf, tokenOf, tokensOf, type BuildContext } from '../cst.ts';
+import { createNodeOf, createNodeOfAt, descendantsOf, endOfParts, findNode, nodeOf, nodePartsOf, onlyToken, partsOf, tokenOf, tokenPartsOf, type BuildContext } from '../cst.ts';
+import { textOf } from '../../../shared/utils/cst.ts';
 import type {
 	AliasedArgument,
 	CaseExpression,
@@ -275,7 +276,7 @@ function buildLeaf(ctx: BuildContext, node: CstNode): Expression {
 	}
 	if (isNodePart(first, 'column_ref') && isTokenPart(parts[1], 'JSON_EXTRACT_OPERATOR', 'JSON_UNQUOTE_OPERATOR')) {
 		const left = buildColumnReference(ctx, first);
-		return createNodeOf(node, { kind: 'binaryExpression', operator: [textOf(ctx, parts[1])], left, right: buildStringToken(ctx, parts[2] as CstToken) });
+		return createNodeOf(node, { kind: 'binaryExpression', operator: [textOf(ctx.source, parts[1])], left, right: buildStringToken(ctx, parts[2] as CstToken) });
 	}
 	if (isTokenPart(first, '(') || isTokenPart(first, 'ROW')) {
 		const items = [buildExpression(ctx, nodeOf(node, 'expression')), ...buildExpressionList(ctx, nodeOf(node, 'expression_list'))];
@@ -288,7 +289,7 @@ function buildLeaf(ctx: BuildContext, node: CstNode): Expression {
 
 /** The items of `expression_list`. */
 export function buildExpressionList(ctx: BuildContext, node: CstNode): Expression[] {
-	return nodesOf(node, 'expression').map((item) => buildExpression(ctx, item));
+	return nodePartsOf(node, 'expression').map((item) => buildExpression(ctx, item));
 }
 
 /** The items of `value_list`: expressions and DEFAULT. */
@@ -301,7 +302,7 @@ export function buildValueList(ctx: BuildContext, node: CstNode): Expression[] {
 }
 
 /** A typed name without attributes, such as the BINARY of `BINARY x`. */
-export function simpleType(cst: CstElement, name: string): TypeName {
+function simpleType(cst: CstElement, name: string): TypeName {
 	return createNodeOf(cst, { kind: 'typeName', name, length: null, scale: null, isUnsigned: false, isZerofill: false, characterSet: null, isBinary: false, values: [], isArray: false });
 }
 
@@ -314,7 +315,7 @@ function integerOrNumeric(cst: CstElement, start: number, end: number, value: bi
 
 /** A number token, with a minus before it when `isNegative`. A number with a point or an exponent keeps its digits. */
 export function buildNumber(ctx: BuildContext, cst: CstElement, token: CstToken, isNegative: boolean): IntegerLiteral | NumericLiteral {
-	const text = textOf(ctx, token);
+	const text = textOf(ctx.source, token);
 	if (token.kind === 'NUM') return integerOrNumeric(cst, cst.start, cst.end, isNegative ? -BigInt(text) : BigInt(text));
 	return createNodeOfAt(cst, cst.start, cst.end, { kind: 'numericLiteral', value: isNegative ? `-${text}` : text });
 }
@@ -352,7 +353,7 @@ export function buildBinaryValue(ctx: BuildContext, cst: CstElement, parts: read
 	const introducer = parts.length === 2 ? (parts[0] as CstToken) : null;
 	const token = parts[parts.length - 1] as CstToken;
 	const characterSet = introducer === null ? null : introducerOf(ctx, introducer);
-	const text = textOf(ctx, token);
+	const text = textOf(ctx.source, token);
 	const digits = text.startsWith('0') ? text.slice(2) : text.slice(2, -1);
 	if (token.kind === 'HEX_NUMBER') {
 		const value = digits.toLowerCase();
@@ -364,10 +365,11 @@ export function buildBinaryValue(ctx: BuildContext, cst: CstElement, parts: read
 
 /** The value of a token USER_VARIABLE: the name after `@`, without quotes. */
 export function buildUserVariable(ctx: BuildContext, token: CstToken): Expression & { readonly kind: 'userVariable' } {
-	const name = textOf(ctx, token).slice(1);
+	const name = textOf(ctx.source, token).slice(1);
 	const quote = name[0];
 	const value = quote === '`' || quote === '"' || quote === "'" ? nameOfToken(ctx, { ...token, start: token.start + 1 }) : name;
-	return createNodeOf(token, { kind: 'userVariable', name: quote === "'" ? stringOf(ctx, { ...token, start: token.start + 1 }) : value });
+	const isString = quote === "'" || (quote === '"' && !ctx.mode.hasAnsiQuotes);
+	return createNodeOf(token, { kind: 'userVariable', name: isString ? stringOf(ctx, { ...token, start: token.start + 1 }) : value });
 }
 
 /** A user variable, or a system variable with its scope. `@@local` is `@@session`. */
@@ -393,7 +395,7 @@ function buildCase(ctx: BuildContext, node: CstNode): CaseExpression {
 	for (let index = 0; index < parts.length; index++) {
 		const part = parts[index];
 		if (isNodePart(part, 'when_clause')) {
-			const [condition, result] = nodesOf(part, 'expression');
+			const [condition, result] = nodePartsOf(part, 'expression');
 			whenClauses.push(createNodeOf(part, { kind: 'whenClause', condition: buildExpression(ctx, condition), result: buildExpression(ctx, result) }));
 		} else if (isNodePart(part, 'expression')) {
 			if (isTokenPart(parts[index - 1], 'ELSE')) defaultResult = buildExpression(ctx, part);
@@ -452,7 +454,7 @@ function callFields(name: readonly string[], args: readonly FunctionArgument[]):
 export function aliasOf(ctx: BuildContext, node: CstNode): string {
 	const name = findNode(node, 'identifier') ?? findNode(node, 'alias_keyword');
 	if (name !== null) return nameOf(ctx, name);
-	const token = tokensOf(node).find((part) => part.kind !== 'AS') as CstToken;
+	const token = tokenPartsOf(node).find((part) => part.kind !== 'AS') as CstToken;
 	return token.kind === 'TEXT_STRING' ? stringOf(ctx, token) : nameOfToken(ctx, token);
 }
 
@@ -504,7 +506,7 @@ function buildDualityObject(ctx: BuildContext, node: CstNode): JsonDualityObject
 	const pairList = descendantsOf(node, 'duality_pair_list')[0];
 	// The annotations stand before the pairs. The pairs can hold the annotations of a nested object.
 	for (const annotation of descendantsOf(node, 'duality_annotation').filter((item) => item.start < pairList.start)) {
-		const words = tokensOf(annotation).map((token) => token.kind);
+		const words = tokenPartsOf(annotation).map((token) => token.kind);
 		const change = words[words.length - 1] === 'INSERT' ? 'Insert' : words[words.length - 1] === 'UPDATE' ? 'Update' : 'Delete';
 		annotations.push(words[0] === 'NO' ? `no${change}` : (change.toLowerCase() as 'insert' | 'update' | 'delete'));
 	}
@@ -523,7 +525,7 @@ function buildNamedCall(ctx: BuildContext, node: CstNode, nameNode: CstNode): Ex
 	const parts = partsOf(argumentsNode);
 	const list = findNode(argumentsNode, 'function_argument_list');
 	if (list !== null) {
-		const args = nodesOf(list, 'function_argument').map((item) => buildFunctionArgument(ctx, item));
+		const args = nodePartsOf(list, 'function_argument').map((item) => buildFunctionArgument(ctx, item));
 		if (nameToken.kind === 'TRIM') {
 			if (args.length !== 1 || args[0].kind === 'aliasedArgument' || args[0].kind === 'typedArgument') throw unexpectedNode(node);
 			return createNodeOf(node, { kind: 'trim', side: 'both', characters: null, expression: args[0] });
@@ -533,7 +535,7 @@ function buildNamedCall(ctx: BuildContext, node: CstNode, nameNode: CstNode): Ex
 	}
 	const side = parts[0];
 	if (isTokenPart(side, 'BOTH', 'LEADING', 'TRAILING')) {
-		const expressions = nodesOf(argumentsNode, 'expression');
+		const expressions = nodePartsOf(argumentsNode, 'expression');
 		return createNodeOf(node, {
 			kind: 'trim',
 			side: side.kind === 'BOTH' ? 'both' : side.kind === 'LEADING' ? 'leading' : 'trailing',
@@ -541,7 +543,7 @@ function buildNamedCall(ctx: BuildContext, node: CstNode, nameNode: CstNode): Ex
 			expression: buildExpression(ctx, expressions[expressions.length - 1]),
 		});
 	}
-	const expressions = nodesOf(argumentsNode, 'expression').map((item) => buildExpression(ctx, item));
+	const expressions = nodePartsOf(argumentsNode, 'expression').map((item) => buildExpression(ctx, item));
 	if (nameToken.kind === 'TRIM') {
 		if (expressions.length !== 2) throw unexpectedNode(node);
 		return createNodeOf(node, { kind: 'trim', side: 'both', characters: expressions[0], expression: expressions[1] });
@@ -557,7 +559,7 @@ function unexpected(node: CstNode): never {
 export function buildJsonBehaviors(ctx: BuildContext, node: CstNode | null): { onEmpty: JsonBehavior | null; onError: JsonBehavior | null } {
 	let onEmpty: JsonBehavior | null = null;
 	let onError: JsonBehavior | null = null;
-	for (const condition of node === null ? [] : nodesOf(node, 'json_on_condition')) {
+	for (const condition of node === null ? [] : nodePartsOf(node, 'json_on_condition')) {
 		const parts = partsOf(condition);
 		const word = parts[0] as CstToken;
 		const operand = findNode(condition, 'operand');
@@ -575,7 +577,7 @@ export function buildJsonBehaviors(ctx: BuildContext, node: CstNode | null): { o
 function buildSpecialFunction(ctx: BuildContext, node: CstNode): Expression {
 	const parts = partsOf(node);
 	const keyword = parts[0] as CstToken;
-	const expressions = nodesOf(node, 'expression');
+	const expressions = nodePartsOf(node, 'expression');
 	switch (keyword.kind) {
 		case 'CAST': {
 			if (hasToken(parts, 'AT')) {
@@ -623,10 +625,10 @@ function buildSpecialFunction(ctx: BuildContext, node: CstNode): Expression {
 		case 'MATCH': {
 			const columnList = findNode(node, 'column_list') as CstNode;
 			const modifier = findNode(node, 'search_modifier');
-			const words = modifier === null ? [] : tokensOf(modifier).map((token) => token.kind);
+			const words = modifier === null ? [] : tokenPartsOf(modifier).map((token) => token.kind);
 			return createNodeOf(node, {
 				kind: 'fullTextMatch',
-				columns: nodesOf(columnList, 'column_ref').map((item) => createNodeOf(item, { kind: 'columnReference', name: qualifiedNameOf(ctx, item) })),
+				columns: nodePartsOf(columnList, 'column_ref').map((item) => createNodeOf(item, { kind: 'columnReference', name: qualifiedNameOf(ctx, item) })),
 				query: buildExpression(ctx, expressions[0]),
 				mode: words.includes('BOOLEAN') ? 'boolean' : 'naturalLanguage',
 				hasQueryExpansion: words.includes('EXPANSION'),
@@ -661,12 +663,12 @@ function buildAggregateCall(ctx: BuildContext, node: CstNode): FunctionCall {
 	return createNodeOf(node, {
 		...callFields(
 			name,
-			nodesOf(node, 'aggregate_argument').map((item) => buildExpression(ctx, nodeOf(item, 'expression'))),
+			nodePartsOf(node, 'aggregate_argument').map((item) => buildExpression(ctx, nodeOf(item, 'expression'))),
 		),
 		hasStar: hasToken(parts, '*'),
 		isDistinct: findNode(node, 'distinct_word') !== null,
 		over: over === null ? null : buildOver(ctx, over),
-		isAbsentOnNull: nullClause !== null && tokensOf(nullClause)[0].kind === 'ABSENT',
+		isAbsentOnNull: nullClause !== null && tokenPartsOf(nullClause)[0].kind === 'ABSENT',
 	});
 }
 
@@ -676,7 +678,7 @@ function buildWindowFunctionCall(ctx: BuildContext, node: CstNode): FunctionCall
 	const treatment = findNode(node, 'null_treatment');
 	return createNodeOf(node, {
 		...callFields([nameOf(ctx, parts[0])], list === null ? [] : buildExpressionList(ctx, list)),
-		nullTreatment: treatment === null ? null : tokensOf(treatment)[0].kind === 'RESPECT' ? 'respect' : 'ignore',
+		nullTreatment: treatment === null ? null : tokenPartsOf(treatment)[0].kind === 'RESPECT' ? 'respect' : 'ignore',
 		isFromLast: hasToken(parts, 'LAST'),
 		over: buildOver(ctx, nodeOf(node, 'over_clause')),
 	});
@@ -708,9 +710,9 @@ export function buildWindowSpecification(ctx: BuildContext, node: CstNode, start
 /** A frame with one bound has the implied end CURRENT ROW. `EXCLUDE NO OTHERS` is no exclusion. */
 function buildWindowFrame(ctx: BuildContext, node: CstNode): WindowFrame {
 	const parts = partsOf(node);
-	const bounds = nodesOf(node, 'frame_bound');
+	const bounds = nodePartsOf(node, 'frame_bound');
 	const exclusion = findNode(node, 'frame_exclusion');
-	const exclusionWord = exclusion === null ? null : tokensOf(exclusion)[0].kind;
+	const exclusionWord = exclusion === null ? null : tokenPartsOf(exclusion)[0].kind;
 	return createNodeOf(node, {
 		kind: 'windowFrame',
 		unit: (parts[0] as CstToken).kind === 'ROWS' ? 'rows' : 'range',
@@ -722,7 +724,7 @@ function buildWindowFrame(ctx: BuildContext, node: CstNode): WindowFrame {
 
 function buildFrameBound(ctx: BuildContext, node: CstNode): FrameBound {
 	const parts = partsOf(node);
-	const words = tokensOf(node).map((token) => token.kind);
+	const words = tokenPartsOf(node).map((token) => token.kind);
 	const isPreceding = words.includes('PRECEDING');
 	if (words.includes('UNBOUNDED')) return createNodeOf(node, { kind: 'frameBound', boundType: isPreceding ? 'unboundedPreceding' : 'unboundedFollowing', offset: null });
 	if (words.includes('CURRENT')) return createNodeOf(node, { kind: 'frameBound', boundType: 'currentRow', offset: null });
@@ -744,7 +746,7 @@ function buildFrameOffset(ctx: BuildContext, node: CstNode): Expression {
 
 /** The items of `sort_clause`. A missing direction is `asc`. */
 export function buildSortClause(ctx: BuildContext, node: CstNode): SortItem[] {
-	return nodesOf(node, 'sortby').map((item) => {
+	return nodePartsOf(node, 'sortby').map((item) => {
 		const parts = partsOf(item);
 		const direction = parts.find((part) => isTokenPart(part, 'ASC', 'DESC'));
 		return createNodeOfAt(item, item.start, endOfParts(item, parts), { kind: 'sortItem', expression: buildExpression(ctx, parts[0] as CstNode), direction: direction?.kind === 'DESC' ? 'desc' : 'asc' });

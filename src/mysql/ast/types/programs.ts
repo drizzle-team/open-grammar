@@ -80,7 +80,7 @@ export interface CreateProcedure extends NodeBase {
 
 /** `CREATE [DEFINER = account] FUNCTION [IF NOT EXISTS] name (parameters) RETURNS type [characteristics] body`. */
 export interface CreateFunction extends NodeBase {
-	readonly kind: 'createFunction';
+	readonly kind: 'createStoredFunction';
 	readonly definer: AccountName | null;
 	readonly hasIfNotExists: boolean;
 	readonly name: QualifiedName;

@@ -1,6 +1,7 @@
 import type { CstElement, CstNode, CstToken } from '../../../core/types.ts';
 import { unexpectedNode } from '../../../shared/ast/cst.ts';
-import { allTokens, createNodeOf, createNodeOfAt, descendantsOf, findNode, isNodePart, isTokenPart, nodeOf, nodesOf, partsOf, textOf, tokensOf, wordsOf, type BuildContext } from '../cst.ts';
+import { createNodeOf, createNodeOfAt, descendantsOf, findNode, isNodePart, isTokenPart, nodeOf, nodePartsOf, partsOf, tokenPartsOf, wordsOf, type BuildContext } from '../cst.ts';
+import { tokensOf, textOf } from '../../../shared/utils/cst.ts';
 import type {
 	AlterView,
 	CpuRange,
@@ -44,7 +45,7 @@ function buildAlterDatabase(ctx: BuildContext, node: CstNode): DefinitionStateme
 	const leading = findNode(node, 'leading_database_option');
 	const options = buildDefinitionOptions(ctx, findNode(node, 'definition_option_list'));
 	if (leading !== null) {
-		const words = allTokens(nodeOf(leading, 'reserved_option_name')).map((token) => token.kind);
+		const words = tokensOf(nodeOf(leading, 'reserved_option_name')).map((token) => token.kind);
 		const first = createNodeOf(leading, { kind: 'definitionOption', name: optionNameOf(words), value: buildOptionValue(ctx, nodeOf(leading, 'option_value')) });
 		return createNodeOf(node, { kind: 'alterDatabase', name: null, options: [first, ...options] });
 	}
@@ -56,7 +57,7 @@ const algorithms: Readonly<Record<string, 'undefined' | 'merge' | 'temptable'>> 
 /** The words before VIEW, the kind of the view and the parts of `view_definition`. */
 function viewPropertiesOf(ctx: BuildContext, node: CstNode) {
 	const modifiers = findNode(node, 'view_modifier_list');
-	const words = modifiers === null ? [] : allTokens(modifiers).map((token) => token.kind);
+	const words = modifiers === null ? [] : tokensOf(modifiers).map((token) => token.kind);
 	const definition = nodeOf(node, 'view_definition');
 	const columns = findNode(definition, 'name_list_in_parentheses');
 	const definitionWords = wordsOf(definition);
@@ -114,7 +115,7 @@ function buildDropObjects(ctx: BuildContext, node: CstNode): Drop {
 		objectType: dropTypes[(isTemporary ? kindWords.slice(1) : kindWords).join(' ')],
 		hasIfExists: hasIfExistsOf(node),
 		isTemporary,
-		objects: nodesOf(node, 'qualified_name').map((name) => buildObjectName(ctx, name)),
+		objects: nodePartsOf(node, 'qualified_name').map((name) => buildObjectName(ctx, name)),
 		isForced: optionParts.some((part) => isTokenPart(part, 'FORCE')),
 		options: optionParts.filter((part): part is CstNode => isNodePart(part, 'definition_option')).map((part) => buildDefinitionOption(ctx, part)),
 	});
@@ -146,7 +147,7 @@ function buildDropServer(ctx: BuildContext, node: CstNode): Drop {
 }
 
 function buildRenameTables(ctx: BuildContext, node: CstNode): DefinitionStatement {
-	const names = nodesOf(node, 'qualified_name');
+	const names = nodePartsOf(node, 'qualified_name');
 	const renames: TableRename[] = [];
 	for (let index = 0; index + 1 < names.length; index += 2) {
 		renames.push(createNodeOfAt(names[index], names[index].start, names[index + 1].end, { kind: 'tableRename', name: qualifiedNameOf(ctx, names[index]), newName: qualifiedNameOf(ctx, names[index + 1]) }));
@@ -172,7 +173,7 @@ function buildTablespaceOptions(ctx: BuildContext, node: CstNode | null): Tables
 }
 
 function textToken(node: CstNode): CstToken | null {
-	return tokensOf(node).find((token) => token.kind === 'TEXT_STRING') ?? null;
+	return tokenPartsOf(node).find((token) => token.kind === 'TEXT_STRING') ?? null;
 }
 
 function buildCreateTablespace(ctx: BuildContext, node: CstNode): DefinitionStatement {
@@ -216,7 +217,7 @@ function buildLogfileGroup(ctx: BuildContext, node: CstNode): DefinitionStatemen
 
 function buildServerOptions(ctx: BuildContext, node: CstNode): ServerOption[] {
 	const list = nodeOf(node, 'server_option_list');
-	const tokens = tokensOf(list).filter((token) => token.kind !== 'OPTIONS' && token.kind !== '(' && token.kind !== ')' && token.kind !== ',');
+	const tokens = tokenPartsOf(list).filter((token) => token.kind !== 'OPTIONS' && token.kind !== '(' && token.kind !== ')' && token.kind !== ',');
 	const options: ServerOption[] = [];
 	for (let index = 0; index + 1 < tokens.length; index += 2) {
 		const value = tokens[index + 1];
@@ -232,7 +233,7 @@ function buildServerOptions(ctx: BuildContext, node: CstNode): ServerOption[] {
 }
 
 function buildCreateServer(ctx: BuildContext, node: CstNode): DefinitionStatement {
-	const names = nodesOf(node, 'server_name');
+	const names = nodePartsOf(node, 'server_name');
 	return createNodeOf(node, { kind: 'createServer', name: serverNameOf(ctx, names[0]), wrapper: serverNameOf(ctx, names[1]), options: buildServerOptions(ctx, node) });
 }
 
@@ -241,8 +242,8 @@ function buildAlterServer(ctx: BuildContext, node: CstNode): DefinitionStatement
 }
 
 function sridOf(ctx: BuildContext, node: CstNode): number {
-	const token = tokensOf(nodeOf(node, 'srid_value'))[0];
-	return token.kind === 'HEX_NUMBER' ? Number.parseInt(textOf(ctx, token).replace(/^0x|^x'|'$/gi, ''), 16) : Number(textOf(ctx, token));
+	const token = tokenPartsOf(nodeOf(node, 'srid_value'))[0];
+	return token.kind === 'HEX_NUMBER' ? Number.parseInt(textOf(ctx.source, token).replace(/^0x|^x'|'$/gi, ''), 16) : Number(textOf(ctx.source, token));
 }
 
 function buildCreateSpatialReferenceSystem(ctx: BuildContext, node: CstNode): DefinitionStatement {
@@ -259,7 +260,7 @@ function buildCreateSpatialReferenceSystem(ctx: BuildContext, node: CstNode): De
 				kind: 'spatialReferenceAttribute',
 				name: part.kind.toLowerCase() as SpatialReferenceAttribute['name'],
 				value: buildStringToken(ctx, value),
-				identifier: hasIdentifier ? Number(textOf(ctx, parts[index + 4] as CstToken)) : null,
+				identifier: hasIdentifier ? Number(textOf(ctx.source, parts[index + 4] as CstToken)) : null,
 			}),
 		);
 	}
@@ -269,14 +270,14 @@ function buildCreateSpatialReferenceSystem(ctx: BuildContext, node: CstNode): De
 /** The CPUs of `vcpu_clause`, a list that nests once per item. */
 function cpusOf(ctx: BuildContext, node: CstNode | null): CpuRange[] {
 	if (node === null) return [];
-	const numbers = allTokens(node).filter((token) => token.kind === 'NUM' || token.kind === '-' || token.kind === ',');
+	const numbers = tokensOf(node).filter((token) => token.kind === 'NUM' || token.kind === '-' || token.kind === ',');
 	const ranges: CpuRange[] = [];
 	for (let index = 0; index < numbers.length; index++) {
 		const token = numbers[index];
 		if (token.kind !== 'NUM') continue;
 		const isRange = numbers[index + 1]?.kind === '-';
 		const last = isRange ? numbers[index + 2] : null;
-		ranges.push(createNodeOfAt(node, token.start, (last ?? token).end, { kind: 'cpuRange', first: Number(textOf(ctx, token)), last: last === null ? null : Number(textOf(ctx, last)) }));
+		ranges.push(createNodeOfAt(node, token.start, (last ?? token).end, { kind: 'cpuRange', first: Number(textOf(ctx.source, token)), last: last === null ? null : Number(textOf(ctx.source, last)) }));
 		if (isRange) index += 2;
 	}
 	return ranges;
@@ -285,12 +286,12 @@ function cpusOf(ctx: BuildContext, node: CstNode | null): CpuRange[] {
 function resourceGroupProperties(ctx: BuildContext, node: CstNode) {
 	const words = wordsOf(node);
 	const priority = findNode(node, 'thread_priority_clause');
-	const priorityNumber = priority === null ? null : (tokensOf(priority).find((token) => token.kind === 'NUM') as CstToken);
-	const isNegative = priority !== null && allTokens(priority).some((token) => token.kind === '-');
+	const priorityNumber = priority === null ? null : (tokenPartsOf(priority).find((token) => token.kind === 'NUM') as CstToken);
+	const isNegative = priority !== null && tokensOf(priority).some((token) => token.kind === '-');
 	return {
 		name: nameOf(ctx, nodeOf(node, 'identifier')),
 		cpus: cpusOf(ctx, findNode(node, 'vcpu_clause')),
-		threadPriority: priorityNumber === null ? null : Number(textOf(ctx, priorityNumber)) * (isNegative ? -1 : 1),
+		threadPriority: priorityNumber === null ? null : Number(textOf(ctx.source, priorityNumber)) * (isNegative ? -1 : 1),
 		isEnabled: words.includes('ENABLE') ? true : words.includes('DISABLE') ? false : null,
 	};
 }

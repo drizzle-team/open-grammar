@@ -313,7 +313,7 @@ function firstTokensOf(tables: Tables, kinds: ReadonlySet<string>): string[] {
 }
 
 /** The tokens that name a function: the called keywords, the aggregates, the window functions and the functions with a syntax of their own. */
-function calledTokensOf(tables: Tables): string[] {
+export function calledTokensOf(tables: Tables): string[] {
 	return [...firstTokensOf(tables, new Set(['callable_keyword', 'niladic_keyword', 'aggregate_name', 'window_function_name', 'special_function', 'window_function_call'])), 'EXISTS'];
 }
 

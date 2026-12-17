@@ -201,13 +201,13 @@ Most keywords of MySQL are no reserved words, and the grammar takes them as name
 The relations in scope follow the rules of MySQL:
 
 - WHERE, the select list, GROUP BY, HAVING and ORDER BY see all FROM items of their query.
-- ON sees the two sides of its join. A join without ON or USING joins the tables before it with the left side of the join after it, so in `a join b join c on |`, ON sees `a`, `b` and `c`. In `a, b join c on |`, it sees `b` and `c`.
+- ON sees the two sides of its join. A join without ON or USING joins the tables before it with the left side of the join after it, so in `a join b join c on |`, ON sees `a`, `b` and `c`. In `a, b join c on |`, it sees `b` and `c`. USING offers only the columns that both sides of its join have.
 - A derived table sees the items to its left only with LATERAL. A LATERAL derived table on the left of a RIGHT JOIN also sees the table on the right. JSON_TABLE sees the items to its left, and its columns are the columns of its relation.
 - An alias of the select list is a column in GROUP BY, HAVING and ORDER BY, also inside an expression, but not in WHERE and not in the select list itself.
 - UPDATE and DELETE of several tables see all their tables. INSERT sees its target in the column list, in VALUES and in ON DUPLICATE KEY UPDATE, and there the row alias of `AS new` names the new row, with its own column list or with the columns of the target. A query of INSERT ... SELECT sees only its own FROM items.
 - In the body of a trigger, the trigger table is visible as `NEW` and `OLD`. An INSERT trigger has no `OLD` row, and a DELETE trigger no `NEW` row.
 
-The facts of the text come from the AST, and from the CST for the statements whose AST is not built yet: ALTER TABLE (ADD, DROP, CHANGE, MODIFY and RENAME of a column, RENAME of the table), RENAME TABLE, DROP TABLE, DROP VIEW, CREATE VIEW and CREATE DATABASE. A definition that only the CST shows stops the proof of the name problems for the whole text, as a broken definition does.
+The facts of the text come from the AST, and from the CST for a statement with a syntax error, which has no AST: ALTER TABLE (ADD, DROP, CHANGE, MODIFY and RENAME of a column, RENAME of the table), RENAME TABLE, DROP TABLE, DROP VIEW, CREATE VIEW, CREATE DATABASE, CREATE PROCEDURE and CREATE FUNCTION. A definition that only the CST shows stops the proof of the name problems for the whole text, as a broken definition does. CREATE DATABASE defines a schema and DROP DATABASE drops it, because a database of MySQL is a schema. A procedure of the text is offered after CALL, and not where a value goes, because no expression can call a procedure.
 
 The parts of MySQL:
 

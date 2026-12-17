@@ -53,6 +53,7 @@ export const nameRules: NameRules = {
 	isSetOperationOrderLimitedToOutputs: false,
 	areSystemColumnsVisibleThroughJoins: true,
 	isOutputNameFromText: true,
+	isDatabaseSchema: false,
 	unnamedColumn: '',
 	valuesColumnName: (index) => `column${index + 1}`,
 	expressionName: () => undefined,

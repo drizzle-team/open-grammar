@@ -8,13 +8,12 @@ import { buildAst } from './ast/index.ts';
 import type { Statement } from './ast/types/statement.ts';
 import { completionRulesOf } from './completion/marks.ts';
 import { readStatementNames, scopeAt } from './completion/scope.ts';
-import { createMysqlDialect, defaultVersion, mysqlDialect, type MysqlOptions } from './dialect.ts';
+import { createMysqlDialect, defaultVersion, lexicalModeOfOptions, mysqlDialect, type MysqlOptions } from './dialect.ts';
 import { highlightRules } from './highlight.ts';
 import { keywords } from './keywords.ts';
 import { unquote } from './ast/build/names.ts';
-import { lexicalModeOf } from './lexer.ts';
 import { nameDialectOf, problemRules, schemaForRules, type LowerCaseTableNames } from './name-rules.ts';
-import { summarizeMysql, summaryWords } from './summary.ts';
+import { summarizeMysql, summaryWords, viewCanWrite } from './summary.ts';
 
 /**
  * One MySQL SQL text with all results about it. The options of the document decide what the text means: with ANSI_QUOTES
@@ -33,6 +32,17 @@ export interface DocumentOptions extends SharedDocumentOptions, MysqlOptions {
 
 const mysqlGrammar = grammarOf(mysqlDialect.tables);
 
+/** The most options that each cache keeps. A sql_mode is free text, so the caches drop their oldest entry beyond it. */
+const cacheLimit = 32;
+
+/** Keeps the value under the key, and drops the oldest entry of a full cache. */
+function remember<T>(cache: Map<string, T>, key: string, value: T): T {
+	const oldest = cache.keys().next();
+	if (cache.size >= cacheLimit && oldest.done !== true) cache.delete(oldest.value);
+	cache.set(key, value);
+	return value;
+}
+
 const dialects = new Map<string, DocumentDialect<Statement>>();
 
 /** The document dialect of the options. The dialects of the same options are one object, so that their caches are shared. */
@@ -46,26 +56,26 @@ export function documentDialectOf(options: DocumentOptions): DocumentDialect<Sta
 	const dialect = options.sqlMode === undefined && options.version === undefined ? mysqlDialect : createMysqlDialect(options);
 	const recovery = dialect.recovery;
 	if (recovery === undefined) throw new TypeError('The MySQL dialect has no recovery costs.');
-	const mode = lexicalModeOf(sqlMode, version);
+	const mode = lexicalModeOfOptions(options);
+	const nameDialect = nameDialectOf(lowerCaseTableNames);
 	const documentDialect: DocumentDialect<Statement> = {
 		...dialect,
-		...nameDialectOf(lowerCaseTableNames),
+		...nameDialect,
 		recovery,
 		keywords: [...keywords].map((name) => ({ name: name.toLowerCase(), token: name })),
 		tokenValue(source, token) {
 			const text = source.slice(token.start, token.end);
-			if (token.tokenClass === 'string') return unquote(token.kind === 'NCHAR_STRING' ? text.slice(1) : text, !mode.hasNoBackslashEscapes);
+			if (token.tokenClass === 'string') return unquote(token.kind === 'NCHAR_STRING' ? text.slice(1) : text, mode.hasBackslashEscapes);
 			return token.tokenClass === 'quoted_identifier' && text.length >= 2 ? unquote(text, false) : text;
 		},
 		buildAst: (source, statement) => buildAst(source, statement, options),
-		scopeAt,
-		readStatementNames,
+		scopeAt: (source, root, placeholder) => scopeAt(source, root, placeholder, nameDialect.names),
+		readStatementNames: (source, root) => readStatementNames(source, root, nameDialect.names),
 		completion: completionRulesOf(dialect.tables, mode, version),
 		highlight: highlightRules,
 		summary: summaryWords,
 	};
-	dialects.set(key, documentDialect);
-	return documentDialect;
+	return remember(dialects, key, documentDialect);
 }
 
 /** Creates a document for a MySQL SQL text. */
@@ -88,8 +98,27 @@ export function createDocument(source: string, options: DocumentOptions = {}): S
 			throw error;
 		}
 	};
-	// The summary needs the text around the statement and the options that were not given, which the document dialect
-	// does not see.
+	const { nameKey } = nameDialectOf(lowerCaseTableNames).names;
+	/** The keys of the names of the views before each statement whose query calls a function that can write, for the statements of one text. */
+	let writingViews: { readonly statements: readonly ParsedStatement[]; readonly before: Set<string>[] } | null = null;
+	const writingViewsBefore = (index: number): ReadonlySet<string> => {
+		const statements = document.statements;
+		if (writingViews === null || writingViews.statements !== statements) writingViews = { statements, before: [new Set()] };
+		const { before } = writingViews;
+		while (before.length <= index) {
+			const views = new Set(before[before.length - 1]);
+			const ast = astOrUndefined(statements[before.length - 1]);
+			if (ast !== undefined && (ast.kind === 'createView' || ast.kind === 'alterView')) {
+				const key = nameKey(ast.name[ast.name.length - 1]);
+				if (viewCanWrite(ast.query, (name) => views.has(nameKey(name[name.length - 1])))) views.add(key);
+				else views.delete(key);
+			}
+			before.push(views);
+		}
+		return before[index];
+	};
+	// The summary needs the text around the statement, the options that were not given and the views of the statements
+	// before it, which the document dialect does not see.
 	document.summary = (statement): StatementSummary => {
 		const index = typeof statement === 'number' ? statement : statement.index;
 		const statements = document.statements;
@@ -103,7 +132,8 @@ export function createDocument(source: string, options: DocumentOptions = {}): S
 			start: previous === undefined ? 0 : (previous.terminator?.end ?? previous.end),
 			end: current.terminator?.end ?? (next === undefined ? document.source.length : current.end),
 		};
-		return summarizeMysql(document.source, current, text, astOrUndefined(current), options);
+		const views = writingViewsBefore(index);
+		return summarizeMysql(document.source, current, text, astOrUndefined(current), options, (name) => views.has(nameKey(name[name.length - 1])));
 	};
 	return document;
 }
@@ -124,14 +154,13 @@ export function createMysqlEditorDialect(options: Pick<DocumentOptions, 'sqlMode
 	const bound = { ...(sqlMode !== undefined ? { sqlMode } : {}), ...(version !== undefined ? { version } : {}), ...(lowerCaseTableNames !== undefined ? { lowerCaseTableNames } : {}) };
 	const dialect: EditorDialect = {
 		createDocument: (source, documentOptions) => createDocument(source, { ...documentOptions, ...bound }),
-		nameQuotes: completionRulesOf(mysqlDialect.tables, lexicalModeOf(sqlMode ?? '', version ?? defaultVersion), version ?? defaultVersion).nameQuotes,
+		nameQuotes: completionRulesOf(mysqlDialect.tables, lexicalModeOfOptions(options), version ?? defaultVersion).nameQuotes,
 		// `--` starts a comment only before white space, and `#` before any text.
 		lineComment: '#',
 		defaultSearchPath: nameDialectOf(lowerCaseTableNames ?? 1).names.defaultSearchPath,
 		relationHint: problemRules.messages.relationHint,
 	};
-	editorDialects.set(key, dialect);
-	return dialect;
+	return remember(editorDialects, key, dialect);
 }
 
 /** What the editor extension of `pg-parser/codemirror` needs of MySQL with the default sql_mode. */

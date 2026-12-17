@@ -1283,3 +1283,8 @@ test('functions: a keyword that is called is a function, and FROM offers calls o
 	includesAll(labels(suggestAt('select |', keyedSchema), 'function'), ['COUNT', 'NOW']);
 	assert.ok(!labels(suggestAt('select |', schema), 'function').includes('COUNT'));
 });
+
+test('CREATE DATABASE makes no schema in Postgres', () => {
+	const text = 'CREATE DATABASE shop; SELECT * FROM ';
+	assert.deepEqual(createDocument(text).suggest(text.length).suggestions.filter((suggestion) => suggestion.label === 'shop'), []);
+});

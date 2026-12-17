@@ -1,5 +1,5 @@
 import type { CstElement, CstNode } from '../core/types.ts';
-import { childrenOf, innermost, isOfKind, LayoutBuilder, type FormatRules } from '../shared/format/format.ts';
+import { childrenOf, innermost, isOfKind, LayoutBuilder, quotedNamesOf, type FormatRules } from '../shared/format/format.ts';
 import { concat, group, hardLine, indent, join, line, type Layout } from '../shared/format/layout.ts';
 
 /** The format rules of SQLite without the functions of the dialect: the parse, the lexer and the highlight rules. */
@@ -43,17 +43,20 @@ function isColumnName(expression: CstNode): boolean {
 }
 
 /**
- * The result expressions of CREATE VIEW without a column list and of CREATE TABLE ... AS that have no alias and are no column name.
- * SQLite names such a column by the text of its expression. A star over a subquery or a CTE takes the names of the inner select
- * list, so the expressions of every select list of the statement count.
+ * The result expressions without an alias that are no column name and whose text names their column: in CREATE VIEW without
+ * a column list and in CREATE TABLE ... AS, and where a quoted name of the statement, such as `"a+1"` or `[a+1]`, has the
+ * text of the expression. SQLite names such a column by the text of its expression. A star over a subquery or a CTE takes
+ * the names of the inner select list, so the expressions of every select list of the statement count.
  */
-function namingExpressionsOf(root: CstNode): Set<CstNode> {
+function namingExpressionsOf(source: string, root: CstNode): Set<CstNode> {
 	const found = new Set<CstNode>();
 	const command = root.children.find((child): child is CstNode => isOfKind(child, 'cmdx'))?.children[0];
 	if (command === undefined || command.type !== 'node' || command.kind !== 'cmd') return found;
 	const isView = command.children.some((child) => child.type === 'token' && child.kind === 'VIEW') && command.children.some((child) => isOfKind(child, 'eidlist_opt') && child.children.length === 0);
 	const isTableFromQuery = command.children.some((child) => isOfKind(child, 'create_table_args') && childrenOf(child).some((part) => isOfKind(part, 'select')));
-	if (!isView && !isTableFromQuery) return found;
+	const quotedNames = quotedNamesOf(source, command);
+	if (!isView && !isTableFromQuery && quotedNames.size === 0) return found;
+	const isNamedByText = (expression: CstNode) => isView || isTableFromQuery || quotedNames.has(source.slice(expression.start, expression.end));
 	const pending: CstElement[] = [command];
 	while (pending.length > 0) {
 		const element = pending.pop() as CstElement;
@@ -61,7 +64,7 @@ function namingExpressionsOf(root: CstNode): Set<CstNode> {
 		if (element.kind === 'selcollist') {
 			const expression = element.children.find((child): child is CstNode => isOfKind(child, 'expr'));
 			const alias = element.children.find((child) => isOfKind(child, 'as'));
-			if (expression !== undefined && (alias === undefined || alias.start === alias.end) && !isColumnName(expression)) found.add(expression);
+			if (expression !== undefined && (alias === undefined || alias.start === alias.end) && !isColumnName(expression) && isNamedByText(expression)) found.add(expression);
 		}
 		pending.push(...element.children);
 	}
@@ -73,7 +76,7 @@ export class SqliteLayout extends LayoutBuilder {
 
 	constructor(...parameters: ConstructorParameters<typeof LayoutBuilder>) {
 		super(...parameters);
-		this.namingExpressions = namingExpressionsOf(parameters[4].cst);
+		this.namingExpressions = namingExpressionsOf(parameters[1], parameters[4].cst);
 	}
 
 	/** The result expression that names its column, when the element is one or holds one as its only child. */

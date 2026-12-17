@@ -1,6 +1,7 @@
 import type { CstNode, CstToken } from '../../../core/types.ts';
 import { unexpectedNode } from '../../../shared/ast/cst.ts';
-import { allTokens, createNodeOf, createNodeOfAt, findNode, isNodePart, isTokenPart, nodeOf, nodesOf, partsOf, textOf, tokensOf, wordsOf, type BuildContext } from '../cst.ts';
+import { createNodeOf, createNodeOfAt, findNode, isNodePart, isTokenPart, nodeOf, nodePartsOf, partsOf, tokenPartsOf, wordsOf, type BuildContext } from '../cst.ts';
+import { tokensOf, textOf } from '../../../shared/utils/cst.ts';
 import type {
 	AccountName,
 	AccountOption,
@@ -38,7 +39,7 @@ export function buildAccountName(ctx: BuildContext, node: CstNode): AccountName 
 	const parts = partsOf(node);
 	const first = parts[0];
 	if (isTokenPart(first, 'CURRENT_USER')) return createNodeOf(node, { kind: 'accountName', user: null, host: null });
-	const user = first.type === 'token' ? (first.kind === 'TEXT_STRING' ? stringOf(ctx, first) : textOf(ctx, first)) : nameOf(ctx, first);
+	const user = first.type === 'token' ? (first.kind === 'TEXT_STRING' ? stringOf(ctx, first) : textOf(ctx.source, first)) : nameOf(ctx, first);
 	const host = parts[1];
 	if (isTokenPart(host, 'USER_VARIABLE')) return createNodeOf(node, { kind: 'accountName', user, host: buildUserVariable(ctx, host).name });
 	if (isTokenPart(host, 'AT_SIGN')) return createNodeOf(node, { kind: 'accountName', user, host: '' });
@@ -47,7 +48,7 @@ export function buildAccountName(ctx: BuildContext, node: CstNode): AccountName 
 
 /** The accounts of an `account_list`. */
 export function buildAccountList(ctx: BuildContext, node: CstNode | null): AccountName[] {
-	return node === null ? [] : nodesOf(node, 'account_name').map((item) => buildAccountName(ctx, item));
+	return node === null ? [] : nodePartsOf(node, 'account_name').map((item) => buildAccountName(ctx, item));
 }
 
 /** The DEFINER of `definer_clause`, or null. */
@@ -56,7 +57,7 @@ export function buildDefiner(ctx: BuildContext, node: CstNode | null): AccountNa
 }
 
 /** A `role_choice`, or the words DEFAULT, ALL and ALL EXCEPT with roles among the parts of a statement. */
-export function buildRoleSelection(ctx: BuildContext, node: CstNode): RoleSelection {
+function buildRoleSelection(ctx: BuildContext, node: CstNode): RoleSelection {
 	const words = wordsOf(node);
 	const roles = buildAccountList(ctx, findNode(node, 'account_list'));
 	const selection = words.includes('EXCEPT') ? 'allExcept' : words.includes('ALL') ? 'all' : words.includes('DEFAULT') && roles.length === 0 ? 'default' : 'roles';
@@ -85,7 +86,7 @@ function buildIdentification(ctx: BuildContext, node: CstNode): Identification {
 }
 
 function numberOf(ctx: BuildContext, token: CstToken): number {
-	return Number(textOf(ctx, token));
+	return Number(textOf(ctx.source, token));
 }
 
 function buildAuthenticationPart(ctx: BuildContext, node: CstNode): AuthenticationPart {
@@ -133,20 +134,20 @@ function buildUserSpecification(ctx: BuildContext, node: CstNode): UserSpecifica
 	return createNodeOf(node, {
 		kind: 'userSpecification',
 		account: buildAccountName(ctx, nodeOf(node, 'account_name')),
-		authentication: list === null ? [] : nodesOf(list, 'authentication_part').map((part) => buildAuthenticationPart(ctx, part)),
+		authentication: list === null ? [] : nodePartsOf(list, 'authentication_part').map((part) => buildAuthenticationPart(ctx, part)),
 	});
 }
 
 function buildTlsRequirement(ctx: BuildContext, node: CstNode | null): TlsRequirement | null {
 	if (node === null) return null;
-	const options = nodesOf(node, 'tls_option').map((option) =>
+	const options = nodePartsOf(node, 'tls_option').map((option) =>
 		createNodeOf(option, {
 			kind: 'tlsOption',
-			name: (tokensOf(option)[0].kind.toLowerCase() as 'cipher' | 'issuer' | 'subject'),
+			name: (tokenPartsOf(option)[0].kind.toLowerCase() as 'cipher' | 'issuer' | 'subject'),
 			value: buildStringConstant(ctx, nodeOf(option, 'string_constant')),
 		}),
 	);
-	const word = tokensOf(node)[1]?.kind;
+	const word = tokenPartsOf(node)[1]?.kind;
 	const requirement = options.length > 0 ? 'options' : word === 'NONE' ? 'none' : word === 'SSL' ? 'ssl' : 'x509';
 	return createNodeOf(node, { kind: 'tlsRequirement', requirement, options });
 }
@@ -155,7 +156,7 @@ function buildTlsRequirement(ctx: BuildContext, node: CstNode | null): TlsRequir
 const optionWords: ReadonlySet<string> = new Set(['DEFAULT', 'NEVER', 'OPTIONAL', 'UNBOUNDED', 'LOCK', 'UNLOCK']);
 
 function buildPasswordOption(ctx: BuildContext, node: CstNode): AccountOption {
-	const tokens = allTokens(node);
+	const tokens = tokensOf(node);
 	const words = tokens.map((token) => token.kind);
 	const number = tokens.find((token) => token.kind === 'NUM');
 	const word = words.find((item, index) => index > 0 && optionWords.has(item));
@@ -172,16 +173,16 @@ function buildAccountOptions(ctx: BuildContext, node: CstNode | null): { tlsRequ
 	const options: AccountOption[] = [];
 	const resources = findNode(node, 'resource_clause');
 	if (resources !== null) {
-		const tokens = tokensOf(resources);
+		const tokens = tokenPartsOf(resources);
 		for (let index = 1; index + 1 < tokens.length; index += 2) {
 			options.push(createNodeOfAt(resources, tokens[index].start, tokens[index + 1].end, { kind: 'accountOption', name: camelCaseOf([tokens[index].kind]), value: numberOf(ctx, tokens[index + 1]) }));
 		}
 	}
 	const passwordOptions = findNode(node, 'password_options');
-	if (passwordOptions !== null) for (const option of nodesOf(passwordOptions, 'password_option')) options.push(buildPasswordOption(ctx, option));
+	if (passwordOptions !== null) for (const option of nodePartsOf(passwordOptions, 'password_option')) options.push(buildPasswordOption(ctx, option));
 	const attribute = findNode(node, 'account_attribute');
 	if (attribute !== null) {
-		options.push(createNodeOf(attribute, { kind: 'accountOption', name: tokensOf(attribute)[0].kind.toLowerCase(), value: buildStringConstant(ctx, nodeOf(attribute, 'string_constant')) }));
+		options.push(createNodeOf(attribute, { kind: 'accountOption', name: tokenPartsOf(attribute)[0].kind.toLowerCase(), value: buildStringConstant(ctx, nodeOf(attribute, 'string_constant')) }));
 	}
 	return { tlsRequirement: buildTlsRequirement(ctx, findNode(node, 'require_clause')), options };
 }
@@ -201,7 +202,7 @@ function buildCreateUser(ctx: BuildContext, node: CstNode): CreateUser {
 	return createNodeOf(node, {
 		kind: 'createUser',
 		hasIfNotExists: hasIfNotExistsOf(node),
-		users: nodesOf(node, 'user_specification').map((item) => buildUserSpecification(ctx, item)),
+		users: nodePartsOf(node, 'user_specification').map((item) => buildUserSpecification(ctx, item)),
 		defaultRoles: buildAccountList(ctx, findNode(node, 'account_list')),
 		tlsRequirement,
 		options,
@@ -224,11 +225,11 @@ function buildAlterUser(ctx: BuildContext, node: CstNode): SecurityStatement {
 		// `ALTER USER USER() ...` changes the account of the session.
 		const user = parts.find((part) => isTokenPart(part, 'USER') && part !== parts[1]) as CstToken;
 		const account = createNodeOf(user, { kind: 'accountName', user: null, host: null });
-		const specification = createNodeOfAt(node, user.start, list.end, { kind: 'userSpecification', account, authentication: nodesOf(list, 'authentication_part').map((part) => buildAuthenticationPart(ctx, part)) });
+		const specification = createNodeOfAt(node, user.start, list.end, { kind: 'userSpecification', account, authentication: nodePartsOf(list, 'authentication_part').map((part) => buildAuthenticationPart(ctx, part)) });
 		return createNodeOf(node, { kind: 'alterUser', hasIfExists, users: [specification], tlsRequirement: null, options: [] });
 	}
 	const { tlsRequirement, options } = buildAccountOptions(ctx, findNode(node, 'account_options'));
-	return createNodeOf(node, { kind: 'alterUser', hasIfExists, users: nodesOf(node, 'user_specification').map((item) => buildUserSpecification(ctx, item)), tlsRequirement, options });
+	return createNodeOf(node, { kind: 'alterUser', hasIfExists, users: nodePartsOf(node, 'user_specification').map((item) => buildUserSpecification(ctx, item)), tlsRequirement, options });
 }
 
 /** The words of a `privilege` in upper case. `ALL PRIVILEGES` is `ALL`. */
@@ -238,12 +239,12 @@ function privilegeNameOf(ctx: BuildContext, item: CstNode): string {
 		const account = buildAccountName(ctx, nodeOf(item, 'account_name'));
 		return (account.user ?? 'CURRENT_USER').toUpperCase();
 	}
-	const words = tokensOf(privilege).map((token) => token.kind);
+	const words = tokenPartsOf(privilege).map((token) => token.kind);
 	return (words[0] === 'ALL' ? ['ALL'] : words).join(' ');
 }
 
 function buildPrivileges(ctx: BuildContext, node: CstNode): Privilege[] {
-	return nodesOf(nodeOf(node, 'grant_item_list'), 'grant_item').map((item) => {
+	return nodePartsOf(nodeOf(node, 'grant_item_list'), 'grant_item').map((item) => {
 		const columns = findNode(item, 'name_list_in_parentheses');
 		return createNodeOf(item, { kind: 'privilege', name: privilegeNameOf(ctx, item), columns: columns === null ? [] : nameListOf(ctx, columns) });
 	});
@@ -253,16 +254,16 @@ function buildPrivilegeTarget(ctx: BuildContext, node: CstNode): PrivilegeTarget
 	const type = findNode(node, 'grant_object_type');
 	const level = nodeOf(node, 'privilege_level');
 	const parts = partsOf(level);
-	const names = nodesOf(level, 'identifier').map((part) => nameOf(ctx, part));
+	const names = nodePartsOf(level, 'identifier').map((part) => nameOf(ctx, part));
 	const stars = parts.filter((part) => isTokenPart(part, '*')).length;
-	const objectType = type === null ? null : (tokensOf(type)[0].kind.toLowerCase() as PrivilegeTarget['objectType']);
+	const objectType = type === null ? null : (tokenPartsOf(type)[0].kind.toLowerCase() as PrivilegeTarget['objectType']);
 	if (stars === 2) return createNodeOf(node, { kind: 'privilegeTarget', objectType, level: 'global', database: null, name: null });
 	if (stars === 1) return createNodeOf(node, { kind: 'privilegeTarget', objectType, level: 'database', database: names[0] ?? null, name: null });
 	return createNodeOf(node, { kind: 'privilegeTarget', objectType, level: 'object', database: names.length === 2 ? names[0] : null, name: names[names.length - 1] });
 }
 
 function grantItemsAsRoles(ctx: BuildContext, node: CstNode): AccountName[] {
-	return nodesOf(nodeOf(node, 'grant_item_list'), 'grant_item').map((item) => buildAccountName(ctx, nodeOf(item, 'account_name')));
+	return nodePartsOf(nodeOf(node, 'grant_item_list'), 'grant_item').map((item) => buildAccountName(ctx, nodeOf(item, 'account_name')));
 }
 
 function buildGrant(ctx: BuildContext, node: CstNode): SecurityStatement {
@@ -294,7 +295,7 @@ function buildRevoke(ctx: BuildContext, node: CstNode): SecurityStatement {
 	const fields = { hasIfExists: hasIfExistsOf(node), accounts: buildAccountList(ctx, findNode(node, 'account_list')), isIgnoringUnknownUser: words.includes('UNKNOWN') };
 	if (words.includes('PROXY')) return createNodeOf(node, { kind: 'revokeProxy', ...fields, account: buildAccountName(ctx, nodeOf(node, 'account_name')) });
 	const target = findNode(node, 'grant_target');
-	const items = nodesOf(nodeOf(node, 'grant_item_list'), 'grant_item');
+	const items = nodePartsOf(nodeOf(node, 'grant_item_list'), 'grant_item');
 	// `REVOKE ALL [PRIVILEGES], GRANT OPTION FROM accounts` revokes every privilege, so it has no target.
 	if (target === null && items.every((item) => findNode(item, 'account_name') !== null)) return createNodeOf(node, { kind: 'revokeRoles', ...fields, roles: grantItemsAsRoles(ctx, node) });
 	return createNodeOf(node, { kind: 'revokePrivileges', ...fields, privileges: buildPrivileges(ctx, node), target: target === null ? null : buildPrivilegeTarget(ctx, target) });
@@ -313,7 +314,7 @@ export function buildSecurityStatement(ctx: BuildContext, node: CstNode): Securi
 		return create;
 	}
 	if (words[0] === 'RENAME' && words[1] === 'USER') {
-		const accounts = nodesOf(node, 'account_name');
+		const accounts = nodePartsOf(node, 'account_name');
 		const renames = [];
 		for (let index = 0; index + 1 < accounts.length; index += 2) {
 			const account = buildAccountName(ctx, accounts[index]);
@@ -355,7 +356,7 @@ export function buildSecuritySet(ctx: BuildContext, node: CstNode): SetRole | Se
 	const second = parts[1];
 	if (isTokenPart(second, 'ROLE')) return createNodeOf(node, { kind: 'setRole', roles: buildRoleSelection(ctx, nodeOf(node, 'role_choice')) });
 	if (isTokenPart(second, 'DEFAULT') && isTokenPart(parts[2], 'ROLE')) {
-		const lists = nodesOf(node, 'account_list');
+		const lists = nodePartsOf(node, 'account_list');
 		const isAll = isTokenPart(parts[3], 'ALL');
 		const selection = createNodeOf(isAll ? parts[3] : lists[0], { kind: 'roleSelection', selection: isAll ? 'all' : 'roles', roles: isAll ? [] : buildAccountList(ctx, lists[0]) });
 		return createNodeOf(node, { kind: 'setDefaultRole', roles: selection, accounts: buildAccountList(ctx, lists[isAll ? 0 : 1] ?? null) });
@@ -364,7 +365,7 @@ export function buildSecuritySet(ctx: BuildContext, node: CstNode): SetRole | Se
 		return createNodeOf(node, {
 			kind: 'setResourceGroup',
 			name: nameOf(ctx, nodeOf(node, 'identifier')),
-			threads: tokensOf(node)
+			threads: tokenPartsOf(node)
 				.filter((token) => token.kind === 'NUM')
 				.map((token) => numberOf(ctx, token)),
 		});

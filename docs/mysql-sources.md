@@ -312,9 +312,9 @@ The 9.7.4 server shows that a view and a table from a query name a result column
 
 The completion and the highlighting of `src/mysql/completion/`, `src/mysql/document.ts` and `src/mysql/highlight.ts` were checked against these pages, besides the pages of the statements above. The answers of the servers below decide the cases that the pages leave open:
 
-- Schema Object Names, for the names that start with a digit: https://dev.mysql.com/doc/refman/9.7/en/identifiers.html
+- Schema Object Names, for the names that start with a digit, for `"..."` as a name with ANSI_QUOTES and for the doubled quote in a name: https://dev.mysql.com/doc/refman/9.7/en/identifiers.html
 - Keywords and Reserved Words: https://dev.mysql.com/doc/refman/9.7/en/keywords.html
-- User-Defined Variables: https://dev.mysql.com/doc/refman/9.7/en/user-variables.html
+- User-Defined Variables, also for the quoted forms `@'a'`, `@"a"` and ``@`a` ``: https://dev.mysql.com/doc/refman/9.7/en/user-variables.html
 - Using System Variables, for GLOBAL, SESSION and `@@`: https://dev.mysql.com/doc/refman/9.7/en/using-system-variables.html
 - Trigger Syntax and Examples, for NEW and OLD: https://dev.mysql.com/doc/refman/9.7/en/trigger-syntax.html
 - Local Variable Scope and Resolution: https://dev.mysql.com/doc/refman/9.7/en/local-variable-scope.html
@@ -355,6 +355,11 @@ The AST of the other statements and the summary of MySQL come from these pages, 
 - TRUNCATE TABLE Statement: https://dev.mysql.com/doc/refman/9.7/en/truncate-table.html
 - CREATE JSON DUALITY VIEW Statement, for RELATIONAL and the annotations: https://dev.mysql.com/doc/refman/9.7/en/create-json-duality-view.html
 - ALTER TABLE Statement, for the optional COLUMN, TO and AS and the order of ALTER TABLE ... ORDER BY: https://dev.mysql.com/doc/refman/9.7/en/alter-table.html
+- Built-In Function and Operator Reference, for the functions that change the server, such as the functions of group replication and of the asynchronous connection failover: https://dev.mysql.com/doc/refman/9.7/en/built-in-function-reference.html
+- Function Name Parsing and Resolution, for a name without a database that calls the built-in function and never a stored function: https://dev.mysql.com/doc/refman/9.7/en/function-resolution.html
+- Locking Functions, for GET_LOCK, RELEASE_LOCK and RELEASE_ALL_LOCKS: https://dev.mysql.com/doc/refman/9.7/en/locking-functions.html
+- Information Functions, for LAST_INSERT_ID with an argument and BENCHMARK: https://dev.mysql.com/doc/refman/9.7/en/information-functions.html
+- Miscellaneous Functions, for UUID_SHORT and SLEEP: https://dev.mysql.com/doc/refman/9.7/en/miscellaneous-functions.html
 
 ## Answers of the servers
 
@@ -364,12 +369,11 @@ The data that comes from the servers:
 
 - The keywords and their reserved state: `INFORMATION_SCHEMA.KEYWORDS` of each version, in `test/conformance/mysql/keywords.json`.
 - The character sets of the introducers: `INFORMATION_SCHEMA.CHARACTER_SETS`.
-- The SQLSTATE of each error of `src/mysql/checks.ts`, `src/mysql/program-checks.ts` and `src/mysql/statement-checks.ts`: the error that the 9.7.4 server returned.
+- The SQLSTATE of each error of the check files of `src/mysql/`, in the table of `src/mysql/checks.ts`: the error that the 9.7.4 server returned, to PREPARE for the checks of data definition.
 - The number of arguments of each native function (`nativeFunctionArguments` in `src/mysql/functions.ts`): the answers to a call with 0 to 10 and 30 arguments. The names come from the help topics of the servers (`mysql.help_topic`) and from the messages of error 1582.
 - The number of arguments of each function whose name is a keyword (`keywordFunctionArguments`): the answers to a call with 0 to 3 arguments.
 - Which keywords can be a name, and where: the answers to each non-reserved keyword as a column, an alias, a table, a qualifier, a function and a name of a common table expression.
-- The forms of data definition that the syntax of the manual does not decide, in `test/conformance/mysql/definition.sql.json`: which options each statement takes, which kinds of value each option takes and their ranges, the order of the modifiers of a view and of the attributes of a resource group, what each DROP takes, which commands of ALTER TABLE stand alone, the values of partitions, the attributes of columns and the synonyms of types. The checks of `src/mysql/definition-checks.ts` hold these answers as data, and each error position is the position that the servers report.
-- The SQLSTATE of each error of `src/mysql/definition-checks.ts`: the error that the 9.7.4 server returned to PREPARE.
+- The forms of data definition that the syntax of the manual does not decide, in `test/conformance/mysql/definition.sql.json`: which options each statement takes, which kinds of value each option takes and their ranges, the order of the modifiers of a view and of the attributes of a resource group, what each DROP takes, which commands of ALTER TABLE stand alone, the values of partitions, the attributes of columns and the synonyms of types. The checks of data definition (`src/mysql/option-checks.ts`, `table-checks.ts`, `view-checks.ts` and `object-checks.ts`) hold these answers as data, and each error position is the position that the servers report.
 - Which function names that are tokens only before `(` the servers take as the name of a table, an index and a view before `(`: ADDDATE, SESSION_USER, SUBDATE, SYSTEM_USER and ST_COLLECT.
 - Which keywords can name a role: the answers to each non-reserved keyword after CREATE ROLE, DROP ROLE, SET ROLE, GRANT ... TO, GRANT ... ON, CREATE USER, DEFINER =, SHOW GRANTS FOR and RENAME USER.
 - Which statements each kind of program can hold (errors 1303, 1314, 1336, 1357, 1415, 1422, 1445 and 1576): the answers to each statement inside a procedure, a function, a trigger and an event.
@@ -382,6 +386,9 @@ The data that comes from the servers:
 - The names that the completion offers, in `src/mysql/completion/server-data.ts`, which `tools/mysql-server-data.ts` writes: the functions of the help topics that each version takes as a call, the engines of SHOW ENGINES, the character sets of SHOW CHARACTER SET, the collations of SHOW COLLATION, the privileges of SHOW PRIVILEGES, and the system variables with their scopes, from the answers to `SELECT @@global.name` and `SELECT @@session.name`.
 - Which tables a name in ON and in a derived table sees, and which column names need backticks: the answers of `tools/corpus/mysql/completion.ts` in `test/conformance/mysql/completion-oracle.json`. They decide what the pages leave open: a join without ON or USING joins the tables before it with the left side of the join after it, a LATERAL derived table on the left of a RIGHT JOIN sees the table on the right, and a name such as `1a` or `1e` needs no backticks, while `1e5`, `0x1f` and `123` need them.
 - Which statements a server refuses as a write: `tools/corpus/mysql/summary-check.ts` runs each statement of `test/conformance/mysql/` that the summary calls a read on a server with super_read_only, for each of the three versions. These servers refuse EXPLAIN of INSERT, REPLACE, UPDATE and DELETE, so the summary counts it as a write.
+- How a backslash reads in a quoted part, which the pages leave open: the answers to `"a\"` with and without a second quote after it, as a user variable, an account name and its host, a DEFINER, an alias and a string, with `'`, `"` and backticks, in each sql_mode of the comparison. A backslash escapes only in a string, so with ANSI_QUOTES a name in `"..."` ends at the next `"`.
+- Where a program body ends: bodies from combinations of BEGIN, END, IF, CASE, LOOP, REPEAT and WHILE as statements, as functions and as names, followed by `; SELECT 2`, run with multi statements. The number of statements that the servers run is the number of the splitter.
+- Which built-in functions change the session: a call of each function that all three versions know, with several lists of arguments, with and without a held named lock, compared with the session variables, the user variables and the locks of `performance_schema` before and after. Only GET_LOCK, RELEASE_LOCK, RELEASE_ALL_LOCKS and LAST_INSERT_ID with an argument changed them. EXPLAIN without ANALYZE assigned a user variable of `:=` and called a stored function.
 - The forms of the trigger rows `NEW.a` and `OLD.a`: Trigger Syntax and Examples, https://dev.mysql.com/doc/refman/9.7/en/trigger-syntax.html
 
 `test/conformance/mysql-parser.test.ts` compares the parser with the answers of the servers on the statements of `test/conformance/mysql/`, and a local run compares it on the statements of mysql-test (see the README there).
