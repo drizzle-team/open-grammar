@@ -1,5 +1,6 @@
 import type { Dialect, GrammarToken, RecoveryCosts } from '../core/dialect.ts';
 import { mysqlChecks } from './checks.ts';
+import { definitionChecks } from './definition-checks.ts';
 import { tables } from './generated/tables.ts';
 import { keywords } from './keywords.ts';
 import { filterTokens, lexicalModeOf, tokenize } from './lexer.ts';
@@ -48,7 +49,7 @@ export function createMysqlDialect(options: MysqlOptions = {}): Dialect {
 		tokenize: (source) => tokenize(source, mode),
 		splitStatements,
 		filterTokens,
-		checks: mysqlChecks,
+		checks: { ...mysqlChecks, ...definitionChecks },
 		syntaxError: describeSyntaxError,
 		recovery: recoveryCosts,
 	};

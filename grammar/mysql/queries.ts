@@ -6,6 +6,7 @@ import { json_on_conditions, window_specification } from './functions.ts';
 import * as k from './keywords.ts';
 import { alias_clause, encoding_name, identifier, name_list_in_parentheses, qualified_name, target_alias } from './names.ts';
 import * as t from './tokens.ts';
+import { data_type } from './types.ts';
 
 /** Gives an inner join without ON or USING a weaker binding than a join after it and than ON and USING. */
 export const JOIN_WITHOUT_CONDITION = precedenceName('JOIN_WITHOUT_CONDITION');
@@ -178,17 +179,8 @@ export const json_table_column = rule(() =>
 	),
 );
 
-/** The column types of JSON_TABLE. The rules for data definition can widen it to all data types. */
-export const json_column_type = rule(() =>
-	choice(
-		sequence(choice(k.INT, k.INTEGER, k.BIGINT, k.SMALLINT, k.TINYINT, k.MEDIUMINT), optional(k.UNSIGNED)),
-		sequence(choice(k.VARCHAR, k.NVARCHAR, k.VARBINARY, k.CHAR, k.NCHAR, k.BINARY, sequence(k.NATIONAL, choice(k.CHAR, k.VARCHAR))), optional(sequence('(', t.NUM, ')')), column_charset),
-		sequence(choice(k.TEXT, k.TINYTEXT, k.MEDIUMTEXT, k.LONGTEXT), column_charset),
-		choice(k.JSON, k.DATE, k.DATETIME, k.TIME, k.TIMESTAMP, k.YEAR, k.DOUBLE, k.FLOAT, k.BLOB),
-		sequence(k.DECIMAL, optional(choice(sequence('(', t.NUM, ')'), sequence('(', t.NUM, ',', t.NUM, ')')))),
-	),
-);
-export const column_charset = rule(() => sequence(optional(export_charset), optional(sequence(k.COLLATE, encoding_name))));
+/** The column types of JSON_TABLE: a data type with a collation. */
+export const json_column_type = rule(() => sequence(data_type, optional(sequence(k.COLLATE, encoding_name))));
 
 export const where_clause = rule(() => optional(sequence(k.WHERE, expression)));
 

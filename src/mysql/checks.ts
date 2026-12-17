@@ -30,16 +30,16 @@ function checkError(mysqlCode: number, message: string, element: CstElement): Ch
 }
 
 /** A syntax error at the first token of the element, where the servers stop. */
-function syntaxError(element: CstElement, source: string): CheckError {
+export function syntaxError(element: CstElement, source: string): CheckError {
 	const token = firstToken(element) ?? element;
 	return { kind: 'syntax', message: `syntax error near "${source.slice(token.start, token.end)}"`, code: '42000', start: token.start, end: token.end };
 }
 
-function isNode(element: CstElement | undefined, kind?: string): element is CstNode {
+export function isNode(element: CstElement | undefined, kind?: string): element is CstNode {
 	return element !== undefined && element.type === 'node' && (kind === undefined || element.kind === kind);
 }
 
-function isToken(element: CstElement | undefined, kind: string): element is CstToken {
+export function isToken(element: CstElement | undefined, kind: string): element is CstToken {
 	return element !== undefined && element.type === 'token' && element.kind === kind;
 }
 
@@ -47,7 +47,7 @@ function isToken(element: CstElement | undefined, kind: string): element is CstT
  * The parts of a rule: its children, with the children of the helper nodes that the rule format makes for its inline
  * optional parts and lists in their place. A helper node has the name of its rule as the start of its kind.
  */
-function partsOf(node: CstNode): CstElement[] {
+export function partsOf(node: CstNode): CstElement[] {
 	const parts: CstElement[] = [];
 	for (const child of node.children) {
 		if (isNode(child) && child.kind.startsWith(`${node.kind}_`)) parts.push(...partsOf({ ...child, kind: node.kind }));
@@ -56,7 +56,7 @@ function partsOf(node: CstNode): CstElement[] {
 	return parts;
 }
 
-function nodesOf(node: CstNode, kind: string): CstNode[] {
+export function nodesOf(node: CstNode, kind: string): CstNode[] {
 	return partsOf(node).filter((part): part is CstNode => isNode(part, kind));
 }
 
@@ -65,7 +65,7 @@ function hasPart(node: CstNode, kind: string): boolean {
 }
 
 /** The nodes of a kind below the node, without the parts below the nodes for which `isBoundary` is true. */
-function findNodes(node: CstNode, kind: string, isBoundary: (node: CstNode) => boolean): CstNode[] {
+export function findNodes(node: CstNode, kind: string, isBoundary: (node: CstNode) => boolean): CstNode[] {
 	const found: CstNode[] = [];
 	const pending: CstNode[] = [node];
 	while (pending.length > 0) {
@@ -80,7 +80,7 @@ function findNodes(node: CstNode, kind: string, isBoundary: (node: CstNode) => b
 	return found.reverse();
 }
 
-function firstToken(element: CstElement): CstToken | undefined {
+export function firstToken(element: CstElement): CstToken | undefined {
 	if (element.type === 'token') return element;
 	for (const child of element.children) {
 		const token = firstToken(child);
@@ -90,7 +90,7 @@ function firstToken(element: CstElement): CstToken | undefined {
 }
 
 /** The name that an identifier node or token stands for, without its quotes. */
-function nameOf(element: CstElement, source: string): string {
+export function nameOf(element: CstElement, source: string): string {
 	const text = source.slice(element.start, element.end);
 	const quote = text[0];
 	if ((quote === '`' || quote === '"') && text.endsWith(quote) && text.length >= 2) return text.slice(1, -1).replaceAll(quote + quote, quote);
@@ -225,7 +225,9 @@ function checkAggregateCall(node: CstNode, source: string): CheckError | undefin
 	const nullClause = parts.find((part): part is CstNode => isNode(part, 'null_clause'));
 	if (nullClause !== undefined) {
 		if (name !== 'JSON_ARRAYAGG') return syntaxError(nullClause, source);
-		if (hasPart(nullClause, 'ABSENT')) return checkError(1235, "This version of MySQL doesn't yet support 'JSON constructor null clause ABSENT ON NULL in JSON_ARRAYAGG'", nullClause);
+		// A JSON duality view takes ABSENT ON NULL around a duality object.
+		const isDuality = arguments_.some((argument) => findNodes(argument, 'duality_object', () => false).length > 0);
+		if (hasPart(nullClause, 'ABSENT') && !isDuality) return checkError(1235, "This version of MySQL doesn't yet support 'JSON constructor null clause ABSENT ON NULL in JSON_ARRAYAGG'", nullClause);
 	}
 	if (distinct !== undefined && name === 'COUNT') return undefined;
 	const separators = parts.filter((part): part is CstToken => isToken(part, ','));
@@ -254,7 +256,7 @@ function checkWindowFunctionCall(node: CstNode, source: string): CheckError | un
 	return undefined;
 }
 
-function tokensOf(element: CstElement): CstToken[] {
+export function tokensOf(element: CstElement): CstToken[] {
 	return element.type === 'token' ? [element] : element.children.flatMap(tokensOf);
 }
 
@@ -560,7 +562,7 @@ function checkCastTarget(node: CstNode, source: string): CheckError | undefined 
 }
 
 /** The content of a string token without its quotes and escapes. */
-function stringValue(token: CstToken, source: string): string {
+export function stringValue(token: CstToken, source: string): string {
 	const text = source.slice(token.start, token.end);
 	const quote = text[0];
 	return text.slice(1, -1).replace(/\\(.)/gs, '$1').replaceAll(quote + quote, quote);

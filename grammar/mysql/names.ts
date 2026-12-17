@@ -1,13 +1,15 @@
 // Identifiers, qualified names and aliases.
 import { choice, list, rule, sequence } from '../../generator/rules.ts';
 import { alias_keyword, AS, BINARY, non_reserved_keyword } from './keywords.ts';
+import * as t from './tokens.ts';
 import { IDENT, TEXT_STRING } from './tokens.ts';
 
 /**
  * A name: an identifier, or a keyword that some supported version does not reserve. The lexer makes a word directly
- * after `.` an identifier, so `t.select` names a column.
+ * after `.` an identifier, so `t.select` names a column. ADDDATE, SESSION_USER, SUBDATE, SYSTEM_USER and ST_COLLECT
+ * are tokens only directly before `(`, and the servers take them as names there, as in `CREATE TABLE subdate(a INT)`.
  */
-export const identifier = rule(() => choice(IDENT, non_reserved_keyword));
+export const identifier = rule(() => choice(IDENT, non_reserved_keyword, t.ADDDATE, t.SESSION_USER, t.SUBDATE, t.SYSTEM_USER, t.ST_COLLECT));
 
 /** `column`, `table.column` or `schema.table.column`. */
 export const column_ref = rule(() => choice(identifier, sequence(identifier, '.', identifier), sequence(identifier, '.', identifier, '.', identifier)));

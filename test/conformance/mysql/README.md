@@ -23,8 +23,11 @@ running.
 - `sources.json` names the commit, the SHA-256 hash and the copyright of
   each source file, with the counts below.
 - `extra.sql.json` holds statements of our own, as `{ family, sql, sqlMode? }`.
-- `ported-oracle.json` and `extra-oracle.json` hold one object per statement,
-  in the same order, with one answer per server version.
+- `definition.sql.json` holds statements of our own for data definition, in
+  the same form.
+- `ported-oracle.json`, `extra-oracle.json` and `definition-oracle.json` hold
+  one object per statement, in the same order, with one answer per server
+  version.
 - `keywords.json` holds the words of `INFORMATION_SCHEMA.KEYWORDS`, as
   `{ word, reserved }`. `reserved` has one flag for each version that knows
   the word.
@@ -90,18 +93,20 @@ number of prepared statements of the server. A difference stops the run.
 Besides 1064, the parser raised these errors on the ported suites, our own
 statements and mysql-test: 1044, 1054, 1059, 1065, 1066, 1067, 1074, 1101,
 1105, 1109, 1115, 1128, 1193, 1221, 1225, 1234, 1235, 1248, 1253, 1273,
-1286, 1300, 1302, 1310, 1313, 1314, 1319, 1327, 1330, 1338, 1363, 1407,
-1413, 1415, 1426, 1427, 1470, 1480, 1492, 1504, 1525, 1564, 1582, 1584,
-1653, 1657, 1791, 1800, 1801, 3554, 3566, 3708, 3709, 3770, 3854, 3953,
-3980, 6006 and 6513.
+1286, 1294, 1300, 1302, 1310, 1313, 1314, 1319, 1327, 1330, 1338, 1350,
+1351, 1363, 1391, 1407, 1413, 1415, 1426, 1427, 1470, 1480, 1492, 1504,
+1525, 1531, 1564, 1582, 1584, 1653, 1657, 1690, 1791, 1800, 1801, 1818,
+3554, 3566, 3708, 3709, 3710, 3714, 3770, 3854, 3953, 3980, 6006, 6448,
+6477, 6484, 6512 and 6513.
 
 Most of them are checks in grammar actions: a wrong number of arguments to a built-in
 function (1582), an unknown system variable (1193), an unknown collation
 (1273), an unknown storage engine (1286) or a label that does not match
 (1310). Some of them depend on the server and not on the text:
 
-- 1193 and 1286 depend on the plugins and the build of the server, for
-  example `debug` exists only in debug builds.
+- 1193, 1286 and 1128 depend on the plugins and the build of the server,
+  for example `debug` exists only in debug builds, and 1128 names a
+  full-text parser that is not installed.
 - 1049 for `EXPLAIN FOR SCHEMA name` depends on the databases that exist.
 - 1227 and 1044 can depend on the privileges of the user, so the oracle
   checks them again as root. 1044 for `information_schema` stays for root.
@@ -201,18 +206,38 @@ only of keywords and names that the server defines, such as
 characters. 404 statements: 303 accepted by 8.0.46, 313 by 8.4.13 and 333 by
 9.7.4. 42 get different answers from different versions.
 
+## Statements of our own for data definition
+
+`definition.sql.json` holds 2,914 statements for CREATE, ALTER, DROP, RENAME
+and TRUNCATE of tables, indexes, views, databases, tablespaces, log file
+groups, servers, spatial reference systems and resource groups. They ask
+the servers about the forms that the syntax of the manual does not decide:
+each option of a table with each kind of value, the options of each
+statement, the order of the modifiers of a view, what each DROP takes, the
+partition operations of ALTER TABLE with and without other commands, the
+values of partitions, the attributes of columns, the types, and the forms
+of 9.x such as external tables and JSON duality views. They were written
+for this purpose with names and values of our own. A statement that also
+appears in mysql-test was removed. 702 are accepted by 8.0.46, 704 by
+8.4.13 and 739 by 9.7.4, and 37 get different answers from different
+versions.
+
 ## The comparison with the parser
 
 `tools/corpus/mysql/conformance.ts` compares the parser with the answers. It
 compares the statements of the kinds that the grammar covers: SELECT, WITH,
 VALUES, TABLE, INSERT, REPLACE, UPDATE and DELETE, found by the first keyword
-after opening parentheses. It skips the other statements and counts them by
-kind.
+after opening parentheses, and CREATE, ALTER, DROP and RENAME of tables,
+indexes, views, databases, tablespaces, log file groups, servers, spatial
+reference systems and resource groups, and TRUNCATE. For CREATE, ALTER, DROP
+and RENAME, the kind is the keyword and the first word that names an object
+(`objectWords`), after the account of DEFINER. It skips the other statements
+and counts them by kind.
 
 - The servers accept a statement when one version accepts it. Errors that
   depend on the server and not on the text count as accepted: 1044, 1049,
-  1193, 1273 (the test collations of debug builds), 1286, 1584, 3554, and
-  1109 for a table of information_schema.
+  1128, 1193, 1273 (the test collations of debug builds), 1286, 1584, 3554,
+  and 1109 for a table of information_schema.
 - A statement that every version rejects with 1064 must get a syntax or
   lexical error from the parser, at the position of the newest version when
   the message gives one. Every other code must get a check error.
@@ -226,8 +251,10 @@ kind.
 
 `node tools/corpus/mysql/conformance.ts [answers.json]` prints the new
 differences, for the repository data or for the answers of mysql-test.
-On the answers of `mysql-9.7.4`, 87,294 statements are of these kinds, and
-the parser agrees with the servers on all of them.
+On the answers of `mysql-9.7.4`, 126,948 statements are of these kinds, and
+the parser agrees with the servers on all of them but one: an ALTER TABLE
+that converts the table to the default character set with the collation of
+another character set. The default character set depends on the server.
 
 ## mysql-test
 
@@ -259,6 +286,7 @@ engines that are not loaded). 218 are 1064.
 node tools/corpus/mysql/port.ts [download directory]
 node tools/corpus/mysql/oracle.ts test/conformance/mysql/ported.json test/conformance/mysql/ported-oracle.json
 node tools/corpus/mysql/oracle.ts test/conformance/mysql/extra.sql.json test/conformance/mysql/extra-oracle.json
+node tools/corpus/mysql/oracle.ts test/conformance/mysql/definition.sql.json test/conformance/mysql/definition-oracle.json
 node tools/corpus/mysql/keywords.ts
 node tools/corpus/mysql/structure.ts
 node tools/corpus/mysql/mysql-test.ts [download directory]

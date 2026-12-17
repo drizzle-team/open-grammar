@@ -183,4 +183,5 @@ export const fractional_seconds_precision = rule(() => sequence('(', t.NUM, ')')
 export const charset_option = rule(() =>
 	choice(sequence(encoding, optional(k.BINARY)), sequence(k.BINARY, optional(encoding)), k.BYTE),
 );
-export const encoding = rule(() => choice(sequence(k.CHARACTER, k.SET, encoding_name), sequence(k.CHARSET, encoding_name), k.ASCII, k.UNICODE));
+/** `CHAR SET` is a synonym of `CHARACTER SET`, as the servers accept it. */
+export const encoding = rule(() => choice(sequence(choice(k.CHARACTER, k.CHAR), k.SET, encoding_name), sequence(k.CHARSET, encoding_name), k.ASCII, k.UNICODE));

@@ -30,15 +30,86 @@ export interface KnownDifference {
 }
 
 /** The statement kinds that the MySQL grammar covers now. Other statements are skipped and counted. */
-export const coveredKinds: ReadonlySet<string> = new Set(['SELECT', 'WITH', 'VALUES', 'TABLE', 'INSERT', 'REPLACE', 'UPDATE', 'DELETE']);
+export const coveredKinds: ReadonlySet<string> = new Set([
+	'SELECT',
+	'WITH',
+	'VALUES',
+	'TABLE',
+	'INSERT',
+	'REPLACE',
+	'UPDATE',
+	'DELETE',
+	'CREATE TABLE',
+	'ALTER TABLE',
+	'DROP TABLE',
+	'DROP TABLES',
+	'RENAME TABLE',
+	'RENAME TABLES',
+	'TRUNCATE',
+	'CREATE DATABASE',
+	'CREATE SCHEMA',
+	'ALTER DATABASE',
+	'ALTER SCHEMA',
+	'DROP DATABASE',
+	'DROP SCHEMA',
+	'CREATE INDEX',
+	'DROP INDEX',
+	'CREATE VIEW',
+	'ALTER VIEW',
+	'DROP VIEW',
+	'CREATE TABLESPACE',
+	'ALTER TABLESPACE',
+	'DROP TABLESPACE',
+	'CREATE LOGFILE',
+	'ALTER LOGFILE',
+	'DROP LOGFILE',
+	'CREATE SERVER',
+	'ALTER SERVER',
+	'DROP SERVER',
+	'CREATE REFERENCE',
+	'DROP REFERENCE',
+	'CREATE RESOURCE',
+	'ALTER RESOURCE',
+	'DROP RESOURCE',
+]);
 
 /**
- * Errors that depend on the server and not on the text: an unknown system variable (1193), storage engine (1286) or
- * collation (1273) depends on the build and the plugins, an unknown database (1049) on the databases that exist, and a
- * stored function (1584), a table of information_schema (1109) or of the data dictionary (3554) and a privilege (1044)
- * on the names that the server resolves.
+ * The words that name the object of CREATE, ALTER, DROP and RENAME. The kind of such a statement is its first keyword
+ * and the first of these words, so `CREATE OR REPLACE VIEW` is `CREATE VIEW` and `CREATE SPATIAL REFERENCE SYSTEM` is
+ * `CREATE REFERENCE`.
  */
-export const serverDependentCodes: ReadonlySet<number> = new Set([1044, 1049, 1193, 1273, 1286, 1584, 3554]);
+const objectWords: ReadonlySet<string> = new Set([
+	'TABLE',
+	'TABLES',
+	'DATABASE',
+	'SCHEMA',
+	'INDEX',
+	'VIEW',
+	'TABLESPACE',
+	'LOGFILE',
+	'SERVER',
+	'REFERENCE',
+	'RESOURCE',
+	'PROCEDURE',
+	'FUNCTION',
+	'TRIGGER',
+	'EVENT',
+	'USER',
+	'ROLE',
+	'LIBRARY',
+	'POLICY',
+	'INSTANCE',
+	'PREPARE',
+]);
+const objectStatements: ReadonlySet<string> = new Set(['CREATE', 'ALTER', 'DROP', 'RENAME']);
+
+/**
+ * Errors that depend on the server and not on the text: an unknown system variable (1193), storage engine (1286),
+ * collation (1273) or full-text parser (1128) depends on the build and the plugins, an unknown database (1049) on the
+ * databases that exist, and a stored function (1584), a table of information_schema (1109) or of the data dictionary
+ * (3554) and a privilege (1044) on the names that the server resolves.
+ */
+export const serverDependentCodes: ReadonlySet<number> = new Set([1044, 1049, 1128, 1193, 1273, 1286, 1584, 3554]);
 
 function dependsOnServer(answer: Answer): boolean {
 	if (answer.accepted) return false;
@@ -57,6 +128,7 @@ export function readEntries(): Entry[] {
 	for (const [statementsFile, answersFile] of [
 		['ported.json', 'ported-oracle.json'],
 		['extra.sql.json', 'extra-oracle.json'],
+		['definition.sql.json', 'definition-oracle.json'],
 	]) {
 		const statements = readJson<Array<{ sql: string; sqlMode?: string }>>(statementsFile);
 		const answers = readJson<Array<Record<string, Answer>>>(answersFile);
@@ -65,13 +137,29 @@ export function readEntries(): Entry[] {
 	return entries;
 }
 
-/** The kind of a statement: its first keyword after opening parentheses, as the lexer reads it, or `-` for none. */
+/**
+ * The kind of a statement: its first keyword after opening parentheses, as the lexer reads it, or `-` for none. For
+ * CREATE, ALTER, DROP and RENAME it is followed by the word of the object. The account after DEFINER is skipped,
+ * because it can be the word USER.
+ */
 export function kindOf(sql: string, sqlMode?: string): string {
-	for (const token of tokenize(sql, { sqlMode }).tokens) {
-		if (token.isTrivia || token.kind === '(') continue;
-		return token.tokenClass === 'keyword' ? token.kind : '-';
+	const tokens = tokenize(sql, { sqlMode }).tokens.filter((token) => !token.isTrivia);
+	const start = tokens.findIndex((token) => token.kind !== '(');
+	if (start < 0 || tokens[start].tokenClass !== 'keyword') return '-';
+	const first = tokens[start].kind;
+	if (!objectStatements.has(first)) return first;
+	for (let index = start + 1; index < tokens.length; index++) {
+		const kind = tokens[index].kind;
+		if (kind === 'DEFINER') {
+			index += tokens[index + 1]?.kind === '=' ? 2 : 1;
+			if (tokens[index + 1]?.kind === 'USER_VARIABLE') index += 1;
+			else if (tokens[index + 1]?.kind === 'AT_SIGN') index += 2;
+			else if (tokens[index + 1]?.kind === '(') index += 2;
+			continue;
+		}
+		if (objectWords.has(kind)) return `${first} ${kind}`;
 	}
-	return '-';
+	return first;
 }
 
 function describeAnswer(answer: Answer): string {

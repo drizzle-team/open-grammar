@@ -62,6 +62,11 @@ export const VERTICAL_BAR = token('VERTICAL_BAR');
 export const TILDE = token('TILDE');
 export const LEFT_BRACE = token('LEFT_BRACE');
 export const RIGHT_BRACE = token('RIGHT_BRACE');
+/**
+ * WITH before CHECK, CASCADED CHECK or LOCAL CHECK, the check option of a view. The token filter gives it, because after
+ * a query WITH can also start WITH ROLLUP.
+ */
+export const WITH_CHECK_OPTION = token('WITH_CHECK_OPTION');
 /** The delimiter of the mysql client after a DELIMITER line, when it is not `;`. It ends a statement. */
 export const CLIENT_DELIMITER = token('CLIENT_DELIMITER');
 

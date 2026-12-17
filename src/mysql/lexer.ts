@@ -502,6 +502,9 @@ const predicateKeywords = new Set(['IN', 'BETWEEN', 'LIKE', 'REGEXP', 'RLIKE', '
  * `INTERVAL(n, n1, ...)` is a function, and `INTERVAL (expr) unit` is an interval value. One token of lookahead cannot
  * tell them apart. The function has at least two arguments, so INTERVAL before parentheses with a comma becomes
  * INTERVAL_FUNCTION.
+ *
+ * After a query, WITH can start WITH ROLLUP or the check option of a view, so WITH before the check option becomes
+ * WITH_CHECK_OPTION.
  */
 export function filterTokens(_source: string, tokens: readonly LexToken[]): FilterResult {
 	const result: GrammarToken[] = [];
@@ -510,9 +513,20 @@ export function filterTokens(_source: string, tokens: readonly LexToken[]): Filt
 		let kind = token.kind;
 		if (kind === 'INTERVAL' && tokens[index + 1]?.kind === '(' && hasTopLevelComma(tokens, index + 1)) kind = 'INTERVAL_FUNCTION';
 		else if ((kind === 'NOT' || kind === 'NOT2') && predicateKeywords.has(tokens[index + 1]?.kind ?? '')) kind = 'NOT_PREDICATE';
+		else if (kind === 'WITH' && startsCheckOption(tokens, index + 1)) kind = 'WITH_CHECK_OPTION';
 		result.push({ kind, start: token.start, end: token.end, tokenIndex: index, tokenCount: 1 });
 	}
 	return { tokens: result };
+}
+
+/**
+ * True when the tokens from `index` on start the check option of a view after WITH: CHECK, or CASCADED or LOCAL that
+ * does not name a common table expression.
+ */
+function startsCheckOption(tokens: readonly LexToken[], index: number): boolean {
+	const kind = tokens[index]?.kind;
+	const next = tokens[index + 1]?.kind;
+	return kind === 'CHECK' || ((kind === 'CASCADED' || kind === 'LOCAL') && next !== 'AS' && next !== '(');
 }
 
 /** True when the parentheses that open at `open` hold a comma outside of inner parentheses. */
