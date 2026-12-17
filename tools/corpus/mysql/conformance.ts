@@ -18,6 +18,8 @@ export const differencesPath = join(dataDir, 'differences.json');
 export interface Entry {
 	readonly sql: string;
 	readonly sqlMode?: string;
+	/** The delimiter of the mysql client that ended the statement in its file, when it was not `;`. */
+	readonly delimiter?: string;
 	readonly answers: Readonly<Record<string, Answer>>;
 }
 
@@ -29,48 +31,27 @@ export interface KnownDifference {
 	readonly reason: string;
 }
 
-/** The statement kinds that the MySQL grammar covers now. Other statements are skipped and counted. */
+/**
+ * The statement kinds that the MySQL grammar covers now. Other statements are skipped and counted. A kind is the first
+ * keyword, and for CREATE, ALTER, DROP and RENAME also the word of the object, as `kindOf` gives it. `-` is a text that
+ * does not start with a keyword. ADMIN, BACKUP, QUERY, RECOVER, RESTORE, RESUME, STREAM, ALTER POLICY and CREATE, ALTER
+ * and DROP without a word of an object start statements of other databases, and COUNT starts commands of mysqltest.
+ */
 export const coveredKinds: ReadonlySet<string> = new Set([
-	'SELECT',
-	'WITH',
-	'VALUES',
-	'TABLE',
-	'INSERT',
-	'REPLACE',
-	'UPDATE',
-	'DELETE',
-	'CREATE TABLE',
-	'ALTER TABLE',
-	'DROP TABLE',
-	'DROP TABLES',
-	'RENAME TABLE',
-	'RENAME TABLES',
-	'TRUNCATE',
-	'CREATE DATABASE',
-	'CREATE SCHEMA',
-	'ALTER DATABASE',
-	'ALTER SCHEMA',
-	'DROP DATABASE',
-	'DROP SCHEMA',
-	'CREATE INDEX',
-	'DROP INDEX',
-	'CREATE VIEW',
-	'ALTER VIEW',
-	'DROP VIEW',
-	'CREATE TABLESPACE',
-	'ALTER TABLESPACE',
-	'DROP TABLESPACE',
-	'CREATE LOGFILE',
-	'ALTER LOGFILE',
-	'DROP LOGFILE',
-	'CREATE SERVER',
-	'ALTER SERVER',
-	'DROP SERVER',
-	'CREATE REFERENCE',
-	'DROP REFERENCE',
-	'CREATE RESOURCE',
-	'ALTER RESOURCE',
-	'DROP RESOURCE',
+	...['SELECT', 'WITH', 'VALUES', 'TABLE', 'INSERT', 'REPLACE', 'UPDATE', 'DELETE'],
+	...['CREATE TABLE', 'ALTER TABLE', 'DROP TABLE', 'DROP TABLES', 'RENAME TABLE', 'RENAME TABLES', 'TRUNCATE'],
+	...['CREATE DATABASE', 'CREATE SCHEMA', 'ALTER DATABASE', 'ALTER SCHEMA', 'DROP DATABASE', 'DROP SCHEMA', 'CREATE INDEX', 'DROP INDEX'],
+	...['CREATE VIEW', 'ALTER VIEW', 'DROP VIEW', 'CREATE TABLESPACE', 'ALTER TABLESPACE', 'DROP TABLESPACE', 'CREATE LOGFILE', 'ALTER LOGFILE', 'DROP LOGFILE'],
+	...['CREATE SERVER', 'ALTER SERVER', 'DROP SERVER', 'CREATE REFERENCE', 'DROP REFERENCE', 'CREATE RESOURCE', 'ALTER RESOURCE', 'DROP RESOURCE'],
+	...['CREATE PROCEDURE', 'CREATE FUNCTION', 'CREATE TRIGGER', 'CREATE EVENT', 'CREATE LIBRARY', 'CREATE USER', 'CREATE ROLE', 'CREATE POLICY'],
+	...['ALTER PROCEDURE', 'ALTER FUNCTION', 'ALTER EVENT', 'ALTER LIBRARY', 'ALTER USER', 'ALTER INSTANCE'],
+	...['DROP PROCEDURE', 'DROP FUNCTION', 'DROP TRIGGER', 'DROP EVENT', 'DROP LIBRARY', 'DROP USER', 'DROP ROLE', 'DROP POLICY', 'DROP PREPARE'],
+	'RENAME USER',
+	...['SET', 'SHOW', 'EXPLAIN', 'DESCRIBE', 'DESC', 'GRANT', 'REVOKE', 'CALL', 'PREPARE', 'EXECUTE', 'DEALLOCATE', 'DO', 'XA', 'CHANGE', 'USE'],
+	...['LOCK', 'UNLOCK', 'LOAD', 'INSTALL', 'UNINSTALL', 'RESET', 'CHECK', 'CHECKSUM', 'START', 'STOP', 'FLUSH', 'HANDLER', 'ROLLBACK', 'SAVEPOINT'],
+	...['RELEASE', 'REPAIR', 'OPTIMIZE', 'ANALYZE', 'GET', 'BINLOG', 'KILL', 'HELP', 'PURGE', 'COMMIT', 'CACHE', 'BEGIN', 'IMPORT', 'SHUTDOWN', 'RESTART'],
+	...['SIGNAL', 'RESIGNAL', 'CLONE', '-', 'ADMIN', 'BACKUP', 'QUERY', 'RECOVER', 'RESTORE', 'RESUME', 'STREAM', 'COUNT'],
+	...['CREATE', 'ALTER', 'DROP', 'ALTER POLICY'],
 ]);
 
 /**
@@ -129,6 +110,7 @@ export function readEntries(): Entry[] {
 		['ported.json', 'ported-oracle.json'],
 		['extra.sql.json', 'extra-oracle.json'],
 		['definition.sql.json', 'definition-oracle.json'],
+		['programs.sql.json', 'programs-oracle.json'],
 	]) {
 		const statements = readJson<Array<{ sql: string; sqlMode?: string }>>(statementsFile);
 		const answers = readJson<Array<Record<string, Answer>>>(answersFile);
@@ -150,8 +132,8 @@ export function kindOf(sql: string, sqlMode?: string): string {
 	if (!objectStatements.has(first)) return first;
 	for (let index = start + 1; index < tokens.length; index++) {
 		const kind = tokens[index].kind;
-		if (kind === 'DEFINER') {
-			index += tokens[index + 1]?.kind === '=' ? 2 : 1;
+		if (kind === 'DEFINER' && tokens[index + 1]?.kind === '=') {
+			index += 2;
 			if (tokens[index + 1]?.kind === 'USER_VARIABLE') index += 1;
 			else if (tokens[index + 1]?.kind === 'AT_SIGN') index += 2;
 			else if (tokens[index + 1]?.kind === '(') index += 2;
@@ -196,9 +178,12 @@ function ourError(entry: Entry, version: string): ParseError | null {
 	return null;
 }
 
-/** Our answer. A text with a version comment is parsed for each version, and it is accepted when one version accepts it. */
+/**
+ * Our answer. A text with a version comment or a `$` is parsed for each version, because the versions read them in
+ * different ways, and it is accepted when one version accepts it.
+ */
 function ourAnswer(entry: Entry): ParseError | null {
-	if (!entry.sql.includes('/*!')) return ourError(entry, versions[versions.length - 1]);
+	if (!entry.sql.includes('/*!') && !entry.sql.includes('$')) return ourError(entry, versions[versions.length - 1]);
 	let last: ParseError | null = null;
 	for (const version of versions) {
 		last = ourError(entry, version);
@@ -249,6 +234,21 @@ export function differenceKey(item: Omit<KnownDifference, 'reason'>): string {
 	return JSON.stringify([item.sql, item.sqlMode ?? null, item.server, item.ours]);
 }
 
+/**
+ * The statements that the servers accept under another delimiter that the splitter does not keep as one statement:
+ * alone, and between DELIMITER lines with that delimiter after it. A statement does not include a comment around it.
+ */
+export function splitDifferences(entries: readonly Entry[]): string[] {
+	const count = (source: string) => parse(source).statements.filter((statement) => statement.start !== statement.end).length;
+	const differences: string[] = [];
+	for (const entry of entries) {
+		if (entry.delimiter === undefined || !versions.some((version) => entry.answers[version].accepted)) continue;
+		const sql = entry.sql.replace(/[\s;]+$/, '');
+		if (count(sql) !== 1 || count(`DELIMITER ${entry.delimiter}\n${sql} ${entry.delimiter}\nDELIMITER ;\n`) !== 1) differences.push(entry.sql);
+	}
+	return differences;
+}
+
 function main(): void {
 	const path = process.argv[2];
 	const entries: Entry[] = path === undefined ? readEntries() : (JSON.parse(readFileSync(resolve(path), 'utf8')) as Entry[]);
@@ -258,6 +258,11 @@ function main(): void {
 	for (const item of fresh) console.log(JSON.stringify(item));
 	const skippedCount = [...skipped.values()].reduce((sum, count) => sum + count, 0);
 	console.log(`${compared} statements compared, ${differences.length} differ, ${fresh.length} of them not in the known differences. ${skippedCount} skipped by kind.`);
+	const delimited = entries.filter((entry) => entry.delimiter !== undefined);
+	if (delimited.length === 0) return;
+	const splits = splitDifferences(delimited);
+	for (const sql of splits) console.log(JSON.stringify({ split: sql }));
+	console.log(`${delimited.length} statements under another delimiter, ${splits.length} of the accepted ones not kept as one statement.`);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) main();

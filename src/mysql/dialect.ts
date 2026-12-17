@@ -1,6 +1,8 @@
-import type { Dialect, GrammarToken, RecoveryCosts } from '../core/dialect.ts';
+import type { Dialect, GrammarCheck, GrammarToken, RecoveryCosts } from '../core/dialect.ts';
 import { mysqlChecks } from './checks.ts';
 import { definitionChecks } from './definition-checks.ts';
+import { programChecks } from './program-checks.ts';
+import { statementChecks } from './statement-checks.ts';
 import { tables } from './generated/tables.ts';
 import { keywords } from './keywords.ts';
 import { filterTokens, lexicalModeOf, tokenize } from './lexer.ts';
@@ -41,6 +43,17 @@ function describeSyntaxError(source: string, token: GrammarToken | null): { read
 	return { message: `syntax error near "${source.slice(token.start, token.end)}"`, code: '42000' };
 }
 
+/**
+ * The checks of all files. The program checks replace the checks of the queries for LIMIT, INTO and the counts of window
+ * functions, because a program body can name its local variables there. Two checks of one rule both run.
+ */
+const checks: Readonly<Record<string, GrammarCheck>> = { ...mysqlChecks, ...programChecks };
+const combinedChecks: Record<string, GrammarCheck> = { ...checks };
+for (const [rule, check] of [...Object.entries(statementChecks), ...Object.entries(definitionChecks)]) {
+	const first = combinedChecks[rule];
+	combinedChecks[rule] = first === undefined ? check : (node, source, context) => first(node, source, context) ?? check(node, source, context);
+}
+
 /** The MySQL dialect for a sql_mode and a server version. */
 export function createMysqlDialect(options: MysqlOptions = {}): Dialect {
 	const mode = lexicalModeOf(options.sqlMode ?? '', options.version ?? defaultVersion);
@@ -49,7 +62,7 @@ export function createMysqlDialect(options: MysqlOptions = {}): Dialect {
 		tokenize: (source) => tokenize(source, mode),
 		splitStatements,
 		filterTokens,
-		checks: { ...mysqlChecks, ...definitionChecks },
+		checks: combinedChecks,
 		syntaxError: describeSyntaxError,
 		recovery: recoveryCosts,
 	};

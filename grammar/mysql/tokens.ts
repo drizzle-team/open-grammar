@@ -5,6 +5,8 @@ import { token } from '../../generator/rules.ts';
 export const IDENT = token('IDENT');
 /** A string in single quotes, or in double quotes without ANSI_QUOTES. */
 export const TEXT_STRING = token('TEXT_STRING');
+/** `$$ text $$` or `$tag$ text $tag$`, the body of a JavaScript program, from 8.4 on. */
+export const DOLLAR_QUOTED_STRING = token('DOLLAR_QUOTED_STRING');
 /** A string with the national character set: `N'text'`. */
 export const NCHAR_STRING = token('NCHAR_STRING');
 /** A character set introducer, such as `_utf8mb4` before a string. */

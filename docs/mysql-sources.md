@@ -79,6 +79,194 @@ The rules of data definition were written from these pages:
 - Specifying Account Names, for DEFINER: https://dev.mysql.com/doc/refman/9.7/en/account-names.html
 - Stored Object Access Control, for DEFINER and SQL SECURITY: https://dev.mysql.com/doc/refman/9.7/en/stored-objects-security.html
 
+The rules of stored programs, accounts, sessions and administration in `programs.ts`, `accounts.ts`, `security.ts`, `sessions.ts` and `administration.ts` were written from these pages. The pages of 8.0 give the forms with MASTER and SLAVE that 8.4 removed.
+
+- ALTER EVENT Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/alter-event.html
+- ALTER FUNCTION Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/alter-function.html
+- ALTER INSTANCE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/alter-instance.html
+- ALTER LIBRARY Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/alter-library.html
+- ALTER PROCEDURE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/alter-procedure.html
+- ALTER RESOURCE GROUP Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/alter-resource-group.html
+- ALTER USER Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/alter-user.html
+- ANALYZE TABLE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/analyze-table.html
+- BEGIN ... END Compound Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/begin-end.html
+- BINLOG Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/binlog.html
+- CACHE INDEX Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/cache-index.html
+- CALL Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/call.html
+- CASE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/case.html
+- CHANGE REPLICATION FILTER Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/change-replication-filter.html
+- CHANGE REPLICATION SOURCE TO Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/change-replication-source-to.html
+- CHECK TABLE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/check-table.html
+- CHECKSUM TABLE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/checksum-table.html
+- CLONE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/clone.html
+- CREATE EVENT Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/create-event.html
+- CREATE FUNCTION Statement for Loadable Functions (9.7): https://dev.mysql.com/doc/refman/9.7/en/create-function-loadable.html
+- CREATE LIBRARY Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/create-library.html
+- CREATE MASKING POLICY Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/create-masking-policy.html
+- CREATE PROCEDURE and CREATE FUNCTION Statements (9.7): https://dev.mysql.com/doc/refman/9.7/en/create-procedure.html
+- CREATE RESOURCE GROUP Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/create-resource-group.html
+- CREATE ROLE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/create-role.html
+- CREATE TRIGGER Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/create-trigger.html
+- CREATE USER Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/create-user.html
+- Cursor CLOSE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/close.html
+- Cursor DECLARE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/declare-cursor.html
+- Cursor FETCH Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/fetch.html
+- Cursor OPEN Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/open.html
+- Date and Time Data Type Syntax (9.7): https://dev.mysql.com/doc/refman/9.7/en/date-and-time-type-syntax.html
+- DEALLOCATE PREPARE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/deallocate-prepare.html
+- DECLARE ... CONDITION Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/declare-condition.html
+- DECLARE ... HANDLER Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/declare-handler.html
+- DESCRIBE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/describe.html
+- DO Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/do.html
+- DROP EVENT Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/drop-event.html
+- DROP FUNCTION Statement for Loadable Functions (9.7): https://dev.mysql.com/doc/refman/9.7/en/drop-function-loadable.html
+- DROP LIBRARY Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/drop-library.html
+- DROP MASKING POLICY Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/drop-masking-policy.html
+- DROP PROCEDURE and DROP FUNCTION Statements (9.7): https://dev.mysql.com/doc/refman/9.7/en/drop-procedure.html
+- DROP RESOURCE GROUP Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/drop-resource-group.html
+- DROP ROLE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/drop-role.html
+- DROP TRIGGER Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/drop-trigger.html
+- DROP USER Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/drop-user.html
+- EXECUTE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/execute.html
+- EXPLAIN Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/explain.html
+- FLUSH Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/flush.html
+- GET DIAGNOSTICS Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/get-diagnostics.html
+- GRANT Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/grant.html
+- HANDLER Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/handler.html
+- HELP Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/help.html
+- IF Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/if.html
+- IMPORT TABLE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/import-table.html
+- INSTALL COMPONENT Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/install-component.html
+- INSTALL PLUGIN Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/install-plugin.html
+- ITERATE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/iterate.html
+- JavaScript Stored Program Creation and Management (9.7): https://dev.mysql.com/doc/refman/9.7/en/srjs-management.html
+- KILL Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/kill.html
+- LEAVE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/leave.html
+- LOAD DATA Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/load-data.html
+- LOAD INDEX INTO CACHE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/load-index.html
+- LOAD XML Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/load-xml.html
+- Local Variable DECLARE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/declare-local-variable.html
+- LOCK INSTANCE FOR BACKUP and UNLOCK INSTANCE Statements (9.7): https://dev.mysql.com/doc/refman/9.7/en/lock-instance-for-backup.html
+- LOCK TABLES and UNLOCK TABLES Statements (9.7): https://dev.mysql.com/doc/refman/9.7/en/lock-tables.html
+- LOOP Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/loop.html
+- Numeric Data Type Syntax (9.7): https://dev.mysql.com/doc/refman/9.7/en/numeric-type-syntax.html
+- OPTIMIZE TABLE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/optimize-table.html
+- PREPARE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/prepare.html
+- PURGE BINARY LOGS Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/purge-binary-logs.html
+- RENAME USER Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/rename-user.html
+- REPAIR TABLE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/repair-table.html
+- REPEAT Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/repeat.html
+- RESET BINARY LOGS AND GTIDS Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/reset-binary-logs-and-gtids.html
+- RESET PERSIST Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/reset-persist.html
+- RESET REPLICA Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/reset-replica.html
+- RESET Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/reset.html
+- RESIGNAL Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/resignal.html
+- RESTART Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/restart.html
+- RETURN Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/return.html
+- REVOKE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/revoke.html
+- SAVEPOINT, ROLLBACK TO SAVEPOINT, and RELEASE SAVEPOINT Statements (9.7): https://dev.mysql.com/doc/refman/9.7/en/savepoint.html
+- SET CHARACTER SET Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/set-character-set.html
+- SET DEFAULT ROLE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/set-default-role.html
+- SET NAMES Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/set-names.html
+- SET PASSWORD Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/set-password.html
+- SET RESOURCE GROUP Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/set-resource-group.html
+- SET ROLE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/set-role.html
+- SET sql_log_bin Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/set-sql-log-bin.html
+- SET Syntax for Variable Assignment (9.7): https://dev.mysql.com/doc/refman/9.7/en/set-variable.html
+- SET TRANSACTION Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/set-transaction.html
+- SHOW BINARY LOG STATUS Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-binary-log-status.html
+- SHOW BINARY LOGS Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-binary-logs.html
+- SHOW BINLOG EVENTS Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-binlog-events.html
+- SHOW CHARACTER SET Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-character-set.html
+- SHOW COLLATION Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-collation.html
+- SHOW COLUMNS Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-columns.html
+- SHOW CREATE DATABASE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-create-database.html
+- SHOW CREATE EVENT Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-create-event.html
+- SHOW CREATE FUNCTION Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-create-function.html
+- SHOW CREATE LIBRARY Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-create-library.html
+- SHOW CREATE MASKING POLICY Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-create-masking-policy.html
+- SHOW CREATE PROCEDURE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-create-procedure.html
+- SHOW CREATE TABLE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-create-table.html
+- SHOW CREATE TRIGGER Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-create-trigger.html
+- SHOW CREATE USER Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-create-user.html
+- SHOW CREATE VIEW Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-create-view.html
+- SHOW DATABASES Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-databases.html
+- SHOW ENGINE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-engine.html
+- SHOW ENGINES Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-engines.html
+- SHOW ERRORS Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-errors.html
+- SHOW EVENTS Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-events.html
+- SHOW FUNCTION CODE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-function-code.html
+- SHOW FUNCTION STATUS Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-function-status.html
+- SHOW GRANTS Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-grants.html
+- SHOW INDEX Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-index.html
+- SHOW LIBRARY STATUS Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-library-status.html
+- SHOW OPEN TABLES Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-open-tables.html
+- SHOW PARSE_TREE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-parse-tree.html
+- SHOW PLUGINS Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-plugins.html
+- SHOW PRIVILEGES Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-privileges.html
+- SHOW PROCEDURE CODE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-procedure-code.html
+- SHOW PROCEDURE STATUS Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-procedure-status.html
+- SHOW PROCESSLIST Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-processlist.html
+- SHOW PROFILE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-profile.html
+- SHOW PROFILES Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-profiles.html
+- SHOW RELAYLOG EVENTS Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-relaylog-events.html
+- SHOW REPLICA STATUS Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-replica-status.html
+- SHOW REPLICAS Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-replicas.html
+- SHOW Statements (9.7): https://dev.mysql.com/doc/refman/9.7/en/show.html
+- SHOW STATUS Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-status.html
+- SHOW TABLE STATUS Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-table-status.html
+- SHOW TABLES Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-tables.html
+- SHOW TRIGGERS Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-triggers.html
+- SHOW VARIABLES Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-variables.html
+- SHOW WARNINGS Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/show-warnings.html
+- SHUTDOWN Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/shutdown.html
+- SIGNAL Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/signal.html
+- Spatial Data Types (9.7): https://dev.mysql.com/doc/refman/9.7/en/spatial-type-overview.html
+- Specifying Account Names (9.7): https://dev.mysql.com/doc/refman/9.7/en/account-names.html
+- START GROUP_REPLICATION Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/start-group-replication.html
+- START REPLICA Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/start-replica.html
+- START TRANSACTION, COMMIT, and ROLLBACK Statements (9.7): https://dev.mysql.com/doc/refman/9.7/en/commit.html
+- Statement Labels (9.7): https://dev.mysql.com/doc/refman/9.7/en/statement-labels.html
+- STOP GROUP_REPLICATION Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/stop-group-replication.html
+- STOP REPLICA Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/stop-replica.html
+- String Data Type Syntax (9.7): https://dev.mysql.com/doc/refman/9.7/en/string-type-syntax.html
+- The VECTOR Type (9.7): https://dev.mysql.com/doc/refman/9.7/en/vector.html
+- UNINSTALL COMPONENT Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/uninstall-component.html
+- UNINSTALL PLUGIN Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/uninstall-plugin.html
+- USE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/use.html
+- Using Data Types from Other Database Engines (9.7): https://dev.mysql.com/doc/refman/9.7/en/other-vendor-data-types.html
+- WHILE Statement (9.7): https://dev.mysql.com/doc/refman/9.7/en/while.html
+- XA Transaction SQL Statements (9.7): https://dev.mysql.com/doc/refman/9.7/en/xa-statements.html
+- ALTER USER Statement (8.0): https://dev.mysql.com/doc/refman/8.0/en/alter-user.html
+- CHANGE MASTER TO Statement (8.0): https://dev.mysql.com/doc/refman/8.0/en/change-master-to.html
+- CHANGE REPLICATION FILTER Statement (8.0): https://dev.mysql.com/doc/refman/8.0/en/change-replication-filter.html
+- CHANGE REPLICATION SOURCE TO Statement (8.0): https://dev.mysql.com/doc/refman/8.0/en/change-replication-source-to.html
+- CREATE EVENT Statement (8.0): https://dev.mysql.com/doc/refman/8.0/en/create-event.html
+- CREATE PROCEDURE and CREATE FUNCTION Statements (8.0): https://dev.mysql.com/doc/refman/8.0/en/create-procedure.html
+- CREATE USER Statement (8.0): https://dev.mysql.com/doc/refman/8.0/en/create-user.html
+- EXPLAIN Statement (8.0): https://dev.mysql.com/doc/refman/8.0/en/explain.html
+- FLUSH Statement (8.0): https://dev.mysql.com/doc/refman/8.0/en/flush.html
+- GRANT Statement (8.0): https://dev.mysql.com/doc/refman/8.0/en/grant.html
+- PURGE BINARY LOGS Statement (8.0): https://dev.mysql.com/doc/refman/8.0/en/purge-binary-logs.html
+- RESET MASTER Statement (8.0): https://dev.mysql.com/doc/refman/8.0/en/reset-master.html
+- RESET REPLICA Statement (8.0): https://dev.mysql.com/doc/refman/8.0/en/reset-replica.html
+- RESET SLAVE Statement (8.0): https://dev.mysql.com/doc/refman/8.0/en/reset-slave.html
+- RESET Statement (8.0): https://dev.mysql.com/doc/refman/8.0/en/reset.html
+- SET PASSWORD Statement (8.0): https://dev.mysql.com/doc/refman/8.0/en/set-password.html
+- SHOW BINARY LOGS Statement (8.0): https://dev.mysql.com/doc/refman/8.0/en/show-binary-logs.html
+- SHOW MASTER STATUS Statement (8.0): https://dev.mysql.com/doc/refman/8.0/en/show-master-status.html
+- SHOW REPLICA STATUS Statement (8.0): https://dev.mysql.com/doc/refman/8.0/en/show-replica-status.html
+- SHOW REPLICAS Statement (8.0): https://dev.mysql.com/doc/refman/8.0/en/show-replicas.html
+- SHOW SLAVE HOSTS | SHOW REPLICAS Statement (8.0): https://dev.mysql.com/doc/refman/8.0/en/show-slave-hosts.html
+- SHOW SLAVE | REPLICA STATUS Statement (8.0): https://dev.mysql.com/doc/refman/8.0/en/show-slave-status.html
+- SHOW Statements (8.0): https://dev.mysql.com/doc/refman/8.0/en/show.html
+- START GROUP_REPLICATION Statement (8.0): https://dev.mysql.com/doc/refman/8.0/en/start-group-replication.html
+- START REPLICA Statement (8.0): https://dev.mysql.com/doc/refman/8.0/en/start-replica.html
+- START SLAVE Statement (8.0): https://dev.mysql.com/doc/refman/8.0/en/start-slave.html
+- STOP REPLICA Statement (8.0): https://dev.mysql.com/doc/refman/8.0/en/stop-replica.html
+- STOP SLAVE Statement (8.0): https://dev.mysql.com/doc/refman/8.0/en/stop-slave.html
+- Bulk Ingest Data, in the HeatWave User Guide, for LOAD DATA FROM S3, URL and URI: https://dev.mysql.com/doc/heatwave/en/mys-hw-bulk-load-mysql-server.html
+
 The lexer, the keywords, the names and the functions without a syntax of their own come from the answers of the servers, as the next part describes.
 
 ## Answers of the servers
@@ -89,13 +277,17 @@ The data that comes from the servers:
 
 - The keywords and their reserved state: `INFORMATION_SCHEMA.KEYWORDS` of each version, in `test/conformance/mysql/keywords.json`.
 - The character sets of the introducers: `INFORMATION_SCHEMA.CHARACTER_SETS`.
-- The SQLSTATE of each error of `src/mysql/checks.ts`: the error that the 9.7.4 server returned.
+- The SQLSTATE of each error of `src/mysql/checks.ts`, `src/mysql/program-checks.ts` and `src/mysql/statement-checks.ts`: the error that the 9.7.4 server returned.
 - The number of arguments of each native function (`nativeFunctionArguments` in `src/mysql/functions.ts`): the answers to a call with 0 to 10 and 30 arguments. The names come from the help topics of the servers (`mysql.help_topic`) and from the messages of error 1582.
 - The number of arguments of each function whose name is a keyword (`keywordFunctionArguments`): the answers to a call with 0 to 3 arguments.
 - Which keywords can be a name, and where: the answers to each non-reserved keyword as a column, an alias, a table, a qualifier, a function and a name of a common table expression.
 - The forms of data definition that the syntax of the manual does not decide, in `test/conformance/mysql/definition.sql.json`: which options each statement takes, which kinds of value each option takes and their ranges, the order of the modifiers of a view and of the attributes of a resource group, what each DROP takes, which commands of ALTER TABLE stand alone, the values of partitions, the attributes of columns and the synonyms of types. The checks of `src/mysql/definition-checks.ts` hold these answers as data, and each error position is the position that the servers report.
 - The SQLSTATE of each error of `src/mysql/definition-checks.ts`: the error that the 9.7.4 server returned to PREPARE.
 - Which function names that are tokens only before `(` the servers take as the name of a table, an index and a view before `(`: ADDDATE, SESSION_USER, SUBDATE, SYSTEM_USER and ST_COLLECT.
+- Which keywords can name a role: the answers to each non-reserved keyword after CREATE ROLE, DROP ROLE, SET ROLE, GRANT ... TO, GRANT ... ON, CREATE USER, DEFINER =, SHOW GRANTS FOR and RENAME USER.
+- Which statements each kind of program can hold (errors 1303, 1314, 1336, 1357, 1415, 1422, 1445 and 1576): the answers to each statement inside a procedure, a function, a trigger and an event.
+- The names that SET CHARACTER SET takes besides the character sets, cp1250_latin2 and cp1251_koi8: the answers to the statements of mysql-test, which a local run compares (see `test/conformance/mysql/README.md`).
+- How the versions read `$$`, `$tag$`, a lone `@` after a user name, and the values of each option of the replication statements: the answers to statements with each form. These statements are in `test/conformance/mysql/programs.sql.json`.
 - The lexical forms: the answers to statements with each kind of literal, comment, variable and operator, also with the flags of sql_mode.
 
 `test/conformance/mysql-parser.test.ts` compares the parser with the answers of the servers on the statements of `test/conformance/mysql/`, and a local run compares it on the statements of mysql-test (see the README there).

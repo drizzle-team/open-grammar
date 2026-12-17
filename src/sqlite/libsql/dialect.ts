@@ -17,7 +17,7 @@ function checkAlterColumn(node: CstNode, source: string): CheckError | undefined
 	return { kind: 'check', message: `near "${source.slice(token.start, token.end)}": syntax error`, start: token.start, end: token.end };
 }
 
-const checkStatement: GrammarCheck = (node, source) => sqliteChecks.cmd(node, source) ?? checkAlterColumn(node, source);
+const checkStatement: GrammarCheck = (node, source, context) => sqliteChecks.cmd(node, source, context) ?? checkAlterColumn(node, source);
 
 /** The checks of SQLite and the check of ALTER COLUMN. libSQL checks RANDOM ROWID as SQLite checks WITHOUT ROWID. */
 export const libsqlChecks: Readonly<Record<string, GrammarCheck>> = { ...sqliteChecks, cmd: checkStatement };

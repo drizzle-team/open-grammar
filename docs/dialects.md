@@ -165,7 +165,7 @@ const result = parseWith(myDialect, 'ARCHIVE TABLE events');
 const document = createDocumentWith(myDialect, 'ARCHIVE TABLE events');
 ```
 
-The dialect uses the Postgres lexer with the new keyword list, and the Postgres token filter, splitter, error messages and recovery costs. `checks` is optional and defaults to the Postgres grammar checks. Several dialects can be used in one process, and they share no state. `parseWith` builds the grammar data of the tables on each call, which takes about half a millisecond, so an editor uses a document. A document of a derived dialect uses the dialect for the parse, the highlighting, the expected set and the keywords of the completion. The AST builders and the knowledge of the completion cover the rules of Postgres only.
+The dialect uses the Postgres lexer with the new keyword list, and the Postgres token filter, splitter, error messages and recovery costs. `checks` is optional and defaults to the Postgres grammar checks. A check gets the node of its rule, the source and the parser stack before the node: the finished parts of the rules that contain the node, from the start of the statement. The MySQL checks of program bodies read the declarations and labels from it. Several dialects can be used in one process, and they share no state. `parseWith` builds the grammar data of the tables on each call, which takes about half a millisecond, so an editor uses a document. A document of a derived dialect uses the dialect for the parse, the highlighting, the expected set and the keywords of the completion. The AST builders and the knowledge of the completion cover the rules of Postgres only.
 
 ## Order and conflicts
 
@@ -257,12 +257,20 @@ The rules are split into files by topic, so that two people can add statements a
 - `queries.ts`: `select_no_parens`, `select_clause` and `simple_select`, FROM and joins, and the parts after a query.
 - `writes.ts`: INSERT, REPLACE, UPDATE and DELETE.
 - `statements.ts`: the start rule and the rule `statement`.
-- `accounts.ts`: the account of a DEFINER clause.
+- `accounts.ts`: `account_name` and `definer_clause`.
 - `definitions.ts`: databases, views, tablespaces, log file groups, servers, spatial reference systems, resource groups, DROP, RENAME and TRUNCATE, and the option rule of data definition.
 - `types.ts`: the data types of a column.
 - `tables.ts`: CREATE TABLE, ALTER TABLE, CREATE INDEX, columns, constraints and partitions.
+- `programs.ts`: CREATE, ALTER and DROP of procedures, functions, loadable functions, triggers, events and libraries, the body language, SIGNAL, RESIGNAL and GET DIAGNOSTICS, and `parameter_type`, the data types of parameters, return values and local variables.
+- `security.ts`: users, roles, GRANT, REVOKE, SET ROLE, SET DEFAULT ROLE and masking policies.
+- `sessions.ts`: transactions, savepoints, LOCK and UNLOCK, XA, PREPARE, EXECUTE and DEALLOCATE, SET, CALL, DO, HANDLER, LOAD DATA and LOAD XML, IMPORT TABLE, USE, HELP, BINLOG and CLONE.
+- `administration.ts`: SHOW, EXPLAIN and DESCRIBE, replication, FLUSH, RESET, PURGE, KILL, the key caches, SHUTDOWN, RESTART, the table maintenance statements, plugins, components and ALTER INSTANCE.
 
 `grammar/mysql.ts` lists the files. The tokens and rules are numbered by file name and then by line. A file of another topic adds its statements with `continueRule(statement, () => choice(...))` and adds itself to that list, so it does not edit `statements.ts`.
+
+A program body refers to `statement`, so every statement kind is a statement of a body too, and the grammar checks reject the kinds that a body cannot hold. BEGIN as the start of a transaction is no `statement`, because in a body BEGIN starts a block. It is an alternative of the start rule `statement_or_empty`.
+
+Some statement families share one general rule and a grammar check that reads data from the manual: the options `name = value` of the replication statements (`option_setting`), the listings of SHOW (`show_listing` with `show_modifier_list`, `show_source` and `show_filter`), the table maintenance statements (`maintenance_statement`), the privileges and roles of GRANT and REVOKE (`grant_item`), the parts of the authentication of an account (`authentication_part`) and the data types of a program (`parameter_type`).
 
 The structure follows the Postgres rules:
 
@@ -300,14 +308,15 @@ Some forms of different versions cannot be combined. 8.4 and 9.7 reserve QUALIFY
 - The functions of the manual page "Function Name Parsing and Resolution", such as COUNT, are keywords only directly before `(`, and everywhere with IGNORE_SPACE.
 - The version (default 9.7.4) decides which version comments `/*!NNNNN ... */` hold SQL. 8.4 and later read six digits before white space. With fewer than five digits, the digits are SQL.
 - A word directly after a dot, or before a dot and a name, is a name, also a reserved word.
+- From 8.4 on, `$$ ... $$` and `$tag$ ... $tag$` are the token DOLLAR_QUOTED_STRING, the body of a JavaScript program. The tag is made of name characters and compares with its case. In 8.0, `$` is a character of a name.
 - An optimizer hint `/*+ ... */` directly after SELECT, INSERT, REPLACE, UPDATE or DELETE is the token HINT, which the CST keeps. The grammar does not read its content, because the servers only warn about a bad hint.
 - `?` is the token PARAM_MARKER, a parameter of a prepared statement. It can stand where an expression, a count of LIMIT or a frame offset can stand.
 
-The token filter makes INTERVAL before parentheses with a comma the token INTERVAL_FUNCTION, because one token of lookahead cannot tell the function `INTERVAL(n, n1, ...)` from the value `INTERVAL (expr) unit`.
+The token filter makes INTERVAL before parentheses with a comma the token INTERVAL_FUNCTION, because one token of lookahead cannot tell the function `INTERVAL(n, n1, ...)` from the value `INTERVAL (expr) unit`. It makes the name COUNT before a number the token COUNT, the count of files of a bulk load.
 
 ### The splitter
 
-A statement ends at `;`. A line `DELIMITER text` of the mysql client sets another delimiter, which then ends a statement anywhere outside a string or a comment. The lexer keeps the line as a `line_comment` token. A program body of CREATE PROCEDURE, FUNCTION, TRIGGER or EVENT and of ALTER EVENT holds `;` between its statements: inside BEGIN ... END, IF ... END IF, CASE ... END, LOOP, WHILE and REPEAT, a `;` does not end the statement. The rules for these statements can therefore come later without a new splitter.
+A statement ends at `;`. A line `DELIMITER text` of the mysql client sets another delimiter, which then ends a statement anywhere outside a string or a comment. The lexer keeps the line as a `line_comment` token. A program body of CREATE PROCEDURE, FUNCTION, TRIGGER or EVENT and of ALTER EVENT holds `;` between its statements: inside BEGIN ... END, IF ... END IF, CASE ... END, LOOP, WHILE and REPEAT, a `;` does not end the statement. The splitter finds the kind of the program after an optional DEFINER clause. IF and REPEAT are also functions, so they open a block only where a statement can start: after `;`, a label, BEGIN, THEN, ELSE, DO, LOOP or REPEAT, and after the header of a program or a handler. THEN and ELSE inside a CASE expression start no statement. IF before EXISTS or NOT after another word is the IF EXISTS of that statement. END ends a block after `;`, directly after BEGIN, before IF, LOOP, WHILE, REPEAT or CASE, and inside a CASE expression. Elsewhere END is a name, for example a parameter named end. The splitter has no recursion, so a body of any depth is one statement.
 
 ### Conflicts and precedence
 
@@ -326,10 +335,17 @@ The table builder reports no conflict. Each shift/reduce choice is a precedence 
 
 The token filter gives WITH_CHECK_OPTION for WITH before CHECK, CASCADED or LOCAL that does not name a common table expression, because after the query of a view, WITH can also start WITH ROLLUP.
 
+- The end of a data type binds weaker than its parentheses and its attributes (`TYPE_END` in `programs.ts`), so that a body after the type of a function cannot start there with `(` or with a label named like an attribute.
+- PASSWORD binds weaker than `=`, so that `SET PASSWORD = 'text'` sets a password (`sessions.ts`). CONNECTION and QUERY bind weaker than `-` and `+`, so that KILL CONNECTION and KILL QUERY take the keyword (`administration.ts`). PROXY binds weaker than ON, so that GRANT PROXY ON names an account (`security.ts`).
+
+Where END, a characteristic or a word of an option could also be a name, the rules have no empty alternative before it, so the parser needs no reduction there and no precedence: a block, IF and CASE end in their own branches, and a routine, a trigger and START REPLICA list their parts with and without the optional ones.
+
 ### Errors
 
 A syntax error has the message `syntax error near "token"`, or `syntax error at the end of the statement`, and the code 42000, the SQLSTATE of error 1064. The servers quote the rest of the statement instead. Some grammar checks report a syntax error at the token where the servers stop: a wrong number of arguments of a function whose name is a keyword, a form of the arguments or a modifier that a statement does not take, and a wrong order of the parts after a query. The other grammar checks of `src/mysql/checks.ts` report the errors that the servers raise while they parse when the text alone decides them, with the message of the server and its SQLSTATE: the number of arguments of a native function (1582, 1583), a rejected internal function (3566), ALL with DISTINCT (1221), a derived table without an alias (1248), a local variable at the top level (1327), a bad date or time literal (1525), a bad UTF-8 string after an introducer (1300), a column name above U+FFFF (3854), the precision of CAST (1425, 1426, 1427), LIMIT in an IN, ALL, ANY or SOME subquery (1235), ABSENT ON NULL (1235), INTO in a subquery or twice (3953, 3954), SQL_CALC_FOUND_ROWS outside the first query (1234), a repeated table name (1066) and an unknown table of a DELETE of several tables (1109). Errors that depend on the server, such as an unknown system variable (1193), are no checks.
 
 The checks of data definition in `src/mysql/definition-checks.ts` report the syntax errors of the servers at their node, for example an option that a statement does not take, a value of the wrong kind, or a wrong number of partitions. The servers raise their other errors of data definition after the whole statement parses, so these errors come from one pass over a statement when nothing but the terminator follows it: a default of the wrong kind (1067, 1101), ON UPDATE for a column that is not TIMESTAMP or DATETIME (1294), the attributes of a generated column, SRID and the order of a full-text index (1221), a collation of another character set (1253), two different character sets (1302), an unknown character set (1115), a bad size (1531), invalid JSON in ENGINE_ATTRIBUTE (3980), an unknown ALGORITHM or LOCK (1800, 1801), the values of partitions (1054, 1480, 1492, 1504, 1564, 1653, 1657), a key part of length 0 (1391), the precision and length of a type (1426, 1074, 1818), a stored function in a default (3770), the attributes of a spatial reference system (1690, 3708, 3709, 3710, 3714), INTO and variables in a view (1350, 1351), the forms that a JSON duality view does not take (6448, 6477, 6484) and an external table without its engine (6513).
+
+`src/mysql/program-checks.ts` reports the errors of program bodies. It reads the parameters, the declarations of the open blocks and the labels from the parser stack, as the servers know them at that time: undeclared variables in LIMIT, INTO, FETCH and GET DIAGNOSTICS (1327), labels (1308, 1309, 1310), declarations (1330 to 1333, 1337, 1338), conditions, cursors and handlers (1319, 1324, 1407, 1413, 1525), RETURN (1313, 1320), the statements that a body or a function or trigger cannot hold (1303, 1314, 1336, 1357, 1415, 1422, 1445, 1576), the rows of a trigger (1363), the duplicate items of SIGNAL (1641), the length of a program name (1059) and the data types of a program (1063, 1074, 1291, 1425, 1426, 1427, 1439, 1818). `src/mysql/statement-checks.ts` reports the errors of the other statements: EXPLAIN formats (1791, 6006, 6007), account names (1105, 1470), REQUIRE (1225), factors (1525), character sets (1115) and START REPLICA UNTIL (1277), and the syntax errors of the general rules above at the token where the servers stop. The checks of both files on one rule both run.
 
 `test/conformance/mysql-parser.test.ts` compares the parser with the servers on the statements of `test/conformance/mysql/`, and checks the grouping of the operators against `structure.json`. The README there describes the comparison.

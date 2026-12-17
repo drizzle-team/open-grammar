@@ -363,8 +363,8 @@ test('every check is triggered by a statement of the list', () => {
 	const alternatives = readAlternativeIndexes(postgresDialect.tables);
 	const recordingChecks: Record<string, GrammarCheck> = {};
 	for (const [rule, check] of Object.entries(postgresDialect.checks ?? {})) {
-		recordingChecks[rule] = (node, source) => {
-			const error = check(node, source);
+		recordingChecks[rule] = (node, source, context) => {
+			const error = check(node, source, context);
 			if (error !== undefined) triggered.add(`${rule}:${alternativeOf(alternatives, node)}`);
 			return error;
 		};

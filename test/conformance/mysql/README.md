@@ -25,9 +25,11 @@ running.
 - `extra.sql.json` holds statements of our own, as `{ family, sql, sqlMode? }`.
 - `definition.sql.json` holds statements of our own for data definition, in
   the same form.
-- `ported-oracle.json`, `extra-oracle.json` and `definition-oracle.json` hold
-  one object per statement, in the same order, with one answer per server
-  version.
+- `programs.sql.json` holds statements of our own for stored programs,
+  accounts, sessions and administration, in the same form.
+- `ported-oracle.json`, `extra-oracle.json`, `definition-oracle.json` and
+  `programs-oracle.json` hold one object per statement, in the same order,
+  with one answer per server version.
 - `keywords.json` holds the words of `INFORMATION_SCHEMA.KEYWORDS`, as
   `{ word, reserved }`. `reserved` has one flag for each version that knows
   the word.
@@ -222,14 +224,33 @@ appears in mysql-test was removed. 702 are accepted by 8.0.46, 704 by
 8.4.13 and 739 by 9.7.4, and 37 get different answers from different
 versions.
 
+## Statements of our own for stored programs and administration
+
+`programs.sql.json` holds 2,857 statements for stored programs, accounts,
+sessions and administration. They ask the servers about the forms that the
+syntax of the manual does not decide: how each version reads `$$` and
+`$tag$`, the body language and its errors, which statements a procedure, a
+function, a trigger and an event can hold, the forms of users, roles,
+GRANT, REVOKE, SET, SHOW, EXPLAIN, XA, the replication statements and their
+option values, the data types of parameters, and each non-reserved keyword
+as the name of a role and as a privilege. They were written for this
+purpose with names and values of our own. A statement that also appears in
+mysql-test was removed, except statements of at most 20 characters. 2,418
+are accepted by 8.0.46, 2,420 by 8.4.13 and 2,450 by 9.7.4, and 54 get
+different answers from different versions.
+
 ## The comparison with the parser
 
 `tools/corpus/mysql/conformance.ts` compares the parser with the answers. It
-compares the statements of the kinds that the grammar covers: SELECT, WITH,
-VALUES, TABLE, INSERT, REPLACE, UPDATE and DELETE, found by the first keyword
-after opening parentheses, and CREATE, ALTER, DROP and RENAME of tables,
-indexes, views, databases, tablespaces, log file groups, servers, spatial
-reference systems and resource groups, and TRUNCATE. For CREATE, ALTER, DROP
+compares the statements of the kinds that the grammar covers, found by the
+first keyword after opening parentheses: the queries and writes, CREATE,
+ALTER, DROP and RENAME of tables, indexes, views, databases, tablespaces,
+log file groups, servers, spatial reference systems, resource groups,
+procedures, functions, triggers, events, libraries, users, roles and masking
+policies, and every other statement of `coveredKinds`, also the texts that
+start with no keyword and the statements of other databases, such as ADMIN
+of TiDB. The statements of the repository and of mysql-test have no other
+kind today, so none is skipped. For CREATE, ALTER, DROP
 and RENAME, the kind is the keyword and the first word that names an object
 (`objectWords`), after the account of DEFINER. It skips the other statements
 and counts them by kind.
@@ -241,8 +262,9 @@ and counts them by kind.
 - A statement that every version rejects with 1064 must get a syntax or
   lexical error from the parser, at the position of the newest version when
   the message gives one. Every other code must get a check error.
-- A text with a version comment is parsed with the `version` option of each
-  server, and it is accepted when one version accepts it.
+- A text with a version comment or a `$` is parsed with the `version` option
+  of each server, and it is accepted when one version accepts it, because the
+  versions read `$$` in different ways.
 - The servers read one statement, so a second statement in a text is an
   error at its start.
 - The oracle answers a text with `?` as the top level does, where `?` is a
@@ -251,10 +273,16 @@ and counts them by kind.
 
 `node tools/corpus/mysql/conformance.ts [answers.json]` prints the new
 differences, for the repository data or for the answers of mysql-test.
-On the answers of `mysql-9.7.4`, 126,948 statements are of these kinds, and
-the parser agrees with the servers on all of them but one: an ALTER TABLE
-that converts the table to the default character set with the collation of
-another character set. The default character set depends on the server.
+On the answers of `mysql-9.7.4`, all 178,432 statements are compared, and
+the parser agrees with the servers on all of them but two: an empty text,
+which the servers answer with 1065, and an ALTER TABLE that converts the
+table to the default character set with the collation of another character
+set. The default character set depends on the server.
+
+For the statements under another delimiter, the tool also checks that the
+splitter keeps each statement that a server accepts as one statement, alone
+and between DELIMITER lines with its delimiter. On `mysql-9.7.4` it keeps all
+5,120 of them.
 
 ## mysql-test
 
@@ -267,18 +295,19 @@ repository, and the tool refuses one inside it. The default is
 `~/.cache/pg-parser-mysql-test`.
 
 The extraction reads the mysqltest language: `#` lines are comments, `--`
-lines are commands, and everything else ends at the current delimiter. It
-skips and counts the statements under a delimiter other than `;`, the
-statements after `--error`, and the `eval` statements whose variables have
-no constant value from `let`. No script of the download is run.
+lines are commands, and everything else ends at the current delimiter. A
+statement under a delimiter other than `;` keeps that delimiter in the
+field `delimiter`. It skips and counts the statements after `--error`, and
+the `eval` statements whose variables have no constant value from `let`. No
+script of the download is run.
 
-On `mysql-9.7.4`: 547,689 statements, of which 7,446 are under another
-delimiter, 36,200 expect an error and 6,399 have unresolved variables.
-173,343 distinct statements remain. 8.0.46 accepts 164,677 of them, 8.4.13
-164,957 and 9.7.4 165,673. 1,002 get different answers from different
-versions. Most rejections by 9.7.4 are 1193 (5,497, mostly variables of
-debug builds and plugins that are not loaded) and 1286 (1,725, storage
-engines that are not loaded). 218 are 1064.
+On `mysql-9.7.4`: 547,689 statements, of which 36,200 expect an error and
+6,427 have unresolved variables. 178,432 distinct statements remain, 5,120
+of them under another delimiter. 8.0.46 accepts 169,567 of them, 8.4.13
+169,963 and 9.7.4 170,681. 1,122 get different answers from different
+versions. Most rejections by 9.7.4 are 1193 (5,505, mostly variables of
+debug builds and plugins that are not loaded) and 1286 (1,726, storage
+engines that are not loaded). 280 are 1064.
 
 ## Regenerate
 
@@ -287,6 +316,7 @@ node tools/corpus/mysql/port.ts [download directory]
 node tools/corpus/mysql/oracle.ts test/conformance/mysql/ported.json test/conformance/mysql/ported-oracle.json
 node tools/corpus/mysql/oracle.ts test/conformance/mysql/extra.sql.json test/conformance/mysql/extra-oracle.json
 node tools/corpus/mysql/oracle.ts test/conformance/mysql/definition.sql.json test/conformance/mysql/definition-oracle.json
+node tools/corpus/mysql/oracle.ts test/conformance/mysql/programs.sql.json test/conformance/mysql/programs-oracle.json
 node tools/corpus/mysql/keywords.ts
 node tools/corpus/mysql/structure.ts
 node tools/corpus/mysql/mysql-test.ts [download directory]

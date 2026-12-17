@@ -19,8 +19,10 @@ export interface MysqlTestStatement {
 	readonly file: string;
 	readonly line: number;
 	readonly sql: string;
+	// The delimiter of the mysql client that ends the statement, when it is not ";".
+	readonly delimiter?: string;
 	// The reason why the oracle does not check the statement, if there is one.
-	readonly skip?: 'delimiter' | 'expected error' | 'unresolved variable';
+	readonly skip?: 'expected error' | 'unresolved variable';
 }
 
 // Refuses a directory inside the repository, so that no GPL-2.0 text can be
@@ -110,10 +112,9 @@ export function extractStatements(file: string, text: string): MysqlTestStatemen
 			if (expanded === null) skip = 'unresolved variable';
 			else text = expanded;
 		}
-		if (delimiter !== ';') skip = 'delimiter';
 		if (isErrorExpected) skip = 'expected error';
 		isErrorExpected = false;
-		statements.push(skip ? { file, line, sql: text, skip } : { file, line, sql: text });
+		statements.push({ file, line, sql: text, ...(delimiter === ';' ? {} : { delimiter }), ...(skip ? { skip } : {}) });
 	};
 	const handleCommand = (command: string, line: number, isLineCommand: boolean) => {
 		const trimmed = command.trim();

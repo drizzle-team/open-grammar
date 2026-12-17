@@ -1,4 +1,4 @@
-import type { CheckError, Dialect, GrammarToken, StatementRange } from './dialect.ts';
+import type { CheckContext, CheckError, Dialect, GrammarToken, StatementRange } from './dialect.ts';
 import { grammarOf, Parser, terminalOf, type Grammar, type NodeCallback } from './parser.ts';
 import type { Repair } from './recovery.ts';
 import type { CstElement, CstNode, CstToken, LexToken, ParseError, ParsedStatement, ParseResult, Trivia, TriviaKind } from './types.ts';
@@ -74,12 +74,19 @@ class StatementParser {
 			const tables = dialect.tables;
 			const state = this.checkState;
 			callbacks = new Array<NodeCallback | undefined>(tables.symbolNames.length).fill(undefined);
+			// After a reduction the node is the top entry of the stack, and the entries from 1 below it come before it.
+			const context: CheckContext = {
+				get length() {
+					return parser.depth - 2;
+				},
+				at: (index) => parser.elements[index + 1],
+			};
 			for (let symbol = tables.terminalCount; symbol < tables.symbolNames.length; symbol++) {
 				const check = Object.hasOwn(checks, tables.symbolNames[symbol]) ? checks[tables.symbolNames[symbol]] : undefined;
 				if (check === undefined) continue;
 				callbacks[symbol] = (node: CstNode): void => {
 					if (state.error !== null || state.isStopped) return;
-					const error = check(node, state.source);
+					const error = check(node, state.source, context);
 					if (error !== undefined) {
 						state.error = error;
 						state.errorTime = state.index + (this.parser.hasReadLookahead ? reductionAfterReadOffset : reductionBeforeReadOffset);
@@ -87,7 +94,8 @@ class StatementParser {
 				};
 			}
 		}
-		this.parser = new Parser(this.grammar, callbacks);
+		const parser = new Parser(this.grammar, callbacks);
+		this.parser = parser;
 	}
 
 	run(source: string, grammarTokens: readonly GrammarToken[], tokens: readonly CstToken[], endOffset: number): StatementRun {

@@ -666,7 +666,7 @@ export const mysqlChecks: Readonly<Record<string, GrammarCheck>> = {
 	expression: checkExpression,
 	operand: checkSubqueryChildren,
 	with_clause: checkWithClause,
-	select_limit: (node, source) => undeclaredVariable(findNodes(node, 'identifier', () => false)[0], source),
+	select_limit: (node, source) => undeclaredVariable(findNodes(node, 'identifier', () => false).sort((left, right) => left.start - right.start)[0], source),
 	select_into: (node, source) => undeclaredVariable(nodesOf(node, 'identifier')[0], source),
 	cast_target: checkCastTarget,
 	constant: checkConstant,

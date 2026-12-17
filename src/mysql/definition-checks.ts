@@ -946,7 +946,8 @@ function checkDualityObject(node: CstNode, source: string): CheckError | undefin
 }
 
 function checkDualityPlacement(statement: CstNode): CheckError | undefined {
-	const objects = findNodes(statement, 'duality_object', () => false);
+	// A statement in a program body has a check of its own.
+	const objects = findNodes(statement, 'duality_object', (node) => node.kind === 'statement');
 	if (objects.length === 0) return undefined;
 	const inner = statement.children[0];
 	const view = isNode(inner, 'create_view_statement') || isNode(inner, 'alter_view_statement') ? nodesOf(inner, 'view_kind')[0] : undefined;
@@ -1092,7 +1093,10 @@ function checkCreateSpatialReferenceSystem(node: CstNode, source: string): Check
 }
 
 /** The checks of the nodes of data definition, which report both syntax errors and errors of the server. */
-const nodeChecks: Readonly<Record<string, GrammarCheck>> = {
+/** A check of a node that also runs in the walk over a finished statement, where no parser stack exists. */
+type NodeCheck = (node: CstNode, source: string) => CheckError | undefined;
+
+const nodeChecks: Readonly<Record<string, NodeCheck>> = {
 	create_table_statement: checkCreateTable,
 	alter_table_statement: checkAlterTable,
 	partition_target: checkPartitionTarget,
@@ -1142,7 +1146,7 @@ const definitionStatements = [
  * True when nothing but white space or the terminator follows the statement. The servers report their errors of data
  * definition after the whole statement parses, so a syntax error later in the statement comes first.
  */
-function isComplete(node: CstNode, source: string): boolean {
+export function isComplete(node: CstNode, source: string): boolean {
 	const rest = source.slice(node.end).trimStart();
 	return rest === '' || rest.startsWith(';');
 }
@@ -1168,7 +1172,7 @@ function serverErrorOf(statement: CstNode, source: string): CheckError | undefin
 	return undefined;
 }
 
-function syntaxErrorOf(check: GrammarCheck): GrammarCheck {
+function syntaxErrorOf(check: NodeCheck): NodeCheck {
 	return (node, source) => {
 		const error = check(node, source);
 		return error?.kind === 'syntax' ? error : undefined;

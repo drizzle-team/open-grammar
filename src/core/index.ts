@@ -1,7 +1,7 @@
 import type { CstElement } from './types.ts';
 
 export type * from './types.ts';
-export type { CheckError, Dialect, FilterResult, GrammarCheck, GrammarToken, RecoveryCosts, StatementRange } from './dialect.ts';
+export type { CheckContext, CheckError, Dialect, FilterResult, GrammarCheck, GrammarToken, RecoveryCosts, StatementRange } from './dialect.ts';
 export { expectedShifts, expectedTerminals, reduceBeforeShift } from './expected.ts';
 export { parseWith } from './parse.ts';
 export { advanceStates, grammarOf, Parser, resolveFallback, terminalOf, wouldShift, type Grammar, type NodeCallback, type ParserSnapshot } from './parser.ts';

@@ -1,5 +1,5 @@
 import type { Tables } from './tables.ts';
-import type { CstNode, LexResult, LexToken, ParseError, TokenClass } from './types.ts';
+import type { CstElement, CstNode, LexResult, LexToken, ParseError, TokenClass } from './types.ts';
 
 /** A token as the grammar sees it, after the token filter. */
 export interface GrammarToken {
@@ -37,8 +37,17 @@ export interface StatementRange {
 
 export type CheckError = Omit<ParseError, 'statement'>;
 
+/**
+ * The tokens and nodes before the node of a check on the parser stack, from the start of the statement. They are the
+ * finished parts of the rules that contain the node, so a check can see the scope that the database sees at this time.
+ */
+export interface CheckContext {
+	readonly length: number;
+	at(index: number): CstElement;
+}
+
 /** A grammar check. It runs when the parser builds a node of its rule. */
-export type GrammarCheck = (node: CstNode, source: string) => CheckError | undefined;
+export type GrammarCheck = (node: CstNode, source: string, context: CheckContext) => CheckError | undefined;
 
 /** What the recovery may change in the token stream, and at which cost. A lower total cost wins. */
 export interface RecoveryCosts {

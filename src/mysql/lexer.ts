@@ -42,6 +42,9 @@ export function lexicalModeOf(sqlMode: string, version: string): LexicalMode {
 /** The first version that reads a version comment with six digits. */
 const sixDigitVersionCommentsSince = 80400;
 
+/** The first supported version that reads `$$ ... $$` as the body of a JavaScript program. Before it, `$` is a character of a name. */
+const dollarQuotesSince = 80400;
+
 /** The keywords after which `/*+` starts an optimizer hint. */
 const hintKeywords = new Set(['SELECT', 'INSERT', 'REPLACE', 'UPDATE', 'DELETE']);
 
@@ -216,6 +219,7 @@ class Scanner {
 			this.scanVariable();
 			return;
 		}
+		if (code === 36 && this.mode.version >= dollarQuotesSince && this.scanDollarQuoted()) return;
 		if (isIdentifierCharacter(code)) {
 			this.scanWord();
 			return;
@@ -255,6 +259,23 @@ class Scanner {
 		this.delimiter = argument[0];
 		this.nextDelimiter = Infinity;
 		this.pushTrivia('line_comment', end);
+		return true;
+	}
+
+	/** `$tag$ ... $tag$`, where the tag is made of name characters and can be empty. The tags compare with their case. */
+	scanDollarQuoted(): boolean {
+		const { source, position } = this;
+		let end = position + 1;
+		while (this.code(end) !== 36 && isIdentifierCharacter(this.code(end))) end++;
+		if (this.code(end) !== 36) return false;
+		const tag = source.slice(position, end + 1);
+		const close = source.indexOf(tag, end + 1);
+		if (close < 0) {
+			this.error('The dollar-quoted text has no closing tag.', position, source.length);
+			this.push('invalid', source.length, 'invalid');
+			return true;
+		}
+		this.push('DOLLAR_QUOTED_STRING', close + tag.length, 'string');
 		return true;
 	}
 
@@ -505,8 +526,10 @@ const predicateKeywords = new Set(['IN', 'BETWEEN', 'LIKE', 'REGEXP', 'RLIKE', '
  *
  * After a query, WITH can start WITH ROLLUP or the check option of a view, so WITH before the check option becomes
  * WITH_CHECK_OPTION.
+ *
+ * COUNT before a number is the count of files of a bulk load. COUNT is no keyword, so the lexer reads it as a name.
  */
-export function filterTokens(_source: string, tokens: readonly LexToken[]): FilterResult {
+export function filterTokens(source: string, tokens: readonly LexToken[]): FilterResult {
 	const result: GrammarToken[] = [];
 	for (let index = 0; index < tokens.length; index++) {
 		const token = tokens[index];
@@ -514,6 +537,7 @@ export function filterTokens(_source: string, tokens: readonly LexToken[]): Filt
 		if (kind === 'INTERVAL' && tokens[index + 1]?.kind === '(' && hasTopLevelComma(tokens, index + 1)) kind = 'INTERVAL_FUNCTION';
 		else if ((kind === 'NOT' || kind === 'NOT2') && predicateKeywords.has(tokens[index + 1]?.kind ?? '')) kind = 'NOT_PREDICATE';
 		else if (kind === 'WITH' && startsCheckOption(tokens, index + 1)) kind = 'WITH_CHECK_OPTION';
+		else if (kind === 'IDENT' && tokens[index + 1]?.kind === 'NUM' && source.slice(token.start, token.end).toUpperCase() === 'COUNT') kind = 'COUNT';
 		result.push({ kind, start: token.start, end: token.end, tokenIndex: index, tokenCount: 1 });
 	}
 	return { tokens: result };

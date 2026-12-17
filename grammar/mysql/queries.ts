@@ -115,7 +115,7 @@ export const select_into = rule(() =>
 );
 export const export_charset = rule(() => choice(sequence(k.CHARACTER, k.SET, encoding_name), sequence(k.CHARSET, encoding_name)));
 export const export_option = rule(() =>
-	sequence(choice(k.TERMINATED, k.ENCLOSED, sequence(k.OPTIONALLY, k.ENCLOSED), k.ESCAPED, k.STARTING), k.BY, string_constant),
+	sequence(choice(k.TERMINATED, k.ENCLOSED, sequence(k.OPTIONALLY, k.ENCLOSED), k.ESCAPED, k.STARTING), k.BY, choice(string_constant, t.HEX_NUMBER, t.BIN_NUMBER)),
 );
 
 export const from_clause = rule(() => optional(choice(sequence(k.FROM, from_list), sequence(k.FROM, k.DUAL))));
