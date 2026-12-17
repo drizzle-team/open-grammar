@@ -1,6 +1,7 @@
 import type { EditorState } from '@codemirror/state';
-import type { SchemaNamespace, SchemaRelation, ScopeName, Suggestion, SuggestionRelation } from '../shared/completion/types.ts';
-import { documentField } from './document.ts';
+import type { SchemaNamespace, SchemaRelation } from '../shared/names/index.ts';
+import type { ScopeName, Suggestion, SuggestionRelation } from '../shared/completion/index.ts';
+import { documentField } from './state.ts';
 
 /** What the popup shows next to the selected entry. */
 export interface SuggestionCard {

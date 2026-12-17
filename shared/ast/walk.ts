@@ -1,4 +1,4 @@
-import type { AstNode, Statement } from '../ast/dialects.ts';
+import type { AstNode, Statement } from './dialects.ts';
 
 export type { AstNode };
 

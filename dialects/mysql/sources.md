@@ -289,7 +289,7 @@ The pages Cast Functions and Operators, JOIN Clause, CREATE TABLE Statement, CHE
 
 ## Pages of the manual for the name rules
 
-The name rules of `dialects/mysql/src/names.ts` and the MySQL parts of `shared/utils/names.ts` come from these pages, besides SELECT Statement, INSERT Statement, UPDATE Statement, DELETE Statement and WITH (Common Table Expressions) of the list above:
+The name rules of `dialects/mysql/src/names.ts` and the MySQL parts of `shared/names/analysis.ts` come from these pages, besides SELECT Statement, INSERT Statement, UPDATE Statement, DELETE Statement and WITH (Common Table Expressions) of the list above:
 
 - Identifier Case Sensitivity, for lower_case_table_names and the names that never compare with their case: https://dev.mysql.com/doc/refman/9.7/en/identifier-case-sensitivity.html
 - Identifier Qualifiers, for `db.t.c`: https://dev.mysql.com/doc/refman/9.7/en/identifier-qualifiers.html

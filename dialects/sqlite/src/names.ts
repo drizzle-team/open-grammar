@@ -1,9 +1,9 @@
 import type { Tables } from '../../../shared/parser/tables.ts';
 import type { CstToken } from '../../../shared/parser/types.ts';
-import type { NameDialect } from '../../../shared/dialect.ts';
-import type { ProblemMessage, ProblemRules } from '../../../shared/name-problems.ts';
-import type { NameRules } from '../../../shared/utils/names.ts';
-import { cstOf, find, tokensOf } from '../../../shared/utils/cst.ts';
+import type { NameDialect, ProblemMessage, ProblemRules } from '../../../shared/problems/name-problems.ts';
+import type { NameRules } from '../../../shared/names/index.ts';
+import { cstOf, find } from '../../../shared/ast/cst-walk.ts';
+import { tokensOf } from '../../../shared/ast/cst.ts';
 import { nameFallbackTokensOf } from './token-filter.ts';
 import { nameKey } from './lexer.ts';
 

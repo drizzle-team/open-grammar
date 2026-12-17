@@ -1,8 +1,9 @@
-import type { NameRules } from '../../../shared/utils/names.ts';
+import type { NameRules } from '../../../shared/names/index.ts';
 import type { Expression } from './ast/types/expressions.ts';
 import { keywords } from './generated/keywords.ts';
-import type { ProblemMessage, ProblemRules } from '../../../shared/name-problems.ts';
-import { cstOf, find, tokensOf } from '../../../shared/utils/cst.ts';
+import type { ProblemMessage, ProblemRules } from '../../../shared/problems/name-problems.ts';
+import { cstOf, find } from '../../../shared/ast/cst-walk.ts';
+import { tokensOf } from '../../../shared/ast/cst.ts';
 
 const systemColumns: ReadonlySet<string> = new Set(['ctid', 'xmin', 'cmin', 'xmax', 'cmax', 'tableoid']);
 

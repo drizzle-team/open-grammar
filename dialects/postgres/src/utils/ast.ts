@@ -1,10 +1,10 @@
-import * as shared from '../../../../shared/utils/ast.ts';
-import type { NodeLike } from '../../../../shared/utils/ast.ts';
+import * as shared from '../../../../shared/ast/walk.ts';
+import type { NodeLike } from '../../../../shared/ast/walk.ts';
 import type { AstNode } from '../ast/types/nodes.ts';
 import type { Statement } from '../ast/types/statement.ts';
 
 export type { AstNode };
-export type { NodeLike, VisitResult } from '../../../../shared/utils/ast.ts';
+export type { NodeLike, VisitResult } from '../../../../shared/ast/walk.ts';
 
 export type AstNodeKind = AstNode['kind'];
 

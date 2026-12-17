@@ -1,11 +1,13 @@
 import { expectedTerminals, reduceBeforeShift } from '../parser/expected.ts';
-import type { StatementRange } from '../parser/dialect.ts';
+import type { Dialect, RecoveryCosts, StatementRange } from '../parser/dialect.ts';
 import { advanceStates, resolveFallback, terminalOf, type Grammar } from '../parser/parser.ts';
 import { advanceWithRepairs, repairCostsOf, type RepairCosts } from '../parser/recovery.ts';
 import { actionFor, endSymbol, errorAction, gotoFor, nonterminalsWithGoto, rightSideOfRule, type Tables } from '../parser/tables.ts';
-import type { LexToken } from '../parser/types.ts';
-import type { DocumentDialect } from '../dialect.ts';
-import type { NamePosition, SyntaxCompletion, TextRange } from './types.ts';
+import type { CstNode, CstToken, LexToken } from '../parser/types.ts';
+import type { TextRange } from '../ast/node.ts';
+import type { NameRules, Scope } from '../names/index.ts';
+import type { ProblemRules } from '../problems/name-problems.ts';
+import type { NamePosition, SyntaxCompletion } from './types.ts';
 
 /** What the completion engine reads from the grammar of a dialect. */
 export interface CompletionRules {
@@ -76,6 +78,22 @@ export interface CompletionRules {
 	readonly typedSystemColumns: readonly string[];
 	/** The schemas of the system. Their relations come last, and their schemas and relations are not listed without a qualifier. */
 	readonly systemSchemas: ReadonlySet<string>;
+}
+
+/** The part of a document dialect that the completion reads. */
+export interface CompletionDialect extends Dialect {
+	readonly recovery: RecoveryCosts;
+	/** All keywords of the grammar: the SQL word and the token kind. */
+	readonly keywords: readonly { readonly name: string; readonly token: string }[];
+	/** The value of an identifier or a string token, without quotes and escapes. */
+	tokenValue(source: string, token: LexToken): string;
+	/** True when a name must be quoted to be read back as the same name. */
+	needsQuotes(name: string): boolean;
+	/** The relations, CTEs and aliases that the statement makes visible at the placeholder token. */
+	scopeAt(source: string, root: CstNode, placeholder: CstToken): Scope;
+	readonly completion: CompletionRules;
+	readonly names: NameRules;
+	readonly problems: Pick<ProblemRules, 'nameQuote'>;
 }
 
 const maxRepairs = 5;
@@ -213,7 +231,7 @@ interface Expected {
 }
 
 /** The dotted names directly before the cursor, and the index of the first of them in `before`. */
-function qualifierOf(cursor: Cursor, tokenValue: DocumentDialect['tokenValue'], dotKind: string): { names: string[]; start: number } {
+function qualifierOf(cursor: Cursor, tokenValue: CompletionDialect['tokenValue'], dotKind: string): { names: string[]; start: number } {
 	const before = cursor.before;
 	const names: string[] = [];
 	let index = before.length;
@@ -234,7 +252,7 @@ export interface SyntaxAnalysis extends SyntaxCompletion {
 
 /** The grammar part of the completion for one dialect. It keeps a cache of table facts, so one caller owns it. */
 export class SyntaxEngine {
-	readonly dialect: DocumentDialect;
+	readonly dialect: CompletionDialect;
 	readonly rules: CompletionRules;
 	readonly tables: Tables;
 	readonly grammar: Grammar;
@@ -253,7 +271,7 @@ export class SyntaxEngine {
 	/** The source token kinds whose grammar token the filter decides from the next token. */
 	readonly pendingKinds: ReadonlySet<string>;
 
-	constructor(dialect: DocumentDialect, grammar: Grammar) {
+	constructor(dialect: CompletionDialect, grammar: Grammar) {
 		this.dialect = dialect;
 		this.rules = dialect.completion;
 		this.pendingKinds = new Set(Object.keys(this.rules.lookaheadForms));
@@ -531,4 +549,8 @@ export class SyntaxEngine {
 		}
 		return [...found].sort((left, right) => left - right).map((terminal) => tables.symbolNames[terminal]);
 	}
+}
+
+export function syntaxOf(analysis: SyntaxAnalysis): SyntaxCompletion {
+	return { replace: analysis.replace, prefix: analysis.prefix, qualifier: analysis.qualifier, keywords: analysis.keywords, positions: analysis.positions };
 }

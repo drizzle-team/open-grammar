@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { Completion } from '@codemirror/autocomplete';
 import { EditorState, StateEffect } from '@codemirror/state';
 import { diagnosticsOf, inlineSuggestionAt, parseStatusOf, sqlEditor, tabActionOf, updateEditorOptions, type SqlEditorOptions } from '../../codemirror/index.ts';
-import { documentField, reparseEffect } from '../../codemirror/document.ts';
+import { documentField, reparseEffect } from '../../codemirror/state.ts';
 import { acceptInlineSpec, insertTextOf } from '../../codemirror/inline.ts';
 import { postgresEditorDialect, type Suggestion } from '../../dialects/postgres/src/index.ts';
 import { editor, schema } from './simulator.ts';

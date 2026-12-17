@@ -2,7 +2,7 @@ import type { CstElement, CstNode, CstToken } from '../../../../../shared/parser
 import { unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import { buildStatementNode } from '../builder.ts';
 import { createNodeOf, createNodeOfAt, findNode, isNodePart, isTokenPart, nodeOf, nodePartsOf, partsOf, tokenPartsOf, wordsOf, type BuildContext } from '../cst.ts';
-import { textOf } from '../../../../../shared/utils/cst.ts';
+import { textOf } from '../../../../../shared/ast/cst-walk.ts';
 import type { Expression, LocalVariable } from '../types/expressions.ts';
 import type {
 	Block,

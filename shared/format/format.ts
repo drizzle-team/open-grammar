@@ -1,6 +1,6 @@
 import type { CstElement, CstNode, CstToken, LexResult, ParsedStatement, ParseResult, Trivia } from '../parser/types.ts';
 import { highlightStatement, lastToken, type HighlightRules, type HighlightToken } from '../highlight.ts';
-import { tokensOf } from '../utils/cst.ts';
+import { tokensOf } from '../ast/cst.ts';
 import { comment, concat, group, hardLine, indent, join, line, print, softLine, type Layout } from './layout.ts';
 
 export interface FormatOptions {

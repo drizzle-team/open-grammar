@@ -1,5 +1,5 @@
-import type { DocumentDialect } from '../../../shared/dialect.ts';
-import { createSqlDocument, type DocumentOptions, type EditorDialect, type SqlDocument as SharedSqlDocument } from '../../../shared/sql-document.ts';
+import type { DocumentDialect } from '../../../shared/document/document-dialect.ts';
+import { createSqlDocument, type DocumentOptions, type EditorDialect, type SqlDocument as SharedSqlDocument } from '../../../shared/document/sql-document.ts';
 import type { SummaryWords } from '../../../shared/summary.ts';
 import { completionRules } from '../../sqlite/src/completion/marks.ts';
 import { readStatementNames, scopeAt } from '../../sqlite/src/completion/scope.ts';
@@ -14,7 +14,7 @@ import { libsqlDialect, libsqlGrammar } from './dialect.ts';
 import { tables } from './generated/tables.ts';
 import { libsqlKeywordTokens } from './keywords.ts';
 
-export type { DocumentOptions } from '../../../shared/sql-document.ts';
+export type { DocumentOptions } from '../../../shared/document/sql-document.ts';
 
 const libsqlSummaryWords: SummaryWords = { ...summaryWords, objectWords: new Set([...summaryWords.objectWords, 'FUNCTION']) };
 

@@ -1,9 +1,8 @@
 import type { CheckError } from '../../../../shared/parser/dialect.ts';
 import type { CstNode } from '../../../../shared/parser/types.ts';
 import { checkError, findNodes, isNode, nameOf, syntaxError } from './helpers.ts';
-import { firstToken } from '../../../../shared/ast/cst.ts';
+import { firstToken, tokensOf } from '../../../../shared/ast/cst.ts';
 import { nodePartsOf } from '../ast/cst.ts';
-import { tokensOf } from '../../../../shared/utils/cst.ts';
 import { itemsOf } from './options.ts';
 
 const viewModifierOrder = ['OR', 'ALGORITHM', 'MATERIALIZED', 'DEFINER', 'SQL'];

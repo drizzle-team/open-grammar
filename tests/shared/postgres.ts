@@ -1,13 +1,15 @@
 import { DialectParser } from '../../shared/parser/parse.ts';
-import { readDocument as readDocumentWith } from '../../shared/completion/document.ts';
-import { SyntaxEngine, type SyntaxAnalysis, type TokenizedText } from '../../shared/completion/engine.ts';
-import { scopeOf, syntaxOf } from '../../shared/completion/index.ts';
-import { buildSuggestions, keywordCaseAt, SchemaIndex } from '../../shared/completion/suggestions.ts';
-import type { DocumentKnowledge, KeywordCase, SchemaDescription, ScopeCompletion, SuggestionList, SyntaxCompletion, TextRange } from '../../shared/completion/types.ts';
+import { readDocument as readDocumentWith, type DocumentKnowledge } from '../../shared/knowledge/index.ts';
+import { buildSuggestions, keywordCaseAt, SchemaIndex, scopeOf, SyntaxEngine, syntaxOf, type KeywordCase, type ScopeCompletion, type SuggestionList, type SyntaxAnalysis, type SyntaxCompletion, type TokenizedText } from '../../shared/completion/index.ts';
+import type { SchemaDescription } from '../../shared/names/index.ts';
+import type { TextRange } from '../../shared/ast/node.ts';
 import { postgresDocumentDialect } from '../../dialects/postgres/src/document.ts';
 import { postgresGrammar } from '../../dialects/postgres/src/dialect.ts';
 
 export type * from '../../shared/completion/types.ts';
+export type * from '../../shared/knowledge/types.ts';
+export type { TextRange } from '../../shared/ast/node.ts';
+export type { SchemaDescription, ScopeRelation } from '../../shared/names/index.ts';
 
 /** The engine of the Postgres dialect for a call without an instance. Each call gets its own engine. */
 function postgresEngine(): SyntaxEngine {

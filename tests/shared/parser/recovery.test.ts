@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { cstText, parseWith, type CstElement, type CstNode, type Dialect, type ParseResult } from '../../shared/parser/index.ts';
-import { postgresDialect, parse, tokenize } from '../../dialects/postgres/src/dialect.ts';
+import { cstText, parseWith, type CstElement, type CstNode, type Dialect, type ParseResult } from '../../../shared/parser/index.ts';
+import { postgresDialect, parse, tokenize } from '../../../dialects/postgres/src/dialect.ts';
 
 const withoutRecovery: Dialect = { ...postgresDialect, recovery: undefined };
 
@@ -160,7 +160,7 @@ function seededRandom(seed: number): () => number {
 }
 
 function brokenStatements(count: number): string[] {
-	const corpus = JSON.parse(readFileSync(new URL('../postgres/conformance/corpus.json', import.meta.url), 'utf8')) as { sql: string }[];
+	const corpus = JSON.parse(readFileSync(new URL('../../postgres/conformance/corpus.json', import.meta.url), 'utf8')) as { sql: string }[];
 	const random = seededRandom(20261215);
 	const result: string[] = [];
 	while (result.length < count) {

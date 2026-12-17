@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readDocument, type DocumentKnowledge, type KnownRelation, type TextRange } from '../shared/completion.ts';
+import { readDocument, type DocumentKnowledge, type KnownRelation, type TextRange } from '../shared/postgres.ts';
 
 function relationOf(knowledge: DocumentKnowledge, name: string, schema?: string): KnownRelation | undefined {
 	return knowledge.relations.find((relation) => relation.name === name && relation.schema === schema);

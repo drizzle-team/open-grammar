@@ -1,10 +1,10 @@
 import type { CstElement, CstNode, CstToken } from '../../../../shared/parser/types.ts';
-import { hasToken } from '../../../../shared/ast/cst.ts';
-import { childOfKind, hasMissingToken, pathTo, rangeOf, resolvedRelation } from '../../../../shared/completion/scope-tree.ts';
-import { findAll, tokensOf } from '../../../../shared/utils/cst.ts';
-import type { JoinSides, ScopeRelation, SelectAlias, TextRange, UsingJoin } from '../../../../shared/completion/types.ts';
-import type { Scope, StatementNames } from '../../../../shared/dialect.ts';
-import { isSameName as isSameNameOf } from '../../../../shared/utils/names.ts';
+import { hasToken, tokensOf } from '../../../../shared/ast/cst.ts';
+import { childOfKind, hasMissingToken, pathTo, rangeOf, resolvedRelation } from '../../../../shared/completion/index.ts';
+import { findAll } from '../../../../shared/ast/cst-walk.ts';
+import { isSameName as isSameNameOf, type JoinSides, type Scope, type ScopeRelation, type SelectAlias, type UsingJoin } from '../../../../shared/names/index.ts';
+import type { TextRange } from '../../../../shared/ast/node.ts';
+import type { StatementNames } from '../../../../shared/knowledge/index.ts';
 import { childNodes } from '../ast/build/names.ts';
 import { dequote } from '../lexer.ts';
 import { nameRules } from '../names.ts';

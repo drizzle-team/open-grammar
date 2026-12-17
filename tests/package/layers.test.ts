@@ -42,7 +42,7 @@ test('the dialects are the directories of dialects/', () => {
 test('the shared parts, the editor extension and the generator import no dialect, and only the union of all dialects names the types of the dialects', () => {
 	const unionFile = join('shared', 'ast', 'dialects.ts');
 	const imports = ['shared', 'codemirror', 'generator'].flatMap(importsOf);
-	assert.ok(imports.some((item) => item.file === join('codemirror', 'document.ts')) && imports.some((item) => item.file === join('generator', 'main.ts')));
+	assert.ok(imports.some((item) => item.file === join('codemirror', 'state.ts')) && imports.some((item) => item.file === join('generator', 'main.ts')));
 	const isAllowed = (item: Import): boolean =>
 		!item.target.startsWith('dialects/') || (item.file === unionFile && item.isTypeOnly && /^dialects\/[a-z]+\/src\/ast\/types\//.test(item.target));
 	assert.deepEqual(
@@ -56,6 +56,43 @@ test('the shared parts and the generator do not import the editor extension, and
 	const imports = ['shared', 'generator', ...dialects.map((dialect) => `dialects/${dialect}/src`)].flatMap(importsOf);
 	assert.deepEqual(
 		imports.filter((item) => item.target.startsWith('codemirror/') || item.target.startsWith('tests/') || item.target.startsWith('tools/')).map((item) => `${item.file}: ${item.target}`),
+		[],
+	);
+});
+
+/** The modules of shared/, each a directory or a file. A module imports only the modules before it. */
+const sharedOrder = ['parser', 'ast', 'names', 'knowledge', 'problems', 'completion', 'highlight', 'summary', 'format', 'document'];
+
+function sharedModuleOf(path: string): string | null {
+	const match = /^shared\/([^/]+?)(?:\.ts)?(?:\/|$)/.exec(path);
+	return match === null ? null : match[1];
+}
+
+test('each module of shared/ imports only the modules before it in the order of the layers', () => {
+	const modules = readdirSync(join(repositoryDir, 'shared')).map((name) => name.replace(/\.ts$/, ''));
+	assert.deepEqual([...modules].sort(), [...sharedOrder].sort());
+	const backward = importsOf('shared').filter((item) => {
+		const from = sharedModuleOf(item.file);
+		const to = sharedModuleOf(item.target);
+		return to !== null && to !== from && sharedOrder.indexOf(to) > sharedOrder.indexOf(from ?? '');
+	});
+	assert.deepEqual(
+		backward.map((item) => `${item.file}: ${item.target}`),
+		[],
+	);
+});
+
+test('the code of the package reaches the names, the knowledge and the completion only through their index.ts and types.ts', () => {
+	const modules = ['names', 'knowledge', 'completion'];
+	const imports = ['shared', 'codemirror', ...dialects.map((dialect) => `dialects/${dialect}/src`)].flatMap(importsOf);
+	const isOutside = (item: Import): boolean => {
+		const module = sharedModuleOf(item.target);
+		const isInterface = item.target === join('shared', module ?? '', 'index.ts') || item.target === join('shared', module ?? '', 'types.ts');
+		return module !== null && modules.includes(module) && module !== sharedModuleOf(item.file) && !isInterface;
+	};
+	assert.ok(imports.some((item) => item.target === join('shared', 'names', 'index.ts')));
+	assert.deepEqual(
+		imports.filter(isOutside).map((item) => `${item.file}: ${item.target}`),
 		[],
 	);
 });

@@ -14,7 +14,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { ParseResult } from '../shared/parser/types.ts';
 import { createDocument as createPostgresDocument } from '../dialects/postgres/src/document.ts';
-import type { SqlDocument as SharedSqlDocument } from '../shared/sql-document.ts';
+import type { SqlDocument as SharedSqlDocument } from '../shared/document/sql-document.ts';
 import { createDocument as createMysqlDocument } from '../dialects/mysql/src/document.ts';
 import { createDocument as createSqliteDocument } from '../dialects/sqlite/src/document.ts';
 import { createDocument as createLibsqlDocument } from '../dialects/libsql/src/document.ts';

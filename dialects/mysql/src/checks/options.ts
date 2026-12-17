@@ -1,9 +1,8 @@
 import type { CheckError } from '../../../../shared/parser/dialect.ts';
 import type { CstElement, CstNode, CstToken } from '../../../../shared/parser/types.ts';
 import { checkError, isNode, nameOf, stringValue, syntaxError } from './helpers.ts';
-import { firstToken } from '../../../../shared/ast/cst.ts';
+import { firstToken, tokensOf } from '../../../../shared/ast/cst.ts';
 import { nodePartsOf, partsOf } from '../ast/cst.ts';
-import { tokensOf } from '../../../../shared/utils/cst.ts';
 import { characterSets } from '../keywords.ts';
 
 export function syntaxErrorAtEnd(node: CstNode): CheckError {

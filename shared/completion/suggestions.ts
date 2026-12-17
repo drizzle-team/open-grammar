@@ -1,36 +1,17 @@
 import type { LexToken } from '../parser/types.ts';
-import type { DocumentDialect } from '../dialect.ts';
-import { searchPathOf, type NameRules } from '../utils/names.ts';
-import type { SyntaxAnalysis } from './engine.ts';
-import type {
-	DocumentKnowledge,
-	ForeignKeyEnd,
-	JoinSides,
-	KeywordCase,
-	KnowledgeOrigin,
-	NamePosition,
-	SchemaDescription,
-	SchemaNamespace,
-	SchemaRelation,
-	ScopeCompletion,
-	ScopeName,
-	SessionNameKind,
-	ScopeRelation,
-	Suggestion,
-	SuggestionKind,
-	SuggestionList,
-	SuggestionOrigin,
-	SyntaxCompletion,
-} from './types.ts';
+import { searchPathOf, type JoinSides, type NameRules, type SchemaDescription, type SchemaNamespace, type SchemaRelation, type ScopeRelation } from '../names/index.ts';
+import type { DocumentKnowledge, KnowledgeOrigin, SessionNameKind } from '../knowledge/index.ts';
+import type { CompletionDialect, SyntaxAnalysis } from './engine.ts';
+import type { ForeignKeyEnd, KeywordCase, NamePosition, ScopeCompletion, ScopeName, Suggestion, SuggestionKind, SuggestionList, SuggestionOrigin, SyntaxCompletion } from './types.ts';
 
-type NameKey = DocumentDialect['names']['nameKey'];
+type NameKey = CompletionDialect['names']['nameKey'];
 
 /** The schema of a relation, a function or a type, or the relation of a column. */
 type SuggestionOwner = Pick<Suggestion, 'schema' | 'relation'>;
 
 /** When a name needs quotes, and the quote character that the dialect writes for it, such as `"` or a backtick. */
 interface NameQuoting {
-	readonly needsQuotes: DocumentDialect['needsQuotes'];
+	readonly needsQuotes: CompletionDialect['needsQuotes'];
 	readonly quote: string;
 }
 
@@ -278,9 +259,9 @@ export class SchemaIndex {
 	readonly systemSchemas: ReadonlySet<string>;
 	readonly key: NameKey;
 	readonly names: NameRules;
-	readonly rules: DocumentDialect['completion'];
+	readonly rules: CompletionDialect['completion'];
 
-	constructor(dialect: DocumentDialect, description?: SchemaDescription) {
+	constructor(dialect: CompletionDialect, description?: SchemaDescription) {
 		this.names = dialect.names;
 		this.quoting = { needsQuotes: dialect.needsQuotes, quote: dialect.problems.nameQuote };
 		this.systemSchemas = dialect.completion.systemSchemas;

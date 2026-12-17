@@ -2,10 +2,9 @@ import type { CstElement, CstNode, CstToken, Trivia } from '../../../shared/pars
 import { childrenOf, formatText as formatWith, innermost, isOfKind, LayoutBuilder, quotedNamesOf, type FormatDialect, type FormatOptions as LayoutOptions, type FormatRules } from '../../../shared/format/format.ts';
 import { comment, concat, group, hardLine, indent, join, line, type Layout } from '../../../shared/format/layout.ts';
 import { highlightStatement, type HighlightToken } from '../../../shared/highlight.ts';
-import type { MysqlOptions } from './dialect.ts';
+import { parse, tokenize, type MysqlOptions } from './dialect.ts';
 import { highlightRules } from './highlight.ts';
 import { functionKeywords, spacedFunctionKeywords } from './keywords.ts';
-import { parse, tokenize } from './dialect.ts';
 
 export interface FormatOptions extends LayoutOptions, MysqlOptions {}
 

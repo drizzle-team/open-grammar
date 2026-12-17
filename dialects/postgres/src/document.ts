@@ -1,7 +1,7 @@
 import { grammarOf } from '../../../shared/parser/parser.ts';
-import type { DocumentDialect } from '../../../shared/dialect.ts';
-import type { NameProblem as SharedNameProblem } from '../../../shared/name-problems.ts';
-import { createSqlDocument, type DocumentOptions, type EditorDialect, type SqlDocument as SharedSqlDocument } from '../../../shared/sql-document.ts';
+import type { DocumentDialect } from '../../../shared/document/document-dialect.ts';
+import type { NameProblem as SharedNameProblem } from '../../../shared/problems/name-problems.ts';
+import { createSqlDocument, type DocumentOptions, type EditorDialect, type SqlDocument as SharedSqlDocument } from '../../../shared/document/sql-document.ts';
 import { buildAst } from './ast/index.ts';
 import type { Statement } from './ast/types/statement.ts';
 import { completionRules } from './completion/marks.ts';
@@ -12,7 +12,7 @@ import { tokenValue } from './lexer.ts';
 import { needsQuotes, nameRules, problemRules } from './names.ts';
 import { summaryWords } from './summary.ts';
 
-export type { DocumentOptions } from '../../../shared/sql-document.ts';
+export type { DocumentOptions } from '../../../shared/document/sql-document.ts';
 
 /** A name of a statement that Postgres rejects, with its SQLSTATE: 42703, 42P01, 42702 or 42P09. */
 export interface NameProblem extends SharedNameProblem {

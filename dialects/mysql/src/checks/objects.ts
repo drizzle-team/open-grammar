@@ -1,9 +1,8 @@
 import type { CheckError } from '../../../../shared/parser/dialect.ts';
 import type { CstElement, CstNode, CstToken } from '../../../../shared/parser/types.ts';
 import { checkError, isToken, stringValue, syntaxError } from './helpers.ts';
-import { firstToken } from '../../../../shared/ast/cst.ts';
+import { firstToken, tokensOf } from '../../../../shared/ast/cst.ts';
 import { nodePartsOf, partsOf } from '../ast/cst.ts';
-import { tokensOf } from '../../../../shared/utils/cst.ts';
 import { alterDatabaseOptions, alterLogfileGroupOptions, alterTablespaceOptions, checkNoCommas, checkOptions, checkValue, createDatabaseOptions, createLogfileGroupOptions, createTablespaceOptions, engineValue, firstOf, itemsOf, optionKey, optionsOf, undoTablespaceOptions } from './options.ts';
 
 // DROP.

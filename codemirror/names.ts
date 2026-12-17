@@ -1,9 +1,9 @@
 import type { Diagnostic } from '@codemirror/lint';
 import { StateEffect, StateField, type EditorState, type TransactionSpec } from '@codemirror/state';
 import { ViewPlugin, type EditorView, type ViewUpdate } from '@codemirror/view';
-import type { TextRange } from '../shared/completion/types.ts';
-import type { NameProblem, NameReplacement } from '../shared/name-problems.ts';
-import { diagnosticBox, documentField, isWordCharacter, positionText, sqlDocumentOf, textsOf } from './document.ts';
+import type { TextRange } from '../shared/ast/node.ts';
+import type { NameProblem, NameReplacement } from '../shared/problems/name-problems.ts';
+import { diagnosticBox, documentField, isWordCharacter, positionText, sqlDocumentOf, textsOf } from './state.ts';
 
 /** The class of the underline of a name problem, next to the class `cm-lintRange-warning` of the lint package. */
 export const nameProblemClassName = 'cm-pg-name-problem';

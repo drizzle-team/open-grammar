@@ -1,5 +1,5 @@
-import type { DocumentDialect } from '../../../shared/dialect.ts';
-import { createSqlDocument, type DocumentOptions as SharedDocumentOptions, type EditorDialect, type SqlDocument as SharedSqlDocument } from '../../../shared/sql-document.ts';
+import type { DocumentDialect } from '../../../shared/document/document-dialect.ts';
+import { createSqlDocument, type DocumentOptions as SharedDocumentOptions, type EditorDialect, type SqlDocument as SharedSqlDocument } from '../../../shared/document/sql-document.ts';
 import { AstBuildError } from '../../../shared/ast/errors.ts';
 import type { StatementSummary } from '../../../shared/summary.ts';
 import type { ParsedStatement } from '../../../shared/parser/types.ts';

@@ -3,16 +3,16 @@ import { linter, type Diagnostic } from '@codemirror/lint';
 import { EditorState, Prec, type Extension, type StateEffect } from '@codemirror/state';
 import { Decoration, EditorView, keymap, ViewPlugin, WidgetType, type Command, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import type { ParseError } from '../shared/parser/types.ts';
-import type { Suggestion, SuggestionKind } from '../shared/completion/types.ts';
-import type { EditorDialect } from '../shared/sql-document.ts';
+import type { Suggestion, SuggestionKind } from '../shared/completion/index.ts';
+import type { EditorDialect } from '../shared/document/sql-document.ts';
 import { cardOf } from './cards.ts';
-import { diagnosticBox, dialectFacet, documentField, optionsFacet, positionText, quoteCharactersOf, reparseEffect, sqlDocumentOf, suggestionsOf, textsOf, updateOptionsEffect, type SqlEditorOptions } from './document.ts';
+import { diagnosticBox, dialectFacet, documentField, optionsFacet, positionText, quoteCharactersOf, reparseEffect, sqlDocumentOf, suggestionsOf, textsOf, updateOptionsEffect, type SqlEditorOptions } from './state.ts';
 import { acceptInlineSpec, applyCall, hideInlineEffect, inlineHiddenField, inlineSuggestionAt, isCall, shownInlineOf, tabActionOf, type InlineSuggestion, type SuggestionCompletion } from './inline.ts';
 import { nameDiagnosticsOf, typedWordField, typingPausePlugin } from './names.ts';
 
 export { cardOf, type CardRow, type SuggestionCard } from './cards.ts';
-export { classesOf, defaultSnippets, defaultTexts, sqlDocumentOf, tokenClassNames, type DiagnosticPlace, type EditorTexts, type SqlEditorOptions, type SqlEditorTexts } from './document.ts';
-export type { EditorDialect } from '../shared/sql-document.ts';
+export { classesOf, defaultSnippets, defaultTexts, sqlDocumentOf, tokenClassNames, type DiagnosticPlace, type EditorTexts, type SqlEditorOptions, type SqlEditorTexts } from './state.ts';
+export type { EditorDialect } from '../shared/document/sql-document.ts';
 export { inlineSuggestionAt, shownInlineOf, tabActionOf, type InlineSuggestion, type SuggestionCompletion, type TabAction } from './inline.ts';
 export { nameDiagnosticsOf, nameProblemClassName, replacementSpec, settleNameEffect, typingPauseMilliseconds, type NameDiagnostic } from './names.ts';
 

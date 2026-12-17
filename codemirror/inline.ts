@@ -1,9 +1,9 @@
 import { pickedCompletion, type Completion } from '@codemirror/autocomplete';
 import { StateEffect, StateField, type EditorState, type TransactionSpec } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
-import type { NamePosition, Suggestion, SuggestionList } from '../shared/completion/types.ts';
+import type { NamePosition, Suggestion, SuggestionList } from '../shared/completion/index.ts';
 import type { HighlightToken } from '../shared/highlight.ts';
-import { defaultSnippets, documentField, isWordCharacter } from './document.ts';
+import { defaultSnippets, documentField, isWordCharacter } from './state.ts';
 
 /** The best suggestion at the cursor, as gray text after the cursor. */
 export interface InlineSuggestion {

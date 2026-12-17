@@ -1,6 +1,6 @@
 import type { CheckError, GrammarCheck } from '../../../../shared/parser/dialect.ts';
 import type { CstElement, CstNode } from '../../../../shared/parser/types.ts';
-import { textOf } from '../../../../shared/utils/cst.ts';
+import { textOf } from '../../../../shared/ast/cst-walk.ts';
 import { dequote, nameKey } from '../lexer.ts';
 
 /**

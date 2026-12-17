@@ -14,8 +14,8 @@ import type {
 	SharedWindowFrame,
 	SharedWindowSpecification,
 	StringLiteral,
-} from '../../shared/ast/expressions.ts';
-import type { DialectNodes, NodeBase } from '../../shared/ast/node.ts';
+} from '../../../shared/ast/expressions.ts';
+import type { DialectNodes, NodeBase } from '../../../shared/ast/node.ts';
 import type {
 	SharedAlias,
 	SharedAssignment,
@@ -32,9 +32,9 @@ import type {
 	SharedUpdate,
 	SharedValues,
 	SharedWithClause,
-} from '../../shared/ast/queries.ts';
-import type { SharedColumnDefinition, SharedCreateTable } from '../../shared/ast/tables.ts';
-import type { Expression as PostgresExpression, Select as PostgresSelect } from '../../dialects/postgres/src/ast/index.ts';
+} from '../../../shared/ast/queries.ts';
+import type { SharedColumnDefinition, SharedCreateTable } from '../../../shared/ast/tables.ts';
+import type { Expression as PostgresExpression, Select as PostgresSelect } from '../../../dialects/postgres/src/ast/index.ts';
 
 interface BlobLiteral extends NodeBase {
 	readonly kind: 'blobLiteral';

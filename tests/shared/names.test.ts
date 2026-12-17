@@ -4,7 +4,7 @@ import { buildAst } from '../../dialects/postgres/src/ast/index.ts';
 import type { Statement } from '../../dialects/postgres/src/ast/types/statement.ts';
 import { parse } from '../../dialects/postgres/src/dialect.ts';
 import { utils, type AstNode } from '../../dialects/postgres/src/index.ts';
-import type { SchemaDescription } from '../../shared/completion/types.ts';
+import type { SchemaDescription } from '../../shared/names/index.ts';
 
 const { analyze } = utils.names;
 const { findAll } = utils.ast;

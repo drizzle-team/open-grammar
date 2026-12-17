@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { advanceStates, expectedTerminals, grammarOf, terminalOf } from '../../shared/parser/index.ts';
-import { completeSyntax, expectedAt } from './completion.ts';
-import { tables } from '../../dialects/postgres/src/generated/tables.ts';
-import { parse } from '../../dialects/postgres/src/dialect.ts';
+import { advanceStates, expectedTerminals, grammarOf, terminalOf } from '../../../shared/parser/index.ts';
+import { completeSyntax, expectedAt } from '../postgres.ts';
+import { tables } from '../../../dialects/postgres/src/generated/tables.ts';
+import { parse } from '../../../dialects/postgres/src/dialect.ts';
 
 function keywordsAt(text: string): readonly string[] {
 	return completeSyntax(text, text.length).keywords;

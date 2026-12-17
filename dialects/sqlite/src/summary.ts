@@ -1,5 +1,5 @@
 import type { AstNode as AnyDialectNode, Statement as AnyDialectStatement } from '../../../shared/ast/dialects.ts';
-import * as shared from '../../../shared/utils/ast.ts';
+import * as shared from '../../../shared/ast/walk.ts';
 import type { DialectEffect, SummaryWords } from '../../../shared/summary.ts';
 import type { AstNode } from './ast/types/nodes.ts';
 import type { Statement } from './ast/types/statement.ts';

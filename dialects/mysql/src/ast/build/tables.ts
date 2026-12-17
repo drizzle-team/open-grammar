@@ -1,7 +1,7 @@
 import type { CstElement, CstNode, CstToken } from '../../../../../shared/parser/types.ts';
-import { createNodeAt, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import { createNodeAt, tokensOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import { createNodeOf, createNodeOfAt, endOfParts, findNode, nodeOf, nodePartsOf, partsOf, tokenPartsOf, wordsOf, type BuildContext } from '../cst.ts';
-import { tokensOf, textOf } from '../../../../../shared/utils/cst.ts';
+import { textOf } from '../../../../../shared/ast/cst-walk.ts';
 import type { Expression, FunctionCall } from '../types/expressions.ts';
 import type { IndexElement } from '../types/queries.ts';
 import type {

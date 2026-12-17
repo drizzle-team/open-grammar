@@ -2,7 +2,7 @@ import type { PostgresNodes } from '../../dialects/postgres/src/ast/types/nodes.
 import type { LibsqlNodes } from '../../dialects/libsql/src/ast/types/nodes.ts';
 import type { MysqlNodes } from '../../dialects/mysql/src/ast/types/nodes.ts';
 import type { SqliteNodes } from '../../dialects/sqlite/src/ast/types/nodes.ts';
-import type { NodeOfKind } from '../utils/ast.ts';
+import type { NodeOfKind } from './walk.ts';
 
 /**
  * The node types of every dialect. The shared parts read the unions of this file, so a node of any dialect fits them.

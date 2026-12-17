@@ -10,7 +10,7 @@ import {
 	type SchemaDescription,
 	type ScopeRelation,
 	type SuggestionList,
-} from '../shared/completion.ts';
+} from '../shared/postgres.ts';
 import { createDocument } from '../../dialects/postgres/src/document.ts';
 
 /** Splits a text with one "|" into the source and the cursor offset. */

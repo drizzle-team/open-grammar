@@ -1,6 +1,6 @@
 import type { CstElement, CstNode, TriviaKind } from '../parser/types.ts';
-import type { NodeBase } from '../ast/node.ts';
-import { tokensOf } from '../ast/cst.ts';
+import type { NodeBase } from './node.ts';
+import { tokensOf } from './cst.ts';
 
 export { tokensOf };
 

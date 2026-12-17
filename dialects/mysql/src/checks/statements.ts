@@ -1,9 +1,9 @@
 import type { CheckContext, CheckError, GrammarCheck } from '../../../../shared/parser/dialect.ts';
 import type { CstElement, CstNode, CstToken } from '../../../../shared/parser/types.ts';
 import { checkError, findNodes, isNode, isToken, nameOf, syntaxError } from './helpers.ts';
-import { firstToken } from '../../../../shared/ast/cst.ts';
+import { firstToken, tokensOf } from '../../../../shared/ast/cst.ts';
 import { nodePartsOf, partsOf } from '../ast/cst.ts';
-import { textOf, tokensOf } from '../../../../shared/utils/cst.ts';
+import { textOf } from '../../../../shared/ast/cst-walk.ts';
 import { characterSets } from '../keywords.ts';
 import { unquote } from '../ast/build/names.ts';
 

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cstText, type CstNode } from '../../shared/parser/index.ts';
-import { buildAst } from '../../dialects/postgres/src/ast/index.ts';
-import { parse } from '../../dialects/postgres/src/dialect.ts';
-import { utils } from '../../dialects/postgres/src/index.ts';
+import { cstText, type CstNode } from '../../../shared/parser/index.ts';
+import { buildAst } from '../../../dialects/postgres/src/ast/index.ts';
+import { parse } from '../../../dialects/postgres/src/dialect.ts';
+import { utils } from '../../../dialects/postgres/src/index.ts';
 
 const { walk, find, findAll, some, nodeAt, tokensOf, commentsOf, textOf, cstOf } = utils.cst;
 

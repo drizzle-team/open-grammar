@@ -3,11 +3,11 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { buildAst } from '../../dialects/postgres/src/ast/index.ts';
-import type { Statement } from '../../dialects/postgres/src/ast/types/statement.ts';
-import { parse } from '../../dialects/postgres/src/dialect.ts';
-import { utils, type AstNode, type ColumnReference, type FunctionCall } from '../../dialects/postgres/src/index.ts';
-import { corpusPath, readJson, type CorpusEntry, type OracleEntry } from '../postgres/conformance/report.ts';
+import { buildAst } from '../../../dialects/postgres/src/ast/index.ts';
+import type { Statement } from '../../../dialects/postgres/src/ast/types/statement.ts';
+import { parse } from '../../../dialects/postgres/src/dialect.ts';
+import { utils, type AstNode, type ColumnReference, type FunctionCall } from '../../../dialects/postgres/src/index.ts';
+import { corpusPath, readJson, type CorpusEntry, type OracleEntry } from '../../postgres/conformance/report.ts';
 
 const { walk, find, findAll, some, nodeAt, childrenOf } = utils.ast;
 
@@ -32,11 +32,11 @@ const holdsStatements: [Statement] extends [AstNode] ? true : false = true;
 
 test('the node union lists every node interface of the type files', () => {
 	assert.ok(isClosed && holdsStatements);
-	const typesDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'dialects', 'postgres', 'src', 'ast', 'types');
+	const typesDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'dialects', 'postgres', 'src', 'ast', 'types');
 	const union = readFileSync(join(typesDir, 'nodes.ts'), 'utf8');
 	const members = new Set([...union.matchAll(/^\t\| (\w+);?$/gm)].map((match) => match[1]));
 	const nodeInterfaces = /^export interface (\w+)\b[^{]*\{[^}]*?readonly kind: '/gm;
-	const sharedDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'shared', 'ast');
+	const sharedDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'shared', 'ast');
 	const sharedNodes = new Set(readdirSync(sharedDir).flatMap((file) => [...readFileSync(join(sharedDir, file), 'utf8').matchAll(nodeInterfaces)].map((match) => match[1])));
 	const declared: string[] = [];
 	for (const file of readdirSync(typesDir).filter((name) => name.endsWith('.ts') && name !== 'nodes.ts')) {

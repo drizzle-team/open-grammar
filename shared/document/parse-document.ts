@@ -1,5 +1,5 @@
-import type { ParseRunner } from './parser/dialect-parser.ts';
-import type { ParsedStatement, ParseError, ParseResult } from './parser/types.ts';
+import type { ParseRunner } from '../parser/dialect-parser.ts';
+import type { ParsedStatement, ParseError, ParseResult } from '../parser/types.ts';
 
 /** A SQL text with its statements, its errors and the AST of each statement of the type `S`. */
 export interface ParseDocument<S> {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { buildAst } from '../../dialects/postgres/src/ast/index.ts';
 import type { Statement } from '../../dialects/postgres/src/ast/types/statement.ts';
-import type { SchemaDescription } from '../../shared/completion/types.ts';
+import type { SchemaDescription } from '../../shared/names/index.ts';
 import { parse } from '../../dialects/postgres/src/dialect.ts';
 import { createDocument, utils, type AstNode, type NameProblem } from '../../dialects/postgres/src/index.ts';
 import { createRandom } from '../kit/random.ts';

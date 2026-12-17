@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readGrammar } from '../../generator/grammar-reader.ts';
-import { buildTables } from '../../generator/main.ts';
-import { advanceStates, expectedTerminals, grammarOf, Parser, terminalOf, type CstNode, type CstToken } from '../../shared/parser/index.ts';
+import { readGrammar } from '../../../generator/grammar-reader.ts';
+import { buildTables } from '../../../generator/main.ts';
+import { advanceStates, expectedTerminals, grammarOf, Parser, terminalOf, type CstNode, type CstToken } from '../../../shared/parser/index.ts';
 
 // KEY falls back to ID. After SHOW, the optional name has a default reduction to empty, so a keyword that
 // tried its fallback only after an error would already have taken that reduction.

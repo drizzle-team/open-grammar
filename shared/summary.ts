@@ -1,7 +1,7 @@
 import type { ParsedStatement } from './parser/types.ts';
 import type { AstNode, Statement } from './ast/dialects.ts';
-import { writesOf } from './utils/ast.ts';
-import { walk } from './utils/cst.ts';
+import { writesOf } from './ast/walk.ts';
+import { walk } from './ast/cst-walk.ts';
 
 /** What a statement does, for a consumer that runs it. */
 export interface StatementSummary {

@@ -1,11 +1,11 @@
 import type { CheckContext, CheckError, GrammarCheck } from '../../../../shared/parser/dialect.ts';
 import type { CstElement, CstNode, CstToken } from '../../../../shared/parser/types.ts';
 import { checkError, findNodes, isNode, isToken, nameOf, syntaxError, stringValue } from './helpers.ts';
-import { firstToken } from '../../../../shared/ast/cst.ts';
+import { firstToken, tokensOf } from '../../../../shared/ast/cst.ts';
 import { mysqlChecks } from './queries.ts';
 import { lastToken } from '../../../../shared/highlight.ts';
 import { nodePartsOf, partsOf } from '../ast/cst.ts';
-import { textOf, tokensOf } from '../../../../shared/utils/cst.ts';
+import { textOf } from '../../../../shared/ast/cst-walk.ts';
 import { isComplete } from './definitions.ts';
 import { fractionalTypes } from './tables.ts';
 import { programKinds } from '../split.ts';

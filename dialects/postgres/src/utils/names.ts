@@ -1,10 +1,10 @@
-import type { SchemaDescription } from '../../../../shared/completion/types.ts';
-import * as shared from '../../../../shared/utils/names.ts';
+import type { SchemaDescription } from '../../../../shared/names/index.ts';
+import * as shared from '../../../../shared/names/index.ts';
 import type { AstNode } from '../ast/types/nodes.ts';
 import type { QualifiedName } from '../ast/types/node.ts';
 import { nameRules } from '../names.ts';
 
-export type { AnalyzeOptions, RelationAccess, VisibleRelationKind, VisibleRelationRole } from '../../../../shared/utils/names.ts';
+export type { AnalyzeOptions, RelationAccess, VisibleRelationKind, VisibleRelationRole } from '../../../../shared/names/index.ts';
 
 /** A node that is one level of name lookup. */
 export type QueryNode = shared.QueryNode<AstNode>;

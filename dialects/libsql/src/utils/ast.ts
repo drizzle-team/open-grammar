@@ -1,10 +1,10 @@
-import * as shared from '../../../../shared/utils/ast.ts';
-import type { NodeLike } from '../../../../shared/utils/ast.ts';
+import * as shared from '../../../../shared/ast/walk.ts';
+import type { NodeLike } from '../../../../shared/ast/walk.ts';
 import { writesOf as writesOfAnyDialect } from '../../../sqlite/src/summary.ts';
 import type { AstNode, Statement } from '../ast/types/nodes.ts';
 
 export type { AstNode };
-export type { NodeLike, VisitResult } from '../../../../shared/utils/ast.ts';
+export type { NodeLike, VisitResult } from '../../../../shared/ast/walk.ts';
 
 export type AstNodeKind = AstNode['kind'];
 

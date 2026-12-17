@@ -1,5 +1,5 @@
-import type { CompletionRules } from '../../../../shared/completion/engine.ts';
-import type { NamePosition, SessionNameKind } from '../../../../shared/completion/types.ts';
+import type { CompletionRules, NamePosition } from '../../../../shared/completion/index.ts';
+import type { SessionNameKind } from '../../../../shared/knowledge/index.ts';
 import { lookaheadKind } from '../token-filter.ts';
 
 /**

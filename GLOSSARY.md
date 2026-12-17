@@ -73,8 +73,40 @@ The tokens that the grammar allows at one position of the input.
 _Avoid_: expected tokens list, follow set
 
 **Shared part**:
-A part of the library above the parse runtime that every dialect uses: the document, the name logic, the document knowledge, the completion engine and its suggestions, the tree helpers and the layout printer. The shared parts live in `shared/`. They get what differs between dialects from the document dialect.
+A part of the library above the parse runtime that every dialect uses: the document, the name analysis, the document knowledge, the name problems, the completion engine and its suggestions, the tree helpers, the highlighting, the statement summary and the layout printer. The shared parts live in `shared/`, in one module for each, as `docs/dialects.md` lists them. They get what differs between dialects from the document dialect.
 _Avoid_: common code, generic layer
+
+**Document**:
+The object that holds a SQL text of one dialect and gives its statements, errors, ASTs, highlighting, name problems, summaries and completion. An update parses again only the statements that the edit changes. Its parse part, which only parses and builds ASTs, serves the query entry point of Postgres. Both live in `shared/document/`.
+_Avoid_: editor state, session
+
+**Document knowledge**:
+What the statements of a text define and use: the relations with their columns, the functions, the types, the schemas and the names of the session. Each statement gives its facts, and the knowledge applies them in text order. It lives in `shared/knowledge/`, and the completion and the name problems read it.
+_Avoid_: text schema, document completion
+
+**Schema description**:
+The description of the database that a consumer gives: the schemas with their relations, columns, functions and types, and the search path. Each level is complete unless it says that it is partial.
+_Avoid_: catalog, database snapshot
+
+**Search path**:
+The schemas that an unqualified relation name searches, in order. It comes from the schema description, or else from the name rules.
+_Avoid_: schema path
+
+**Name rules**:
+The data of a dialect about names: the keys under which two names are the same name, the catalog schema, the default search path, and which names a query can see. `NameRules` in `shared/names/rules.ts` lists them.
+_Avoid_: name options, name config
+
+**Name analysis**:
+What the names of one statement mean: the query levels, the relations that each level makes visible, and what each column, relation and window reference resolves to. `analyze` in `shared/names/` reads it from the AST with the name rules and the schema description.
+_Avoid_: binder, name resolution
+
+**Scope**:
+The relations, CTEs and aliases that a statement makes visible at one token. The scope reader of a dialect reads it from the CST, and the completion uses it.
+_Avoid_: visible names, context
+
+**Name problem**:
+A name of a statement that the schema description or the document knowledge proves wrong: an unknown or ambiguous column or relation, with the message of the database and a hint. A name problem is no parse error. The name problems live in `shared/problems/`.
+_Avoid_: name error, diagnostic
 
 **Dialect directory**:
 The directory `dialects/<name>/` of one dialect: `src/` with its code in the package, `grammar/` with its rules, `tools/` and a README. An imported grammar also has `import/` and `upstream/`. Everything outside `dialects/` is shared, and the tests of a dialect are in `tests/<name>/`.

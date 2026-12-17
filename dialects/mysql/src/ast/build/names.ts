@@ -1,8 +1,8 @@
 import type { CstElement, CstNode, CstToken } from '../../../../../shared/parser/types.ts';
-import { unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import { tokensOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { QualifiedName } from '../../../../../shared/ast/node.ts';
 import { createNodeOf, nodePartsOf, onlyToken, type BuildContext } from '../cst.ts';
-import { tokensOf, textOf } from '../../../../../shared/utils/cst.ts';
+import { textOf } from '../../../../../shared/ast/cst-walk.ts';
 import type { StringLiteral } from '../types/expressions.ts';
 
 /** The characters of the escapes of the manual page "String Literals". `\%` and `\_` keep their backslash. */

@@ -1,7 +1,7 @@
 import type { CstNode, CstToken } from '../../../../../shared/parser/types.ts';
-import { unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import { tokensOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import { createNodeOf, findNode, nodePartsOf, partsOf, tokenPartsOf, type BuildContext } from '../cst.ts';
-import { tokensOf, textOf } from '../../../../../shared/utils/cst.ts';
+import { textOf } from '../../../../../shared/ast/cst-walk.ts';
 import type { BitValueLiteral, HexadecimalLiteral, StringLiteral, TypeName } from '../types/expressions.ts';
 import { buildStringConstant, buildStringToken, encodingNameOf, nationalCharacterSet } from './names.ts';
 import { buildBinaryValue } from './expressions.ts';

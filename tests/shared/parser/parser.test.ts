@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cstText, grammarOf, lineColumnAt, Parser, terminalOf, type CstElement, type CstNode, type CstToken } from '../../shared/parser/index.ts';
-import { tables } from '../../dialects/postgres/src/generated/tables.ts';
+import { cstText, grammarOf, lineColumnAt, Parser, terminalOf, type CstElement, type CstNode, type CstToken } from '../../../shared/parser/index.ts';
+import { tables } from '../../../dialects/postgres/src/generated/tables.ts';
 
 const grammar = grammarOf(tables);
 

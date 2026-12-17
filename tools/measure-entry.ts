@@ -70,7 +70,7 @@ function partOf(path: string): Part {
 	if (path.startsWith('shared/parser/')) return 'core runtime';
 	if (/^dialects\/[a-z]+\/src\/checks\//.test(path)) return 'checks';
 	if (path.startsWith('dialects/postgres/src/ast/') || path.startsWith('dialects/mysql/src/ast/')) return 'AST builders';
-	if (/^(dialects\/postgres\/src|shared)\/(completion\/|highlight\.ts$)|^dialects\/postgres\/src\/document\.ts$|^shared\/sql-document\.ts$/.test(path)) return 'completion and highlighting';
+	if (/^(dialects\/postgres\/src|shared)\/(completion\/|highlight\.ts$)|^shared\/knowledge\/|^dialects\/postgres\/src\/document\.ts$|^shared\/document\/sql-document\.ts$/.test(path)) return 'completion and highlighting';
 	return 'other';
 }
 
@@ -166,9 +166,10 @@ function bundle(entry: string, dir: string): Bundle {
 /** The files that the query entry point must not hold. */
 const forbiddenFiles = [
 	/^(dialects\/postgres\/src|shared)\/completion\//,
+	/^shared\/(knowledge|problems)\//,
 	/^(dialects\/postgres\/src|shared)\/highlight\.ts$/,
 	/^dialects\/postgres\/src\/document\.ts$/,
-	/^shared\/sql-document\.ts$/,
+	/^shared\/document\/sql-document\.ts$/,
 	/^shared\/parser\/(recovery|expected)\.ts$/,
 	/^dialects\/postgres\/src\/generated\/tables\.ts$/,
 	/^dialects\/postgres\/src\/ast\/statements\//,
@@ -227,7 +228,7 @@ if (import.meta.main) {
 			console.log(`${kind === 'sqlite' || kind === 'libsql' ? 'Parse' : 'Parse and AST'} of the 30-line view query: first call ${time.first.toFixed(2)} ms, then ${time.median.toFixed(3)} ms (medians).`);
 			if (kind === 'query') {
 				const forbidden = result.files.filter((file) => forbiddenFiles.some((pattern) => pattern.test(file)));
-				console.log(forbidden.length === 0 ? 'The bundle holds no completion, highlight, recovery, expected-set, full-tables or statement-family file.' : `Forbidden files: ${forbidden.join(', ')}`);
+				console.log(forbidden.length === 0 ? 'The bundle holds no completion, knowledge, name problem, highlight, recovery, expected-set, full-tables or statement-family file.' : `Forbidden files: ${forbidden.join(', ')}`);
 				if (process.argv.includes('--list')) console.log(`\nSource files (${result.files.length}):\n${result.files.join('\n')}`);
 			}
 		}

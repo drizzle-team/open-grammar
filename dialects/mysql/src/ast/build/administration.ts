@@ -1,7 +1,7 @@
 import type { CstElement, CstNode, CstToken } from '../../../../../shared/parser/types.ts';
 import { unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import { createNodeOf, createNodeOfAt, descendantsOf, findNode, isNodePart, isTokenPart, nodeOf, nodePartsOf, partsOf, tokenPartsOf, wordsOf, type BuildContext } from '../cst.ts';
-import { textOf } from '../../../../../shared/utils/cst.ts';
+import { textOf } from '../../../../../shared/ast/cst-walk.ts';
 import type {
 	AdministrationStatement,
 	ChangeReplication,

@@ -23,10 +23,10 @@ import {
 	type SqlEditorOptions,
 	type SuggestionCompletion,
 } from '../../codemirror/index.ts';
-import { reparseEffect } from '../../codemirror/document.ts';
+import { reparseEffect } from '../../codemirror/state.ts';
 import { acceptInlineSpec, hideInlineEffect, insertTextOf } from '../../codemirror/inline.ts';
 import { postgresEditorDialect, type EditorDialect, type SchemaDescription } from '../../dialects/postgres/src/index.ts';
-import type { SqlDocument } from '../../shared/sql-document.ts';
+import type { SqlDocument } from '../../shared/document/sql-document.ts';
 
 export const CURSOR = '▏';
 

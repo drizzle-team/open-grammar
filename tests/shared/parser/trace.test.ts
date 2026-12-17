@@ -5,21 +5,21 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { compileGrammar } from '../../generator/compile.ts';
-import { buildTables, loadDefinition } from '../../generator/main.ts';
-import { grammarOf } from '../../shared/parser/parser.ts';
-import { ParseRunner } from '../../shared/parser/dialect-parser.ts';
-import { deletedNode, placeDeletedNodes } from '../../shared/parser/recovery.ts';
-import { acceptAction, actionFor, gotoFor, nonterminalsWithGoto, type Tables } from '../../shared/parser/tables.ts';
-import { formatTrace, itemsInProgress, productionText, rulesInProgress, stackSymbols, stepText, trace, type TraceStackEntry, type TraceStep, type TraceToken } from '../../shared/parser/trace.ts';
-import type { CstElement, CstNode, CstToken } from '../../shared/parser/types.ts';
-import { postgresDialect, parse } from '../../dialects/postgres/src/dialect.ts';
-import { queryDialect } from '../../dialects/postgres/src/query/dialect.ts';
-import { buildMutants } from '../postgres/conformance/mutate.ts';
-import { createRandom } from '../kit/random.ts';
-import { corpusPath, readJson, type CorpusEntry } from '../postgres/conformance/report.ts';
+import { compileGrammar } from '../../../generator/compile.ts';
+import { buildTables, loadDefinition } from '../../../generator/main.ts';
+import { grammarOf } from '../../../shared/parser/parser.ts';
+import { ParseRunner } from '../../../shared/parser/dialect-parser.ts';
+import { deletedNode, placeDeletedNodes } from '../../../shared/parser/recovery.ts';
+import { acceptAction, actionFor, gotoFor, nonterminalsWithGoto, type Tables } from '../../../shared/parser/tables.ts';
+import { formatTrace, itemsInProgress, productionText, rulesInProgress, stackSymbols, stepText, trace, type TraceStackEntry, type TraceStep, type TraceToken } from '../../../shared/parser/trace.ts';
+import type { CstElement, CstNode, CstToken } from '../../../shared/parser/types.ts';
+import { postgresDialect, parse } from '../../../dialects/postgres/src/dialect.ts';
+import { queryDialect } from '../../../dialects/postgres/src/query/dialect.ts';
+import { buildMutants } from '../../postgres/conformance/mutate.ts';
+import { createRandom } from '../../kit/random.ts';
+import { corpusPath, readJson, type CorpusEntry } from '../../postgres/conformance/report.ts';
 
-const repositoryDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const repositoryDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const terminalTexts = new Map(postgresDialect.keywords.map((keyword) => [keyword.token, keyword.name.toUpperCase()]));
 const tracePostgres = (source: string): TraceStep[] => trace(postgresDialect, source);
 const formatPostgres = (steps: readonly TraceStep[]): string => formatTrace(steps, postgresDialect.tables, undefined, terminalTexts);
@@ -265,7 +265,7 @@ test('the trace stays out of the other entry points', () => {
 test('the package exports the trace from its own entry point', async () => {
 	const packageJson = JSON.parse(readFileSync(join(repositoryDir, 'package.json'), 'utf8')) as { exports: Record<string, { default: string; types: string }> };
 	assert.deepEqual(packageJson.exports['./trace'], { types: './dist/shared/parser/trace.d.ts', default: './dist/shared/parser/trace.js' });
-	const entry = await import('../../shared/parser/trace.ts');
+	const entry = await import('../../../shared/parser/trace.ts');
 	assert.deepEqual([typeof entry.trace, typeof entry.formatTrace, typeof entry.rulesInProgress, typeof entry.stackSymbols], ['function', 'function', 'function', 'function']);
 });
 

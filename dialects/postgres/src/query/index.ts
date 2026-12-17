@@ -1,7 +1,7 @@
 import { ParseRunner } from '../../../../shared/parser/dialect-parser.ts';
 import { grammarOf } from '../../../../shared/parser/parser.ts';
 import type { ParsedStatement } from '../../../../shared/parser/types.ts';
-import { createParseDocument, type ParseDocument } from '../../../../shared/parse-document.ts';
+import { createParseDocument, type ParseDocument } from '../../../../shared/document/parse-document.ts';
 import { createAstBuilder } from '../ast/builder.ts';
 import { buildSelectStatement } from '../ast/build/queries.ts';
 import { buildCreateMaterializedView, buildCreateView } from '../ast/build/views.ts';

@@ -3,9 +3,8 @@ import type { CstElement, CstNode, CstToken } from '../../../../shared/parser/ty
 import { keywordFunctionArguments, nativeFunctionArguments, rejectedFunctions } from './functions.ts';
 import { isValidDate, isValidDateTime, isValidTime } from './temporal.ts';
 import { hasPart, nodePartsOf, partsOf } from '../ast/cst.ts';
-import { tokensOf } from '../../../../shared/utils/cst.ts';
+import { firstToken, tokensOf } from '../../../../shared/ast/cst.ts';
 import { checkError, findNodes, isNode, isToken, nameOf, stringValue, syntaxError } from './helpers.ts';
-import { firstToken } from '../../../../shared/ast/cst.ts';
 
 function keywordOf(element: CstElement): string {
 	return (firstToken(element)?.kind ?? '').toUpperCase();

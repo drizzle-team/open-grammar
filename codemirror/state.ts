@@ -4,9 +4,10 @@ import { Decoration, type DecorationSet, type EditorView } from '@codemirror/vie
 import { tags, type Tag } from '@lezer/highlight';
 import { lineColumnAt } from '../shared/parser/index.ts';
 import type { ParseErrorKind } from '../shared/parser/types.ts';
-import type { ArrangeSuggestions, KeywordCase, SchemaDescription, SuggestionList } from '../shared/completion/types.ts';
+import type { ArrangeSuggestions, KeywordCase, SuggestionList } from '../shared/completion/index.ts';
+import type { SchemaDescription } from '../shared/names/index.ts';
 import type { HighlightClass } from '../shared/highlight.ts';
-import type { EditorDialect, SqlDocument } from '../shared/sql-document.ts';
+import type { EditorDialect, SqlDocument } from '../shared/document/sql-document.ts';
 import type { SuggestionCard } from './cards.ts';
 
 /** The place of a parse error or a name problem, for the line under its message. */

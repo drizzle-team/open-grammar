@@ -2,17 +2,16 @@ import type { ParsedStatement } from '../../../shared/parser/types.ts';
 import type { QualifiedName } from '../../../shared/ast/node.ts';
 import type { AstNode as AnyDialectNode, Statement as AnyDialectStatement } from '../../../shared/ast/dialects.ts';
 import { summarize, type DialectEffect, type StatementSummary, type StatementWrite, type SummaryWords } from '../../../shared/summary.ts';
-import * as shared from '../../../shared/utils/ast.ts';
+import * as shared from '../../../shared/ast/walk.ts';
 import type { AstNode } from './ast/types/nodes.ts';
 import type { Statement } from './ast/types/statement.ts';
 import type { FunctionCall } from './ast/types/expressions.ts';
-import type { MysqlOptions } from './dialect.ts';
+import { parse, tokenize, type MysqlOptions } from './dialect.ts';
 import { buildAst } from './ast/index.ts';
 import { calledTokensOf } from './completion/marks.ts';
 import { dataVersions, serverFunctions } from './completion/data.ts';
 import { nativeFunctionArguments } from './checks/functions.ts';
 import { tables } from './generated/tables.ts';
-import { parse, tokenize } from './dialect.ts';
 
 // The rules of this file come from the manual pages "EXPLAIN Statement" (EXPLAIN ANALYZE runs the statement, and INTO
 // writes a user variable), "Optimizer Hints" (SET_VAR changes a variable for one statement only) and "Comments" (a

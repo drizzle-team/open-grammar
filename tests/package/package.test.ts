@@ -55,7 +55,7 @@ test('the build holds no WebAssembly and imports neither Node modules nor PGlite
 	assert.deepEqual(badImports, []);
 });
 
-test('the query entry point imports no completion, highlight, recovery, expected-set, full-tables or statement-family file', () => {
+test('the query entry point imports no completion, knowledge, name problem, highlight, recovery, expected-set, full-tables or statement-family file', () => {
 	const importPattern = /(?:\bfrom\s*|\bimport\s*)['"](\.[^'"]+)['"]/g;
 	const reached = new Set<string>();
 	const pending = [join(distDir, 'dialects', 'postgres', 'src', 'query', 'index.js')];
@@ -67,7 +67,7 @@ test('the query entry point imports no completion, highlight, recovery, expected
 	}
 	const names = [...reached].map((file) => file.slice(distDir.length + 1)).sort();
 	assert.ok(names.includes('dialects/postgres/src/query/generated/tables.js') && names.includes('dialects/postgres/src/ast/build/views.js'), names.join(', '));
-	const forbidden = [/^dialects\/postgres\/src\/completion\//, /^shared\/completion\//, /^dialects\/postgres\/src\/(highlight|document)\.js$/, /^shared\/(highlight|sql-document)\.js$/, /^shared\/parser\/(recovery|expected)\.js$/, /^dialects\/postgres\/src\/generated\/tables\.js$/, /^dialects\/postgres\/src\/ast\/statements\//, /^dialects\/postgres\/src\/checks\/statements\.js$/];
+	const forbidden = [/^dialects\/postgres\/src\/completion\//, /^shared\/(completion|knowledge|problems)\//, /^dialects\/postgres\/src\/(highlight|document)\.js$/, /^shared\/(highlight|document\/sql-document)\.js$/, /^shared\/parser\/(recovery|expected)\.js$/, /^dialects\/postgres\/src\/generated\/tables\.js$/, /^dialects\/postgres\/src\/ast\/statements\//, /^dialects\/postgres\/src\/checks\/statements\.js$/];
 	assert.deepEqual(
 		names.filter((name) => forbidden.some((pattern) => pattern.test(name))),
 		[],
@@ -103,13 +103,13 @@ test('a consumer that does not use utils bundles none of it, and a consumer of u
 	}
 	assert.ok(plain.includes('dialects/postgres/src/ast/build/views.ts'), plain.join(', '));
 	assert.deepEqual(
-		plain.filter((file) => file.startsWith('dialects/postgres/src/utils/') || file.startsWith('shared/utils/') || file === 'dialects/postgres/src/utils/names.ts'),
+		plain.filter((file) => file.startsWith('dialects/postgres/src/utils/') || ['shared/ast/walk.ts', 'shared/ast/cst-walk.ts'].includes(file) || file.startsWith('shared/names/') || file === 'dialects/postgres/src/utils/names.ts'),
 		[],
 	);
 	const withUtils = bundledFiles(`import { createQueryDocument, utils } from ${JSON.stringify(entry)};\nutils.ast.walk(createQueryDocument('select 1').ast(0), {});\n`) ?? [];
-	assert.ok(withUtils.includes('shared/utils/ast.ts'), withUtils.join(', '));
+	assert.ok(withUtils.includes('shared/ast/walk.ts'), withUtils.join(', '));
 	assert.deepEqual(
-		withUtils.filter((file) => /^dialects\/postgres\/src\/(completion\/|highlight\.ts|document\.ts|generated\/tables\.ts|ast\/statements\/)|^shared\/(completion\/|highlight\.ts|sql-document\.ts)|^shared\/parser\/(recovery|expected)\.ts/.test(file)),
+		withUtils.filter((file) => /^dialects\/postgres\/src\/(completion\/|highlight\.ts|document\.ts|generated\/tables\.ts|ast\/statements\/)|^shared\/(completion\/|knowledge\/|problems\/|highlight\.ts|document\/sql-document\.ts)|^shared\/parser\/(recovery|expected)\.ts/.test(file)),
 		[],
 	);
 });
@@ -170,7 +170,7 @@ test('the build holds only the code of the entry points, with declarations and w
 
 test('the codemirror entry point imports no file of a dialect', () => {
 	const names = reachedFiles(join('codemirror', 'index.js'));
-	assert.ok(names.includes('codemirror/document.js'), names.join(', '));
+	assert.ok(names.includes('codemirror/state.js'), names.join(', '));
 	assert.deepEqual(
 		names.filter((name) => !name.startsWith('codemirror/') && !name.startsWith('shared/')),
 		[],
@@ -186,7 +186,7 @@ test('a consumer of the editor bundles only the dialect that it imports', (conte
 		context.skip('esbuild is not available');
 		return;
 	}
-	assert.ok(sqlite.includes('codemirror/document.ts') && sqlite.includes('dialects/sqlite/src/generated/tables.ts'), sqlite.join(', '));
+	assert.ok(sqlite.includes('codemirror/state.ts') && sqlite.includes('dialects/sqlite/src/generated/tables.ts'), sqlite.join(', '));
 	assert.deepEqual(
 		sqlite.filter((file) => file.startsWith('dialects/postgres/src/') || file.startsWith('dialects/mysql/src/') || file.startsWith('dialects/libsql/src/')),
 		[],
@@ -204,7 +204,7 @@ test('a consumer of the editor bundles only the dialect that it imports', (conte
 		[],
 	);
 	const mysql = bundledFiles(consumerOf('mysql', 'mysqlEditorDialect')) ?? [];
-	assert.ok(mysql.includes('codemirror/document.ts') && mysql.includes('dialects/mysql/src/generated/tables.ts'), mysql.join(', '));
+	assert.ok(mysql.includes('codemirror/state.ts') && mysql.includes('dialects/mysql/src/generated/tables.ts'), mysql.join(', '));
 	assert.deepEqual(
 		mysql.filter((file) => file.startsWith('dialects/postgres/src/') || file.startsWith('dialects/sqlite/src/') || file.startsWith('dialects/libsql/src/')),
 		[],

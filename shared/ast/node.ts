@@ -54,3 +54,10 @@ export interface DialectNodes {
 	readonly columnConstraint: unknown;
 	readonly tableElement: unknown;
 }
+
+
+/** A range of the source text, as offsets. */
+export interface TextRange {
+	readonly start: number;
+	readonly end: number;
+}

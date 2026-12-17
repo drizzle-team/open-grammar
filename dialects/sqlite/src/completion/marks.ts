@@ -1,6 +1,5 @@
 import type { LexToken } from '../../../../shared/parser/types.ts';
-import type { CompletionRules, SyntaxAnalysis } from '../../../../shared/completion/engine.ts';
-import type { NamePosition } from '../../../../shared/completion/types.ts';
+import type { CompletionRules, NamePosition, SyntaxAnalysis } from '../../../../shared/completion/index.ts';
 import { dequote, nameKey } from '../lexer.ts';
 import { knownPragmas, readsWithValue } from '../summary.ts';
 import { builtInFunctions, tableFunctions } from './data.ts';

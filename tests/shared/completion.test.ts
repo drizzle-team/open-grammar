@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { suggest, type SchemaDescription, type SuggestionList } from './completion.ts';
+import { suggest, type SchemaDescription, type SuggestionList } from './postgres.ts';
 
 /** Splits a text with one "|" into the source and the cursor offset. */
 function cursor(text: string): [string, number] {

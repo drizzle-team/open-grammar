@@ -1,12 +1,11 @@
 import type { CstElement, CstNode, CstToken } from '../../../../shared/parser/types.ts';
-import { childOfKind, findFirst, hasMissingToken, pathTo, rangeOf, resolvedRelation } from '../../../../shared/completion/scope-tree.ts';
-import type { JoinSides, LocalName, ScopeRelation, SelectAlias, UsingJoin } from '../../../../shared/completion/types.ts';
-import type { Scope, StatementChange, StatementNames } from '../../../../shared/dialect.ts';
-import { findAll } from '../../../../shared/utils/cst.ts';
-import { isSameName, type NameRules } from '../../../../shared/utils/names.ts';
+import { childOfKind, findFirst, hasMissingToken, pathTo, rangeOf, resolvedRelation } from '../../../../shared/completion/index.ts';
+import { isSameName, type JoinSides, type LocalName, type NameRules, type Scope, type ScopeRelation, type SelectAlias, type UsingJoin } from '../../../../shared/names/index.ts';
+import type { StatementChange, StatementNames } from '../../../../shared/knowledge/index.ts';
+import { findAll } from '../../../../shared/ast/cst-walk.ts';
 import { unquote } from '../ast/build/names.ts';
 import { findNode, hasPart, nodePartsOf, partsOf } from '../ast/cst.ts';
-import { tokensOf } from '../../../../shared/utils/cst.ts';
+import { tokensOf } from '../../../../shared/ast/cst.ts';
 import { keywords } from '../keywords.ts';
 
 type MutableRelation = { -readonly [K in keyof ScopeRelation]: ScopeRelation[K] };

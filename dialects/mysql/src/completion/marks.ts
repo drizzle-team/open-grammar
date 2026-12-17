@@ -1,7 +1,7 @@
 import { rightSideOfRule, type Tables } from '../../../../shared/parser/tables.ts';
 import type { LexToken } from '../../../../shared/parser/types.ts';
-import type { CompletionRules, SyntaxAnalysis } from '../../../../shared/completion/engine.ts';
-import type { NamePosition, TextRange } from '../../../../shared/completion/types.ts';
+import type { CompletionRules, NamePosition, SyntaxAnalysis } from '../../../../shared/completion/index.ts';
+import type { TextRange } from '../../../../shared/ast/node.ts';
 import { modifierPlaces } from '../checks/queries.ts';
 import { nativeFunctionArguments } from '../checks/functions.ts';
 import { keywords } from '../keywords.ts';

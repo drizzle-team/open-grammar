@@ -1,17 +1,16 @@
-import { DialectParser, trailingTrivia, type SplitText } from './parser/parse.ts';
-import type { Grammar } from './parser/parser.ts';
-import type { CstElement, ParsedStatement, ParseError, Trivia } from './parser/types.ts';
-import type { Statement } from './ast/dialects.ts';
-import { AstBuildError } from './ast/errors.ts';
-import { foldKnowledge, isPlaceholderIn, isPlaceholderPlaced, placeholderText, readAstOperations, readStatement, type Operation } from './completion/document.ts';
-import { SyntaxEngine, wordRangeAt, type TokenizedText } from './completion/engine.ts';
-import { scopeOf, syntaxOf } from './completion/index.ts';
-import { buildSuggestions, keywordCaseAt, SchemaIndex } from './completion/suggestions.ts';
-import type { ArrangeSuggestions, DocumentKnowledge, KeywordCase, SchemaDescription, ScopeCompletion, SuggestionContext, SuggestionList, SyntaxCompletion, TextRange } from './completion/types.ts';
-import type { DocumentDialect } from './dialect.ts';
-import { highlightStatement, highlightTrailing, type HighlightToken } from './highlight.ts';
-import { definitionKeyOf, findStatementProblems, ProblemContext, type NameProblem, type StatementDefinitions, type StatementProblem } from './name-problems.ts';
-import { summarize, type StatementSummary } from './summary.ts';
+import { DialectParser, trailingTrivia, type SplitText } from '../parser/parse.ts';
+import type { Grammar } from '../parser/parser.ts';
+import type { CstElement, ParsedStatement, ParseError, Trivia } from '../parser/types.ts';
+import type { Statement } from '../ast/dialects.ts';
+import { AstBuildError } from '../ast/errors.ts';
+import type { TextRange } from '../ast/node.ts';
+import type { SchemaDescription } from '../names/index.ts';
+import { foldKnowledge, isPlaceholderIn, isPlaceholderPlaced, placeholderText, readAstOperations, readStatement, type DocumentKnowledge, type Operation } from '../knowledge/index.ts';
+import { definitionKeyOf, findStatementProblems, ProblemContext, type NameProblem, type StatementDefinitions, type StatementProblem } from '../problems/name-problems.ts';
+import { buildSuggestions, keywordCaseAt, SchemaIndex, scopeOf, SyntaxEngine, syntaxOf, wordRangeAt, type ArrangeSuggestions, type KeywordCase, type ScopeCompletion, type SuggestionContext, type SuggestionList, type SyntaxCompletion, type TokenizedText } from '../completion/index.ts';
+import { highlightStatement, highlightTrailing, type HighlightToken } from '../highlight.ts';
+import { summarize, type StatementSummary } from '../summary.ts';
+import type { DocumentDialect } from './document-dialect.ts';
 
 export interface DocumentOptions {
 	/** The description of the database for the completion. */

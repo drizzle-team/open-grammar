@@ -1,8 +1,7 @@
-import type { SchemaDescription } from '../../../shared/completion/types.ts';
-import type { NameDialect } from '../../../shared/dialect.ts';
-import type { NameClause, ProblemMessage, ProblemRules } from '../../../shared/name-problems.ts';
-import type { NameRules } from '../../../shared/utils/names.ts';
-import { cstOf, find, tokensOf } from '../../../shared/utils/cst.ts';
+import type { NameRules, SchemaDescription } from '../../../shared/names/index.ts';
+import type { NameClause, NameDialect, ProblemMessage, ProblemRules } from '../../../shared/problems/name-problems.ts';
+import { cstOf, find } from '../../../shared/ast/cst-walk.ts';
+import { tokensOf } from '../../../shared/ast/cst.ts';
 import { lexicalModeOfOptions } from './dialect.ts';
 import { reservedKeywords } from './keywords.ts';
 import { tokenize } from './lexer.ts';
