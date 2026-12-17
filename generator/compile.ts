@@ -362,7 +362,8 @@ function listAlternatives(ruleName: string, alternatives: readonly Alternative[]
  * - new tokens follow the base tokens, and new rules follow the base rules, both sorted by name;
  * - added alternatives of base rules follow the base productions, sorted by rule name and then by text,
  *   and the productions of new rules follow them, by rule name and in the order of each rule;
- * - the precedence levels of each change come above all base levels. The changes are sorted by the text of their levels.
+ * - one change may replace the precedence levels of the base, and the levels of `addPrecedence` come above all other levels.
+ *   These changes are sorted by the text of their levels.
  * A keyword token stands where `keywordCategories` of the base puts its category and label.
  * An exported `fallback` map adds fallbacks for tokens that have none.
  */
@@ -442,10 +443,16 @@ function applyChanges(baseResult: BaseResult, changeModules: readonly GrammarMod
 
 	const changesOf = new Map<string, NamedChange[]>();
 	const precedenceChanges: NamedChange[] = [];
+	let precedenceReplacement: NamedChange | undefined;
 	for (const item of changes) {
 		const { change } = item;
 		if (change.operation === 'addPrecedence') {
 			precedenceChanges.push(item);
+			continue;
+		}
+		if (change.operation === 'replacePrecedence') {
+			if (precedenceReplacement !== undefined) throw new Error(`The changes ${describeChange(precedenceReplacement)} and ${describeChange(item)} both replace the precedence levels.`);
+			precedenceReplacement = item;
 			continue;
 		}
 		const ruleName = names.ruleNames.get(change.rule);
@@ -556,8 +563,28 @@ function applyChanges(baseResult: BaseResult, changeModules: readonly GrammarMod
 		}
 	}
 
-	const precedences = new Map(base.precedences);
+	let precedences = new Map(base.precedences);
 	let level = Math.max(0, ...[...base.precedences.values()].map((item) => item.level));
+	if (precedenceReplacement !== undefined) {
+		const change = precedenceReplacement.change as Extract<Change, { operation: 'replacePrecedence' }>;
+		const levelText = (levels: readonly { readonly associativity: string; readonly symbols: readonly string[] }[]): string => levels.map((entry) => `${entry.associativity} ${entry.symbols.join(' ')}`).join('\n');
+		const baseLevels = Array.from({ length: level }, (_, index) => ({
+			associativity: [...base.precedences.values()].find((item) => item.level === index + 1)?.associativity ?? '',
+			symbols: [...base.precedences].filter(([, item]) => item.level === index + 1).map(([symbol]) => symbol),
+		}));
+		const expected = change.expected.map((entry) => ({ associativity: entry.associativity, symbols: precedenceSymbols(entry, expander) }));
+		if (levelText(expected) !== levelText(baseLevels)) {
+			throw new Error(`The change ${describeChange(precedenceReplacement)} expects other precedence levels. The base grammar has:\n${levelText(baseLevels)}`);
+		}
+		precedences = new Map();
+		change.replacement.forEach((entry, index) => {
+			for (const symbol of precedenceSymbols(entry, expander)) {
+				if (precedences.has(symbol)) throw new Error(`The change ${describeChange(precedenceReplacement!)} gives ${symbol} two precedence levels.`);
+				precedences.set(symbol, { level: index + 1, associativity: entry.associativity });
+			}
+		});
+		level = change.replacement.length;
+	}
 	const blocks = precedenceChanges
 		.map((item) => {
 			const change = item.change as Extract<Change, { operation: 'addPrecedence' }>;

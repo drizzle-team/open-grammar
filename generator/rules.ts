@@ -428,7 +428,8 @@ export type Change =
 	| { readonly kind: 'change'; readonly operation: 'removeAlternatives'; readonly rule: Rule; readonly alternatives: readonly Element[]; readonly location: Location }
 	| { readonly kind: 'change'; readonly operation: 'replaceRule'; readonly rule: Rule; readonly expected: Element; readonly replacement: Element; readonly location: Location }
 	| { readonly kind: 'change'; readonly operation: 'removeRule'; readonly rule: Rule; readonly expected: Element; readonly location: Location }
-	| { readonly kind: 'change'; readonly operation: 'addPrecedence'; readonly levels: readonly PrecedenceLevel[]; readonly location: Location };
+	| { readonly kind: 'change'; readonly operation: 'addPrecedence'; readonly levels: readonly PrecedenceLevel[]; readonly location: Location }
+	| { readonly kind: 'change'; readonly operation: 'replacePrecedence'; readonly expected: readonly PrecedenceLevel[]; readonly replacement: readonly PrecedenceLevel[]; readonly location: Location };
 
 /**
  * Adds alternatives after the alternatives of a rule of the base grammar. Each argument is one alternative.
@@ -483,6 +484,18 @@ export function removeRule(rule: Rule, options: { readonly expected: Element }):
  */
 export function addPrecedence(...levels: PrecedenceLevel[]): Change {
 	return { kind: 'change', operation: 'addPrecedence', levels, location: callerLocation() };
+}
+
+/**
+ * Gives the grammar new precedence levels in place of all levels of the base grammar, from the weakest to the strongest.
+ * `expected` is the list of levels that the change was written against, and the build stops when the base has another one.
+ * Only one change set may replace the levels, and the levels of `addPrecedence` come above the new levels.
+ *
+ * @example
+ * export const ladder = replacePrecedence({ expected: [left(OR), left(AND)], replacement: [left(OR), left(XOR), left(AND)] });
+ */
+export function replacePrecedence(options: { readonly expected: readonly PrecedenceLevel[]; readonly replacement: readonly PrecedenceLevel[] }): Change {
+	return { kind: 'change', operation: 'replacePrecedence', expected: options.expected, replacement: options.replacement, location: callerLocation() };
 }
 
 export function isRule(value: unknown): value is Rule {

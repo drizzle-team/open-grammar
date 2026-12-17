@@ -11,6 +11,7 @@ import { dirname, join, relative } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { parse, tokenize } from '../../../dialects/duckdb/src/index.ts';
+import { filterTokens } from '../../../dialects/duckdb/src/token-filter.ts';
 
 export const duckdbVersion = 'v2.0.1';
 /** The commit of duckdb/duckdb-legacy-parser that the extension legacy_parser of DuckDB 2.0.1 is built from. */
@@ -143,6 +144,8 @@ export function findTestFiles(checkoutDir: string): string[] {
 /** A parser of DuckDB that answers whether it accepts a statement. It runs no statement. */
 export interface Judge {
 	answer(sql: string): Promise<Answer>;
+	/** The result of `json_serialize_sql` as text: the tree of the statement, or the error. */
+	serialize(sql: string): Promise<string>;
 	close(): void;
 }
 
@@ -178,10 +181,14 @@ export async function openJudge(parser: 'legacy' | 'peg', extensionDir: string):
 		if ((await value("select current_setting('allow_parser_override_extension')")) !== 'strict') throw new Error('The legacy parser is not in strict mode.');
 	}
 	const prepared = await connection.prepare('select json_serialize_sql($1)');
+	const serialize = async (sql: string): Promise<string> => {
+		prepared.bindVarchar(1, sql);
+		return String((await prepared.runAndReadAll()).getRows()[0][0]);
+	};
 	return {
+		serialize,
 		async answer(sql: string): Promise<Answer> {
-			prepared.bindVarchar(1, sql);
-			return readAnswer(String((await prepared.runAndReadAll()).getRows()[0][0]));
+			return readAnswer(await serialize(sql));
 		},
 		close(): void {
 			connection.closeSync();
@@ -272,10 +279,10 @@ async function serve(parser: 'legacy' | 'peg', extensionDir: string): Promise<vo
 	judge.close();
 }
 
-/** A difference between the parser and the old parser of DuckDB that is known, with its reason. */
+/** A difference between the parser and the parsers of DuckDB that is known, with its reason. */
 export interface KnownDifference {
 	readonly sql: string;
-	/** The message of DuckDB, or the empty text for an accept. */
+	/** The message of the old parser when both parsers of DuckDB have a syntax error, else the empty text. */
 	readonly duckdb: string;
 	/** Our first message, or the empty text for an accept. */
 	readonly ours: string;
@@ -305,18 +312,29 @@ function ourError(sql: string): { readonly message: string; readonly at: number 
 	return error === undefined ? undefined : { message: error.message, at: duckdbPosition(sql, error.start) };
 }
 
+/** True when a parser of DuckDB parsed the statement: it accepted it, or only its transformer rejected it after the parse. */
+export function isParsed(answer: Answer): boolean {
+	return answer === true || 'other' in answer;
+}
+
+/** True when our error has the message and the position of the syntax error of a parser of DuckDB, which may give no position. */
+function isSameError(ours: { readonly message: string; readonly at: number } | undefined, answer: Answer): boolean {
+	return ours !== undefined && answer !== true && 'syntax' in answer && ours.message === answer.syntax && (answer.at === undefined || answer.at === ours.at);
+}
+
 /**
- * The statements where the parser and the old parser of DuckDB differ:
- * - DuckDB accepts, or rejects in the transformer, which runs after the parse, and we reject;
- * - DuckDB has a syntax error and we accept, or give another message, or another position.
+ * The statements where the parser differs from the two parsers of DuckDB 2.0.1:
+ * - one of them parses the statement and we reject it;
+ * - both have a syntax error, and we accept, or give another message or position than both. The legacy parser stops at the
+ *   start of a syntax that only the PEG parser has, and we stop where the PEG parser stops.
  */
-export function findDifferences(entries: readonly { readonly sql: string; readonly legacy: Answer }[]): KnownDifference[] {
+export function findDifferences(entries: readonly { readonly sql: string; readonly legacy: Answer; readonly peg: Answer }[]): KnownDifference[] {
 	const differences: KnownDifference[] = [];
-	for (const { sql, legacy } of entries) {
+	for (const { sql, legacy, peg } of entries) {
 		const ours = ourError(sql);
-		const duckdb = legacy === true ? '' : 'syntax' in legacy ? legacy.syntax : legacy.other;
-		const isSame =
-			legacy === true || 'other' in legacy ? ours === undefined : ours !== undefined && ours.message === legacy.syntax && (legacy.at === undefined || legacy.at === ours.at);
+		const isAccepted = isParsed(legacy) || isParsed(peg);
+		const duckdb = !isAccepted && legacy !== true && 'syntax' in legacy ? legacy.syntax : '';
+		const isSame = isAccepted ? ours === undefined : isSameError(ours, legacy) || isSameError(ours, peg);
 		if (!isSame) differences.push({ sql, duckdb, ours: ours === undefined ? '' : `${ours.message} (at ${ours.at})`, reason: '' });
 	}
 	return differences;
@@ -329,13 +347,13 @@ function answerText(answer: Answer): string {
 
 /**
  * The statements of the stored corpus: the first statement of each sequence of token kinds with the same answers of both
- * parsers. The parser sees only the kinds of the tokens, so the statements of one sequence take the same path through the
- * tables. The answers in the key keep each statement whose answer depends on the text of a token, such as a grammar check.
+ * parsers. The kinds are those after the token filter, which reads the text of some tokens. The parser sees only these
+ * kinds, so the statements of one sequence take the same path through the tables. The answers in the key keep each statement whose answer depends on the text of a token, such as a grammar check.
  */
 export function selectCorpus(entries: readonly FullEntry[]): FullEntry[] {
 	const seen = new Set<string>();
 	return entries.filter((entry) => {
-		const kinds = tokenize(entry.sql).tokens.filter((token) => !token.isTrivia).map((token) => token.kind);
+		const kinds = filterTokens(entry.sql, tokenize(entry.sql).tokens.filter((token) => !token.isTrivia)).tokens.map((token) => token.kind);
 		const key = `${kinds.join(' ')}\n${answerText(entry.legacy)}\n${answerText(entry.peg)}`;
 		if (seen.has(key)) return false;
 		seen.add(key);

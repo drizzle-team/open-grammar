@@ -9,7 +9,7 @@ import { tokenize as tokenizeDuckdb } from './lexer.ts';
 import { splitStatements } from './split.ts';
 import { createRecoveryCosts, describeSyntaxError, filterTokens } from './token-filter.ts';
 
-/** The DuckDB dialect: the grammar of the legacy parser of DuckDB, which DuckDB 2.0 has as the extension legacy_parser. */
+/** The DuckDB dialect: the grammar of the legacy parser of DuckDB with the syntax of the PEG parser of DuckDB 2.0. */
 export const duckdbDialect: Dialect = {
 	tables,
 	tokenize: tokenizeDuckdb,
@@ -22,7 +22,7 @@ export const duckdbDialect: Dialect = {
 
 export const duckdbGrammar: Grammar = grammarOf(tables);
 
-/** Parses DuckDB SQL into one CST per statement, with the errors that the legacy parser of DuckDB would report. */
+/** Parses DuckDB SQL into one CST per statement, with the errors that the parsers of DuckDB report. */
 export function parse(source: string): ParseResult {
 	return new DialectParser(duckdbDialect, duckdbGrammar).parse(source);
 }

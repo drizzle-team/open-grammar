@@ -3,8 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { bisonPath, readReport, runBison } from '../../generator/bison/bison.ts';
-import { compareWithBisonReport } from '../../generator/bison/compare.ts';
+import { bisonPath, readReport, runBison, symbolNameOf } from '../../generator/bison/bison.ts';
+import { compareWithBisonReport, findChangedProductions, renderBisonGrammar, reportProductions } from '../../generator/bison/compare.ts';
 import { compileGrammar } from '../../generator/compile.ts';
 import { buildTables, loadDefinition } from '../../generator/main.ts';
 import { skipBraces, skipComment, skipQuoted } from '../../generator/c-text.ts';
@@ -22,19 +22,45 @@ test('the committed imported files are the files that the import writes, so nobo
 	}
 });
 
-test('Bison builds the assembled grammar with 2,280 rules, 3,835 states and no conflict, and the tables equal its parser', { skip }, async () => {
+const compiled = compileGrammar(await loadDefinition('dialects/duckdb/grammar/index.ts'));
+/** The rules that a change set of the DuckDB dialect touches. Only the other rules must equal the assembled grammar. */
+const changedRules = new Set([...compiled.changedRules.keys(), ...compiled.addedRules, ...compiled.removedRules]);
+let assembledReport: string | undefined;
+
+/** The Bison report of the assembled upstream grammar. Bison stops with an error on a conflict, because the grammar declares %expect 0. */
+function bisonReport(): string {
+	if (assembledReport !== undefined) return assembledReport;
 	const dir = mkdtempSync(join(tmpdir(), 'pg-parser-duckdb-bison-'));
 	try {
 		const path = join(dir, 'grammar.y');
 		writeFileSync(path, assembleGrammar(readGrammarFiles()).text);
-		// Bison stops with an error on a conflict, because the grammar declares %expect 0.
-		const { report } = runBison(path);
-		// The count of Bison includes rule 0 and the 17 rules that the start rule does not reach, which the tables leave out.
-		assert.equal([...report.matchAll(/<rule number="/g)].length, 2280);
-		assert.equal(readReport(report).states.length, 3835);
-		const compiled = compileGrammar(await loadDefinition('dialects/duckdb/grammar/index.ts'));
-		assert.equal(compiled.removedRules.length, 10);
-		assert.deepEqual(compareWithBisonReport(buildTables(compiled.grammar).automaton, tables, report), []);
+		assembledReport = runBison(path).report;
+		return assembledReport;
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+}
+
+test('Bison builds the assembled grammar with 2,280 rules, 3,835 states and no conflict', { skip }, () => {
+	const report = bisonReport();
+	// The count of Bison includes rule 0 and the 17 rules that the start rule does not reach.
+	assert.equal([...report.matchAll(/<rule number="/g)].length, 2280);
+	assert.equal(readReport(report).states.length, 3835);
+});
+
+test('every rule that no change touches has the productions that Bison reads from the assembled grammar, and every token keeps its number', { skip }, () => {
+	const report = readReport(bisonReport());
+	assert.deepEqual(findChangedProductions(compiled.grammar, reportProductions(bisonReport()), changedRules), []);
+	const duckdbTokens = report.symbolNames.slice(3, report.symbolNames.indexOf('$accept')).map(symbolNameOf);
+	assert.deepEqual(tables.symbolNames.slice(3, 3 + duckdbTokens.length), duckdbTokens);
+});
+
+test('the tables equal the parser that Bison builds from the rules of the dialect, changes included', { skip }, () => {
+	const dir = mkdtempSync(join(tmpdir(), 'pg-parser-duckdb-dialect-bison-'));
+	try {
+		const path = join(dir, 'grammar.y');
+		writeFileSync(path, renderBisonGrammar(compiled.grammar));
+		assert.deepEqual(compareWithBisonReport(buildTables(compiled.grammar).automaton, tables, runBison(path).report), []);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

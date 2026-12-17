@@ -4,29 +4,32 @@ import { keywords, type Keyword } from './generated/keywords.ts';
 /**
  * SHA-256 hashes of the upstream files that this lexer ports, after `normalizeSource` in generator/upstream-hash.ts. The paths
  * are relative to `dialects/duckdb/upstream/`. DuckDB strips the Unicode spaces of `StripUnicodeSpaces` in parser.cpp before
- * the legacy parser reads the text. pg_functions.cpp has the functions that throw instead of the functions of Postgres, and
- * the size of the buffer of an error message.
+ * the legacy parser reads the text. pg_functions.cpp has the size of the buffer of an error message. base_tokenizer.cpp is
+ * the tokenizer of the PEG parser of DuckDB 2.0. The lexer follows it where the legacy lexer rejects text that it reads: a
+ * name in backticks is a quoted identifier, an E-string takes any escape, which the transformer reads, `U&` starts no
+ * string, a vertical tab is a space, and an operator can have any length.
  */
 export const upstreamFiles = {
 	'legacy-parser-bcdf276132fe/third_party/libpg_query/scan.l': 'f6fdb57e4156231f4306a0fb30d08ac0f4e0faff627acb25ad4d755d535f5ffc',
 	'legacy-parser-bcdf276132fe/third_party/libpg_query/pg_functions.cpp': '13362f49bd45956fbf0c86659c74e0780413d158d23ad900ff832ab64156848e',
 	'legacy-parser-bcdf276132fe/third_party/libpg_query/src_common_keywords.cpp': '46fe349bb77294334dad9ddb8613c6365c96e4411a51d23c2a3f28140d5a1d7a',
 	'duckdb-v2.0.1/src/parser/parser.cpp': '65ed94b15174a9e2be2a8bb4f542d58932b86a617810f4b8d65672aa7de17e8f',
+	'duckdb-v2.0.1/src/parser/peg/tokenizer/base_tokenizer.cpp': 'd316bf11bbe8533f21f466d359edb16a0549493b6a39fc2257b77d11a1d97ea6',
 } as const;
 
 const syntaxErrorCode = '42601';
 const maxInt32 = 2147483647;
-/** NAMEDATALEN: an operator of this length or longer is an error. */
-const maxOperatorLength = 64;
 
 const tab = 9;
 const lineFeed = 10;
+const verticalTab = 11;
 const formFeed = 12;
 const carriageReturn = 13;
 const space = 32;
 const doubleQuote = 34;
 const dollar = 36;
 const ampersand = 38;
+const backtick = 96;
 const singleQuote = 39;
 const asterisk = 42;
 const plus = 43;
@@ -71,7 +74,7 @@ function findKeywordIn(table: KeywordTable, word: string): Keyword | undefined {
 
 /** The {space} class of scan.l. A vertical tab is not in it. */
 function isSpace(code: number): boolean {
-	return code === space || code === tab || code === lineFeed || code === carriageReturn || code === formFeed;
+	return code === space || code === tab || code === lineFeed || code === verticalTab || code === carriageReturn || code === formFeed;
 }
 
 /** The Unicode spaces that `StripUnicodeSpaces` replaces with ASCII spaces outside quotes and line comments. */
@@ -87,14 +90,6 @@ function isDigit(code: number): boolean {
 	return code >= digitZero && code <= digitNine;
 }
 
-function isHexDigit(code: number): boolean {
-	return isDigit(code) || (code >= 97 && code <= 102) || (code >= 65 && code <= 70);
-}
-
-function isOctalDigit(code: number): boolean {
-	return code >= digitZero && code <= digitSeven;
-}
-
 /** DuckDB reads UTF-8 bytes, and every byte of a non-ASCII character is an identifier character. */
 function isIdentifierStart(code: number): boolean {
 	return (code >= 97 && code <= 122) || (code >= 65 && code <= 90) || code === underscore || (code >= 0x80 && !isUnicodeSpace(code));
@@ -104,7 +99,7 @@ function isIdentifierContinue(code: number): boolean {
 	return isIdentifierStart(code) || isDigit(code) || code === dollar;
 }
 
-/** The {op_chars} class of scan.l: `~ ! @ ^ & | ` + - * / % < > =`. */
+/** The {op_chars} class of scan.l without the backtick, which starts a quoted identifier: `~ ! @ ^ & | + - * / % < > =`. */
 function isOperatorChar(code: number): boolean {
 	switch (code) {
 		case 126:
@@ -113,7 +108,6 @@ function isOperatorChar(code: number): boolean {
 		case 94:
 		case ampersand:
 		case 124:
-		case 96:
 		case plus:
 		case minus:
 		case asterisk:
@@ -221,14 +215,6 @@ function scannerError(source: string, message: string, start: number, textEnd: n
 	return createError(`${message} at or near "${source.slice(start, textEnd)}"`, start, textEnd);
 }
 
-/**
- * The error of a function that the C++ port of DuckDB replaces with one that throws, such as pg_verifymbstr, or errhint in
- * an ereport call. Its message has no position, so the error covers the whole token.
- */
-function missingFunctionError(name: string, start: number, end: number): ParseError {
-	return createError(`${name} NOT IMPLEMENTED`, start, end);
-}
-
 type StringMode = 'standard' | 'extended' | 'bit' | 'hex';
 
 interface StringScan {
@@ -236,29 +222,13 @@ interface StringScan {
 	readonly error: ParseError | undefined;
 }
 
-function isSurrogateFirst(value: number): boolean {
-	return value >= 0xd800 && value <= 0xdbff;
-}
-
-function isSurrogateSecond(value: number): boolean {
-	return value >= 0xdc00 && value <= 0xdfff;
-}
-
-function countHexDigits(source: string, position: number, max: number): number {
-	let count = 0;
-	while (count < max && isHexDigit(source.charCodeAt(position + count))) count++;
-	return count;
-}
-
 /**
  * Scans the body of a quoted string from `position` after the opening quote, with its continued parts. `tokenStart` is the
- * start of the token, where DuckDB points each error in a string. An escape that makes a byte 0 or a byte above 0x7f sets
- * saw_non_ascii, and then the end of the string calls pg_verifymbstr, which throws.
+ * start of the token, where DuckDB points each error in a string.
  */
 function scanString(source: string, tokenStart: number, position: number, mode: StringMode): StringScan {
 	const length = source.length;
 	const unterminated = mode === 'bit' ? 'unterminated bit string literal' : mode === 'hex' ? 'unterminated hexadecimal string literal' : 'unterminated quoted string';
-	let sawNonAscii = false;
 	for (;;) {
 		if (mode !== 'extended') {
 			let quote = source.indexOf("'", position);
@@ -283,56 +253,11 @@ function scanString(source: string, tokenStart: number, position: number, mode: 
 				position++;
 				continue;
 			}
-			const next = source.charCodeAt(position + 1);
-			if (next === 117 || next === 85) {
-				const wanted = next === 117 ? 4 : 8;
-				const count = countHexDigits(source, position + 2, wanted);
-				const escapeEnd = position + 2 + count;
-				if (count < wanted) return { end: escapeEnd, error: missingFunctionError('errhint', tokenStart, escapeEnd) };
-				const value = Number.parseInt(source.slice(position + 2, escapeEnd), 16);
-				if (isSurrogateFirst(value)) {
-					// The state xeu wants the second half of the pair as the next escape.
-					const second = source.charCodeAt(escapeEnd + 1);
-					const secondCount = second === 117 || second === 85 ? countHexDigits(source, escapeEnd + 2, second === 117 ? 4 : 8) : 0;
-					const isEscape = source.charCodeAt(escapeEnd) === backslash && (second === 117 || second === 85);
-					if (isEscape && secondCount < (second === 117 ? 4 : 8)) return { end: escapeEnd + 2 + secondCount, error: missingFunctionError('errhint', tokenStart, escapeEnd + 2 + secondCount) };
-					const secondEnd = escapeEnd + 2 + secondCount;
-					if (!isEscape || !isSurrogateSecond(Number.parseInt(source.slice(escapeEnd + 2, secondEnd), 16))) {
-						const textEnd = isEscape ? secondEnd : Math.min(escapeEnd + 1, length);
-						return { end: textEnd, error: scannerError(source, 'invalid Unicode surrogate pair', tokenStart, textEnd) };
-					}
-					return { end: secondEnd, error: missingFunctionError('unicode_to_utf8', tokenStart, secondEnd) };
-				}
-				if (isSurrogateSecond(value)) return { end: escapeEnd, error: scannerError(source, 'invalid Unicode surrogate pair', tokenStart, escapeEnd) };
-				if (value === 0 || value > 0x10ffff) return { end: escapeEnd, error: scannerError(source, 'invalid Unicode escape value', tokenStart, escapeEnd) };
-				return { end: escapeEnd, error: missingFunctionError('unicode_to_utf8', tokenStart, escapeEnd) };
-			}
-			if (position + 1 >= length) {
-				position++;
-				continue;
-			}
-			if (isOctalDigit(next)) {
-				let end = position + 2;
-				while (end < position + 4 && isOctalDigit(source.charCodeAt(end))) end++;
-				const value = Number.parseInt(source.slice(position + 1, end), 8) & 0xff;
-				if (value === 0 || value >= 0x80) sawNonAscii = true;
-				position = end;
-			} else if (next === 120 && isHexDigit(source.charCodeAt(position + 2))) {
-				const end = position + 2 + countHexDigits(source, position + 2, 2);
-				const value = Number.parseInt(source.slice(position + 2, end), 16);
-				if (value === 0 || value >= 0x80) sawNonAscii = true;
-				position = end;
-			} else {
-				// unescape_single_char sees the first UTF-8 byte of a non-ASCII character, which has the high bit.
-				if (next >= 0x80) sawNonAscii = true;
-				position += 2;
-			}
+			// The PEG tokenizer only skips the character after a backslash, and the transformer reads the escapes.
+			position += 2;
 		}
 		const next = findContinuation(source, position + 1);
-		if (next < 0) {
-			const end = position + 1;
-			return { end, error: sawNonAscii ? missingFunctionError('pg_verifymbstr', tokenStart, end) : undefined };
-		}
+		if (next < 0) return { end: position + 1, error: undefined };
 		position = next + 1;
 	}
 }
@@ -349,61 +274,6 @@ function dollarTagEnd(source: string, start: number): number {
 		if (!(isIdentifierStart(code) || isDigit(code))) return -1;
 		position++;
 	}
-}
-
-/**
- * The end of the optional `UESCAPE 'c'` after a string or identifier with Unicode escapes, which belongs to its token,
- * or `position` when none follows.
- */
-function uescapeEnd(source: string, position: number): number {
-	let index = position;
-	while (isSpace(source.charCodeAt(index))) index++;
-	if (source.slice(index, index + 7).toLowerCase() !== 'uescape') return position;
-	index += 7;
-	while (isSpace(source.charCodeAt(index))) index++;
-	if (source.charCodeAt(index) !== singleQuote || source.charCodeAt(index + 2) !== singleQuote || source.charCodeAt(index + 1) === singleQuote) return position;
-	return index + 3;
-}
-
-/**
- * The error of a string or identifier with Unicode escapes, from litbuf_udeescape. The C++ port of DuckDB has no
- * unicode_to_utf8 and no pg_verifymbstr, so each such token is an error.
- */
-function unicodeEscapeError(source: string, start: number, bodyStart: number, bodyEnd: number, end: number): ParseError {
-	const escapeEnd = uescapeEnd(source, bodyEnd + 1);
-	const escape = escapeEnd > bodyEnd + 1 ? source[escapeEnd - 2] : '\\';
-	if (escapeEnd > bodyEnd + 1 && (isHexDigit(escape.charCodeAt(0)) || '+\'"'.includes(escape) || isSpace(escape.charCodeAt(0)))) {
-		return scannerError(source, 'invalid Unicode escape character', escapeEnd - 2, escapeEnd);
-	}
-	const body = source.slice(bodyStart, bodyEnd);
-	let pairFirst = 0;
-	for (let index = 0; index < body.length; ) {
-		if (body[index] !== escape) {
-			if (pairFirst !== 0) return scannerError(source, 'invalid Unicode surrogate pair', bodyStart + index, end);
-			index++;
-			continue;
-		}
-		if (body[index + 1] === escape) {
-			if (pairFirst !== 0) return scannerError(source, 'invalid Unicode surrogate pair', bodyStart + index, end);
-			index += 2;
-			continue;
-		}
-		const isLong = body[index + 1] === '+';
-		const digits = isLong ? 6 : 4;
-		const digitStart = index + (isLong ? 2 : 1);
-		if (countHexDigits(body, digitStart, digits) < digits) return scannerError(source, 'invalid Unicode escape value', bodyStart + index, end);
-		const value = Number.parseInt(body.slice(digitStart, digitStart + digits), 16);
-		if (pairFirst !== 0) {
-			if (!isSurrogateSecond(value)) return scannerError(source, 'invalid Unicode surrogate pair', bodyStart + index, end);
-			return missingFunctionError('unicode_to_utf8', start, end);
-		}
-		if (isSurrogateSecond(value)) return scannerError(source, 'invalid Unicode surrogate pair', start, end);
-		if (!isSurrogateFirst(value)) return missingFunctionError('unicode_to_utf8', start, end);
-		pairFirst = value;
-		index = digitStart + digits;
-	}
-	if (pairFirst !== 0) return scannerError(source, 'invalid Unicode surrogate pair', bodyEnd, end);
-	return missingFunctionError('pg_verifymbstr', start, end);
 }
 
 /**
@@ -464,35 +334,22 @@ function tokenizeWith(keywordTable: KeywordTable, source: string): LexResult {
 		else push(mode === 'bit' ? 'BCONST' : mode === 'hex' ? 'XCONST' : 'SCONST', start, scan.end, 'string');
 		return scan.end;
 	};
-	/** A quoted identifier, or with `isUnicode` one with Unicode escapes, which is always an error in DuckDB. */
-	const pushQuotedIdentifier = (start: number, bodyStart: number, isUnicode: boolean): number => {
-		let quote = source.indexOf('"', bodyStart);
-		while (quote >= 0 && source.charCodeAt(quote + 1) === doubleQuote) quote = source.indexOf('"', quote + 2);
+	/** A quoted identifier in double quotes or backticks. A delimiter twice stands for the delimiter. */
+	const pushQuotedIdentifier = (start: number, bodyStart: number, delimiter = '"'): number => {
+		let quote = source.indexOf(delimiter, bodyStart);
+		while (quote >= 0 && source[quote + 1] === delimiter) quote = source.indexOf(delimiter, quote + 2);
+		// The legacy lexer has no backticks, so their errors have the text of the PEG tokenizer, without the token.
+		const error = (message: string, end: number): ParseError => (delimiter === '`' ? createError(message, start, end) : scannerError(source, message, start, end));
 		if (quote < 0) {
-			fail(scannerError(source, 'unterminated quoted identifier', start, length), start, length);
+			fail(error('unterminated quoted identifier', length), start, length);
 			return length;
 		}
 		if (quote === bodyStart) {
-			fail(scannerError(source, 'zero-length delimited identifier', start, quote + 1), start, quote + 1);
+			fail(error('zero-length delimited identifier', quote + 1), start, quote + 1);
 			return quote + 1;
 		}
-		if (!isUnicode) {
-			push('IDENT', start, quote + 1, 'quoted_identifier');
-			return quote + 1;
-		}
-		const end = uescapeEnd(source, quote + 1);
-		fail(unicodeEscapeError(source, start, bodyStart, quote, end), start, end);
-		return end;
-	};
-	const pushUnicodeString = (start: number): number => {
-		const scan = scanString(source, start, start + 3, 'standard');
-		if (scan.error !== undefined) {
-			fail(scan.error, start, scan.end);
-			return scan.end;
-		}
-		const end = uescapeEnd(source, scan.end);
-		fail(unicodeEscapeError(source, start, start + 3, scan.end - 1, end), start, end);
-		return end;
+		push('IDENT', start, quote + 1, 'quoted_identifier');
+		return quote + 1;
 	};
 	const pushInteger = (start: number, end: number): void => {
 		push(fitsInt32(source, start, end) ? 'ICONST' : 'FCONST', start, end, 'number');
@@ -574,7 +431,10 @@ function tokenizeWith(keywordTable: KeywordTable, source: string): LexResult {
 				position = pushString(start, start + 1, 'standard');
 				continue;
 			case doubleQuote:
-				position = pushQuotedIdentifier(start, start + 1, false);
+				position = pushQuotedIdentifier(start, start + 1);
+				continue;
+			case backtick:
+				position = pushQuotedIdentifier(start, start + 1, '`');
 				continue;
 			case dollar: {
 				if (isDigit(next)) {
@@ -657,7 +517,6 @@ function tokenizeWith(keywordTable: KeywordTable, source: string): LexResult {
 			position = operatorEnd;
 			if (operatorEnd < matchEnd && text.length === 1 && isSelfChar(code)) push(text, start, position, 'punctuation');
 			else if (operatorEnd < matchEnd && text.length === 2 && shortenedOperators[text] !== undefined) push(shortenedOperators[text], start, position, 'operator');
-			else if (text.length >= maxOperatorLength) fail(scannerError(source, 'operator too long: operators longer than 64 bytes are not supported', start, operatorEnd), start, operatorEnd);
 			else push('Op', start, position, 'operator');
 			continue;
 		}
@@ -687,19 +546,6 @@ function tokenizeWith(keywordTable: KeywordTable, source: string): LexResult {
 						continue;
 					}
 				}
-			}
-			if ((code === 117 || code === 85) && next === ampersand) {
-				const third = source.charCodeAt(start + 2);
-				if (third === singleQuote) {
-					position = pushUnicodeString(start);
-				} else if (third === doubleQuote) {
-					position = pushQuotedIdentifier(start, start + 3, true);
-				} else {
-					// {xufailed}: only the "u" is an identifier.
-					position = start + 1;
-					push('IDENT', start, position, 'identifier');
-				}
-				continue;
 			}
 			position = pushWord(start);
 			continue;

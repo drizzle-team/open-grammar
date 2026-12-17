@@ -10,8 +10,8 @@ import { compareWithBisonReport, findChangedProductions, renderBisonGrammar, rep
 import { grammarPath } from '../../dialects/postgres/import/bison.ts';
 import { compileGrammar } from '../../generator/compile.ts';
 import { buildTables } from '../../generator/main.ts';
-import { addAlternatives, addPrecedence, bindsLike, choice, defineGrammar, keyword, left, nothing, optional, removeAlternatives, removeRule, replaceRule, rule, sequence, token } from '../../generator/rules.ts';
-import { a_expr, CHECKPOINT, CheckPointStmt, CURRENT, cursor_name, Iconst, IDENT, LIMIT, limit_clause, OF, opt_float, opt_utility_option_list, postgresGrammar, select_limit_value, stmt, TABLE, WHERE, where_clause } from '../../dialects/postgres/grammar/postgres.ts';
+import { addAlternatives, addPrecedence, bindsLike, choice, defineGrammar, keyword, left, nothing, optional, removeAlternatives, removeRule, replacePrecedence, replaceRule, rule, sequence, token } from '../../generator/rules.ts';
+import { a_expr, CHECKPOINT, CheckPointStmt, CURRENT, cursor_name, Iconst, IDENT, LIMIT, limit_clause, OF, opt_float, opt_utility_option_list, postgresGrammar, precedence, select_limit_value, stmt, TABLE, WHERE, where_clause } from '../../dialects/postgres/grammar/postgres.ts';
 import * as purge from './fixtures/changes/purge.ts';
 import { archiveOnly, purgeOnly } from './fixtures/changes/dialects.ts';
 import { parseWith, type CstElement, type CstNode, type Dialect, type ParseResult, type Tables } from '../../shared/parser/index.ts';
@@ -328,6 +328,16 @@ test('a change set that removes a rule, adds a token with a precedence level and
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+test('a change set that replaces the precedence levels changes how the operators group, and other expected levels stop the build', () => {
+	const additive = precedence.findIndex((level) => level.tokens.includes('+'));
+	const swapped = [...precedence.slice(0, additive), precedence[additive + 1], precedence[additive], ...precedence.slice(additive + 2)];
+	const compiled = compileGrammar(defineGrammar({ base: postgresGrammar, changes: [{ swapped: replacePrecedence({ expected: precedence, replacement: swapped }) }] }));
+	const changed = createPostgresDialect({ tables: buildTables(compiled.grammar).tables });
+	const expression = findNode(statementNode(parseWith(changed, 'SELECT 1 + 2 * 3')), 'a_expr');
+	assert.equal(expression?.children[1].type === 'token' ? expression.children[1].kind : undefined, '*', '1 + 2 * 3 is (1 + 2) * 3 when + binds more strongly.');
+	assert.match(compileError({ wrong: replacePrecedence({ expected: precedence.slice(1), replacement: swapped }) }), /^The change replacePrecedence \(wrong, tests\/postgres\/grammar-changes\.test\.ts line \d+\) expects other precedence levels\. The base grammar has:\n/);
 });
 
 test('a conflict with a rule of Postgres names the line of that rule in dialects/postgres/grammar/postgres.ts', () => {

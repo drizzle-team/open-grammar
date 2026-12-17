@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { normalizeSource, readUpstreamFile, upstreamHash } from '../../generator/upstream-hash.ts';
 import { upstreamDir as libsqlUpstreamDir, upstreamFiles as libsqlGrammarFiles } from '../../dialects/libsql/grammar/changes/libsql.ts';
@@ -19,6 +20,8 @@ import { upstreamFiles as duckdbImportFiles, upstreamRoot as duckdbUpstreamRoot 
 import { upstreamFiles as duckdbLexerFiles } from '../../dialects/duckdb/src/lexer.ts';
 import { upstreamFiles as duckdbFilterFiles } from '../../dialects/duckdb/src/token-filter.ts';
 import { upstreamFiles as duckdbSplitFiles } from '../../dialects/duckdb/src/split.ts';
+import { upstreamFiles as duckdbCheckFiles } from '../../dialects/duckdb/src/checks/index.ts';
+import { upstreamFiles as duckdbPegFiles } from '../../dialects/duckdb/grammar/index.ts';
 
 const ports: [string, Record<string, string>, URL][] = [
 	['dialects/postgres/src/lexer.ts', lexerFiles, upstreamDir],
@@ -34,7 +37,21 @@ const ports: [string, Record<string, string>, URL][] = [
 	['dialects/duckdb/src/lexer.ts', duckdbLexerFiles, duckdbUpstreamRoot],
 	['dialects/duckdb/src/token-filter.ts', duckdbFilterFiles, duckdbUpstreamRoot],
 	['dialects/duckdb/src/split.ts', duckdbSplitFiles, duckdbUpstreamRoot],
+	['dialects/duckdb/src/checks/index.ts', duckdbCheckFiles, duckdbUpstreamRoot],
+	['dialects/duckdb/grammar/index.ts', duckdbPegFiles, duckdbUpstreamRoot],
 ];
+
+const duckdbChangesDir = new URL('../../dialects/duckdb/grammar/changes/', import.meta.url);
+for (const name of readdirSync(duckdbChangesDir).filter((file) => file.endsWith('.ts')).sort()) {
+	const module = (await import(new URL(name, duckdbChangesDir).href)) as { upstreamFiles: Record<string, string> };
+	ports.push([`dialects/duckdb/grammar/changes/${name}`, module.upstreamFiles, duckdbUpstreamRoot]);
+}
+
+test('the list of the PEG grammar of DuckDB names each file of its snapshot', () => {
+	const grammarDir = new URL('duckdb-v2.0.1/src/parser/peg/grammar/', duckdbUpstreamRoot);
+	const files = ['keywords', 'statements'].flatMap((dir) => readdirSync(new URL(`${dir}/`, grammarDir)).map((file) => `duckdb-v2.0.1/src/parser/peg/grammar/${dir}/${file}`));
+	assert.deepEqual(Object.keys(duckdbPegFiles).sort(), files.sort());
+});
 
 for (const [port, files, dir] of ports) {
 	for (const [name, recorded] of Object.entries(files)) {
