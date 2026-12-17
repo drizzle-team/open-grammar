@@ -17,9 +17,17 @@ const repositoryDir = resolve(fileURLToPath(import.meta.url), '..', '..');
 const database = openDatabase();
 const namesOf = (sql: string): string[] => (database.rows(sql) as { name: string }[]).map((row) => row.name);
 
-/** The default build of SQLite has these, and the package is built without them. */
-const omittedFunctions = ['load_extension'];
-const omittedTableFunctions = ['pragma_default_cache_size', 'pragma_encoding'];
+/**
+ * The default build of SQLite has load_extension and the pragmas, and the package is built without them. The package also
+ * lacks FTS3, FTS4 and Geopoly, which libSQL, Node and macOS build, so their functions come from `node:sqlite` of Node 24.19.0.
+ */
+const omittedFunctions = [
+	'load_extension',
+	'fts3_tokenizer', 'matchinfo', 'offsets', 'optimize',
+	'geopoly_area', 'geopoly_bbox', 'geopoly_blob', 'geopoly_ccw', 'geopoly_contains_point', 'geopoly_debug', 'geopoly_group_bbox',
+	'geopoly_json', 'geopoly_overlap', 'geopoly_regular', 'geopoly_svg', 'geopoly_within', 'geopoly_xform',
+];
+const omittedTableFunctions = ['fts3tokenize', 'pragma_default_cache_size', 'pragma_encoding'];
 
 const version = database.value('select sqlite_version()');
 const functions = [...new Set([...namesOf('select name from pragma_function_list'), ...omittedFunctions])].sort().filter((name) => /^[a-z_][a-z0-9_]*$/.test(name) && name !== 'unknown');

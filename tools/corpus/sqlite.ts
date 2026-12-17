@@ -8,6 +8,10 @@
 // The SQLite of tools/sqlite-database.ts prepares each statement in a database per test file, in which the CREATE
 // statements of that file before it ran, so fewer statements stop at a name error. A statement that creates an object
 // which the database already has is prepared again in an empty database. Preparing runs no statement.
+//
+// The package lacks FTS3, FTS4 and Geopoly. After a CREATE statement of a test file fails there for a missing module of
+// these, and for a statement that calls one of their functions, the answer comes from `node:sqlite`, in a database with the
+// same CREATE statements. So the build needs a Node whose SQLite has these modules, such as Node 24.19.0, and the tests do not.
 
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -121,6 +125,9 @@ export function splitBody(body: string): { sql: string; offset: number }[] {
 }
 
 
+/** The messages of the package for a module of FTS3, FTS4 or Geopoly, or for one of their functions, which its build lacks. */
+export const missingModuleMessage = /^no such (module|function|table): (fts3|fts4|fts4aux|fts3tokenize|geopoly|fts3_tokenizer|matchinfo|offsets|optimize|geopoly_[a-z_]+)$/i;
+
 async function build(directory: string): Promise<void> {
 	const { openDatabase } = await import('../sqlite-database.ts');
 	type Database = ReturnType<typeof openDatabase>;
@@ -132,6 +139,31 @@ async function build(directory: string): Promise<void> {
 		}
 		return true;
 	};
+	const { DatabaseSync } = await import('node:sqlite').catch(() => ({ DatabaseSync: undefined }));
+	// Node turns on foreign keys and the defensive mode, and the package and the default build of SQLite do not.
+	const openModuleDatabase = DatabaseSync && (() => new DatabaseSync(':memory:', { enableForeignKeyConstraints: false, defensive: false }));
+	const modules = openModuleDatabase?.().prepare('select name from pragma_module_list').all().map((row) => row.name) ?? [];
+	if (!openModuleDatabase || !['fts3', 'fts4', 'geopoly'].every((name) => modules.includes(name))) {
+		throw new Error('The corpus needs node:sqlite with the modules FTS3, FTS4 and Geopoly, which this Node does not have. Run the tool with a Node that has them, such as Node 24.19.0.');
+	}
+	type ModuleDatabase = ReturnType<typeof openModuleDatabase>;
+	const prepareWithModules = (database: ModuleDatabase, sql: string): true | string => {
+		try {
+			database.prepare(sql);
+			return true;
+		} catch (error) {
+			return error instanceof Error ? error.message : String(error);
+		}
+	};
+	/** The answer in the database, or in an empty database when the statement creates an object that the database already has. */
+	const answerOf = <Opened extends { close(): void }>(database: Opened, open: () => Opened, prepareIn: (database: Opened, sql: string) => true | string, sql: string): true | string => {
+		const answer = prepareIn(database, sql);
+		if (answer === true || !/already exists/.test(answer)) return answer;
+		const empty = open();
+		const second = prepareIn(empty, sql);
+		empty.close();
+		return second;
+	};
 	const files = readdirSync(directory).filter((name) => name.endsWith('.test')).sort();
 	const seen = new Set<string>();
 	const corpus: Record<string, [number, string, true | string][]> = {};
@@ -139,22 +171,26 @@ async function build(directory: string): Promise<void> {
 	for (const file of files) {
 		const script = readFileSync(join(directory, file), 'utf8');
 		const database = openDatabase();
+		const moduleDatabase = openModuleDatabase();
+		let isMissingModule = false;
 		for (const { body, line } of extractBodies(script)) {
 			for (const { sql, offset } of splitBody(body)) {
 				if (!seen.has(sql)) {
 					seen.add(sql);
-					let answer = prepare(database, sql);
-					if (answer !== true && /already exists/.test(answer)) {
-						const empty = openDatabase();
-						answer = prepare(empty, sql);
-						empty.close();
-					}
+					let answer = answerOf(database, openDatabase, prepare, sql);
+					if (isMissingModule || (answer !== true && missingModuleMessage.test(answer))) answer = answerOf(moduleDatabase, openModuleDatabase, prepareWithModules, sql);
 					(corpus[file] ??= []).push([line + body.slice(0, offset).split('\n').length - 1, sql, answer]);
 					count++;
 				}
 				if (/^\s*create\s+(?!.*\bas\s+select\b)/is.test(sql)) {
 					try {
 						database.exec(sql);
+					} catch (error) {
+						// A statement that fails gives no object.
+						if (error instanceof Error && missingModuleMessage.test(error.message)) isMissingModule = true;
+					}
+					try {
+						moduleDatabase.exec(sql);
 					} catch {
 						// A statement that fails gives no object.
 					}
@@ -162,6 +198,7 @@ async function build(directory: string): Promise<void> {
 			}
 		}
 		database.close();
+		moduleDatabase.close();
 	}
 	const text = Object.entries(corpus).map(([file, statements]) => `${JSON.stringify(file)}: [\n${statements.map((statement) => JSON.stringify(statement)).join(',\n')}\n]`);
 	writeFileSync(sqliteCorpusPath, `{\n${text.join(',\n')}\n}\n`);

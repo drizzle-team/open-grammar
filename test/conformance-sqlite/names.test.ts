@@ -23,4 +23,5 @@ test('the name problems agree with SQLite on the statements of its test files, e
 	assert.ok(result.falseProblems.length < result.prepared * 0.002);
 	context.diagnostic(`${result.prepared} statements that SQLite prepares, ${result.falseProblems.length} false problems.`);
 	context.diagnostic(`${result.rejectedForName} statements that SQLite rejects for a name, ${result.misses.length} misses.`);
+	context.diagnostic(`${result.needModules} statements need FTS3, FTS4 or Geopoly, which the package lacks, and are not compared.`);
 });

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { createDocument } from '../../src/sqlite/index.ts';
+import { missingModuleMessage } from '../../tools/corpus/sqlite.ts';
 import { actionCodes, openDatabase } from '../../tools/sqlite-database.ts';
 
 function summaryOf(source: string): [string, readonly string[] | undefined, boolean] {
@@ -87,10 +88,11 @@ test('a query that reads the table pragma_optimize writes, because SQLite runs t
 /** The actions of the authorizer of SQLite that only read. PRAGMA is here, because the authorizer does not tell a read from a write. */
 const readActions: ReadonlySet<number> = new Set([actionCodes.SQLITE_READ, actionCodes.SQLITE_SELECT, actionCodes.SQLITE_FUNCTION, actionCodes.SQLITE_RECURSIVE, actionCodes.SQLITE_PRAGMA]);
 
-test('no corpus statement that SQLite prepares with a write action has a summary without writes', () => {
+test('no corpus statement that SQLite prepares with a write action has a summary without writes', (context) => {
 	const corpus = JSON.parse(readFileSync(new URL('../conformance-sqlite/corpus.json', import.meta.url), 'utf8')) as Record<string, [number, string, unknown][]>;
 	const missed: string[] = [];
 	let prepared = 0;
+	let needModules = 0;
 	for (const entries of Object.values(corpus)) {
 		for (const [, sql] of entries) {
 			const document = createDocument(sql);
@@ -101,9 +103,10 @@ test('no corpus statement that SQLite prepares with a write action has a summary
 				const database = openDatabase();
 				const actions: number[] = [];
 				database.watchActions((action) => actions.push(action));
-				const isPrepared = database.prepare(sql.slice(statement.start, statement.end)).message === null;
+				const { message } = database.prepare(sql.slice(statement.start, statement.end));
 				database.close();
-				if (!isPrepared) continue;
+				if (message !== null && missingModuleMessage.test(message)) needModules++;
+				if (message !== null) continue;
 				prepared++;
 				if (actions.some((action) => !readActions.has(action)) && document.summary(statement).writes?.length === 0) missed.push(sql);
 			}
@@ -111,4 +114,5 @@ test('no corpus statement that SQLite prepares with a write action has a summary
 	}
 	assert.deepEqual(missed, []);
 	assert.ok(prepared > 7000, `${prepared} statements prepared`);
+	context.diagnostic(`${needModules} statements need FTS3, FTS4 or Geopoly, which the package lacks, and are not compared.`);
 });

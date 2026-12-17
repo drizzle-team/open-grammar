@@ -14,7 +14,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createDocument, type SchemaDescription, type SchemaRelation } from '../../src/sqlite/index.ts';
 import { openDatabase, type Database } from '../sqlite-database.ts';
-import { readCorpus, sqliteCorpusDir, type SqliteCorpusEntry } from './sqlite.ts';
+import { missingModuleMessage, readCorpus, sqliteCorpusDir, type SqliteCorpusEntry } from './sqlite.ts';
 
 export const nameDifferencesPath = join(sqliteCorpusDir, 'name-differences.json');
 
@@ -37,6 +37,8 @@ export interface NameComparison {
 	readonly falseProblems: readonly NameDifference[];
 	/** Statements that SQLite rejects for a name, where we give no problem. */
 	readonly misses: readonly NameDifference[];
+	/** The statements that need FTS3, FTS4 or Geopoly, which the package lacks. They are not compared. */
+	readonly needModules: number;
 }
 
 /** The messages of SQLite for a name that the name problems cover. */
@@ -74,6 +76,7 @@ export function compareNames(entries: readonly SqliteCorpusEntry[]): NameCompari
 	const misses: NameDifference[] = [];
 	let prepared = 0;
 	let rejectedForName = 0;
+	let needModules = 0;
 	const byFile = new Map<string, SqliteCorpusEntry[]>();
 	for (const entry of entries) {
 		const list = byFile.get(entry.file);
@@ -83,10 +86,14 @@ export function compareNames(entries: readonly SqliteCorpusEntry[]): NameCompari
 	for (const list of byFile.values()) {
 		const database = openDatabase(':memory:', { hasDoubleQuotedStrings: true });
 		let schema: SchemaDescription | undefined;
+		let isMissingModule = false;
 		for (const entry of list) {
 			const sqlite = database.prepare(entry.sql).message ?? '';
 			const isName = nameMessage.test(sqlite);
-			if (sqlite === '' || isName) {
+			// The corpus has the answer of a SQLite with the modules, as tools/corpus/sqlite.ts builds it.
+			if (missingModuleMessage.test(sqlite) || (isMissingModule && sqlite !== '' && entry.answer !== sqlite)) {
+				needModules++;
+			} else if (sqlite === '' || isName) {
 				schema ??= describeDatabase(database);
 				const ours = createDocument(entry.sql, { schema }).nameProblems().map((problem) => problem.message).join('; ');
 				if (sqlite === '') {
@@ -101,14 +108,15 @@ export function compareNames(entries: readonly SqliteCorpusEntry[]): NameCompari
 				try {
 					database.exec(entry.sql);
 					schema = undefined;
-				} catch {
+				} catch (error) {
 					// A statement that fails gives no object.
+					if (error instanceof Error && missingModuleMessage.test(error.message)) isMissingModule = true;
 				}
 			}
 		}
 		database.close();
 	}
-	return { prepared, rejectedForName, falseProblems, misses };
+	return { prepared, rejectedForName, falseProblems, misses, needModules };
 }
 
 function readKnown(): NameDifference[] {

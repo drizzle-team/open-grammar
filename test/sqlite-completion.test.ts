@@ -428,6 +428,14 @@ test('functions: a called keyword and a built-in function are functions where a 
 	includesNone(labels(suggestAt('select * from js|'), 'function'), ['JSON_EXTRACT']);
 });
 
+test('functions: the functions of FTS3, FTS4 and Geopoly are offered, as for snippet and bm25 of FTS5', () => {
+	includesAll(labels(suggestAt('select ma| from mail'), 'function'), ['MATCHINFO']);
+	includesAll(labels(suggestAt('select o| from mail'), 'function'), ['OFFSETS', 'OPTIMIZE']);
+	includesAll(labels(suggestAt('select geopoly_a|'), 'function'), ['GEOPOLY_AREA']);
+	includesAll(labels(suggestAt('select * from fts|'), 'function'), ['FTS3TOKENIZE']);
+	includesNone(labels(suggestAt('select * from fts|'), 'function'), ['FTS3_TOKENIZER']);
+});
+
 // The parts of SQLite
 
 test('pragma: the names of the pragmas and their values', () => {
