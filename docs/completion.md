@@ -16,7 +16,7 @@ The result depends only on whether the document has a schema description. `setSc
 3. All statements of the text: the relations with their columns, the functions, the types and the schemas (`knowledge`, and `knowledgeAt` without the word at the cursor).
 4. The schema description, if it is given.
 
-The word at the cursor is never read as a fact, so the word being typed does not suggest itself.
+The word at the cursor is never read as a fact, so the word being typed does not suggest itself. Inside a string or a comment, the list is empty. The end of a line comment, of an unclosed block comment and of an unclosed string is inside them.
 
 ## The relations in scope
 
@@ -163,3 +163,29 @@ Foreign keys that only the text defines, as in `create table orders (user_id int
 ## Broken statements
 
 A statement with errors still gives its relations, its qualified columns, the unqualified columns of a query level with a single real relation, the column list of INSERT, the SET targets of UPDATE and the columns of CREATE TABLE. The statement at the cursor is often such a statement, for example `select id from categories where |`. The reader reads them from the CST. A statement that gives nothing is skipped.
+
+## SQLite
+
+The document of `pg-parser/sqlite` gives the same completion with the rules of SQLite. All of this page holds, with these differences.
+
+Names compare without regard to the case of ASCII letters, as SQLite compares them, in the scope, the knowledge and the schema description: `U.` after `from Users u` gives the columns of `users`. A name gets quotes only when SQLite needs them: when it is not a plain word, or when it is a keyword, such as `"order"`. A name with capitals needs none. After an opening quote, `"`, `[` and `` ` `` all start a quoted name, and the names are inserted with the same quotes, such as `[Order Items]`. SQLite also reads a string in `'` as a name where no value can stand, as after FROM, so `'` starts a quoted name there too. Where a value can stand, `'` starts a string, which gets no suggestion.
+
+The relations in scope follow the rules of SQLite:
+
+- WHERE, the select list, GROUP BY, HAVING and ORDER BY see all FROM items of their query, also those in parentheses.
+- ON sees the items before it and its own item. It also sees the items after it, unless its own join is LEFT, RIGHT or FULL, or a join of the same list is RIGHT or FULL. The items after it that it cannot see are in `hiddenRelations` of `scopeAt`, because a plain column name of one of them is still ambiguous there.
+- A list in parentheses, as in `a join (b join c on |)`, sees only its own items. A subquery in FROM sees none of the items next to it, and a table function in FROM sees all of them.
+- An alias of the select list is a column in ON, WHERE, GROUP BY, HAVING and ORDER BY, also inside an expression, but not in the select list itself.
+- RETURNING of UPDATE sees only the target.
+- In the WHEN clause and the steps of a trigger, the trigger table is visible as `new` and `old`. INSERT has no `old` row, and DELETE no `new` row. In DO UPDATE of an upsert, the target is visible as `excluded`. CREATE INDEX sees its table.
+
+The grammar of SQLite reads most keywords as a name where a name can stand, and the join words and INDEXED also stand for a name in an expression. Such a keyword is not offered where the grammar reads it as a name, so the select list offers `CASE` and `CAST` but not `ABORT` or `LEFT`. The keywords of a conflict action, such as `REPLACE` after `INSERT OR`, are offered where the grammar takes them as keywords.
+
+The parts of SQLite:
+
+- The built-in functions, from `pragma function_list` of the SQLite of node:sqlite, are offered where a value goes, also with a schema description, in the case of the keywords. The table functions, such as `json_each` and the `pragma_` functions, are offered where a table goes, with a typed letter. `node tools/sqlite-functions.ts` writes both lists.
+- `PRAGMA` offers the names of the pragmas, also after a schema. After `=` or `(`, it offers the values of the pragma, such as `WAL` for `journal_mode`, or the tables for a pragma that reads a table, such as `table_info`.
+- A column definition and CAST offer the common type names, such as `INTEGER` and `TEXT`, because SQLite takes any words as a type. After the column list of CREATE TABLE come `STRICT` and `WITHOUT ROWID`.
+- `rowid` is a column of each table in scope, but it is offered only when the prefix is its start, as in `ro`. A view, a subquery and a table with `hasSystemColumns: false` have none.
+- `INSERT` comes as `INSERT INTO` and `INSERT`, because `INSERT OR REPLACE` is valid too.
+- A name of a pragma, of a type and of a table option is a `keyword` or a `type` suggestion. At a value of a pragma, its values replace the keywords ON, DELETE and DEFAULT that the grammar takes for every pragma. DROP INDEX and DROP TRIGGER take a plain name, so they offer no tables.

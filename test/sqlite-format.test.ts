@@ -184,6 +184,15 @@ test('sqlite format: the keyword case leaves names alone, also keywords that are
 	assert.equal(format('SELECT Name FROM T', { keywordCase: 'lower' }), 'select Name\nfrom T');
 });
 
+test('sqlite format: the keyword case changes the words that read as keywords, and LIMIT with a comma stays on one line', () => {
+	assert.equal(
+		format('create table t (a int generated always as (1) stored, b as (2) virtual) strict, without rowid', { keywordCase: 'upper' }),
+		'CREATE TABLE t (\n  a int GENERATED ALWAYS AS (1) STORED,\n  b AS (2) VIRTUAL\n) STRICT, WITHOUT ROWID',
+	);
+	assert.equal(format('SELECT TRUE, False, rowid FROM t', { keywordCase: 'lower' }), 'select true, false, rowid\nfrom t');
+	assert.equal(format('select a from t limit 5, 10'), 'select a\nfrom t\nlimit 5, 10');
+});
+
 test('sqlite format: a statement with an error keeps its text, and a text that is an expression is formatted as one', () => {
 	assert.equal(format('select  1;\nselect  from where  x;\nselect  2 from t'), 'select 1;\nselect  from where  x;\n\nselect 2\nfrom t');
 	assert.equal(format(''), '');

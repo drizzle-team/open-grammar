@@ -133,6 +133,9 @@ export class SqliteLayout extends LayoutBuilder {
 			case 'values':
 			case 'mvalues':
 				return this.clauses(node);
+			case 'limit_opt':
+				// `LIMIT 5, 10` breaks after its comma only when it does not fit.
+				return [group(this.build(node))];
 			default:
 				return [this.build(node)];
 		}

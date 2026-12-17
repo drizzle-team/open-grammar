@@ -23,7 +23,7 @@ where t.total > 20 and u.name like 'A%'
 
 ## What it keeps
 
-- It changes only whitespace, and the case of the keywords when `keywordCase` says so. After each statement it compares the tokens and the comments of the result with those of the source. If they differ, the statement keeps its text.
+- It changes only whitespace, and the case of the keywords when `keywordCase` says so. After each statement it compares the tokens and the comments of the result with those of the source, with the names without quotes in lower case, because the case of their letters does not change their meaning. If they differ, the statement keeps its text.
 - A text that is no statement but an expression, such as the condition of an index, is formatted as an expression.
 - A statement with a syntax error keeps its text. The statements around it are formatted.
 - The body of a function in a string, such as `$$ ... $$`, is a string, so it keeps its text. The statements of `BEGIN ATOMIC ... END` are formatted.
@@ -44,4 +44,6 @@ where t.total > 20 and u.name like 'A%'
 - The columns and the table constraints of CREATE TABLE get one line each, also a constraint without a comma before it.
 - In CREATE TRIGGER, BEGIN and END stand on lines of their own, and each statement of the body is indented on its own line.
 - A keyword that the parser reads as a name, such as `key` in `select key from t`, keeps its case.
+- The words that the parser reads as names but a reader reads as keywords get the keyword case: STRICT and WITHOUT ROWID of a table, STORED and VIRTUAL of a generated column, and `true` and `false` in an expression.
+- `LIMIT 5, 10` stays on one line when it fits.
 - The arguments of a virtual table, as in `using fts5(a, b)`, are tokens like any others, so the space between them can change.

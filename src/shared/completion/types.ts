@@ -86,6 +86,11 @@ export interface ScopeCompletion extends SyntaxCompletion {
 	readonly usingJoins: readonly UsingJoin[];
 	/** The two sides of the join whose whole condition after ON is the word at the cursor. Absent everywhere else. */
 	readonly joinSides?: JoinSides;
+	/**
+	 * The relations that the word at the cursor cannot name, but whose columns make a plain column name ambiguous, such as the
+	 * FROM items after an ON of an outer join in SQLite. Absent when there are none.
+	 */
+	readonly hiddenRelations?: readonly ScopeRelation[];
 }
 
 /** The relations to the left of a JOIN and those of the joined side, in source order. */

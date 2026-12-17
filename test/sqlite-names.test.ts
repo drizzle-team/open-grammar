@@ -162,7 +162,7 @@ test('DROP TABLE and DROP VIEW report a table that does not exist', () => {
 	assert.deepEqual(messagesOf('drop table userz; drop view if exists nosuch; drop view nosuch; drop table Users'), ['no such table: userz', 'no such view: nosuch']);
 });
 
-test('the document gives the problems of its current text and schema, and none for a statement with errors or for CREATE INDEX', () => {
+test('the document gives the problems of its current text and schema, and none for a statement with errors', () => {
 	const document = createDocument('select nickname from users');
 	assert.deepEqual(document.nameProblems(), []);
 	document.setSchema(schema);
@@ -170,6 +170,25 @@ test('the document gives the problems of its current text and schema, and none f
 	assert.deepEqual(document.nameProblems().map((problem) => [problem.message, problem.start, problem.end, problem.statement]), [['no such column: nickname', 7, 15, 0]]);
 	document.update('select 1; select nickname from users');
 	assert.deepEqual(document.nameProblems().map((problem) => [problem.message, problem.start, problem.statement]), [['no such column: nickname', 17, 1]]);
-	document.update('create index i on userz (a); selec nickname from users');
-	assert.deepEqual(document.nameProblems(), []);
+	document.update('create index i on users (a); selec nickname from users');
+	assert.deepEqual(document.nameProblems().map((problem) => problem.message), ['no such column: a']);
+});
+
+test('CREATE INDEX checks its table and its columns, and CREATE TRIGGER its table, with the schema of the new object', () => {
+	assert.deepEqual(messagesOf('create index i on userz (name)'), ['no such table: main.userz']);
+	assert.deepEqual(messagesOf('create index i on users (nickname, Name collate nocase desc)'), ['no such column: nickname']);
+	assert.deepEqual(messagesOf('create index i on users (name) where nickname > 1'), ['no such column: nickname']);
+	assert.deepEqual(messagesOf('create index i on users (lower(nickname), orders.id, rowid)'), ['no such column: nickname', 'no such column: orders.id', 'no such column: rowid']);
+	assert.deepEqual(messagesOf('create table pairs (a, b); create index i on pairs (a, b)'), []);
+	assert.deepEqual(messagesOf('create trigger t after insert on userz begin select 1; end'), ['no such table: main.userz']);
+	assert.deepEqual(messagesOf('create temp trigger t after insert on userz begin select 1; end'), ['no such table: userz']);
+	// SQLite checks the names of the body when the trigger runs.
+	assert.deepEqual(messagesOf('create trigger t after insert on users begin select nickname from userz; end'), []);
+});
+
+test('x IN table checks the table', () => {
+	assert.deepEqual(messagesOf('select * from orders where user_id in userz'), ['no such table: userz']);
+	assert.deepEqual(messagesOf('select * from orders where user_id in users'), []);
+	assert.deepEqual(messagesOf('with ids as (select id from users) select * from orders where user_id in ids'), []);
+	assert.deepEqual(messagesOf('select * from orders where user_id in json_each()'), []);
 });

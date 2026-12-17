@@ -1,8 +1,9 @@
 // Measures the document instance and the pure functions on texts of corpus statements.
 //
-// node --expose-gc tools/measure-document.ts [--baseline <dir>]
+// node --expose-gc tools/measure-document.ts [--baseline <dir>] [--dialect sqlite]
 //
-// With --baseline, the pure functions come from another copy of the repository in which
+// With --dialect sqlite, it measures the SQLite document on the statements of the SQLite corpus that SQLite accepts, without
+// the pure functions, which SQLite does not have. With --baseline, the pure functions come from another copy of the repository in which
 // `src/postgres/index.ts` exports `parse` and `highlightTokens`, and `src/postgres/completion/index.ts`
 // exports `suggest`, for example a `git archive` export of an older commit.
 
@@ -11,10 +12,20 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { ParseResult } from '../src/core/types.ts';
-import { createDocument, type SqlDocument } from '../src/postgres/document.ts';
+import { createDocument as createPostgresDocument } from '../src/postgres/document.ts';
+import type { SqlDocument as SharedSqlDocument } from '../src/shared/sql-document.ts';
+import { createDocument as createSqliteDocument } from '../src/sqlite/document.ts';
 
 const repositoryDir = resolve(fileURLToPath(import.meta.url), '..', '..');
-const statements = (JSON.parse(readFileSync(join(repositoryDir, 'test', 'conformance', 'corpus.json'), 'utf8')) as { sql: string }[]).map((item) => item.sql);
+const isSqlite = process.argv.includes('--dialect') && process.argv[process.argv.indexOf('--dialect') + 1] === 'sqlite';
+type SqlDocument = Pick<SharedSqlDocument, 'source' | 'statements' | 'update' | 'suggest' | 'highlight' | 'ast'>;
+const createDocument: (source: string) => SqlDocument = isSqlite ? createSqliteDocument : createPostgresDocument;
+const statements = isSqlite
+	? Object.values(JSON.parse(readFileSync(join(repositoryDir, 'test', 'conformance-sqlite', 'corpus.json'), 'utf8')) as Record<string, [number, string, true | string][]>)
+			.flat()
+			.filter(([, , answer]) => answer === true)
+			.map(([, sql]) => sql)
+	: (JSON.parse(readFileSync(join(repositoryDir, 'test', 'conformance', 'corpus.json'), 'utf8')) as { sql: string }[]).map((item) => item.sql);
 
 function textOf(count: number, first = 0): string {
 	return `${statements.slice(first, first + count).join(';\n')};\n`;
@@ -113,7 +124,7 @@ const gc = (globalThis as { gc?: () => void }).gc;
 for (const count of [300, 5000]) {
 	const source = textOf(count);
 	console.log(`\n${count} statements, ${source.length} characters`);
-	const cold = execFileSync(process.execPath, [fileURLToPath(import.meta.url), '--cold', String(count)], { encoding: 'utf8' }).trim();
+	const cold = execFileSync(process.execPath, [fileURLToPath(import.meta.url), '--cold', String(count), ...(isSqlite ? ['--dialect', 'sqlite'] : [])], { encoding: 'utf8' }).trim();
 	console.log(`createDocument, cold process: ${cold} ms`);
 	const createTimes: number[] = [];
 	const firstSuggestTimes: number[] = [];
@@ -141,6 +152,7 @@ for (const count of [300, 5000]) {
 			rows['suggest, second call'].push(timed(() => document.suggest(offsets[1])));
 			rows.highlight.push(timed(() => document.highlight()));
 
+			if (isSqlite) continue;
 			let result: ParseResult | undefined;
 			pureRows.parse.push(timed(() => (result = pure.parse(edited))));
 			pureRows.highlightTokens.push(timed(() => pure.highlightTokens(result as ParseResult)));
@@ -152,7 +164,7 @@ for (const count of [300, 5000]) {
 				.map(([name, times]) => `${name} ${format(median(times))}`)
 				.join(', ');
 		console.log(`${edit.name}: instance: ${line(rows)} ms`);
-		console.log(`${edit.name}: pure: ${line(pureRows)} ms`);
+		if (!isSqlite) console.log(`${edit.name}: pure: ${line(pureRows)} ms`);
 	}
 }
 

@@ -1,7 +1,7 @@
-import type { CstToken, ParsedStatement } from '../core/types.ts';
+import type { CstToken } from '../core/types.ts';
 import type { AllColumns, AssignmentTarget, ColumnReference, FromItem, Insert, Relation, Statement } from './ast/dialects.ts';
 import type { QualifiedName } from './ast/node.ts';
-import { readAstOperations, type Operation } from './completion/document.ts';
+import type { Operation } from './completion/document.ts';
 import type { SchemaDescription, SchemaNamespace, SchemaRelation, TextRange } from './completion/types.ts';
 import type { NameDialect } from './dialect.ts';
 import { walk, type AstNode } from './utils/ast.ts';
@@ -87,14 +87,24 @@ export interface ProblemRules {
 	readonly searchPathChange: RegExp;
 	/** A statement text that can create relations that the text does not name. */
 	readonly hiddenDefinition: RegExp;
+	/**
+	 * A statement text that can create a relation or change its columns. When such a statement has errors, the text proves no
+	 * name problem, because the relations and the columns that it defines are unknown.
+	 */
+	readonly brokenDefinition?: RegExp;
 	/** The entry name of a subquery without an alias in a hint. */
 	readonly unnamedSubquery: string;
 	/** True when CREATE VIEW fails for a name of its query. Else the names count only when a statement uses the view. */
 	readonly isViewCheckedAtCreation: boolean;
 	/** True when the names of a CTE count also when no query uses the CTE. */
 	readonly isUnusedCommonTableExpressionChecked: boolean;
-	/** The tokens of the written name of a relation, or null. The last token is the relation name. */
-	relationNameTokens(node: Relation): readonly CstToken[] | null;
+	/**
+	 * True when CREATE INDEX fails for a missing table or column and CREATE TRIGGER for a missing table. The message names the
+	 * schema in which the statement creates an object that is not temporary.
+	 */
+	readonly isIndexAndTriggerTableChecked: boolean;
+	/** The tokens of the written name of a relation, or of the table of CREATE INDEX, CREATE TRIGGER and `x IN table`, or null. The last token is the relation name. */
+	relationNameTokens(node: AstNode): readonly CstToken[] | null;
 	readonly messages: ProblemMessages;
 }
 
@@ -137,7 +147,8 @@ const definitionKinds: ReadonlySet<string> = new Set(['defineRelation', 'addColu
 
 /** The part of a statement that the name problems of the other statements depend on, as a string. Empty for most queries. */
 export function definitionKeyOf(rules: ProblemRules, definitions: StatementDefinitions): string {
-	const flags = `${rules.searchPathChange.test(definitions.text) ? 'p' : ''}${rules.hiddenDefinition.test(definitions.text) ? 'h' : ''}`;
+	const isBroken = !definitions.isReliable && rules.brokenDefinition?.test(definitions.text) === true;
+	const flags = `${rules.searchPathChange.test(definitions.text) ? 'p' : ''}${rules.hiddenDefinition.test(definitions.text) ? 'h' : ''}${isBroken ? 'b' : ''}`;
 	const operations = definitions.operations.filter((operation) => definitionKinds.has(operation.kind));
 	if (flags === '' && operations.length === 0) return '';
 	return `${flags}${definitions.isReliable ? '' : '?'}${JSON.stringify(operations)}`;
@@ -181,6 +192,8 @@ export class ProblemContext {
 	 */
 	readonly schema: SchemaDescription | undefined;
 	readonly dialect: NameDialect;
+	/** False when a statement with errors can define relations or columns. Then the text proves no problem. */
+	readonly isProofPossible: boolean;
 	readonly #hasDatabaseSchema: boolean;
 	/** True when the text can change the meaning of unqualified names, or can create relations that it does not name. */
 	readonly #isRelationSetUncertain: boolean;
@@ -195,6 +208,7 @@ export class ProblemContext {
 		const functions = new Set<string>();
 		let changesSearchPath = false;
 		let hasHiddenDefinitions = false;
+		let isProofPossible = true;
 		const relationOf = (reference: Reference): DefinedRelation => {
 			const key = keyOf(rules, reference);
 			let relation = relations.get(key);
@@ -207,6 +221,7 @@ export class ProblemContext {
 		for (const statement of statements) {
 			if (dialect.problems.searchPathChange.test(statement.text)) changesSearchPath = true;
 			if (dialect.problems.hiddenDefinition.test(statement.text)) hasHiddenDefinitions = true;
+			if (!statement.isReliable && dialect.problems.brokenDefinition?.test(statement.text) === true) isProofPossible = false;
 			for (const operation of statement.operations) {
 				switch (operation.kind) {
 					case 'defineRelation': {
@@ -260,6 +275,7 @@ export class ProblemContext {
 				}
 			}
 		}
+		this.isProofPossible = isProofPossible;
 		this.#hasDatabaseSchema = databaseSchema !== undefined;
 		this.#isRelationSetUncertain = changesSearchPath || hasHiddenDefinitions;
 		for (const relation of relations.values()) {
@@ -599,8 +615,68 @@ class StatementChecker {
 			this.#checkRelation(statement.relation);
 		} else if (statement.kind === 'drop' && !statement.hasIfExists && droppedRelationTypes.has(statement.objectType)) {
 			for (const object of statement.objects) if (object.kind === 'objectName') this.#checkDrop(statement.objectType, object.name, object);
+		} else if ((statement.kind === 'createIndex' || statement.kind === 'createTrigger') && this.#rules.isIndexAndTriggerTableChecked) {
+			this.#checkDefinitionTable(statement);
 		}
 		return this.problems;
+	}
+
+	/**
+	 * The table of CREATE INDEX or CREATE TRIGGER, and the columns of the index. A missing table is named with the schema in
+	 * which the statement creates the object.
+	 */
+	#checkDefinitionTable(statement: Extract<Statement, { kind: 'createIndex' | 'createTrigger' }>): void {
+		const rules = this.#context.dialect.names;
+		const name = statement.table;
+		const result = findRelation(rules, name, this.#context.schema);
+		if (result.status === 'missing' && this.#context.isMissingProven(name)) {
+			const searchPath = this.#context.schema?.searchPath ?? rules.defaultSearchPath(this.#context.schema?.schemas.map((namespace) => namespace.name) ?? []);
+			// SQLite names the schema only for an object that is not temporary.
+			const isTemporary = 'isTemporary' in statement && statement.isTemporary === true;
+			const written = name.length >= 2 || isTemporary ? name : [rules.creationSchemaOf(searchPath), ...name];
+			this.#addMissingRelation(name, this.#rules.relationNameTokens(statement) ?? [], this.#messages.unknownRelation(written.join('.')));
+			return;
+		}
+		const table = result.relation;
+		if (statement.kind !== 'createIndex' || result.status !== 'found' || table === null || table.isPartial === true) return;
+		// An index cannot hold a system column.
+		const hasColumn = (column: string): boolean => table.columns.some((item) => this.#isSame(item.name, column));
+		walk(statement, {
+			enter: (node) => {
+				if (node.kind === 'indexElement' && node.column !== null && node.expression === null && !hasColumn(node.column)) {
+					const token = tokensOf(cstOf(node))[0];
+					// A name in double quotes that no column has is a string.
+					if (token !== undefined && token.tokenClass !== 'quoted_identifier') this.#add({ kind: 'unknownColumn', ...this.#messages.unknownColumn(node.column), start: token.start, end: token.end });
+				}
+				if (node.kind !== 'columnReference' || node.name.length > 2 || ('withoutColumn' in node && node.withoutColumn !== null)) return undefined;
+				const column = node.name[node.name.length - 1];
+				const isOwnQualifier = node.name.length === 1 || this.#isSame(node.name[0], name[name.length - 1]);
+				if (isOwnQualifier && hasColumn(column)) return undefined;
+				const message = node.name.length === 1 ? this.#messages.unknownColumn(column) : this.#messages.unknownQualifiedColumn(node.name[0], column, node.name);
+				this.#add({ kind: 'unknownColumn', ...message, start: node.start, end: node.end });
+				return undefined;
+			},
+		});
+	}
+
+	/** `x IN table`: a table that is not a CTE of the statement. */
+	#checkInTable(node: AstNode & { readonly table: QualifiedName }): void {
+		const name = node.table;
+		if (name.length === 1 && this.#hasCommonTableExpression(name[0])) return;
+		const result = findRelation(this.#context.dialect.names, name, this.#context.schema);
+		if (result.status !== 'missing' || !this.#context.isMissingProven(name)) return;
+		this.#addMissingRelation(name, this.#rules.relationNameTokens(node) ?? []);
+	}
+
+	#hasCommonTableExpression(name: string): boolean {
+		let isFound = false;
+		walk(this.#statement, {
+			enter: (node) => {
+				if (node.kind === 'commonTableExpression' && this.#isSame(node.name, name)) isFound = true;
+				return isFound ? 'stop' : undefined;
+			},
+		});
+		return isFound;
 	}
 
 	#check(node: AstNode, parent: AstNode | null): void {
@@ -619,6 +695,9 @@ class StatementChecker {
 				return;
 			case 'insert':
 				this.#checkInsertTarget(node);
+				return;
+			case 'inTable':
+				if (node.arguments === null) this.#checkInTable(node);
 				return;
 		}
 	}
@@ -819,20 +898,7 @@ class StatementChecker {
 
 /** The name problems of one statement that has an AST, with the offsets of the AST. */
 export function findStatementProblems(statement: Statement, context: ProblemContext): StatementProblem[] {
-	if (statement.kind === 'createSchema') return [];
+	if (statement.kind === 'createSchema' || !context.isProofPossible) return [];
 	return new StatementChecker(statement, context).run();
 }
 
-/**
- * The name problems of a whole text, computed again on each call. `astOf` gives the AST of a statement without errors,
- * or undefined when its kind has no AST. A statement without an AST gives no problems and no definitions.
- */
-export function findTextProblems(dialect: NameDialect, source: string, statements: readonly ParsedStatement[], astOf: (statement: ParsedStatement) => Statement | undefined, schema: SchemaDescription | undefined): NameProblem[] {
-	const items = statements.filter((statement) => statement.end > statement.start).map((statement) => {
-		const isReliable = statement.errors.length === 0 && !statement.hasRepair;
-		const ast = isReliable ? astOf(statement) : undefined;
-		return { statement, ast, definitions: { operations: ast === undefined ? [] : readAstOperations(dialect, source, ast), isReliable, text: source.slice(statement.start, statement.end) } };
-	});
-	const context = new ProblemContext(dialect, schema, items.map((item) => item.definitions));
-	return items.flatMap(({ statement, ast }) => (ast === undefined ? [] : findStatementProblems(ast, context).map((problem) => ({ ...problem, statement: statement.index }))));
-}

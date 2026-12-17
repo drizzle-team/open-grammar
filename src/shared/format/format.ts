@@ -109,7 +109,7 @@ export abstract class LayoutBuilder {
 			this.tokensByEnd.set(token.end, token);
 		}
 		const classes: HighlightToken[] = [];
-		if (options.keywordCase !== 'preserve') highlightStatement(rules.highlight, statement, classes);
+		if (options.keywordCase !== 'preserve') highlightStatement(rules.highlight, source, statement, classes);
 		for (const token of classes) if (token.class === 'keyword' || token.class === 'boolean' || token.class === 'null') this.keywords.add(token.start);
 	}
 
@@ -492,7 +492,8 @@ function signatureOf(rules: FormatRules, source: string): string {
 	const comments: string[] = [];
 	for (const token of rules.tokenize(source).tokens) {
 		const text = source.slice(token.start, token.end);
-		if (!token.isTrivia) tokens.push(`${token.kind} ${token.tokenClass === 'keyword' ? text.toLowerCase() : text}`);
+		// An unquoted name means the same in any case of its letters, so the keyword case can change a name that reads as a keyword.
+		if (!token.isTrivia) tokens.push(`${token.kind} ${token.tokenClass === 'keyword' || token.tokenClass === 'identifier' ? text.toLowerCase() : text}`);
 		else if (token.kind !== 'whitespace') comments.push(text.trimEnd());
 	}
 	return JSON.stringify([tokens, comments.sort()]);

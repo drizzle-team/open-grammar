@@ -1,8 +1,8 @@
 import { expectedTerminals, reduceBeforeShift } from '../../core/expected.ts';
 import type { StatementRange } from '../../core/dialect.ts';
-import { advanceStates, terminalOf, type Grammar } from '../../core/parser.ts';
+import { advanceStates, resolveFallback, terminalOf, type Grammar } from '../../core/parser.ts';
 import { advanceWithRepairs, repairCostsOf, type RepairCosts } from '../../core/recovery.ts';
-import { actionFor, endSymbol, errorAction, nonterminalsWithGoto, rightSideOfRule, type Tables } from '../../core/tables.ts';
+import { actionFor, endSymbol, errorAction, gotoFor, nonterminalsWithGoto, rightSideOfRule, type Tables } from '../../core/tables.ts';
 import type { LexToken } from '../../core/types.ts';
 import type { DocumentDialect } from '../dialect.ts';
 import type { NamePosition, SyntaxCompletion, TextRange } from './types.ts';
@@ -11,23 +11,54 @@ import type { NamePosition, SyntaxCompletion, TextRange } from './types.ts';
 export interface CompletionRules {
 	/** The token kind of a plain identifier. */
 	readonly identifierKind: string;
-	/** The kinds of name that a nonterminal stands for. A name position exists at the cursor when the parser state there has a goto on one of these nonterminals. */
+	/**
+	 * The kinds of name that a nonterminal stands for. A name position exists at the cursor when the parser state there has a goto on one of these nonterminals.
+	 * A key can also name the symbols that the parser shifted last before that state, then the nonterminal, with spaces between them:
+	 * `stl_prefix nm` marks a goto on `nm` only in a state that the parser entered with `stl_prefix`.
+	 */
 	readonly nameMarks: Readonly<Record<string, readonly NamePosition[]>>;
 	/** The rules that turn a keyword into a name. A keyword that the grammar accepts only through one of them is no construct of its own at that position. */
 	readonly keywordCategoryRules: ReadonlySet<string>;
+	/**
+	 * The keyword tokens that the grammar also takes in the place of the identifier, as SQLite takes INDEXED and the join words.
+	 * Where the grammar takes the same tokens after such a keyword as after an identifier, the keyword is a name.
+	 */
+	readonly nameKeywordTokens: ReadonlySet<string>;
 	/** The rules whose productions of the form `KEYWORD ( ... )` are calls. */
 	readonly callRules: ReadonlySet<string>;
 	/** The keywords outside these rules that are called like a function. */
 	readonly callKeywords: readonly string[];
-	/** The lookahead tokens of the token filter, each with the source token kind that it comes from. */
+	/** The lookahead tokens of the token filter that have their own kind, each with the source token kind that it comes from. */
 	readonly lookaheadSources: Readonly<Record<string, string>>;
+	/** The source token kinds whose grammar token the filter decides from the next token, each with the grammar tokens that it can become. */
+	readonly lookaheadForms: Readonly<Record<string, readonly string[]>>;
 	/** The grammar token that the filter makes of a source token of `pendingKind` before a token of `nextKind`. */
 	lookaheadKind(pendingKind: string, nextKind: string | undefined): string;
+	/** The token kind of the dot between the parts of a qualified name. */
+	readonly dotKind: string;
+	/** The characters that open a quoted name, each with the character that closes it. */
+	readonly nameQuotes: Readonly<Record<string, string>>;
 	/**
-	 * The name position when the grammar gives only `position` at the cursor, from the kinds of the two tokens before the cursor.
-	 * Undefined keeps `position`.
+	 * The name position when the grammar gives only `position` at the cursor, from the kinds of the two tokens before the cursor,
+	 * or from all tokens of the statement before them. Undefined keeps `position`.
 	 */
-	positionAfter(position: NamePosition, beforeLast: string | undefined, last: string | undefined): NamePosition | undefined;
+	positionAfter(position: NamePosition, beforeLast: string | undefined, last: string | undefined, before: readonly LexToken[], source: string): NamePosition | undefined;
+	/**
+	 * The words that the dialect offers beyond the keywords of the grammar, such as the names of pragmas, which the grammar reads
+	 * as names. A keyword gets the keyword case. With `replacesKeywords`, the words are all that fits, so the keywords of the
+	 * grammar are left out.
+	 */
+	wordsAt?(analysis: SyntaxAnalysis): { readonly words: readonly { readonly kind: 'keyword' | 'type'; readonly label: string }[]; readonly replacesKeywords: boolean };
+	/** The built-in functions in lower case. They are offered where a value goes, in the keyword case. */
+	readonly builtInFunctions: {
+		readonly names: readonly string[];
+		/** True when every database has them, so that they stay in the list when the schema description names functions. */
+		readonly isInEveryDatabase: boolean;
+	};
+	/** The functions that stand where a relation goes. They are offered there with a typed letter. */
+	readonly tableFunctions: readonly string[];
+	/** The system columns that are offered for a table when the prefix is the start of their name. */
+	readonly typedSystemColumns: readonly string[];
 	/** The schemas of the system. Their relations come last, and their schemas and relations are not listed without a qualifier. */
 	readonly systemSchemas: ReadonlySet<string>;
 }
@@ -88,10 +119,10 @@ function tokenIndexAt(tokens: readonly LexToken[], offset: number): number {
 }
 
 /** True when the text ends in an unclosed quote. Then the quotes before it are not in pairs either. */
-function hasUnclosedQuote(source: string, tokens: readonly LexToken[]): boolean {
+function hasUnclosedQuote(source: string, tokens: readonly LexToken[], quotes: CompletionRules['nameQuotes']): boolean {
 	for (let index = tokens.length - 1; index >= 0; index--) {
 		const token = tokens[index];
-		if (!token.isTrivia) return token.tokenClass === 'invalid' && source[token.start] === '"';
+		if (!token.isTrivia) return token.tokenClass === 'invalid' && quotes[source[token.start]] !== undefined;
 	}
 	return false;
 }
@@ -103,30 +134,44 @@ function hasUnclosedQuote(source: string, tokens: readonly LexToken[]): boolean 
  * A closed name gets the same end when it spans a line break, or when the text ends in an unclosed quote,
  * because then its closing quote is most likely the opening quote of a later name.
  */
-function quotedNameRange(source: string, tokens: readonly LexToken[], token: LexToken, offset: number): TextRange | undefined {
-	if (source[token.start] !== '"') return undefined;
-	if (token.tokenClass === 'quoted_identifier') {
+function quotedNameRange(source: string, tokens: readonly LexToken[], token: LexToken, offset: number, quotes: CompletionRules['nameQuotes']): TextRange | undefined {
+	const closing = quotes[source[token.start]];
+	if (closing === undefined) return undefined;
+	if (token.tokenClass === 'quoted_identifier' || token.tokenClass === 'string') {
 		if (offset >= token.end) return undefined;
-		if (!/[\r\n]/.test(source.slice(token.start, token.end)) && !hasUnclosedQuote(source, tokens)) return { start: token.start, end: token.end };
+		if (!/[\r\n]/.test(source.slice(token.start, token.end)) && !hasUnclosedQuote(source, tokens, quotes)) return { start: token.start, end: token.end };
 	} else if (token.tokenClass !== 'invalid') {
 		return undefined;
 	}
 	let end = offset + (/^[\p{L}\p{N}_$]*/u.exec(source.slice(offset, token.end)) as RegExpExecArray)[0].length;
-	if (end === token.end - 1 && source[end] === '"') end++;
+	if (end === token.end - 1 && source[end] === closing) end++;
 	return { start: token.start, end };
 }
 
 /** The word that the offset touches, or an empty range at the offset. A quoted name is a word from its opening quote. */
-export function wordRangeAt(source: string, tokens: readonly LexToken[], offset: number): TextRange {
+export function wordRangeAt(source: string, tokens: readonly LexToken[], offset: number, quotes: CompletionRules['nameQuotes']): TextRange {
 	// Only the token that ends last before the offset can touch it, and that is the token just before the first token at the offset.
 	const touching = tokens[tokenIndexAt(tokens, offset) - 1];
 	if (touching === undefined || touching.end < offset) return { start: offset, end: offset };
 	if (isWordToken(touching)) return { start: touching.start, end: touching.end };
-	return quotedNameRange(source, tokens, touching, offset) ?? { start: offset, end: offset };
+	return quotedNameRange(source, tokens, touching, offset, quotes) ?? { start: offset, end: offset };
 }
 
-function cursorAt(source: string, text: TokenizedText, offset: number): Cursor {
-	const replace = wordRangeAt(source, text.tokens, offset);
+/**
+ * True when the offset is inside a string or a comment, where no suggestion helps. The end of a line comment, of an unclosed
+ * block comment and of an unclosed string is inside them.
+ */
+function isInText(source: string, tokens: readonly LexToken[], offset: number): boolean {
+	const token = tokens[tokenIndexAt(tokens, offset) - 1];
+	if (token === undefined || token.end < offset) return false;
+	const text = source.slice(token.start, token.end);
+	if (token.tokenClass === 'comment') return offset < token.end || text.startsWith('--') || !text.endsWith('*/');
+	if (token.tokenClass === 'string') return offset < token.end;
+	return token.tokenClass === 'invalid' && text.startsWith("'");
+}
+
+function cursorAt(source: string, text: TokenizedText, offset: number, quotes: CompletionRules['nameQuotes']): Cursor {
+	const replace = wordRangeAt(source, text.tokens, offset, quotes);
 	const statement = statementTokensAt(text, replace.start);
 	const before = statement.tokens.filter((token) => token.end <= replace.start);
 	const first = statement.tokens[0];
@@ -150,11 +195,11 @@ interface Expected {
 }
 
 /** The dotted names directly before the cursor, and the index of the first of them in `before`. */
-function qualifierOf(cursor: Cursor, tokenValue: DocumentDialect['tokenValue']): { names: string[]; start: number } {
+function qualifierOf(cursor: Cursor, tokenValue: DocumentDialect['tokenValue'], dotKind: string): { names: string[]; start: number } {
 	const before = cursor.before;
 	const names: string[] = [];
 	let index = before.length;
-	while (index >= 2 && before[index - 1].kind === '.' && isNameToken(before[index - 2])) {
+	while (index >= 2 && before[index - 1].kind === dotKind && isNameToken(before[index - 2])) {
 		names.unshift(tokenValue(cursor.source, before[index - 2]));
 		index -= 2;
 	}
@@ -177,7 +222,10 @@ export class SyntaxEngine {
 	readonly grammar: Grammar;
 	readonly costs: RepairCosts;
 	readonly identifierTerminal: number;
-	readonly keywordTexts: ReadonlyMap<string, string>;
+	/** The words of each keyword token in upper case. Several keywords can share a token, such as the join words of SQLite. */
+	readonly keywordTexts: ReadonlyMap<string, readonly string[]>;
+	/** The marks whose key names the symbols before the nonterminal, with the symbol numbers. */
+	readonly pathMarks: readonly { readonly path: readonly number[]; readonly nonterminal: number; readonly marks: readonly NamePosition[] }[];
 	/** For each state after a keyword shift: true when the state can only turn the keyword into a name. */
 	readonly categoryOnlyStates = new Map<number, boolean>();
 	/** For each state after a keyword shift: the keywords that must follow. */
@@ -190,19 +238,31 @@ export class SyntaxEngine {
 	constructor(dialect: DocumentDialect, grammar: Grammar) {
 		this.dialect = dialect;
 		this.rules = dialect.completion;
-		this.pendingKinds = new Set(Object.values(this.rules.lookaheadSources));
+		this.pendingKinds = new Set(Object.keys(this.rules.lookaheadForms));
 		this.tables = dialect.tables;
 		this.grammar = grammar;
 		this.costs = repairCostsOf(dialect.tables, dialect.recovery);
 		this.identifierTerminal = terminalOf(grammar, this.rules.identifierKind);
-		this.keywordTexts = new Map(dialect.keywords.map((keyword) => [keyword.token, keyword.name.toUpperCase()]));
+		const keywordTexts = new Map<string, string[]>();
+		for (const keyword of dialect.keywords) {
+			const words = keywordTexts.get(keyword.token);
+			if (words === undefined) keywordTexts.set(keyword.token, [keyword.name.toUpperCase()]);
+			else words.push(keyword.name.toUpperCase());
+		}
+		this.keywordTexts = keywordTexts;
+		const symbols = new Map(this.tables.symbolNames.map((name, symbol) => [name, symbol]));
+		this.pathMarks = Object.entries(this.rules.nameMarks)
+			.filter(([key]) => key.includes(' '))
+			.map(([key, marks]) => {
+				const path = key.split(' ').map((name) => symbols.get(name) ?? -1);
+				return { path: path.slice(0, -1), nonterminal: path[path.length - 1], marks };
+			});
 		const callKeywords = new Set(this.rules.callKeywords);
 		const otherKeywords = new Set<string>();
 		for (let rule = 1; rule <= this.tables.ruleCount; rule++) {
 			if (!this.rules.callRules.has(this.tables.symbolNames[this.tables.r1[rule]])) continue;
 			const [first, second] = [...rightSideOfRule(this.tables, rule)].map((symbol) => this.tables.symbolNames[symbol]);
-			const keyword = this.keywordTexts.get(first);
-			if (keyword !== undefined) (second === '(' ? callKeywords : otherKeywords).add(keyword);
+			for (const keyword of this.keywordTexts.get(first) ?? []) (second === '(' ? callKeywords : otherKeywords).add(keyword);
 		}
 		// CURRENT_TIME can take a precision in parentheses, and it mostly has none.
 		for (const keyword of otherKeywords) callKeywords.delete(keyword);
@@ -230,8 +290,7 @@ export class SyntaxEngine {
 		if (pendingKind === null) return expectedTerminals(tables, stack.states, stack.depth).map((terminal) => ({ terminal, stack }));
 		const result: Expected[] = [];
 		const { lookaheadSources, lookaheadKind } = this.rules;
-		const forms = new Set([pendingKind, ...Object.keys(lookaheadSources).filter((kind) => lookaheadSources[kind] === pendingKind)]);
-		for (const form of forms) {
+		for (const form of this.rules.lookaheadForms[pendingKind]) {
 			const after = this.shift(stack, form);
 			if (after === null) continue;
 			for (const terminal of expectedTerminals(tables, after.states, after.depth)) {
@@ -273,7 +332,9 @@ export class SyntaxEngine {
 				}
 				only = terminal;
 			}
-			const word = only < 0 ? undefined : this.keywordTexts.get(tables.symbolNames[only]);
+			const tokenWords = only < 0 ? undefined : this.keywordTexts.get(tables.symbolNames[only]);
+			// A token of several keywords does not say which one follows.
+			const word = tokenWords?.length === 1 ? tokenWords[0] : undefined;
 			const action = only < 0 ? 0 : actionFor(tables, current, only);
 			if (word === undefined || action <= 0) break;
 			words.push(word);
@@ -300,20 +361,61 @@ export class SyntaxEngine {
 		return depth > 0 && this.isCategoryOnlyState(states[depth - 1]);
 	}
 
+	/** The terminals that can follow the terminal, joined with commas, or undefined when the terminal cannot be shifted. */
+	#followersOf(stack: Stack, terminal: number): string | undefined {
+		const states = stack.states.slice(0, stack.depth);
+		const depth = advanceStates(this.tables, states, stack.depth, terminal);
+		return depth < 0 ? undefined : expectedTerminals(this.tables, states, depth).join();
+	}
+
+	/**
+	 * True for a keyword of `nameKeywordTokens` that the grammar continues as an identifier, so that the keyword is a name here,
+	 * such as LEFT in the select list of SQLite. `identifierFollowers` caches the result for the identifier per stack.
+	 */
+	continuesAsName(expected: Expected, identifierFollowers: Map<Stack, string | undefined>): boolean {
+		if (!this.rules.nameKeywordTokens.has(this.tables.symbolNames[expected.terminal])) return false;
+		if (!identifierFollowers.has(expected.stack)) identifierFollowers.set(expected.stack, this.#followersOf(expected.stack, this.identifierTerminal));
+		const followers = identifierFollowers.get(expected.stack);
+		return followers !== undefined && this.#followersOf(expected.stack, expected.terminal) === followers;
+	}
+
+	/** True when the parser reads the keyword as its fallback token, which is a name. */
+	isFallbackName(expected: Expected): boolean {
+		return this.tables.fallback !== undefined && resolveFallback(this.tables, expected.stack.states, expected.stack.depth, expected.terminal) !== expected.terminal;
+	}
+
+	/** True when the parser entered `state` from `previous` with the symbol. */
+	#isEnteredBy(previous: number, symbol: number, state: number): boolean {
+		const tables = this.tables;
+		if (symbol < 0) return false;
+		if (symbol < tables.terminalCount) return actionFor(tables, previous, symbol) === state;
+		return nonterminalsWithGoto(tables, previous).includes(symbol) && gotoFor(tables, previous, symbol) === state;
+	}
+
 	/** The name positions from the gotos of the state that an identifier would be shifted from. */
-	positionsAt(stack: Stack, previousKind: string | undefined, beforePreviousKind: string | undefined): NamePosition[] {
+	positionsAt(stack: Stack, before: readonly LexToken[], source: string): NamePosition[] {
 		const tables = this.tables;
 		const states = stack.states.slice(0, stack.depth);
 		const depth = reduceBeforeShift(tables, states, stack.depth, this.identifierTerminal);
 		if (depth < 0) return [];
 		const found = new Set<NamePosition>();
-		for (const symbol of nonterminalsWithGoto(tables, states[depth - 1])) {
+		const gotos = nonterminalsWithGoto(tables, states[depth - 1]);
+		for (const symbol of gotos) {
 			const marks = this.rules.nameMarks[tables.symbolNames[symbol]];
 			if (marks !== undefined) for (const mark of marks) found.add(mark);
 		}
+		for (const { path, nonterminal, marks } of this.pathMarks) {
+			if (!gotos.includes(nonterminal) || depth <= path.length) continue;
+			let isOnStack = true;
+			for (let step = 0; step < path.length && isOnStack; step++) {
+				const index = depth - 1 - step;
+				isOnStack = this.#isEnteredBy(states[index - 1], path[path.length - 1 - step], states[index]);
+			}
+			if (isOnStack) for (const mark of marks) found.add(mark);
+		}
 		if (found.size > 1) found.delete('name');
 		if (found.size === 1) {
-			const position = this.rules.positionAfter([...found][0], beforePreviousKind, previousKind);
+			const position = this.rules.positionAfter([...found][0], before[before.length - 2]?.kind, before[before.length - 1]?.kind, before, source);
 			if (position !== undefined) return [position];
 		}
 		return [...found];
@@ -329,29 +431,38 @@ export class SyntaxEngine {
 	/** The keywords and the kinds of name that the grammar accepts at the offset. Only the statement at the offset is parsed. */
 	analyze(source: string, text: TokenizedText, offset: number): SyntaxAnalysis {
 		const tables = this.tables;
-		const cursor = cursorAt(source, text, offset);
+		const cursor = cursorAt(source, text, offset, this.rules.nameQuotes);
+		const empty: SyntaxAnalysis = { cursor, replace: cursor.replace, prefix: cursor.prefix, qualifier: [], keywords: [], positions: [], phrases: new Map(), callKeywords: this.callKeywords };
+		// A dialect can quote a name like a string, as SQLite does after FROM. It is a name only where no value can stand.
+		const isInString = isInText(source, text.tokens, offset);
+		const isStringName = isInString && cursor.replace.end > cursor.replace.start && this.rules.nameQuotes[source[cursor.replace.start]] !== undefined;
+		if (isInString && !isStringName) return empty;
 		const { stack, pendingKind } = this.feedBefore(source, cursor.before);
-		const qualifier = qualifierOf(cursor, this.dialect.tokenValue);
+		const qualifier = qualifierOf(cursor, this.dialect.tokenValue, this.rules.dotKind);
 
 		let positionStack: Stack | null = stack;
 		if (qualifier.names.length > 0) positionStack = this.feed(source, cursor.before.slice(0, qualifier.start));
 		else if (pendingKind !== null) positionStack = this.shift(stack, this.rules.lookaheadKind(pendingKind, this.rules.identifierKind));
 		const previousIndex = qualifier.names.length > 0 ? qualifier.start - 1 : cursor.before.length - 1;
-		const positions = positionStack === null ? [] : this.positionsAt(positionStack, cursor.before[previousIndex]?.kind, cursor.before[previousIndex - 1]?.kind);
+		const positions = positionStack === null ? [] : this.positionsAt(positionStack, cursor.before.slice(0, previousIndex + 1), source);
+		if (isStringName && (positions.length === 0 || positions.includes('column') || positions.includes('function'))) return empty;
 
 		const found = new Set<string>();
 		const phrases = new Map<string, string>();
 		const textAfter = source.slice(cursor.replace.end, cursor.statement.end);
 		const lookaheadSources = this.rules.lookaheadSources;
+		const identifierFollowers = new Map<Stack, string | undefined>();
 		for (const expected of this.expectedAtCursor(stack, pendingKind)) {
 			const name = tables.symbolNames[expected.terminal];
 			const isLookahead = lookaheadSources[name] !== undefined;
-			const keywordText = this.keywordTexts.get(lookaheadSources[name] ?? name);
-			if (keywordText === undefined || found.has(keywordText)) continue;
+			const words = (this.keywordTexts.get(lookaheadSources[name] ?? name) ?? []).filter((word) => !found.has(word));
+			if (words.length === 0 || (!isLookahead && (this.isFallbackName(expected) || this.continuesAsName(expected, identifierFollowers)))) continue;
 			if (positions.length > 0 && !isLookahead && this.isNameOnlyKeyword(expected)) continue;
-			found.add(keywordText);
-			const phrase = isLookahead ? keywordText : this.phraseOf(keywordText, expected, textAfter);
-			if (phrase !== keywordText) phrases.set(keywordText, phrase);
+			for (const keywordText of words) {
+				found.add(keywordText);
+				const phrase = isLookahead ? keywordText : this.phraseOf(keywordText, expected, textAfter);
+				if (phrase !== keywordText) phrases.set(keywordText, phrase);
+			}
 		}
 		return {
 			cursor,

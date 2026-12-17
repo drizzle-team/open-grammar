@@ -84,21 +84,27 @@ function sessionNameKindAfter(beforeLast: string | undefined, last: string | und
 	return (beforeLast !== undefined ? sessionNameTokens[`${beforeLast} ${last}`] : undefined) ?? sessionNameTokens[last];
 }
 
+const lookaheadSources: Readonly<Record<string, string>> = {
+	FORMAT_LA: 'FORMAT',
+	NOT_LA: 'NOT',
+	NULLS_LA: 'NULLS_P',
+	WITH_LA: 'WITH',
+	WITHOUT_LA: 'WITHOUT',
+};
+
 export const completionRules: CompletionRules = {
 	identifierKind: 'IDENT',
 	nameMarks,
 	keywordCategoryRules,
+	nameKeywordTokens: new Set(),
 	callRules: new Set(['func_expr_common_subexpr', 'json_aggregate_func', 'xmltable', 'json_table']),
 	// EXISTS is the one call that `c_expr` holds.
 	callKeywords: ['EXISTS'],
-	lookaheadSources: {
-		FORMAT_LA: 'FORMAT',
-		NOT_LA: 'NOT',
-		NULLS_LA: 'NULLS_P',
-		WITH_LA: 'WITH',
-		WITHOUT_LA: 'WITHOUT',
-	},
+	lookaheadSources,
+	lookaheadForms: Object.fromEntries(Object.entries(lookaheadSources).map(([lookahead, source]) => [source, [source, lookahead]])),
 	lookaheadKind,
+	dotKind: '.',
+	nameQuotes: { '"': '"' },
 	positionAfter(position, beforeLast, last) {
 		if (position === 'name' && last !== undefined && schemaKeywordTokens.has(last)) return 'schema';
 		if (position === 'cursor' && last === 'DECLARE') return 'name';
@@ -106,4 +112,14 @@ export const completionRules: CompletionRules = {
 		return undefined;
 	},
 	systemSchemas: new Set(['pg_catalog', 'information_schema']),
+	// The list for a schema description without functions: a description with functions names the built-in ones too.
+	builtInFunctions: {
+		names: [
+			'count', 'sum', 'avg', 'min', 'max', 'round', 'abs', 'lower', 'upper', 'length', 'now', 'date_trunc', 'to_char', 'concat', 'string_agg', 'array_agg',
+			'jsonb_agg', 'jsonb_build_object', 'row_number', 'gen_random_uuid',
+		],
+		isInEveryDatabase: false,
+	},
+	tableFunctions: [],
+	typedSystemColumns: [],
 };

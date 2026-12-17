@@ -173,7 +173,7 @@ Against the regression scripts of Postgres (`node tools/names-corpus.ts`), each 
 
 - `pg-parser/postgres`: `createDocument`, `createDocumentWith`, all public types, `AstBuildError` and `AstNotImplementedError`, `createPostgresDialect` and `postgresDialect`, the stateless token helpers `tokenize` and `tokenValue`, and `highlightFragment`. A consumer needs the helpers for the text of a token.
 - `pg-parser/postgres/query`: `createQueryDocument` for queries and view definitions, the core types, the AST types of these statements, `AstBuildError` and `tokenValue`. See below.
-- `pg-parser/sqlite`: `createDocument` with the AST, the summary and the name problems of SQLite, the types `StatementSummary` and `StatementWrite`, the types of the schema description and of the name problems, `parse`, `tokenize` and `format` for SQLite SQL, with the results of the same shape as for Postgres, the core types, the AST types of SQLite, `utils` with `utils.ast`, `AstBuildError`, `AstNotImplementedError`, and `sqliteDialect` for `parseWith`. See below.
+- `pg-parser/sqlite`: `createDocument` for SQLite SQL, all public types of the document, `parse`, `tokenize` and `format` for SQLite SQL, with the results of the same shape as for Postgres, the core types, the AST types of SQLite, `utils` with `utils.ast`, `AstBuildError`, `AstNotImplementedError`, and `sqliteDialect` for `parseWith`. See below.
 - `pg-parser/sqlite/libsql`: `createDocument` with the AST and the summary of libSQL, `parse`, `tokenize` and `format` for libSQL SQL, the core types, the AST types of libSQL, `StatementSummary`, `StatementWrite`, `AstBuildError`, `AstNotImplementedError`, and `libsqlDialect` for `parseWith`. See below.
 - `pg-parser/core`: the dialect-neutral parts: the types, `lineColumnAt`, `cstText`, the `Dialect` interface, `parseWith` and the parser runtime for a dialect author.
 
@@ -203,7 +203,7 @@ The entry point has no completion, no knowledge, no highlighting, no schema and 
 
 | Entry point | Raw | gzip -9 | brotli -q 11 | Of it, the tables (brotli) |
 | --- | ---: | ---: | ---: | ---: |
-| `pg-parser/postgres` | 1,554,970 | 228,516 | 176,015 | 86,164 |
+| `pg-parser/postgres` | 1,567,503 | 232,093 | 179,129 | 86,252 |
 | `pg-parser/postgres/query` | 591,449 | 95,886 | 72,237 | 34,617 |
 
 The view statements cost 1,148 bytes brotli of the query entry point.
@@ -223,7 +223,7 @@ createDocument('select a from t').ast(0); // { kind: 'select', targets: [...], f
 
 - `parse(source)` gives a `ParseResult`: one CST per statement and the errors. The root of a CST is `input`, and its terminator `;` is apart from it, as in Postgres. A syntax error has the message of SQLite and the range of the token that it names. A lexical error says `unrecognized token: "<text>"`. A check error comes from a check of the C code of parse.y, such as `unknown table option: x` or `LIMIT clause should come after UNION not before`. SQLite has no error codes, so the errors have no `code`. The parse repairs a statement after a syntax error, as the Postgres document does.
 - `tokenize(source)` gives the tokens with the kinds of parse.y, such as `SELECT`, `ID`, `STRING` and `LP`, including whitespace and comments.
-- `createDocument(source, { schema })` gives a `SqlDocument` with `source`, `update(source)`, `statements`, `errors`, `ast(statement)`, `summary(statement)`, `schema`, `setSchema(schema)` and `nameProblems()`. `update` parses the whole text again. `ast` gives the AST of every statement of SQLite. It throws `AstBuildError` for a statement with errors and for a statement that SQLite rejects in a way that the AST cannot hold. `ast-design.md` describes the nodes.
+- `createDocument(source, options)` gives the `SqlDocument` of the Postgres document, with the same members and options: the statements, the errors, the AST, the summary, the name problems, the knowledge, the highlighting, the expected set and the completion. `update` parses only the statements whose text changed. `ast` gives the AST of every statement of SQLite. It throws `AstBuildError` for a statement with errors and for a statement that SQLite rejects in a way that the AST cannot hold. `ast-design.md` describes the nodes. [completion.md](completion.md#sqlite) describes the completion of SQLite.
 - `summary(statement)` gives the `StatementSummary` of the Postgres document: the command, the writes and `returnsRows`. A statement without an AST has `writes` undefined, so it never looks like a read.
 
 The summary of SQLite counts as a write every statement but a query, EXPLAIN and a PRAGMA that only reads. BEGIN, SAVEPOINT, ATTACH, DETACH, VACUUM, REINDEX, ANALYZE and the DDL write. The rules of PRAGMA come from SQLite 3.53.3:
@@ -237,13 +237,15 @@ The summary of SQLite counts as a write every statement but a query, EXPLAIN and
 
 A function that a query calls, such as `load_extension` or the `writefile` of the shell, can still write, and the summary does not see it. A test compares the summary with the authorizer of SQLite on the corpus: no statement that SQLite prepares with a write action has a summary without writes.
 
-The completion and the highlighting of SQLite do not exist yet, so the document has no members for them. The size of the bundle with esbuild, measured with `node tools/measure-entry.ts`:
+The highlighting follows the classes of [Highlighting](#highlighting). A keyword that the statement uses as a name is an `identifier`, as `key` in `select key from t`. The name before `(` of a call is a `function`, also a table function in FROM. `true` and `false` in an expression are `boolean`, and the words that the grammar reads as names but a reader reads as keywords are `keyword`: STRICT and WITHOUT ROWID of a table, and STORED and VIRTUAL of a generated column. `format` with `keywordCase` changes the case of these words too.
+
+The size of the bundle with esbuild, measured with `node tools/measure-entry.ts`:
 
 | Entry point | Raw | gzip -9 | brotli -q 11 | Of it, the tables (brotli) |
 | --- | ---: | ---: | ---: | ---: |
-| `pg-parser/sqlite` | 192,703 | 60,259 | 51,503 | 10,819 |
+| `pg-parser/sqlite` | 254,206 | 79,085 | 67,471 | 10,817 |
 
-The name problems take about 14,900 bytes brotli of it.
+The completion and the highlighting take about 15,800 bytes brotli of it, and the name problems about 14,900.
 
 ### Name problems of SQLite
 
@@ -272,7 +274,8 @@ The rules of SQLite that differ from Postgres:
 - `sqlite_schema`, `sqlite_master`, the other `sqlite_` tables, the `pragma_` functions, `json_each`, `json_tree`, `jsonb_each`, `jsonb_tree` and `dbstat` exist in every database, so their names are never missing.
 - ATTACH in the text makes every unqualified name uncertain. CREATE VIRTUAL TABLE in the text makes every relation uncertain, because its module gives its columns.
 - With a CREATE TABLE, CREATE VIEW, CREATE VIRTUAL TABLE or ALTER TABLE that has errors in the text, the document gives no name problems, because it cannot read what the statement defines.
-- The names of queries, INSERT, UPDATE, DELETE and EXPLAIN are checked, and the table of DROP TABLE and DROP VIEW without IF EXISTS. CREATE INDEX, CREATE TRIGGER and its steps, ALTER TABLE, PRAGMA, a table-valued function in FROM and `x IN t` give no problems.
+- The names of queries, INSERT, UPDATE, DELETE and EXPLAIN are checked, the table of DROP TABLE and DROP VIEW without IF EXISTS, and the table of `x IN t`.
+- CREATE INDEX checks its table and the columns of its keys and its WHERE, and CREATE TRIGGER checks its table. A missing table is named with the schema of the new object, as in `no such table: main.t`, except for a temporary trigger. SQLite checks the names of the steps of a trigger when the trigger runs, so they give no problems. ALTER TABLE, PRAGMA and a table-valued function in FROM give no problems either.
 
 `test/conformance-sqlite/names.test.ts` compares the problems with SQLite on the statements of its test files (see the README there).
 

@@ -2,7 +2,9 @@ import type { CstToken } from '../core/types.ts';
 import type { NameDialect } from '../shared/dialect.ts';
 import type { ProblemMessage, ProblemRules } from '../shared/name-problems.ts';
 import type { NameRules } from '../shared/utils/names.ts';
-import { cstOf, tokensOf } from '../shared/utils/cst.ts';
+import { cstOf, find, tokensOf } from '../shared/utils/cst.ts';
+import { nameFallbackTokensOf } from './create-dialect.ts';
+import { tables } from './generated/tables.ts';
 import { keywordTokens } from './keywords.ts';
 
 /** SQLite compares names without regard to the case of ASCII letters, as `sqlite3StrICmp` does. Other letters keep their case. */
@@ -10,9 +12,18 @@ function nameKey(name: string): string {
 	return /[A-Z]/.test(name) ? name.replace(/[A-Z]+/g, (letters) => letters.toLowerCase()) : name;
 }
 
-/** A name that the lexer of SQLite reads back as the same identifier without quotes. */
+/**
+ * The keyword tokens that the parser reads as a name where a name stands: those with a fallback to ID, the join words, INDEXED,
+ * and WINDOW, OVER and FILTER, which the token filter makes names. CAST and RAISE start an expression, and the words of
+ * CTIME_KW are the current time where a value stands, so these need quotes.
+ */
+const nameKeywordTokens: ReadonlySet<string> = new Set([...[...nameFallbackTokensOf(tables)].filter((token) => token !== 'CAST' && token !== 'RAISE' && token !== 'CTIME_KW'), 'JOIN_KW', 'INDEXED', 'WINDOW', 'OVER', 'FILTER']);
+
+/** A name that SQLite reads back as the same name without quotes. */
 function needsQuotes(name: string): boolean {
-	return !/^[A-Za-z_\u0080-￿][A-Za-z0-9_$\u0080-￿]*$/.test(name) || keywordTokens.has(nameKey(name));
+	if (!/^[A-Za-z_\u0080-￿][A-Za-z0-9_$\u0080-￿]*$/.test(name)) return true;
+	const token = keywordTokens.get(nameKey(name));
+	return token !== undefined && !nameKeywordTokens.has(token);
 }
 
 /**
@@ -53,15 +64,31 @@ export const problemRules: ProblemRules = {
 	searchPathChange: /^attach\b/i,
 	// A virtual table gets its columns from its module, which the text does not show.
 	hiddenDefinition: /^create\s+virtual\b/i,
+	brokenDefinition: /^(?:create\s+(?:temp\s+|temporary\s+)?(?:table|view|virtual)|alter)\b/i,
 	unnamedSubquery: 'subquery',
 	isViewCheckedAtCreation: false,
 	isUnusedCommonTableExpressionChecked: false,
-	/** The name is `nm dbnm` in a FROM item, and the names before AS in the target of UPDATE and DELETE. */
+	isIndexAndTriggerTableChecked: true,
+	/**
+	 * The name is `nm dbnm` in a FROM item, the names before AS in the target of UPDATE and DELETE, the names after ON in
+	 * CREATE INDEX, `fullname` in CREATE TRIGGER, and the names after IN in `x IN table`.
+	 */
 	relationNameTokens(node) {
 		const cst = cstOf(node);
 		if (cst.type !== 'node') return null;
+		if (node.kind === 'createTrigger') {
+			const name = find(cst, 'fullname');
+			return name === null ? null : tokensOf(name);
+		}
+		let children = cst.children;
+		if (node.kind === 'createIndex' || node.kind === 'inTable') {
+			const start = children.findIndex((child) => (node.kind === 'createIndex' ? child.type === 'token' && child.kind === 'ON' : child.type === 'node' && child.kind === 'in_op'));
+			const rest = children.slice(start + 1);
+			const end = rest.findIndex((child) => (child.type === 'token' ? child.kind !== 'DOT' : child.kind !== 'nm' && child.kind !== 'dbnm'));
+			children = end < 0 ? rest : rest.slice(0, end);
+		}
 		const tokens: CstToken[] = [];
-		for (const child of cst.children) {
+		for (const child of children) {
 			if (child.type === 'token' && child.kind === 'AS') break;
 			if (child.type === 'token' ? child.kind === 'DOT' : child.kind === 'nm' || child.kind === 'dbnm') tokens.push(...tokensOf(child));
 		}

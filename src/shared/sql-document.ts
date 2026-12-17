@@ -2,6 +2,7 @@ import { DialectParser, trailingTrivia, type SplitText } from '../core/parse.ts'
 import type { Grammar } from '../core/parser.ts';
 import type { CstElement, ParsedStatement, ParseError, Trivia } from '../core/types.ts';
 import type { Statement } from './ast/dialects.ts';
+import { AstBuildError } from './ast/errors.ts';
 import { foldKnowledge, isPlaceholderIn, isPlaceholderPlaced, placeholderText, readAstOperations, readStatement, type Operation } from './completion/document.ts';
 import { SyntaxEngine, wordRangeAt, type TokenizedText } from './completion/engine.ts';
 import { scopeOf, syntaxOf } from './completion/index.ts';
@@ -342,7 +343,18 @@ class DocumentInstance<S extends Statement> implements SqlDocument<S> {
 
 	summary(statement: ParsedStatement | number): StatementSummary {
 		const parsed = this.#recordOf(statement).statement;
-		return summarize(this.#dialect.summary, this.#source, parsed, parsed.errors.length > 0 || parsed.hasRepair ? undefined : this.ast(statement));
+		return summarize(this.#dialect.summary, this.#source, parsed, this.#astOrUndefined(parsed));
+	}
+
+	/** The AST, or undefined for a statement with errors and for one that the AST cannot hold. */
+	#astOrUndefined(statement: ParsedStatement): S | undefined {
+		if (statement.errors.length > 0 || statement.hasRepair) return undefined;
+		try {
+			return this.ast(statement);
+		} catch (error) {
+			if (error instanceof AstBuildError) return undefined;
+			throw error;
+		}
 	}
 
 	statementAt(offset: number): ParsedStatement | undefined {
@@ -363,7 +375,7 @@ class DocumentInstance<S extends Statement> implements SqlDocument<S> {
 		for (const record of this.#records) {
 			if (record.highlight === undefined) {
 				record.highlight = [];
-				highlightStatement(this.#dialect.highlight, record.statement, record.highlight);
+				highlightStatement(this.#dialect.highlight, this.#source, record.statement, record.highlight);
 				record.highlightBase = record.base;
 			} else if (record.highlightBase !== record.base) {
 				const delta = record.base - record.highlightBase;
@@ -401,7 +413,7 @@ class DocumentInstance<S extends Statement> implements SqlDocument<S> {
 	}
 
 	get knowledge(): DocumentKnowledge {
-		this.#knowledge ??= foldKnowledge(this.#records.filter((record) => record.textStart >= 0).map((record) => this.#operationsOf(record)));
+		this.#knowledge ??= foldKnowledge(this.#records.filter((record) => record.textStart >= 0).map((record) => this.#operationsOf(record)), this.#dialect.names.nameKey);
 		return this.#knowledge;
 	}
 
@@ -478,13 +490,13 @@ class DocumentInstance<S extends Statement> implements SqlDocument<S> {
 		const cached = this.#cursorKnowledge;
 		if (cached !== undefined && cached.index === index && cached.text === text) return cached.knowledge;
 		const operations = readStatement(this.#dialect, this.#parser, text);
-		const knowledge = foldKnowledge(records.filter((other) => other.textStart >= 0).map((other) => (other === record ? operations : this.#operationsOf(other))));
+		const knowledge = foldKnowledge(records.filter((other) => other.textStart >= 0).map((other) => (other === record ? operations : this.#operationsOf(other))), this.#dialect.names.nameKey);
 		this.#cursorKnowledge = { index, text, knowledge };
 		return knowledge;
 	}
 
 	knowledgeAt(offset: number): DocumentKnowledge {
-		return this.#knowledgeWithout(wordRangeAt(this.#source, this.#text.tokens, offset));
+		return this.#knowledgeWithout(wordRangeAt(this.#source, this.#text.tokens, offset, this.#dialect.completion.nameQuotes));
 	}
 
 	expectedAt(offset: number): string[] {

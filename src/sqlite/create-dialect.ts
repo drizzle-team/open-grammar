@@ -4,7 +4,7 @@ import { createTokenFilter, tokenClassOf, tokenizeWith } from './lexer.ts';
 import { splitStatements } from './split.ts';
 
 /** The tokens whose %fallback is ID, so that they can be names. */
-function nameFallbackTokensOf(tables: Tables): Set<string> {
+export function nameFallbackTokensOf(tables: Tables): Set<string> {
 	const tokens = new Set<string>();
 	tables.fallback?.forEach((target, terminal) => {
 		if (target >= 0 && tables.symbolNames[target] === 'ID') tokens.add(tables.symbolNames[terminal]);

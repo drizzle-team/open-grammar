@@ -3,47 +3,7 @@ import { keywords } from '../generated/keywords.ts';
 import { tokenValue } from '../lexer.ts';
 import type { JoinSides, ScopeRelation, SelectAlias, TextRange, UsingJoin } from '../../shared/completion/types.ts';
 import type { Scope, StatementNames } from '../../shared/dialect.ts';
-
-/** The path from the root to the token, or false if the token is not in the tree. */
-function pathTo(root: CstElement, target: CstToken, path: CstElement[]): boolean {
-	// The walk ignores the ranges, because a node can end before a zero-width missing token in it.
-	const positions: number[] = [0];
-	path.push(root);
-	while (path.length > 0) {
-		const element = path[path.length - 1];
-		if (element === target) return true;
-		if (element.type === 'node') {
-			const position = positions[positions.length - 1];
-			if (position < element.children.length) {
-				positions[positions.length - 1] = position + 1;
-				path.push(element.children[position]);
-				positions.push(0);
-				continue;
-			}
-		}
-		path.pop();
-		positions.pop();
-	}
-	return false;
-}
-
-/** Puts the children of the node on the stack, so that they come off it in source order. */
-function pushChildren(pending: CstElement[], node: CstNode): void {
-	for (let index = node.children.length - 1; index >= 0; index--) pending.push(node.children[index]);
-}
-
-function childOfKind(node: CstNode, kind: string): CstNode | undefined {
-	for (const child of node.children) if (child.type === 'node' && child.kind === kind) return child;
-	return undefined;
-}
-
-function hasTokenChild(node: CstNode, kind: string): boolean {
-	return node.children.some((child) => child.type === 'token' && child.kind === kind);
-}
-
-function rangeOf(element: CstElement): TextRange {
-	return { start: element.start, end: element.end };
-}
+import { childOfKind, descendantsOfKind, findFirst, hasMissingToken, hasTokenChild, pathTo, pushChildren, rangeOf, resolvedRelation, tokensOf } from '../../shared/completion/scope-tree.ts';
 
 type MutableRelation = { -readonly [K in keyof ScopeRelation]: ScopeRelation[K] };
 
@@ -51,32 +11,6 @@ type MutableRelation = { -readonly [K in keyof ScopeRelation]: ScopeRelation[K] 
 const fromListKinds: ReadonlySet<string> = new Set(['from_clause', 'from_list', 'using_clause']);
 /** The tokens before a FROM item. A query in parentheses after one of them is a subquery in FROM. */
 const fromItemStarts: ReadonlySet<string> = new Set(['FROM', 'JOIN', ',', 'USING', 'LATERAL_P']);
-
-function tokensOf(root: CstElement): CstToken[] {
-	const tokens: CstToken[] = [];
-	const pending: CstElement[] = [root];
-	while (pending.length > 0) {
-		const element = pending.pop() as CstElement;
-		if (element.type === 'node') pushChildren(pending, element);
-		else if (!element.isMissing) tokens.push(element);
-	}
-	return tokens;
-}
-
-/** The first node of the kind in the subtree, without a look into the subtrees of the stop kinds. */
-function findFirst(root: CstElement, kind: string, stopKinds: ReadonlySet<string>): CstNode | undefined {
-	const pending: CstElement[] = [root];
-	while (pending.length > 0) {
-		const element = pending.pop() as CstElement;
-		if (element.type === 'token') continue;
-		if (element.kind === kind) return element;
-		for (let index = element.children.length - 1; index >= 0; index--) {
-			const child = element.children[index];
-			if (child.type === 'node' && !stopKinds.has(child.kind)) pending.push(child);
-		}
-	}
-	return undefined;
-}
 
 const subqueryKinds: ReadonlySet<string> = new Set(['select_with_parens', 'with_clause']);
 /** The children of select_no_parens that hold the query itself or its CTEs. */
@@ -140,12 +74,7 @@ class ScopeReader {
 
 	/** The relation as a reference to a CTE, when its name is one of a visible CTE. */
 	resolved(relation: ScopeRelation): ScopeRelation {
-		if (relation.kind !== 'table' || relation.schema !== undefined) return relation;
-		const expression = this.expressions.find((candidate) => candidate.name === relation.name);
-		if (expression === undefined) return relation;
-		const { columns, starRelations } = expression;
-		if (relation.columns !== undefined || columns === undefined) return { ...relation, kind: 'cte' };
-		return { ...relation, kind: 'cte', columns, ...(starRelations !== undefined ? { starRelations } : {}) };
+		return resolvedRelation(relation, this.expressions, (left, right) => left === right);
 	}
 
 	/** Reads the CTEs in source order. Each one sees the CTEs before it and those that are visible around the WITH clause. */
@@ -548,28 +477,6 @@ const reservedWords: ReadonlySet<string> = new Set(keywords.filter((keyword) => 
 
 /** The node kinds whose FROM clause or target `ScopeReader.queryRelations` reads. */
 const relationNodeKinds: ReadonlySet<string> = new Set(['simple_select', 'UpdateStmt', 'DeleteStmt', 'MergeStmt', 'InsertStmt', 'error']);
-
-function hasMissingToken(root: CstElement): boolean {
-	const pending: CstElement[] = [root];
-	while (pending.length > 0) {
-		const element = pending.pop() as CstElement;
-		if (element.type === 'node') pushChildren(pending, element);
-		else if (element.isMissing === true) return true;
-	}
-	return false;
-}
-
-function descendantsOfKind(root: CstElement, kind: string): CstNode[] {
-	const found: CstNode[] = [];
-	const pending: CstElement[] = [root];
-	while (pending.length > 0) {
-		const element = pending.pop() as CstElement;
-		if (element.type === 'token') continue;
-		if (element.kind === kind) found.push(element);
-		pushChildren(pending, element);
-	}
-	return found;
-}
 
 /** Reads the relations and the qualified column references of a whole statement, without a cursor. */
 export function readStatementNames(source: string, root: CstNode): StatementNames {

@@ -8,7 +8,7 @@ import type { Pragma } from './ast/types/utility.ts';
 // The pragma data comes from `PRAGMA pragma_list` and from running each form in node:sqlite of SQLite 3.53.3.
 
 /** The pragmas that SQLite knows. SQLite ignores a PRAGMA of another name, but the summary counts it as a write. */
-const knownPragmas: ReadonlySet<string> = new Set([
+export const knownPragmas: ReadonlySet<string> = new Set([
 	'analysis_limit', 'application_id', 'auto_vacuum', 'automatic_index', 'busy_timeout', 'cache_size', 'cache_spill', 'case_sensitive_like', 'cell_size_check',
 	'checkpoint_fullfsync', 'collation_list', 'compile_options', 'count_changes', 'data_version', 'database_list', 'default_cache_size', 'defer_foreign_keys',
 	'empty_result_callbacks', 'encoding', 'foreign_key_check', 'foreign_key_list', 'foreign_keys', 'freelist_count', 'full_column_names', 'fullfsync', 'function_list',
@@ -23,7 +23,7 @@ const knownPragmas: ReadonlySet<string> = new Set([
 const actionPragmas: ReadonlySet<string> = new Set(['incremental_vacuum', 'optimize', 'shrink_memory', 'wal_checkpoint']);
 
 /** The pragmas whose value is the object to read, such as `table_info(t)`. With a value, every other pragma sets it or acts. */
-const readsWithValue: ReadonlySet<string> = new Set(['foreign_key_check', 'foreign_key_list', 'index_info', 'index_list', 'index_xinfo', 'integrity_check', 'quick_check', 'table_info', 'table_list', 'table_xinfo']);
+export const readsWithValue: ReadonlySet<string> = new Set(['foreign_key_check', 'foreign_key_list', 'index_info', 'index_list', 'index_xinfo', 'integrity_check', 'quick_check', 'table_info', 'table_list', 'table_xinfo']);
 
 /** The known pragmas that give no rows without a value. */
 const noRowsWithoutValue: ReadonlySet<string> = new Set(['case_sensitive_like', 'incremental_vacuum', 'shrink_memory']);

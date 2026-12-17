@@ -15,6 +15,7 @@ export interface Scope {
 	readonly selectAliases: SelectAlias[];
 	readonly usingJoins: UsingJoin[];
 	readonly joinSides?: JoinSides;
+	readonly hiddenRelations?: ScopeRelation[];
 }
 
 /** What a statement CST shows about the database, for a statement that has no AST. */

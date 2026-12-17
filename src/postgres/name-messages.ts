@@ -25,6 +25,7 @@ export const problemRules: ProblemRules = {
 	unnamedSubquery: 'unnamed_subquery',
 	isViewCheckedAtCreation: true,
 	isUnusedCommonTableExpressionChecked: true,
+	isIndexAndTriggerTableChecked: false,
 	relationNameTokens(node) {
 		const name = find(cstOf(node), 'qualified_name');
 		return name === null ? null : tokensOf(name);

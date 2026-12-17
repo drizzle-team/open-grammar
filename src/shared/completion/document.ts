@@ -3,6 +3,7 @@ import type { ParsedStatement } from '../../core/types.ts';
 import type { ColumnDefinition, FromItem, FunctionParameter, InsertTarget, Relation, SelectStatement, SetItem, Statement, TableElement, TypeName } from '../ast/dialects.ts';
 import type { QualifiedName } from '../ast/node.ts';
 import type { DocumentDialect } from '../dialect.ts';
+import type { NameRules } from '../utils/names.ts';
 import type { DocumentKnowledge, KnowledgeOrigin, KnownColumn, KnownFunction, KnownRelation, KnownSchema, KnownType, SchemaRelation, SessionNameKind, TextRange } from './types.ts';
 
 /** An identifier that stands for the word at the cursor. A fact with this name is never kept. */
@@ -78,7 +79,10 @@ function isNode(value: unknown): value is AnyNode {
 	return typeof value === 'object' && value !== null && typeof (value as { kind?: unknown }).kind === 'string';
 }
 
-/** The names that one query level makes visible: each qualifier maps to a real relation, or to null for a CTE, a subquery or a function. */
+/**
+ * The names that one query level makes visible: each qualifier maps to a real relation, or to null for a CTE, a subquery or a function.
+ * The keys of the map and of the set are name keys of the dialect.
+ */
 interface Level {
 	readonly names: Map<string, Reference | null>;
 	/** The relation of a level whose FROM holds exactly one item, a real relation. */
@@ -100,12 +104,16 @@ class AstReader {
 	readonly catalogSchema: string | null;
 	/** True when an output column without an alias, other than a column, has the text of its expression as its name. */
 	readonly isOutputNameFromText: boolean;
+	readonly key: NameRules['nameKey'];
+	readonly systemColumns: ReadonlySet<string>;
 	isInRoutine = false;
 
-	constructor(text: string, catalogSchema: string | null, isOutputNameFromText: boolean) {
+	constructor(text: string, names: NameRules) {
 		this.text = text;
-		this.catalogSchema = catalogSchema;
-		this.isOutputNameFromText = isOutputNameFromText;
+		this.catalogSchema = names.catalogSchema;
+		this.isOutputNameFromText = names.isOutputNameFromText;
+		this.key = names.nameKey;
+		this.systemColumns = names.systemColumns;
 	}
 
 	textOf(node: { readonly start: number; readonly end: number }): string {
@@ -117,7 +125,7 @@ class AstReader {
 	}
 
 	isCommonTableExpression(name: QualifiedName): boolean {
-		return name.length === 1 && this.commonTableExpressions.has(name[0]);
+		return name.length === 1 && this.commonTableExpressions.has(this.key(name[0]));
 	}
 
 	/** Also collects the output names of the CTEs and of the subqueries in FROM, because a correlated subquery can name them without a qualifier. */
@@ -131,10 +139,10 @@ class AstReader {
 			}
 			if (!isNode(value)) continue;
 			if (value.kind === 'commonTableExpression') {
-				this.commonTableExpressions.add(value.name as string);
-				for (const column of value.columns as string[]) this.commonTableExpressionColumns.add(column);
+				this.commonTableExpressions.add(this.key(value.name as string));
+				for (const column of value.columns as string[]) this.commonTableExpressionColumns.add(this.key(column));
 			}
-			if (isInSource && value.kind === 'target' && typeof value.alias === 'string') this.commonTableExpressionColumns.add(value.alias);
+			if (isInSource && value.kind === 'target' && typeof value.alias === 'string') this.commonTableExpressionColumns.add(this.key(value.alias));
 			const isSource = isInSource || value.kind === 'commonTableExpression' || value.kind === 'subquerySource';
 			for (const key in value) {
 				const field = value[key];
@@ -245,7 +253,7 @@ class AstReader {
 				if (target === undefined) return;
 				const columns = [...node.elements, ...('include' in node ? node.include : [])].map((element) => element.column).filter((column) => column !== null);
 				this.use(target, columns);
-				const level: Level = { names: new Map([[target.name, target]]), single: target, outputNames: emptyNames };
+				const level: Level = { names: new Map([[this.key(target.name), target]]), single: target, outputNames: emptyNames };
 				this.walk(node.elements, [level]);
 				this.walk(node.where, [level]);
 				return;
@@ -406,7 +414,7 @@ class AstReader {
 			}
 			const reference = item.kind === 'relation' && !this.isCommonTableExpression(item.name) ? (referenceOf(item.name) ?? null) : null;
 			const label = item.alias?.name ?? (item.kind === 'relation' ? item.name[item.name.length - 1] : undefined);
-			if (label !== undefined) fromNames.set(label, reference);
+			if (label !== undefined) fromNames.set(this.key(label), reference);
 		}
 		for (const target of query.targets) {
 			if (target.alias !== null) {
@@ -416,7 +424,7 @@ class AstReader {
 			const expression = target.expression;
 			if (expression.kind === 'allColumns') {
 				const qualifier = expression.qualifier;
-				const references = qualifier.length === 0 ? [...fromNames.values()] : [fromNames.get(qualifier[qualifier.length - 1]) ?? null];
+				const references = qualifier.length === 0 ? [...fromNames.values()] : [fromNames.get(this.key(qualifier[qualifier.length - 1])) ?? null];
 				if (references.length === 0) isComplete = false;
 				for (const reference of references) {
 					if (reference === null) isComplete = false;
@@ -482,20 +490,20 @@ class AstReader {
 				case 'relation': {
 					const reference = this.isCommonTableExpression(item.name) ? undefined : referenceOf(item.name);
 					if (reference !== undefined) this.use(reference);
-					names.set(item.alias?.name ?? item.name[item.name.length - 1], reference ?? null);
+					names.set(this.key(item.alias?.name ?? item.name[item.name.length - 1]), reference ?? null);
 					break;
 				}
 				case 'subquerySource':
 					this.walk(item.query, outer);
-					if (item.alias !== null) names.set(item.alias.name, null);
+					if (item.alias !== null) names.set(this.key(item.alias.name), null);
 					break;
 				default:
 					this.walk(item, outer);
-					if (item.alias !== null) names.set(item.alias.name, null);
+					if (item.alias !== null) names.set(this.key(item.alias.name), null);
 			}
 		}
 		const first = items[0];
-		const single = items.length === 1 && first.kind === 'relation' ? (names.get(first.alias?.name ?? first.name[first.name.length - 1]) ?? null) : null;
+		const single = items.length === 1 && first.kind === 'relation' ? (names.get(this.key(first.alias?.name ?? first.name[first.name.length - 1])) ?? null) : null;
 		return { level: { names, single, outputNames }, joins };
 	}
 
@@ -560,7 +568,7 @@ class AstReader {
 				// Only ORDER BY and GROUP BY can name an output column. An alias that repeats the name of the column it selects stays a column.
 				const outputNames = new Set<string>();
 				for (const target of value.targets as readonly { alias: string | null; expression: AnyNode }[]) {
-					if (target.alias !== null && !(target.expression.kind === 'columnReference' && outputNameOf(target.expression) === target.alias)) outputNames.add(target.alias);
+					if (target.alias !== null && !(target.expression.kind === 'columnReference' && outputNameOf(target.expression) === target.alias)) outputNames.add(this.key(target.alias));
 				}
 				const ordered = [{ ...level, outputNames }, ...levels];
 				this.walk(value.groupBy, ordered);
@@ -576,7 +584,7 @@ class AstReader {
 				const target = this.isCommonTableExpression(name) ? null : (referenceOf(name) ?? null);
 				if (target !== null) this.use(target, (value.columns as readonly { name: string }[]).map((column) => column.name));
 				this.walk(value.query, levels);
-				const names = new Map<string, Reference | null>([[(value.alias as string | null) ?? name[name.length - 1], target]]);
+				const names = new Map<string, Reference | null>([[this.key((value.alias as string | null) ?? name[name.length - 1]), target]]);
 				names.set('excluded', null);
 				const inner = [{ names, single: target, outputNames: emptyNames }, ...levels];
 				// Postgres has one ON CONFLICT clause, and SQLite a list of them.
@@ -602,7 +610,7 @@ class AstReader {
 				const table = (value.kind === 'merge' ? value.target : value.table) as Relation;
 				const others = (value.kind === 'update' ? value.from : value.kind === 'delete' ? (value.using ?? []) : [value.source]) as FromItem[];
 				const { level, joins } = this.level([table, ...others], levels);
-				const target = level.names.get(table.alias?.name ?? table.name[table.name.length - 1]) ?? null;
+				const target = level.names.get(this.key(table.alias?.name ?? table.name[table.name.length - 1])) ?? null;
 				const inner = [level, ...levels];
 				for (const join of joins) this.walk((join as Extract<FromItem, { kind: 'join' }>).on, inner);
 				if (value.kind === 'update') this.assignments(target, value.assignments as SetItem[], inner);
@@ -633,17 +641,19 @@ class AstReader {
 
 	learnColumn(name: QualifiedName, levels: readonly Level[]): void {
 		const column = name[name.length - 1];
+		// A system column is in every table, so it says nothing about the table.
+		if (this.systemColumns.has(this.key(column))) return;
 		if (name.length === 1) {
 			const level = levels[0];
 			if (level === undefined || level.single === null || this.isInRoutine) return;
-			if (level.outputNames.has(column) || this.commonTableExpressionColumns.has(column)) return;
+			if (level.outputNames.has(this.key(column)) || this.commonTableExpressionColumns.has(this.key(column))) return;
 			this.use(level.single, [column]);
 			return;
 		}
 		if (name.length === 2) {
 			for (const level of levels) {
-				if (!level.names.has(name[0])) continue;
-				const target = level.names.get(name[0]);
+				if (!level.names.has(this.key(name[0]))) continue;
+				const target = level.names.get(this.key(name[0]));
 				if (target !== null && target !== undefined) this.use(target, [column]);
 				return;
 			}
@@ -652,7 +662,7 @@ class AstReader {
 		if (name.length === 3) {
 			for (const level of levels) {
 				for (const [label, target] of level.names) {
-					if (target !== null && label === target.name && target.name === name[1] && target.schema === name[0]) {
+					if (target !== null && label === this.key(target.name) && this.key(target.name) === this.key(name[1]) && target.schema !== undefined && this.key(target.schema) === this.key(name[0])) {
 						this.use(target, [column]);
 						return;
 					}
@@ -699,7 +709,7 @@ function cstOperations(dialect: DocumentDialect, text: string, statement: Parsed
 
 /** The facts of a statement from its AST. `source` is the text that the offsets of the AST point into. */
 export function readAstOperations(dialect: Pick<DocumentDialect, 'names'>, source: string, ast: Statement): Operation[] {
-	const reader = new AstReader(source, dialect.names.catalogSchema, dialect.names.isOutputNameFromText);
+	const reader = new AstReader(source, dialect.names);
 	reader.collectCommonTableExpressions(ast);
 	reader.statement(ast);
 	return reader.operations;
@@ -755,23 +765,34 @@ interface ObjectState {
 	attributes?: ColumnSource[];
 }
 
-function keyOf(reference: Reference): string {
-	return `${reference.schema ?? ''}\u0000${reference.name}`;
+/** The key of a reference. `nameKey` is the name key of the dialect. */
+function keyOf(reference: Reference, nameKey: NameRules['nameKey']): string {
+	return `${reference.schema === undefined ? '' : nameKey(reference.schema)}\u0000${nameKey(reference.name)}`;
 }
 
 function hasPlaceholder(reference: Reference): boolean {
 	return reference.name === placeholder || reference.schema === placeholder;
 }
 
+/** The facts of the text so far. The maps of relations, functions, types and columns have name keys of the dialect. */
 class Knowledge {
+	readonly nameKey: NameRules['nameKey'];
 	readonly relations = new Map<string, RelationState>();
 	readonly types = new Map<string, ObjectState>();
 	readonly functions = new Map<string, ObjectState>();
 	readonly schemas = new Map<string, KnowledgeOrigin>();
 	readonly sessionNames: Readonly<Record<SessionNameKind, Map<string, KnowledgeOrigin>>> = { preparedStatement: new Map(), cursor: new Map(), savepoint: new Map(), channel: new Map() };
 
+	constructor(nameKey: NameRules['nameKey']) {
+		this.nameKey = nameKey;
+	}
+
+	keyOf(reference: Reference): string {
+		return keyOf(reference, this.nameKey);
+	}
+
 	relationOf(target: Reference): RelationState {
-		const key = keyOf(target);
+		const key = this.keyOf(target);
 		let state = this.relations.get(key);
 		if (state === undefined) {
 			state = { name: target.name, ...(target.schema !== undefined ? { schema: target.schema } : {}), isDefined: false, isComplete: false, defined: new Map(), used: new Map() };
@@ -783,20 +804,20 @@ class Knowledge {
 	columnsOf(state: RelationState): ColumnState[] {
 		if (!state.isDefined) return [...state.used.values()];
 		const columns = [...state.defined.values()];
-		if (!state.isComplete) for (const column of state.used.values()) if (!state.defined.has(column.name)) columns.push(column);
+		if (!state.isComplete) for (const [key, column] of state.used) if (!state.defined.has(key)) columns.push(column);
 		return columns;
 	}
 
 	/** The columns of a copy source at this point of the text, and whether the text holds all of them. */
 	copy(source: { readonly copy: Reference; readonly from: 'relation' | 'type' }): { columns: ColumnState[]; isComplete: boolean } {
 		if (source.from === 'type') {
-			const type = this.types.get(keyOf(source.copy));
+			const type = this.types.get(this.keyOf(source.copy));
 			if (type?.attributes === undefined) return { columns: [], isComplete: false };
 			const columns: ColumnState[] = [];
 			for (const attribute of type.attributes) if ('name' in attribute) columns.push({ ...attribute, origin: 'definition' });
 			return { columns, isComplete: type.attributes.length > 0 };
 		}
-		const state = this.relations.get(keyOf(source.copy));
+		const state = this.relations.get(this.keyOf(source.copy));
 		if (state === undefined) return { columns: [], isComplete: false };
 		return { columns: this.columnsOf(state).map((column) => ({ ...column, origin: 'definition' })), isComplete: state.isDefined && state.isComplete };
 	}
@@ -817,14 +838,14 @@ class Knowledge {
 				for (const source of operation.columns) {
 					if ('name' in source) {
 						if (source.name === placeholder) continue;
-						const existing = state.defined.get(source.name);
+						const existing = state.defined.get(this.nameKey(source.name));
 						if (existing !== undefined && source.type === undefined) continue;
-						state.defined.set(source.name, { ...source, origin: 'definition' });
+						state.defined.set(this.nameKey(source.name), { ...source, origin: 'definition' });
 						continue;
 					}
 					const copied = this.copy(source);
 					if (!copied.isComplete) state.isComplete = false;
-					for (const column of copied.columns) if (!state.defined.has(column.name)) state.defined.set(column.name, column);
+					for (const column of copied.columns) if (!state.defined.has(this.nameKey(column.name))) state.defined.set(this.nameKey(column.name), column);
 				}
 				return;
 			}
@@ -832,7 +853,7 @@ class Knowledge {
 				if (hasPlaceholder(operation.target)) return;
 				const state = this.relationOf(operation.target);
 				for (const name of operation.columns) {
-					if (name !== placeholder && !state.used.has(name)) state.used.set(name, { name, origin: 'usage' });
+					if (name !== placeholder && !state.used.has(this.nameKey(name))) state.used.set(this.nameKey(name), { name, origin: 'usage' });
 				}
 				return;
 			}
@@ -840,28 +861,28 @@ class Knowledge {
 				if (hasPlaceholder(operation.target) || operation.name === placeholder) return;
 				const state = this.relationOf(operation.target);
 				const column: ColumnState = { name: operation.name, ...(operation.type !== undefined ? { type: operation.type } : {}), origin: 'definition' };
-				(state.isDefined ? state.defined : state.used).set(operation.name, column);
+				(state.isDefined ? state.defined : state.used).set(this.nameKey(operation.name), column);
 				return;
 			}
 			case 'dropColumn': {
-				const state = this.relations.get(keyOf(operation.target));
-				state?.defined.delete(operation.name);
-				state?.used.delete(operation.name);
+				const state = this.relations.get(this.keyOf(operation.target));
+				state?.defined.delete(this.nameKey(operation.name));
+				state?.used.delete(this.nameKey(operation.name));
 				return;
 			}
 			case 'renameColumn': {
 				if (operation.newName === placeholder) return;
-				const state = this.relations.get(keyOf(operation.target));
+				const state = this.relations.get(this.keyOf(operation.target));
 				if (state === undefined) return;
 				const renamed = (columns: Map<string, ColumnState>): Map<string, ColumnState> =>
-					new Map([...columns].map(([name, column]) => (name === operation.name ? [operation.newName, { ...column, name: operation.newName }] : [name, column])));
+					new Map([...columns].map(([key, column]) => (key === this.nameKey(operation.name) ? [this.nameKey(operation.newName), { ...column, name: operation.newName }] : [key, column])));
 				state.defined = renamed(state.defined);
 				state.used = renamed(state.used);
 				return;
 			}
 			case 'setColumnType': {
-				const state = this.relations.get(keyOf(operation.target));
-				const column = state?.defined.get(operation.name) ?? state?.used.get(operation.name);
+				const state = this.relations.get(this.keyOf(operation.target));
+				const column = state?.defined.get(this.nameKey(operation.name)) ?? state?.used.get(this.nameKey(operation.name));
 				if (column !== undefined && column.origin === 'definition') column.type = operation.type;
 				return;
 			}
@@ -870,7 +891,7 @@ class Knowledge {
 			case 'useFunction': {
 				if (hasPlaceholder(operation.target)) return;
 				const objects = operation.kind === 'defineType' ? this.types : this.functions;
-				const key = keyOf(operation.target);
+				const key = this.keyOf(operation.target);
 				if (operation.kind === 'useFunction') {
 					if (!objects.has(key)) objects.set(key, { ...operation.target, origin: 'usage' });
 					return;
@@ -885,7 +906,7 @@ class Knowledge {
 			case 'rename':
 			case 'move': {
 				const objects = this.objectsOf(operation.category) as Map<string, ObjectState | RelationState>;
-				const state = objects.get(keyOf(operation.target));
+				const state = objects.get(this.keyOf(operation.target));
 				const target: Reference =
 					operation.kind === 'rename'
 						? { ...(operation.target.schema !== undefined ? { schema: operation.target.schema } : {}), name: operation.newName }
@@ -896,15 +917,15 @@ class Knowledge {
 					return;
 				}
 				if (hasPlaceholder(target)) return;
-				objects.delete(keyOf(operation.target));
+				objects.delete(this.keyOf(operation.target));
 				state.name = target.name;
 				state.schema = target.schema;
 				if (state.schema === undefined) delete state.schema;
-				objects.set(keyOf(target), state);
+				objects.set(this.keyOf(target), state);
 				return;
 			}
 			case 'drop':
-				this.objectsOf(operation.category).delete(keyOf(operation.target));
+				this.objectsOf(operation.category).delete(this.keyOf(operation.target));
 				return;
 			case 'defineSchema':
 				if (operation.name !== placeholder) this.schemas.set(operation.name, 'definition');
@@ -919,7 +940,7 @@ class Knowledge {
 						if (state.schema !== operation.name) continue;
 						objects.delete(key);
 						state.schema = operation.newName;
-						objects.set(keyOf(state as Reference), state);
+						objects.set(this.keyOf(state as Reference), state);
 					}
 				}
 				return;
@@ -981,8 +1002,8 @@ class Knowledge {
 }
 
 /** Applies the facts of the statements in text order. */
-export function foldKnowledge(operationLists: Iterable<readonly Operation[]>): DocumentKnowledge {
-	const knowledge = new Knowledge();
+export function foldKnowledge(operationLists: Iterable<readonly Operation[]>, nameKey: NameRules['nameKey']): DocumentKnowledge {
+	const knowledge = new Knowledge(nameKey);
 	for (const operations of operationLists) for (const operation of operations) knowledge.apply(operation);
 	return knowledge.result();
 }
@@ -1032,5 +1053,5 @@ export function readDocument(dialect: DocumentDialect, parser: DialectParser, so
 		}
 		operationLists.push(readStatement(dialect, parser, text));
 	}
-	return foldKnowledge(operationLists);
+	return foldKnowledge(operationLists, dialect.names.nameKey);
 }
