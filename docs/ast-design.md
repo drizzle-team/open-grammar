@@ -1,10 +1,10 @@
 # AST design
 
-The AST follows ADR 0001. This document makes its rules concrete. `src/postgres/ast/index.ts` exports `buildAst(source, statement)`, `AstBuildError`, `AstNotImplementedError`, `hasStatementBuilder` and all types.
+The AST follows ADR 0001. This document makes its rules concrete. `dialects/postgres/src/ast/index.ts` exports `buildAst(source, statement)`, `AstBuildError`, `AstNotImplementedError`, `hasStatementBuilder` and all types.
 
 `buildAst` builds one statement of a parse result. It throws `AstBuildError` if the statement has errors, a repair or no content (the empty statement of `;;`). It throws `AstNotImplementedError` (with `cstKind`) if no builder covers the statement kind.
 
-`src/sqlite/ast/index.ts` exports `buildAst` with the same errors for SQLite. The section "SQLite" below gives its forms, and the section "libSQL" the forms of `src/sqlite/libsql/ast/index.ts`. `src/mysql/ast/index.ts` exports `buildAst(source, statement, options)` for MySQL, and the section "MySQL" gives its forms. The rules of the sections "Nodes", "Shared nodes", "Positions" and "Deep statements" hold for all dialects, and the other sections are about Postgres.
+`dialects/sqlite/src/ast/index.ts` exports `buildAst` with the same errors for SQLite. The section "SQLite" below gives its forms, and the section "libSQL" the forms of `dialects/libsql/src/ast/index.ts`. `dialects/mysql/src/ast/index.ts` exports `buildAst(source, statement, options)` for MySQL, and the section "MySQL" gives its forms. The rules of the sections "Nodes", "Shared nodes", "Positions" and "Deep statements" hold for all dialects, and the other sections are about Postgres.
 
 ## Nodes
 
@@ -19,7 +19,7 @@ The AST follows ADR 0001. This document makes its rules concrete. `src/postgres/
 
 ## Shared nodes
 
-ADR 0006 gives the rules. The shared nodes are in `src/shared/ast/`: `expressions.ts`, `queries.ts`, `tables.ts` and `utility.ts`. A Postgres node of a shared construct extends its shared node with `PostgresNodes` (`src/postgres/ast/types/nodes.ts`) and adds the fields that only Postgres has:
+ADR 0006 gives the rules. The shared nodes are in `shared/ast/`: `expressions.ts`, `queries.ts`, `tables.ts` and `utility.ts`. A Postgres node of a shared construct extends its shared node with `PostgresNodes` (`dialects/postgres/src/ast/types/nodes.ts`) and adds the fields that only Postgres has:
 
 ```ts
 export interface Relation extends SharedRelation<PostgresNodes> {
@@ -91,9 +91,9 @@ The parser builds the CST without recursion, so a long statement gives a deep CS
 
 Files of a family (here `tables` as an example):
 
-- `src/postgres/ast/types/tables.ts`: the node interfaces and the union `TableStatement`. The union is part of `Statement` in `types/statement.ts`, and `types/index.ts` exports the file. Replace `never` with the union of the family.
-- `src/postgres/ast/statements/tables.ts`: the builders of the statement kinds of the family, as the record `tableBuilders`. `index.ts` puts the records of all families into `postgresBuilders`. Nothing registers on load, so the package has no side effects, and an entry point imports only the families that it needs.
-- `test/ast/tables.test.ts`: the tests. A new helper of shared use goes into `src/postgres/ast/build/`.
+- `dialects/postgres/src/ast/types/tables.ts`: the node interfaces and the union `TableStatement`. The union is part of `Statement` in `types/statement.ts`, and `types/index.ts` exports the file. Replace `never` with the union of the family.
+- `dialects/postgres/src/ast/statements/tables.ts`: the builders of the statement kinds of the family, as the record `tableBuilders`. `index.ts` puts the records of all families into `postgresBuilders`. Nothing registers on load, so the package has no side effects, and an entry point imports only the families that it needs.
+- `tests/postgres/ast/tables.test.ts`: the tests. A new helper of shared use goes into `dialects/postgres/src/ast/build/`.
 
 Add a builder for each statement kind, keyed by the child kind of `stmt`:
 
@@ -105,7 +105,7 @@ export const tableBuilders: BuildersByKind = {
 
 A builder is `(ctx: BuildContext, node: CstNode) => Statement`. Pass `ctx` down to every builder. `createAstBuilder(tables, builders)` in `builder.ts` makes the AST build for the CSTs of one set of tables, with the builders of an entry point. The context holds the source, the production texts of these tables and the builders.
 
-CST helpers in `src/shared/ast/cst.ts`, which `src/postgres/ast/cst.ts` exports with the `BuildContext` of Postgres:
+CST helpers in `shared/ast/cst.ts`, which `dialects/postgres/src/ast/cst.ts` exports with the `BuildContext` of Postgres:
 
 - `productionOf(ctx, node)` gives the right side of the production, such as `'a_expr IS NOT NULL_P'` or `''` for an empty one. Switch on it, and end every switch with `throw unexpectedNode(node)`.
 - `childOf(node, kind)` returns a child or throws. `findChild` returns a child or `null`. `findFilledChild` also gives `null` for an empty optional rule.
@@ -113,7 +113,7 @@ CST helpers in `src/shared/ast/cst.ts`, which `src/postgres/ast/cst.ts` exports 
 - `tokenAt(node, index)` and `sourceText(ctx, element)`.
 - `createNode<T>(cst, fields)`, `createNodeAt<T>(cst, start, end, fields)` and `createImpliedNode<T>(cst, fields)` make nodes.
 
-CST helpers in `src/postgres/cst-helpers.ts`, which the grammar checks share:
+CST helpers in `dialects/postgres/src/cst-helpers.ts`, which the grammar checks share:
 
 - `childrenOfKind(list, itemKind)` gives the items of a list without the separators, in the written order. Most list rules give one flat node. Some list rules nest once per item, because their recursive production has a nonterminal between the items or more than 3 symbols: `values_clause`, `opt_array_bounds`, `transform_type_list`, `pub_except_obj_list` and `routine_body_stmt_list`. `childrenOfKind` walks into the nested node of the same kind, so it gives all items for these rules too. `opt_array_bounds` needs its own walk, because `[]` has no `Iconst`.
 - `wordOf(ctx.source, node)` gives the value of a one-token rule (`ColId`, `ColLabel`, `name`, `Sconst`, ...). `valueOf(ctx.source, token)` gives the value of a token, also for `U&` tokens. `integerOf(ctx.source, node)` parses an `Iconst`.
@@ -128,7 +128,7 @@ Rules that several families use have one owner. The owner writes the types into 
 - C: role names (`RoleSpec`, `role_list`) and privileges, also for OWNER TO and policies.
 - D: setting values (`var_value`, `var_list`, `set_rest`), also for ALTER ROLE SET and function SET clauses, and the object types of DROP, COMMENT and SECURITY LABEL (`object_type_any_name`, `object_type_name`).
 
-Testing: use `test/ast/helpers.ts`. Compare `statementData(sql)` or `expressionData(text)` (the AST without offsets) with the expected data written out, add a few offset checks, and use `assertSameAst` for spellings that must give one AST. Then run `node tools/ast-coverage.ts` and `node tools/ast-audit.ts`. The audit checks that every value token of the source (identifiers, strings, numbers, parameters and operators) is in the AST, after the normalizations in its table. It checks the node shape, and it finds keywords that the AST ignores. Add a row to its tables only for a normalization that the design describes. An exception other than `AstNotImplementedError` on SQL that Postgres accepts is a bug, and the count for the family must be zero. `node tools/ast-coverage.ts --kinds` lists every statement kind with its corpus count and builder state.
+Testing: use `tests/postgres/ast/helpers.ts`. Compare `statementData(sql)` or `expressionData(text)` (the AST without offsets) with the expected data written out, add a few offset checks, and use `assertSameAst` for spellings that must give one AST. Then run `node dialects/postgres/tools/ast-coverage.ts` and `node tests/kit/ast-audit.ts`. The audit checks that every value token of the source (identifiers, strings, numbers, parameters and operators) is in the AST, after the normalizations in its table. It checks the node shape, and it finds keywords that the AST ignores. Add a row to its tables only for a normalization that the design describes. An exception other than `AstNotImplementedError` on SQL that Postgres accepts is a bug, and the count for the family must be zero. `node dialects/postgres/tools/ast-coverage.ts --kinds` lists every statement kind with its corpus count and builder state.
 
 ## Statement families
 
@@ -218,7 +218,7 @@ The forms of family C. The shared rules are in `build/roles.ts` and `build/privi
 
 ## SQLite
 
-The builders are in `src/sqlite/ast/`, with the layout of `src/postgres/ast/`: `types/` holds the nodes and `SqliteNodes`, `build/` the builders of the clauses, and `statements/` the builders of the statement kinds. Every SQLite statement is a production of `cmd`, so a statement kind is the text of that production, such as `create_table create_table_args`, and `explain cmdx` is the kind of EXPLAIN. Every statement kind has a builder.
+The builders are in `dialects/sqlite/src/ast/`, with the layout of `dialects/postgres/src/ast/`: `types/` holds the nodes and `SqliteNodes`, `build/` the builders of the clauses, and `statements/` the builders of the statement kinds. Every SQLite statement is a production of `cmd`, so a statement kind is the text of that production, such as `create_table create_table_args`, and `explain cmdx` is the kind of EXPLAIN. Every statement kind has a builder.
 
 SQLite has no field of Postgres, such as `isOnly`, `into` or `locking`, and Postgres has none of SQLite. The nodes and fields of SQLite only:
 
@@ -261,11 +261,11 @@ The canonical forms of SQLite:
 
 The chains that the parser nests on one side are loops, as in Postgres: the operators with a left operand (also COLLATE, IS and the null tests), AND and OR, redundant parentheses, the joins of FROM, compound selects, and the lists that nest once per item (`selcollist`, `sortlist`, `setlist`, `columnlist`, `conslist`, `mvalues`, `case_exprlist`) and the ON CONFLICT clauses, which nest on the right. Nesting that the SQL writes recurses, and the builders reach deeper than SQLite itself allows: SQLite stops at 43 nested subqueries, 831 nested calls and 415 nested subqueries in FROM.
 
-`node tools/sqlite-ast.ts` runs the builders on the SQLite corpus. It lists the statement kinds with their counts, the productions of the built kinds that no corpus statement reaches, the values of the source that the AST does not hold, the shape errors and the keywords that the AST ignores. Its tables name each normalization above. `test/sqlite-ast/audit.test.ts` runs the audit on a sample of the corpus, and checks that the corpus and a few more statements reach every production of the built kinds. The tests of the constructs check the AST of these statements. `collate` in a list of column names and an index clause in a trigger step are not reachable, because grammar checks reject them.
+`node dialects/sqlite/tools/sqlite-ast.ts` runs the builders on the SQLite corpus. It lists the statement kinds with their counts, the productions of the built kinds that no corpus statement reaches, the values of the source that the AST does not hold, the shape errors and the keywords that the AST ignores. Its tables name each normalization above. `tests/sqlite/ast/audit.test.ts` runs the audit on a sample of the corpus, and checks that the corpus and a few more statements reach every production of the built kinds. The tests of the constructs check the AST of these statements. `collate` in a list of column names and an index clause in a trigger step are not reachable, because grammar checks reject them.
 
 ## libSQL
 
-The nodes of libSQL are in `src/sqlite/libsql/ast/types/nodes.ts`, with `LibsqlNodes`, and its builders in `src/sqlite/libsql/ast/index.ts`. A libSQL statement has the node of SQLite, except where libSQL adds a field or a node:
+The nodes of libSQL are in `dialects/libsql/src/ast/types/nodes.ts`, with `LibsqlNodes`, and its builders in `dialects/libsql/src/ast/index.ts`. A libSQL statement has the node of SQLite, except where libSQL adds a field or a node:
 
 - `beginTransaction` has `isReadOnly`, true for `BEGIN READONLY`. Its `mode` is then `deferred`, because libSQL starts it as a DEFERRED transaction.
 - `createTable` has `hasRandomRowid`, true for the option `RANDOM ROWID`.
@@ -277,7 +277,7 @@ The nodes of libSQL are in `src/sqlite/libsql/ast/types/nodes.ts`, with `LibsqlN
 
 ## MySQL
 
-The builders are in `src/mysql/ast/`, with the layout of `src/sqlite/ast/`: `types/` holds the nodes and `MysqlNodes`, `build/` the builders of the clauses, and `statements/` the builders of the statement kinds. A statement kind is the rule name of the child of `statement`, such as `select_statement`. A statement that a file adds to `statement` without a rule of its own, such as SAVEPOINT or KILL, has the builder of the kind `statement`, which reads its first words. BEGIN at the top level is a production of the start rule. Every statement kind has a builder, also in a program body. The CST helpers of `src/mysql/ast/cst.ts` open the helper rules of the rule format, such as `table_ref_optional_alias_clause`, without recursion.
+The builders are in `dialects/mysql/src/ast/`, with the layout of `dialects/sqlite/src/ast/`: `types/` holds the nodes and `MysqlNodes`, `build/` the builders of the clauses, and `statements/` the builders of the statement kinds. A statement kind is the rule name of the child of `statement`, such as `select_statement`. A statement that a file adds to `statement` without a rule of its own, such as SAVEPOINT or KILL, has the builder of the kind `statement`, which reads its first words. BEGIN at the top level is a production of the start rule. Every statement kind has a builder, also in a program body. The CST helpers of `dialects/mysql/src/ast/cst.ts` open the helper rules of the rule format, such as `table_ref_optional_alias_clause`, without recursion.
 
 The build takes the sql_mode and the version of the parse, because they decide what the text means. The lexer decides `"x"` (a string, or a name with ANSI_QUOTES), `||` (OR, or `||` with PIPES_AS_CONCAT) and the version comments. The build decides the value of a string, which has no escapes with NO_BACKSLASH_ESCAPES, and the type REAL, which is FLOAT with REAL_AS_FLOAT.
 
@@ -318,9 +318,9 @@ Names and the canonical forms of MySQL:
 - `SERIAL DEFAULT VALUE` is `NOT NULL AUTO_INCREMENT UNIQUE`, and KEY in a column is PRIMARY KEY. ENFORCED belongs to the CHECK before it, ON DELETE and ON UPDATE to the REFERENCES before them, and VIRTUAL and STORED to the generated column before them. A CHECK is enforced and a generated column is VIRTUAL without the word. COLLATE is the `collation` of the column.
 - `[DEFAULT] CHARACTER SET`, `CHARSET` and `CHAR SET` are the option `characterSet`, `[DEFAULT] COLLATE` is `collate`, STORAGE ENGINE is `engine`, and `=` and a comma between options add nothing. UNIQUE KEY, UNIQUE INDEX and UNIQUE are one constraint. The servers ignore a name of the index after PRIMARY KEY, so the AST has none.
 
-The joins group as the servers group them. One token of lookahead makes the CST group `a JOIN b JOIN c ON x` as `a JOIN (b JOIN c ON x)`, and the servers group it as `(a JOIN b) JOIN c ON x`: a join without ON or USING joins the table on its left. The builder moves such a join to the first table of the join on its right, also through a chain of these joins and through NATURAL, LEFT, RIGHT and STRAIGHT_JOIN on the right. A join with ON or USING keeps its right side, as `a JOIN b JOIN c ON x ON y` is `a JOIN (b JOIN c ON x) ON y`, and written parentheses keep the join inside them. `test/conformance/mysql/joins.json` holds the views of the three versions for these cases, and a test compares the AST with them. A comma in FROM separates items, which do not see each other, as in Postgres, and `(a, b)` is `a JOIN b`.
+The joins group as the servers group them. One token of lookahead makes the CST group `a JOIN b JOIN c ON x` as `a JOIN (b JOIN c ON x)`, and the servers group it as `(a JOIN b) JOIN c ON x`: a join without ON or USING joins the table on its left. The builder moves such a join to the first table of the join on its right, also through a chain of these joins and through NATURAL, LEFT, RIGHT and STRAIGHT_JOIN on the right. A join with ON or USING keeps its right side, as `a JOIN b JOIN c ON x ON y` is `a JOIN (b JOIN c ON x) ON y`, and written parentheses keep the join inside them. `tests/mysql/conformance/joins.json` holds the views of the three versions for these cases, and a test compares the AST with them. A comma in FROM separates items, which do not see each other, as in Postgres, and `(a, b)` is `a JOIN b`.
 
 The chains that the parser nests on one side are loops: the operators with a left operand, AND and OR, the upper bound of BETWEEN, the prefix operators, `:=`, `INTERVAL ... + x`, redundant parentheses around expressions and queries, set operations, both sides of a chain of joins, and the lists. They build at 50,000 levels. The commands of ALTER TABLE, which nest once per command, and the branches of IF and CASE, which nest to the right, are loops too. Blocks and loops that the body writes inside each other recurse.
 
-`node tools/mysql-ast.ts` runs the builders on the statements of `test/conformance/mysql/`, and `--audit --keywords` also runs the audit of the keywords. It lists the statement kinds, the productions of the built kinds that no statement reaches, the values of the source that the AST does not hold, the shape errors and the keywords that the AST ignores. Its tables name each normalization above. `test/mysql-ast/audit.test.ts` runs the audit on a sample, and lists the productions that only grammar checks keep out of these statements.
+`node dialects/mysql/tools/mysql-ast.ts` runs the builders on the statements of `tests/mysql/conformance/`, and `--audit --keywords` also runs the audit of the keywords. It lists the statement kinds, the productions of the built kinds that no statement reaches, the values of the source that the AST does not hold, the shape errors and the keywords that the AST ignores. Its tables name each normalization above. `tests/mysql/ast/audit.test.ts` runs the audit on a sample, and lists the productions that only grammar checks keep out of these statements.
 

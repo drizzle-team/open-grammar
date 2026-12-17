@@ -10,37 +10,37 @@
 	},
 	"type": "module",
 	"exports": {
-		"./core": {
-			"types": "./dist/core/index.d.ts",
-			"default": "./dist/core/index.js"
+		"./parser": {
+			"types": "./dist/shared/parser/index.d.ts",
+			"default": "./dist/shared/parser/index.js"
 		},
 		"./postgres": {
-			"types": "./dist/postgres/index.d.ts",
-			"default": "./dist/postgres/index.js"
+			"types": "./dist/dialects/postgres/src/index.d.ts",
+			"default": "./dist/dialects/postgres/src/index.js"
 		},
 		"./postgres/query": {
-			"types": "./dist/postgres/query/index.d.ts",
-			"default": "./dist/postgres/query/index.js"
+			"types": "./dist/dialects/postgres/src/query/index.d.ts",
+			"default": "./dist/dialects/postgres/src/query/index.js"
 		},
 		"./sqlite": {
-			"types": "./dist/sqlite/index.d.ts",
-			"default": "./dist/sqlite/index.js"
+			"types": "./dist/dialects/sqlite/src/index.d.ts",
+			"default": "./dist/dialects/sqlite/src/index.js"
 		},
-		"./sqlite/libsql": {
-			"types": "./dist/sqlite/libsql/index.d.ts",
-			"default": "./dist/sqlite/libsql/index.js"
+		"./libsql": {
+			"types": "./dist/dialects/libsql/src/index.d.ts",
+			"default": "./dist/dialects/libsql/src/index.js"
 		},
 		"./mysql": {
-			"types": "./dist/mysql/index.d.ts",
-			"default": "./dist/mysql/index.js"
+			"types": "./dist/dialects/mysql/src/index.d.ts",
+			"default": "./dist/dialects/mysql/src/index.js"
 		},
 		"./codemirror": {
 			"types": "./dist/codemirror/index.d.ts",
 			"default": "./dist/codemirror/index.js"
 		},
 		"./trace": {
-			"types": "./dist/postgres/trace/index.d.ts",
-			"default": "./dist/postgres/trace/index.js"
+			"types": "./dist/shared/parser/trace.d.ts",
+			"default": "./dist/shared/parser/trace.js"
 		}
 	},
 	"files": [
@@ -51,14 +51,14 @@
 	"scripts": {
 		"build": "tsc -p tsconfig.build.json",
 		"generate": "node generator/main.ts && npm run generate:query && npm run generate:sqlite && npm run generate:libsql && npm run generate:mysql",
-		"generate:query": "node generator/main.ts --grammar grammar/dialects/query.ts --output src/postgres/query/generated",
-		"generate:sqlite": "node generator/main.ts --grammar grammar/dialects/sqlite.ts --output src/sqlite/generated",
-		"generate:libsql": "node generator/main.ts --grammar grammar/dialects/libsql.ts --output src/sqlite/libsql/generated",
-		"generate:mysql": "node generator/main.ts --grammar grammar/dialects/mysql.ts --output src/mysql/generated",
-		"grammar:import": "node generator/import.ts",
-		"grammar:import:sqlite": "node generator/sqlite-import.ts",
-		"generate:bison": "node generator/bison/main.ts",
-		"test": "node --test \"test/**/*.test.ts\"",
+		"generate:query": "node generator/main.ts --grammar dialects/postgres/grammar/dialects/query.ts --output dialects/postgres/src/query/generated",
+		"generate:sqlite": "node generator/main.ts --grammar dialects/sqlite/grammar/dialects/sqlite.ts --output dialects/sqlite/src/generated",
+		"generate:libsql": "node generator/main.ts --grammar dialects/libsql/grammar/dialects/libsql.ts --output dialects/libsql/src/generated",
+		"generate:mysql": "node generator/main.ts --grammar dialects/mysql/grammar/dialects/mysql.ts --output dialects/mysql/src/generated",
+		"grammar:import": "node dialects/postgres/import/import.ts",
+		"grammar:import:sqlite": "node dialects/sqlite/import/sqlite-import.ts",
+		"generate:bison": "node dialects/postgres/import/bison/main.ts",
+		"test": "node --test \"tests/**/*.test.ts\"",
 		"typecheck": "tsc --noEmit",
 		"prepublishOnly": "node -e \"console.error('This package is published only as a preview to pkg.pr.new.'); process.exit(1)\""
 	},

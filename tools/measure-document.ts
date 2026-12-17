@@ -12,12 +12,12 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import type { ParseResult } from '../src/core/types.ts';
-import { createDocument as createPostgresDocument } from '../src/postgres/document.ts';
-import type { SqlDocument as SharedSqlDocument } from '../src/shared/sql-document.ts';
-import { createDocument as createMysqlDocument } from '../src/mysql/document.ts';
-import { createDocument as createSqliteDocument } from '../src/sqlite/document.ts';
-import { createDocument as createLibsqlDocument } from '../src/sqlite/libsql/document.ts';
+import type { ParseResult } from '../shared/parser/types.ts';
+import { createDocument as createPostgresDocument } from '../dialects/postgres/src/document.ts';
+import type { SqlDocument as SharedSqlDocument } from '../shared/sql-document.ts';
+import { createDocument as createMysqlDocument } from '../dialects/mysql/src/document.ts';
+import { createDocument as createSqliteDocument } from '../dialects/sqlite/src/document.ts';
+import { createDocument as createLibsqlDocument } from '../dialects/libsql/src/document.ts';
 
 const repositoryDir = resolve(fileURLToPath(import.meta.url), '..', '..');
 const dialectName = process.argv.includes('--dialect') ? process.argv[process.argv.indexOf('--dialect') + 1] : 'postgres';
@@ -28,7 +28,7 @@ const isDocumentOnly = isSqlite || isMysql;
 type SqlDocument = Pick<SharedSqlDocument, 'source' | 'statements' | 'update' | 'suggest' | 'highlight' | 'ast'>;
 const createDocument: (source: string) => SqlDocument = dialectName === 'libsql' ? createLibsqlDocument : isSqlite ? createSqliteDocument : isMysql ? createMysqlDocument : createPostgresDocument;
 const mysqlStatements = (): string[] => {
-	const directory = join(repositoryDir, 'test', 'conformance', 'mysql');
+	const directory = join(repositoryDir, 'tests', 'mysql', 'conformance');
 	const ported = JSON.parse(readFileSync(join(directory, 'ported.json'), 'utf8')) as { sql: string; sqlMode?: string }[];
 	const answers = JSON.parse(readFileSync(join(directory, 'ported-oracle.json'), 'utf8')) as Record<string, { accepted: boolean }>[];
 	return ported.filter((entry, index) => entry.sqlMode === undefined && answers[index]['9.7.4']?.accepted === true).map((entry) => entry.sql);
@@ -36,11 +36,11 @@ const mysqlStatements = (): string[] => {
 const statements = isMysql
 	? mysqlStatements()
 	: isSqlite
-	? Object.values(JSON.parse(readFileSync(join(repositoryDir, 'test', 'conformance-sqlite', 'corpus.json'), 'utf8')) as Record<string, [number, string, true | string][]>)
+	? Object.values(JSON.parse(readFileSync(join(repositoryDir, 'tests', 'sqlite', 'conformance', 'corpus.json'), 'utf8')) as Record<string, [number, string, true | string][]>)
 			.flat()
 			.filter(([, , answer]) => answer === true)
 			.map(([, sql]) => sql)
-	: (JSON.parse(readFileSync(join(repositoryDir, 'test', 'conformance', 'corpus.json'), 'utf8')) as { sql: string }[]).map((item) => item.sql);
+	: (JSON.parse(readFileSync(join(repositoryDir, 'tests', 'postgres', 'conformance', 'corpus.json'), 'utf8')) as { sql: string }[]).map((item) => item.sql);
 
 function textOf(count: number, first = 0): string {
 	return `${statements.slice(first, first + count).join(';\n')};\n`;
@@ -71,9 +71,9 @@ async function loadPure(): Promise<PureFunctions> {
 		const completion = (await import(pathToFileURL(join(root, 'src', 'postgres', 'completion', 'index.ts')).href)) as PureFunctions;
 		return { parse: postgres.parse, highlightTokens: postgres.highlightTokens, suggest: completion.suggest };
 	}
-	const { parse } = await import('../src/postgres/parse.ts');
-	const { highlightTokens } = await import('../src/postgres/highlight.ts');
-	const { suggest } = await import('../src/postgres/completion/complete.ts');
+	const { parse } = await import('../dialects/postgres/src/parse.ts');
+	const { highlightTokens } = await import('../dialects/postgres/src/highlight.ts');
+	const { suggest } = await import('../dialects/postgres/src/completion/complete.ts');
 	return { parse, highlightTokens, suggest };
 }
 

@@ -1,13 +1,13 @@
 // All imports from the parser library live in this file and in the files of the dialects, which load when a dialect is chosen.
 
-import { AstBuildError, AstNotImplementedError } from '../../src/shared/ast/errors.ts';
-import type { CstElement, ParsedStatement } from '../../src/core/types.ts';
-import type { SqlDocument } from '../../src/shared/sql-document.ts';
+import { AstBuildError, AstNotImplementedError } from '../../shared/ast/errors.ts';
+import type { CstElement, ParsedStatement } from '../../shared/parser/types.ts';
+import type { SqlDocument } from '../../shared/sql-document.ts';
 
-export { cstText, lineColumnAt, rightSideOfRule } from '../../src/core/index.ts';
-export { nameDiagnosticsOf, parseStatusOf, replacementSpec, sqlDocumentOf, sqlEditor, updateEditorOptions, type NameDiagnostic } from '../../src/codemirror/index.ts';
-export type { Dialect } from '../../src/core/dialect.ts';
-export type { CstElement, CstNode, CstToken, ParsedStatement, ParseError } from '../../src/core/types.ts';
+export { cstText, lineColumnAt, rightSideOfRule } from '../../shared/parser/index.ts';
+export { nameDiagnosticsOf, parseStatusOf, replacementSpec, sqlDocumentOf, sqlEditor, updateEditorOptions, type NameDiagnostic } from '../../codemirror/index.ts';
+export type { Dialect } from '../../shared/parser/dialect.ts';
+export type { CstElement, CstNode, CstToken, ParsedStatement, ParseError } from '../../shared/parser/types.ts';
 export type {
 	ArrangeSuggestions,
 	DocumentKnowledge,
@@ -20,14 +20,14 @@ export type {
 	SchemaRelation,
 	Suggestion,
 	SuggestionContext,
-} from '../../src/shared/completion/types.ts';
-export type { NameProblem } from '../../src/shared/name-problems.ts';
-export type { EditorDialect, SqlDocument } from '../../src/shared/sql-document.ts';
+} from '../../shared/completion/types.ts';
+export type { NameProblem } from '../../shared/name-problems.ts';
+export type { EditorDialect, SqlDocument } from '../../shared/sql-document.ts';
 
 /** The trace code. It is a separate chunk, which loads when the Trace tab opens. */
-export const loadTrace = () => import('../../src/core/trace.ts');
+export const loadTrace = () => import('../../shared/parser/trace.ts');
 export type TraceModule = Awaited<ReturnType<typeof loadTrace>>;
-export type { TerminalTexts, TraceStep } from '../../src/core/trace.ts';
+export type { TerminalTexts, TraceStep } from '../../shared/parser/trace.ts';
 
 export interface CstCounts {
 	readonly tokens: number;

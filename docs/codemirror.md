@@ -23,13 +23,13 @@ const view = new EditorView({
 ```ts
 import { postgresEditorDialect } from 'pg-parser/postgres';
 import { sqliteEditorDialect } from 'pg-parser/sqlite';
-import { libsqlEditorDialect } from 'pg-parser/sqlite/libsql';
+import { libsqlEditorDialect } from 'pg-parser/libsql';
 import { mysqlEditorDialect } from 'pg-parser/mysql';
 
 const sql = sqlEditor(sqliteEditorDialect, { schema });
 ```
 
-A bundle holds the code of the dialects that it imports and no other, and `test/package.test.ts` checks it for each dialect. An `EditorDialect` is plain data: `createDocument`, the quote characters of a name (`nameQuotes`), the text that starts a line comment (`lineComment`), the search path when the description gives none (`defaultSearchPath`), and the hint of an unknown relation (`relationHint`). A dialect from `createPostgresDialect` changes only the documents:
+A bundle holds the code of the dialects that it imports and no other, and `tests/package/package.test.ts` checks it for each dialect. An `EditorDialect` is plain data: `createDocument`, the quote characters of a name (`nameQuotes`), the text that starts a line comment (`lineComment`), the search path when the description gives none (`defaultSearchPath`), and the hint of an unknown relation (`relationHint`). A dialect from `createPostgresDialect` changes only the documents:
 
 ```ts
 const custom = { ...postgresEditorDialect, createDocument: (source, options) => createDocumentWith(dialect, source, options) };

@@ -1,4 +1,4 @@
-// Bundles the entry points `./postgres`, `./postgres/query`, `./sqlite`, `./sqlite/libsql` and `./mysql` with esbuild and reports what each bundle holds,
+// Bundles the entry points `./postgres`, `./postgres/query`, `./sqlite`, `./libsql` and `./mysql` with esbuild and reports what each bundle holds,
 // its size by part, the module load time and the time of a parse. For Postgres the parse builds the AST too.
 //
 // node tools/measure-entry.ts [--list]
@@ -13,7 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 
 const repositoryDir = resolve(fileURLToPath(import.meta.url), '..', '..');
-const entries = { postgres: 'src/postgres/index.ts', query: 'src/postgres/query/index.ts', sqlite: 'src/sqlite/index.ts', libsql: 'src/sqlite/libsql/index.ts', mysql: 'src/mysql/index.ts' } as const;
+const entries = { postgres: 'dialects/postgres/src/index.ts', query: 'dialects/postgres/src/query/index.ts', sqlite: 'dialects/sqlite/src/index.ts', libsql: 'dialects/libsql/src/index.ts', mysql: 'dialects/mysql/src/index.ts' } as const;
 
 /** The view query of the parse measurement: 30 lines. */
 export const viewQuery = `with recent_orders as (
@@ -66,11 +66,11 @@ type Part = (typeof parts)[number];
 
 function partOf(path: string): Part {
 	if (/generated\/tables\.ts$/.test(path)) return 'tables';
-	if (/src\/postgres\/(lexer|token-filter|split|syntax)\.ts$|generated\/keywords\.ts$|src\/sqlite\/(libsql\/)?(lexer|keywords|split)\.ts$|src\/mysql\/(lexer|keywords|split)\.ts$/.test(path)) return 'lexer';
-	if (path.startsWith('src/core/')) return 'core runtime';
-	if (/^src\/(postgres\/(statement-)?checks|sqlite\/checks|sqlite\/libsql\/dialect|mysql\/(checks|functions|temporal))\.ts$/.test(path)) return 'checks';
-	if (path.startsWith('src/postgres/ast/') || path.startsWith('src/mysql/ast/') || path === 'src/postgres/cst-helpers.ts') return 'AST builders';
-	if (/^src\/(postgres|shared)\/(completion\/|highlight\.ts$)|^src\/postgres\/document\.ts$|^src\/shared\/sql-document\.ts$/.test(path)) return 'completion and highlighting';
+	if (/^dialects\/postgres\/src\/(lexer|token-filter|split|syntax)\.ts$|generated\/keywords\.ts$|^dialects\/(sqlite|libsql)\/src\/(lexer|keywords|split)\.ts$|^dialects\/mysql\/src\/(lexer|keywords|split)\.ts$/.test(path)) return 'lexer';
+	if (path.startsWith('shared/parser/')) return 'core runtime';
+	if (/^dialects\/(postgres\/src\/(statement-)?checks|sqlite\/src\/checks|libsql\/src\/dialect|mysql\/src\/(checks|functions|temporal))\.ts$/.test(path)) return 'checks';
+	if (path.startsWith('dialects/postgres/src/ast/') || path.startsWith('dialects/mysql/src/ast/') || path === 'dialects/postgres/src/cst-helpers.ts') return 'AST builders';
+	if (/^(dialects\/postgres\/src|shared)\/(completion\/|highlight\.ts$)|^dialects\/postgres\/src\/document\.ts$|^shared\/sql-document\.ts$/.test(path)) return 'completion and highlighting';
 	return 'other';
 }
 
@@ -165,13 +165,13 @@ function bundle(entry: string, dir: string): Bundle {
 
 /** The files that the query entry point must not hold. */
 const forbiddenFiles = [
-	/^src\/(postgres|shared)\/completion\//,
-	/^src\/(postgres|shared)\/highlight\.ts$/,
-	/^src\/postgres\/document\.ts$/,
-	/^src\/shared\/sql-document\.ts$/,
-	/^src\/core\/(recovery|expected)\.ts$/,
-	/^src\/postgres\/generated\/tables\.ts$/,
-	/^src\/postgres\/ast\/statements\//,
+	/^(dialects\/postgres\/src|shared)\/completion\//,
+	/^(dialects\/postgres\/src|shared)\/highlight\.ts$/,
+	/^dialects\/postgres\/src\/document\.ts$/,
+	/^shared\/sql-document\.ts$/,
+	/^shared\/parser\/(recovery|expected)\.ts$/,
+	/^dialects\/postgres\/src\/generated\/tables\.ts$/,
+	/^dialects\/postgres\/src\/ast\/statements\//,
 ];
 
 function median(values: number[]): number {

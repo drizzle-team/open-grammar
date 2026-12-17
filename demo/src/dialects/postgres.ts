@@ -1,4 +1,4 @@
-import { format, postgresDialect, postgresEditorDialect } from '../../../src/postgres/index.ts';
+import { format, postgresDialect, postgresEditorDialect } from '../../../dialects/postgres/src/index.ts';
 import { readSchema, startDatabase } from '../database.ts';
 import { hideSystemObjects } from '../system-objects.ts';
 import type { DemoDialect } from './index.ts';

@@ -1,11 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-
-export const upstreamDir = new URL('../upstream/postgres/REL_19_0/', import.meta.url);
-/** The SQLite version of the grammar, of the upstream files, of the test files and of the package that the tests compare with. */
-export const sqliteVersion = '3.55.0';
-export const sqliteUpstreamDir = new URL(`../upstream/sqlite/version-${sqliteVersion}/`, import.meta.url);
-export const libsqlUpstreamDir = new URL('../upstream/libsql/bb96e508ea6b/', import.meta.url);
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 /**
  * Removes C comments and whitespace, so that a hash changes only when code changes.
@@ -67,12 +63,14 @@ export function upstreamHash(text: string): string {
 	return createHash('sha256').update(normalizeSource(text)).digest('hex');
 }
 
-export function readUpstreamFile(name: string, dir: URL = upstreamDir): string {
+/** Reads a file of the upstream snapshot in `dir`, which each dialect names. */
+export function readUpstreamFile(name: string, dir: URL): string {
 	return readFileSync(new URL(name, dir), 'utf8');
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-	for (const name of process.argv.slice(2)) {
-		console.log(`${name} ${upstreamHash(readUpstreamFile(name))}`);
+	const [dir, ...names] = process.argv.slice(2);
+	for (const name of names) {
+		console.log(`${name} ${upstreamHash(readUpstreamFile(name, pathToFileURL(`${resolve(dir)}/`)))}`);
 	}
 }

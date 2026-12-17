@@ -1,4 +1,4 @@
-import { acceptAction } from '../src/core/tables.ts';
+import { acceptAction } from '../shared/parser/tables.ts';
 import type { Associativity, ConflictRules, Grammar, Production } from './grammar-reader.ts';
 
 /**
@@ -697,7 +697,7 @@ export function describeConflicts(automaton: Automaton, grammar: Grammar): strin
 	return lines.join('\n');
 }
 
-/** The action of the automaton, in the encoding of `actionFor` in `src/core/tables.ts`. */
+/** The action of the automaton, in the encoding of `actionFor` in `shared/parser/tables.ts`. */
 export function actionOf(automaton: Automaton, state: number, terminal: number): number {
 	const action = automaton.states[state].actionRow[terminal];
 	if (action === explicitError) {

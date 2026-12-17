@@ -5,8 +5,8 @@
 		"noEmit": false,
 		"declaration": true,
 		"rewriteRelativeImportExtensions": true,
-		"rootDir": "src",
+		"rootDir": ".",
 		"outDir": "dist"
 	},
-	"include": ["src"]
+	"include": ["dialects/*/src", "shared", "codemirror"]
 }

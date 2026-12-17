@@ -1,4 +1,4 @@
-import type { Tables } from '../src/core/tables.ts';
+import type { Tables } from '../shared/parser/tables.ts';
 import { symbolNameOf } from './bison/bison.ts';
 import { explicitError, type Automaton } from './lalr.ts';
 

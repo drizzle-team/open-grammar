@@ -1,0 +1,12 @@
+# pg-parser
+
+A SQL lexer and parser for JS/TS runtimes with the dialects Postgres, MySQL, SQLite and libSQL.
+
+- `dialects/`: one directory for each dialect: `postgres`, `mysql`, `sqlite` and `libsql`. Each holds its code in `src/`, its grammar rules in `grammar/`, its tools in `tools/` and a README. An imported grammar also has its upstream snapshot in `upstream/` and its import in `import/`.
+- `shared/`: the code that every dialect uses. `shared/parser/` is the parse runtime.
+- `codemirror/`: the editor extension for CodeMirror 6.
+- `generator/`: the build that turns grammar rules into tables.
+- `tests/`: the tests and their data, in one directory for each dialect, and `shared`, `codemirror`, `generator`, `package` and `kit` for the rest.
+- `tools/`: the measurements of all dialects.
+- `docs/`: what applies to every dialect, the guides for users, and the decisions in `docs/adr/`.
+- `demo/`: the demo page.

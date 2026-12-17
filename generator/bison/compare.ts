@@ -1,4 +1,4 @@
-import { acceptAction, actionFor, defaultReductionOf, errorAction, gotoFor, nonterminalsWithGoto, rightSideOfRule, type Tables } from '../../src/core/tables.ts';
+import { acceptAction, actionFor, defaultReductionOf, errorAction, gotoFor, nonterminalsWithGoto, rightSideOfRule, type Tables } from '../../shared/parser/tables.ts';
 import type { Grammar } from '../grammar-reader.ts';
 import type { Automaton } from '../lalr.ts';
 import { readReport, symbolNameOf } from './bison.ts';

@@ -4,6 +4,5 @@
 		"lib": ["ES2022"],
 		"types": []
 	},
-	"include": ["src"],
-	"exclude": ["src/codemirror"]
+	"include": ["dialects/*/src", "shared"]
 }

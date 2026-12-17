@@ -1,5 +1,5 @@
-import { format, libsqlDialect, libsqlEditorDialect } from '../../../src/sqlite/libsql/index.ts';
-import { libsqlKeywordTokens } from '../../../src/sqlite/libsql/keywords.ts';
+import { format, libsqlDialect, libsqlEditorDialect } from '../../../dialects/libsql/src/index.ts';
+import { libsqlKeywordTokens } from '../../../dialects/libsql/src/keywords.ts';
 import type { DemoDialect } from './index.ts';
 import { sqliteSample, sqliteSchema } from './sqlite-samples.ts';
 

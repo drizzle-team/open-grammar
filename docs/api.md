@@ -160,14 +160,14 @@ The completion uses all that the description gives. The flags change only what t
 
 ### Cost
 
-The problems of a statement are computed on the first call and kept. A change of one statement analyzes only that statement, unless it changes the definitions of the text: a CREATE, ALTER, RENAME or DROP of a relation, a function definition, or one of the statements above that make names uncertain. Then all statements are analyzed again. The times with the schema of the regression tests (`node tools/names-corpus.ts --measure`):
+The problems of a statement are computed on the first call and kept. A change of one statement analyzes only that statement, unless it changes the definitions of the text: a CREATE, ALTER, RENAME or DROP of a relation, a function definition, or one of the statements above that make names uncertain. Then all statements are analyzed again. The times with the schema of the regression tests (`node dialects/postgres/tools/names-corpus.ts --measure`):
 
 | Statements | First call | First call, ASTs built | After one character in a query | After a pasted `CREATE TABLE` | After `setSchema` |
 | ---: | ---: | ---: | ---: | ---: | ---: |
 | 300 | 9.5 ms | 2.9 ms | 0.1 ms | 2.9 ms | 2.6 ms |
 | 5,000 | 90.8 ms | 34.5 ms | 1.1 ms | 29.4 ms | 24.1 ms |
 
-Against the regression scripts of Postgres (`node tools/names-corpus.ts`), each script run in PGlite: 43,153 statements that Postgres runs without an error give no problem, both with the schema of the database right before each statement and with the whole script in one document and the schema before the script.
+Against the regression scripts of Postgres (`node dialects/postgres/tools/names-corpus.ts`), each script run in PGlite: 43,153 statements that Postgres runs without an error give no problem, both with the schema of the database right before each statement and with the whole script in one document and the schema before the script.
 
 ## Entry points
 
@@ -175,8 +175,9 @@ Against the regression scripts of Postgres (`node tools/names-corpus.ts`), each 
 - `pg-parser/postgres/query`: `createQueryDocument` for queries and view definitions, the core types, the AST types of these statements, `AstBuildError` and `tokenValue`. See below.
 - `pg-parser/sqlite`: `createDocument` for SQLite SQL, all public types of the document, `parse`, `tokenize` and `format` for SQLite SQL, with the results of the same shape as for Postgres, the core types, the AST types of SQLite, `utils` with `utils.ast`, `AstBuildError`, `AstNotImplementedError`, `sqliteEditorDialect` for the editor extension, and `sqliteDialect` for `parseWith`. See below.
 - `pg-parser/mysql`: `createDocument` for MySQL SQL, all public types of the document, `parse`, `tokenize` and `format` for MySQL SQL, the core types, the AST types of MySQL, `utils` with `utils.ast`, `AstBuildError`, `AstNotImplementedError`, `mysqlEditorDialect` and `createMysqlEditorDialect` for the editor extension, and `mysqlDialect` and `createMysqlDialect` for `parseWith`. See below.
-- `pg-parser/sqlite/libsql`: the same as `pg-parser/sqlite` for libSQL SQL, with the AST types of libSQL, `libsqlEditorDialect` and `libsqlDialect`. See below.
-- `pg-parser/core`: the dialect-neutral parts: the types, `lineColumnAt`, `cstText`, the `Dialect` interface, `parseWith` and the parser runtime for a dialect author.
+- `pg-parser/libsql`: the same as `pg-parser/sqlite` for libSQL SQL, with the AST types of libSQL, `libsqlEditorDialect` and `libsqlDialect`. See below.
+- `pg-parser/parser`: the dialect-neutral parts: the types, `lineColumnAt`, `cstText`, the `Dialect` interface, `parseWith` and the parser runtime for a dialect author.
+- `pg-parser/trace`: the trace of a parse for any dialect (see [debugging.md](debugging.md#the-trace)).
 
 `createDocumentWith(dialect, source, options)` makes a document for a dialect from `createPostgresDialect`. The parse, the highlighting, the expected set and the keywords of the completion use that dialect. The AST builders and the knowledge cover the rules of `gram.y` only.
 
@@ -278,7 +279,7 @@ The rules of SQLite that differ from Postgres:
 - The names of queries, INSERT, UPDATE, DELETE and EXPLAIN are checked, the table of DROP TABLE and DROP VIEW without IF EXISTS, and the table of `x IN t`.
 - CREATE INDEX checks its table and the columns of its keys and its WHERE, and CREATE TRIGGER checks its table. A missing table is named with the schema of the new object, as in `no such table: main.t`, except for a temporary trigger. SQLite checks the names of the steps of a trigger when the trigger runs, so they give no problems. ALTER TABLE, PRAGMA and a table-valued function in FROM give no problems either.
 
-`test/conformance-sqlite/names.test.ts` compares the problems with SQLite on the statements of its test files (see the README there).
+`tests/sqlite/conformance/names.test.ts` compares the problems with SQLite on the statements of its test files (see the README there).
 
 ## The MySQL entry point
 
@@ -324,7 +325,7 @@ The rules of MySQL that differ from Postgres:
 - The names of queries, INSERT, REPLACE, UPDATE, DELETE and CREATE TABLE ... SELECT without IF NOT EXISTS are checked. The other statements give no problems, also the statements in the bodies of stored programs.
 - CREATE TABLE, CREATE TABLE ... SELECT and CREATE TABLE ... LIKE in the text define tables. CREATE VIEW and ALTER VIEW define views, and ALTER TABLE and RENAME TABLE change tables. A CREATE, ALTER or RENAME that the document cannot read, such as one with a syntax error, stops all name problems of the text, because the document does not know what it defines. USE makes every unqualified table uncertain, and CALL, PREPARE, EXECUTE and IMPORT TABLE make every table uncertain.
 
-`test/conformance/mysql-names.test.ts` compares the problems with MySQL 9.7.4 on the queries and writes of the corpus (see the README in `test/conformance/mysql/`).
+`tests/mysql/conformance/names.test.ts` compares the problems with MySQL 9.7.4 on the queries and writes of the corpus (see the README in `tests/mysql/conformance/`).
 
 ### Summary of MySQL
 
@@ -344,14 +345,14 @@ What the text cannot decide counts as a write:
 - Without the option `version`, a version comment `/*!NNNNN ... */` with a number above 80000 is a write of the command `VERSION COMMENT`, also when the parse with 9.7.4 skips it: the supported servers read such a comment differently, and a later server reads a comment with a higher number as SQL. A comment with a lower number, such as `/*!40101 ... */`, is SQL for every supported server, and the parse reads it. With the option, the parse reads the version comments as a server of that version does, and a skipped comment adds nothing. The splitter keeps the comments after the last statement as an empty statement of their own when they hold a version comment that the parse skips, also for a text of comments only, so `SELECT 1; /*!99999 DROP TABLE t */` has a second statement with the write `VERSION COMMENT`. Such a comment before or between statements is a write of the statement after it. Plain comments, hints and the version comments that the parse reads keep the statements that they have without it. With the option `version`, such an empty statement has the writes undefined, as any empty statement.
 - Without the option `sqlMode`, a statement with a backslash or a double quote is parsed again with NO_BACKSLASH_ESCAPES and with ANSI_QUOTES, which can move the end of a string. The writes of such a reading count, and another split into statements is a write of the command `SQL_MODE`, also when a later statement of the split has an error, because a server with multi-statements runs the statements before it. A reading whose first statement has a parse error adds nothing, because the server then rejects the text.
 
-A view whose definition is not in the text can call a function that writes. The summary cannot see it, so a query of such a view is a read. `tools/corpus/mysql/summary-check.ts` compares the summary with servers of the three versions: no statement of the corpus that the summary calls a read is refused by a server with super_read_only.
+A view whose definition is not in the text can call a function that writes. The summary cannot see it, so a query of such a view is a read. `dialects/mysql/tools/summary-check.ts` compares the summary with servers of the three versions: no statement of the corpus that the summary calls a read is refused by a server with super_read_only.
 
 ## The libSQL entry point
 
-`pg-parser/sqlite/libsql` parses the SQL of libSQL: SQLite 3.55.0 with the syntax that libSQL adds. libSQL itself is on SQLite 3.47.0, so the entry point also accepts the syntax that SQLite added after that version, such as `ALTER TABLE t ALTER COLUMN a DROP NOT NULL`. It loads no code of the Postgres dialect, and no tables of SQLite. `pg-parser/sqlite` loads no code of libSQL.
+`pg-parser/libsql` parses the SQL of libSQL: SQLite 3.55.0 with the syntax that libSQL adds. libSQL itself is on SQLite 3.47.0, so the entry point also accepts the syntax that SQLite added after that version, such as `ALTER TABLE t ALTER COLUMN a DROP NOT NULL`. It loads no code of the Postgres dialect, and no tables of SQLite. `pg-parser/sqlite` loads no code of libSQL.
 
 ```ts
-import { createDocument, format, parse } from 'pg-parser/sqlite/libsql';
+import { createDocument, format, parse } from 'pg-parser/libsql';
 
 createDocument('create function f language wasm as x\'0061736d\'').ast(0).kind; // 'createUserFunction'
 ```
@@ -360,4 +361,4 @@ It has the exports of the SQLite entry point with the behavior of SQLite: the do
 
 | Entry point | Raw | gzip -9 | brotli -q 11 | Of it, the tables (brotli) |
 | --- | ---: | ---: | ---: | ---: |
-| `pg-parser/sqlite/libsql` | 259,021 | 81,011 | 68,550 | 11,044 |
+| `pg-parser/libsql` | 259,021 | 81,011 | 68,550 | 11,044 |

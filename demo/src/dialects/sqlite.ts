@@ -1,5 +1,5 @@
-import { format, sqliteDialect, sqliteEditorDialect } from '../../../src/sqlite/index.ts';
-import { keywordTokens } from '../../../src/sqlite/keywords.ts';
+import { format, sqliteDialect, sqliteEditorDialect } from '../../../dialects/sqlite/src/index.ts';
+import { keywordTokens } from '../../../dialects/sqlite/src/keywords.ts';
 import type { DemoDialect } from './index.ts';
 import { sqliteSample, sqliteSchema } from './sqlite-samples.ts';
 

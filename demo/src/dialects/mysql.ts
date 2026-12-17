@@ -1,4 +1,4 @@
-import { format, mysqlDialect, mysqlEditorDialect, type SchemaDescription, type SchemaRelation } from '../../../src/mysql/index.ts';
+import { format, mysqlDialect, mysqlEditorDialect, type SchemaDescription, type SchemaRelation } from '../../../dialects/mysql/src/index.ts';
 import type { DemoDialect } from './index.ts';
 
 const integer = (name: string, extra: Partial<SchemaRelation['columns'][number]> = {}) => ({ name, type: 'int', isNotNull: true, ...extra });

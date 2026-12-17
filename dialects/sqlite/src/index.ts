@@ -1,0 +1,13 @@
+export type * from '../../../shared/parser/types.ts';
+export type * from './ast/types/index.ts';
+export { AstBuildError, AstNotImplementedError } from '../../../shared/ast/errors.ts';
+export type * from '../../../shared/completion/types.ts';
+export type { NameProblem, NameProblemKind, NameReplacement } from '../../../shared/name-problems.ts';
+export { createDocument, sqliteEditorDialect, type DocumentOptions, type SqlDocument } from './document.ts';
+export type { EditorDialect } from '../../../shared/sql-document.ts';
+export type { StatementSummary, StatementWrite } from '../../../shared/summary.ts';
+export { sqliteDialect } from './dialect.ts';
+export type { HighlightClass, HighlightToken } from '../../../shared/highlight.ts';
+export { parse, tokenize } from './parse.ts';
+export { format, type FormatOptions } from './format.ts';
+export * as utils from './utils/index.ts';

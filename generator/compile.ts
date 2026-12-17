@@ -60,9 +60,12 @@ class Names {
 	readonly tokensByName = new Map<string, Token>();
 	readonly tokensByLiteral = new Map<string, Token>();
 	readonly parts: RulePart[] = [];
+	/** The index of the first module in the grammar definition that exports a declaration. */
+	readonly moduleIndexes = new Map<Rule | Token | RulePart, number>();
 
-	addModule(module: GrammarModule): void {
+	addModule(module: GrammarModule, index: number): void {
 		for (const [key, value] of Object.entries(module)) {
+			if ((isRule(value) || isToken(value) || isRulePart(value)) && !this.moduleIndexes.has(value)) this.moduleIndexes.set(value, index);
 			if (isRule(value)) this.addRule(value.name ?? key, value);
 			else if (isToken(value)) this.addToken(value);
 			else if (isRulePart(value)) this.parts.push(value);
@@ -246,24 +249,23 @@ interface BaseResult {
 	readonly alternativesOf: Map<string, Alternative[]>;
 }
 
-function compareLocations(left: Location, right: Location): number {
-	return compareText(left.file, right.file) || left.line - right.line;
-}
-
 /**
  * Numbers the symbols as Bison does for gram.y: first the declared tokens in the order of their places,
  * then the symbols in the order of their first use, in the precedence levels and then in the rules.
- * The places do not depend on the order in which modules load.
+ * A place is the index of its module in the grammar definition and then its line, so neither the order in which
+ * modules load nor the path of a file can change a number.
  */
 function compileBase(base: BaseGrammar): BaseResult {
 	const names = new Names();
-	for (const module of base.modules) names.addModule(module);
+	base.modules.forEach((module, index) => names.addModule(module, index));
 	const usedTokens = new Set<string>();
 	const expander = new Expander(names, usedTokens);
-	const declarations = [...names.rulesByName.values(), ...names.tokensByName.values(), ...names.parts].sort((left, right) => compareLocations(left.location, right.location));
+	const comparePlaces = (left: Rule | Token | RulePart, right: Rule | Token | RulePart): number =>
+		names.moduleIndexes.get(left)! - names.moduleIndexes.get(right)! || left.location.line - right.location.line;
+	const declarations = [...names.rulesByName.values(), ...names.tokensByName.values(), ...names.parts].sort(comparePlaces);
 	declarations.forEach((item, index) => {
 		const previous = declarations[index - 1];
-		if (previous !== undefined && compareLocations(previous.location, item.location) === 0) {
+		if (previous !== undefined && comparePlaces(previous, item) === 0) {
 			throw new Error(`Two declarations of the grammar stand on ${where(item.location)}. Put each on its own line, because the line gives its number.`);
 		}
 	});

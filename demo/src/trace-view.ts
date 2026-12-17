@@ -144,7 +144,7 @@ export async function createTraceView(
 	let deferred: { key: string; timer: number } | undefined;
 
 	function computeData(statement: ParsedStatement, key: string, before: string, text: string): TraceData {
-		const steps = trace.traceWith(dialect, before + text).filter((step) => step.statement === 0);
+		const steps = trace.trace(dialect, before + text).filter((step) => step.statement === 0);
 		const reads: number[] = [];
 		for (let index = 0; index < steps.length; index++) {
 			const step = steps[index];

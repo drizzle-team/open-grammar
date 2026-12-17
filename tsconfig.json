@@ -13,5 +13,5 @@
 		"noEmit": true,
 		"skipLibCheck": true
 	},
-	"include": ["src", "generator", "grammar", "test", "tools"]
+	"include": ["dialects", "shared", "codemirror", "generator", "tests", "tools"]
 }

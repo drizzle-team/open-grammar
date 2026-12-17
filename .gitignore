@@ -8,4 +8,4 @@
 node_modules/
 dist/
 .claude/
-test/conformance/mutation-disagreements.json
+tests/postgres/conformance/mutation-disagreements.json
