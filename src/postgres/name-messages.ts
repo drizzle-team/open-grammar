@@ -24,9 +24,7 @@ export const problemRules: ProblemRules = {
 	hiddenDefinition: /^(?:do|call|create\s+extension|alter\s+extension|import\s+foreign\s+schema)\b/i,
 	unnamedSubquery: 'unnamed_subquery',
 	relationNameOf(node) {
-		if (node.kind === 'relation') return find(cstOf(node), 'qualified_name');
-		const target = find(cstOf(node), 'insert_target');
-		return target === null ? null : find(target, 'qualified_name');
+		return find(cstOf(node), 'qualified_name');
 	},
 	messages: {
 		ambiguousOutputColumn: (clause, name) => problem('42702', `${clause} ${quotedName(name)} is ambiguous`),

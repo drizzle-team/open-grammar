@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { alias, binary, call, column, integer, relation, select, statementData, tail, target } from './helpers.ts';
+import type { Insert } from '../../src/postgres/ast/index.ts';
+import { alias, ast, binary, call, column, integer, relation, select, statementData, tail, target } from './helpers.ts';
 
 const a = column('a');
 const assignmentTarget = (name: string, indirection: unknown[] = []) => ({ kind: 'assignmentTarget', name, indirection });
@@ -11,7 +12,7 @@ test('INSERT with columns, OVERRIDING, VALUES and RETURNING', () => {
 	assert.deepStrictEqual(statementData('INSERT INTO s.t AS x (a, b.f) OVERRIDING USER VALUE VALUES (1, DEFAULT) RETURNING WITH (OLD AS o, NEW AS n) a'), {
 		kind: 'insert',
 		with: null,
-		table: ['s', 't'],
+		table: { kind: 'insertTarget', name: ['s', 't'] },
 		alias: 'x',
 		columns: [assignmentTarget('a'), assignmentTarget('b', [{ kind: 'fieldSelection', name: 'f' }])],
 		overriding: 'user',
@@ -22,6 +23,12 @@ test('INSERT with columns, OVERRIDING, VALUES and RETURNING', () => {
 			{ kind: 'returningAlias', row: 'new', name: 'n' },
 		]),
 	});
+});
+
+test('the INSERT target has the range of the written table name', () => {
+	const sql = 'INSERT INTO s . t AS x VALUES (1)';
+	const { table } = ast(sql) as Insert;
+	assert.equal(sql.slice(table.start, table.end), 's . t');
 });
 
 test('INSERT with DEFAULT VALUES and with a query', () => {

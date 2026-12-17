@@ -7,13 +7,26 @@ The AST follows ADR 0001. This document makes its rules concrete. `src/postgres/
 ## Nodes
 
 - A node is a plain object. `kind` is the first field and is a camelCase noun, such as `select` or `binaryExpression`. Field names are camelCase full words.
-- Each node type is an `interface` that extends `NodeBase` and has only `readonly` fields and `readonly T[]` lists.
+- Each node type is an `interface` that extends `NodeBase` or a shared node, and has only `readonly` fields and `readonly T[]` lists.
 - `NodeBase` gives `start` and `end` (UTF-16 offsets) and `cst`, the CST element of the node. `cst` is not enumerable, so `JSON.stringify` and `assert.deepStrictEqual` skip it.
 - Every field is always present. An absent single child is `null`. An absent list is `[]`. Never use `undefined` or optional fields.
 - A boolean reads as a yes/no question: `isNegated`, `isLateral`, `hasOrdinality`, `hasUniqueKeys`. It is `false` when the clause is absent.
 - A choice of more than two values is a string union of camelCase words, such as `'asc' | 'desc' | 'using'` or `'notMatchedBySource'`.
 - A child type is narrow: a named union such as `Expression`, `FromItem` or `SelectStatement`, or one node type. There is no "any node" type.
 - A field never uses the names `kind`, `start`, `end` or `cst` for data. A window frame has `startBound` and `endBound` for this reason.
+
+## Shared nodes
+
+ADR 0006 gives the rules. The shared nodes are in `src/shared/ast/`: `expressions.ts`, `queries.ts` and `tables.ts`. A Postgres node of a shared construct extends its shared node with `PostgresNodes` (`src/postgres/ast/types/nodes.ts`) and adds the fields that only Postgres has:
+
+```ts
+export interface Relation extends SharedRelation<PostgresNodes> {
+	readonly isOnly: boolean;
+	readonly tableSample: TableSample | null;
+}
+```
+
+A shared node without children, such as `ColumnReference`, is re-exported as it is. The shared constructs are the literals except bit strings, column references, `*`, parameters, the operators, AND, OR, NOT, IS NULL, IS DISTINCT FROM, LIKE, BETWEEN, IN, EXISTS, subqueries, rows, CASE, CAST, COLLATE, function calls, sort items and windows; SELECT, VALUES, the set operations, targets, WITH, FROM items (relation, subquery, function, join), the SET items, RETURNING, index elements, ON CONFLICT, INSERT, UPDATE and DELETE; and column definitions with their constraints, CHECK in a table, CREATE TABLE, CREATE TABLE AS and CREATE VIEW. A new shared construct moves the fields that all dialects have into a shared node, and a new child type of a shared node gets a key in `DialectNodes`.
 
 ## Names
 
@@ -59,6 +72,7 @@ The AST keeps what changes meaning, also when it looks like spelling: `(a).b` (f
 - A node has the range of its CST element, without the trivia before the first token.
 - A node built from part of a CST element has an explicit range (`createNodeAt`), such as the column reference `t.a` in `t.a[1]`.
 - A node that the SQL implies but does not write (`createImpliedNode`) has zero width at the end of the CST element that implies it.
+- The target of INSERT is an `insertTarget` node with the range of the written table name. Its alias is the `alias` field of `insert`.
 - When parentheses are dropped, the inner node keeps its own range. A select with clauses outside its parentheses covers the whole `select_no_parens`.
 
 ## Deep statements

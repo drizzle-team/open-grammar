@@ -1,7 +1,7 @@
 import { DialectParser, trailingTrivia, type SplitText } from '../core/parse.ts';
 import type { Grammar } from '../core/parser.ts';
 import type { CstElement, ParsedStatement, ParseError, Trivia } from '../core/types.ts';
-import type { Statement } from '../postgres/ast/types/statement.ts';
+import type { Statement } from './ast/dialects.ts';
 import { foldKnowledge, isPlaceholderIn, isPlaceholderPlaced, placeholderText, readAstOperations, readStatement, type Operation } from './completion/document.ts';
 import { SyntaxEngine, wordRangeAt, type TokenizedText } from './completion/engine.ts';
 import { scopeOf, syntaxOf } from './completion/index.ts';

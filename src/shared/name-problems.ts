@@ -1,8 +1,6 @@
 import type { CstElement } from '../core/types.ts';
-import type { ColumnReference, AllColumns } from '../postgres/ast/types/expressions.ts';
-import type { QualifiedName } from '../postgres/ast/types/node.ts';
-import type { AssignmentTarget, FromItem, Insert, Relation } from '../postgres/ast/types/queries.ts';
-import type { Statement } from '../postgres/ast/types/statement.ts';
+import type { AllColumns, AssignmentTarget, ColumnReference, FromItem, Insert, Relation, Statement } from './ast/dialects.ts';
+import type { QualifiedName } from './ast/node.ts';
 import type { Operation } from './completion/document.ts';
 import type { SchemaDescription, SchemaNamespace, SchemaRelation, TextRange } from './completion/types.ts';
 import type { DocumentDialect } from './dialect.ts';
@@ -88,8 +86,8 @@ export interface ProblemRules {
 	readonly hiddenDefinition: RegExp;
 	/** The entry name of a subquery without an alias in a hint. */
 	readonly unnamedSubquery: string;
-	/** The CST of the written relation name of a relation or of the target of an INSERT, or null. Its last token is the relation name. */
-	relationNameOf(node: Relation | Insert): CstElement | null;
+	/** The CST of the written name of a relation, or null. Its last token is the relation name. */
+	relationNameOf(node: Relation): CstElement | null;
 	readonly messages: ProblemMessages;
 }
 
@@ -704,9 +702,8 @@ class StatementChecker {
 
 	#checkInsertTarget(node: Insert): void {
 		const result = this.#analysis.resolve(node);
-		if (result.kind !== 'relation' || result.status !== 'missing' || !this.#context.isMissingProven(node.table)) return;
-		const name = this.#rules.relationNameOf(node);
-		if (name !== null) this.#addMissingRelation(node.table, name);
+		if (result.kind !== 'relation' || result.status !== 'missing' || !this.#context.isMissingProven(node.table.name)) return;
+		this.#addMissingRelation(node.table.name, cstOf(node.table));
 	}
 
 	/** `name` is the CST of the written name. Its last token is the relation name. */

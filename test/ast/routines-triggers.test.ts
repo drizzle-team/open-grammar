@@ -102,7 +102,7 @@ test('CREATE RULE with one action, several actions and NOTHING', () => {
 	assert.equal(rule.isInstead, false);
 	assert.deepStrictEqual(rule.actions, [
 		{ kind: 'delete', with: null, table: relation(['y']), using: [], where: null, returning: null },
-		{ kind: 'insert', with: null, table: ['z'], alias: null, columns: [], overriding: null, query: null, onConflict: null, returning: null },
+		{ kind: 'insert', with: null, table: { kind: 'insertTarget', name: ['z'] }, alias: null, columns: [], overriding: null, query: null, onConflict: null, returning: null },
 	]);
 	assert.equal((statementData('CREATE RULE r AS ON UPDATE TO t DO UPDATE y SET a = 1') as { event: string }).event, 'update');
 	assert.equal((statementData('CREATE RULE r AS ON INSERT TO t DO NOTHING') as { event: string }).event, 'insert');

@@ -11,6 +11,7 @@ import type {
 	Delete,
 	IndexElement,
 	Insert,
+	InsertTarget,
 	Merge,
 	MergeDelete,
 	MergeDoNothing,
@@ -166,13 +167,14 @@ function buildOnConflict(ctx: BuildContext, node: CstNode): OnConflict | null {
 
 export function buildInsert(ctx: BuildContext, node: CstNode): Insert {
 	const target = childOf(node, 'insert_target');
+	const name = childOf(target, 'qualified_name');
 	const alias = findChild(target, 'ColId');
 	const rest = childOf(node, 'insert_rest');
 	const query = findChild(rest, 'SelectStmt');
 	return createNode<Insert>(node, {
 		kind: 'insert',
 		with: buildOptionalWithClause(ctx, childOf(node, 'opt_with_clause')),
-		table: buildQualifiedName(ctx, childOf(target, 'qualified_name')),
+		table: createNode<InsertTarget>(name, { kind: 'insertTarget', name: buildQualifiedName(ctx, name) }),
 		alias: alias === null ? null : wordOf(ctx.source, alias),
 		columns: buildInsertColumns(ctx, rest),
 		overriding: buildOverriding(rest),

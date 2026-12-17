@@ -451,6 +451,11 @@ import type {
 	VacuumRelation,
 	WaitForLsn,
 } from './utility.ts';
+import type { DialectNodes } from '../../../shared/ast/node.ts';
+import type { Expression, FunctionArgument, FunctionExpression } from './expressions.ts';
+import type { FromItem, GroupingElement, InsertTarget, PreparableStatement, SelectStatement, SetItem } from './queries.ts';
+import type { Statement } from './statement.ts';
+import type { ColumnConstraintClause, TableElement } from './tables.ts';
 
 /** Every node type of the Postgres AST. A test checks that each node interface of the type files is in this union. */
 export type AstNode =
@@ -713,6 +718,7 @@ export type AstNode =
 	| IndexElement
 	| Indirection
 	| Insert
+	| InsertTarget
 	| IntegerLiteral
 	| IntoClause
 	| Join
@@ -893,3 +899,34 @@ export type AstNode =
 	| XmlSerialize
 	| XmlTable
 	| XmlTableColumn;
+
+/** The node types of Postgres, as the parameter of the shared nodes. */
+export interface PostgresNodes extends DialectNodes {
+	readonly node: AstNode;
+	readonly statement: Statement;
+	readonly expression: Expression;
+	readonly selectStatement: SelectStatement;
+	readonly preparableStatement: PreparableStatement;
+	readonly fromItem: FromItem;
+	readonly alias: Alias;
+	readonly relation: Relation;
+	readonly target: Target;
+	readonly withClause: WithClause;
+	readonly commonTableExpression: CommonTableExpression;
+	readonly groupingElement: GroupingElement;
+	readonly sortItem: SortItem;
+	readonly typeName: TypeName;
+	readonly functionArgument: FunctionArgument;
+	readonly functionExpression: FunctionExpression;
+	readonly whenClause: WhenClause;
+	readonly windowDefinition: WindowDefinition;
+	readonly windowSpecification: WindowSpecification;
+	readonly windowFrame: WindowFrame;
+	readonly frameBound: FrameBound;
+	readonly assignmentTarget: AssignmentTarget;
+	readonly setItem: SetItem;
+	readonly returning: ReturningClause;
+	readonly indexElement: IndexElement;
+	readonly columnConstraint: ColumnConstraintClause;
+	readonly tableElement: TableElement;
+}

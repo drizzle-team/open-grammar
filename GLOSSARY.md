@@ -75,3 +75,15 @@ _Avoid_: common code, generic layer
 **Document dialect**:
 The object that a dialect gives to the shared parts: the parse dialect plus the AST builder, the rule names of its CST, the name rules, the quoting and the messages.
 _Avoid_: dialect support, language service
+
+**Shared node**:
+An AST node type that all dialects use for a construct that means the same in each of them, such as `SharedSelect` or `ColumnReference`. It lives in `src/shared/ast/`. A shared node with children takes the dialect nodes as its parameter, and a dialect extends it with its own fields.
+_Avoid_: common node, base node, core node
+
+**Dialect nodes**:
+The map of the node types of one dialect, such as `PostgresNodes`: its expression union, its select union, its type name and the others. A shared node reads the types of its children from this map.
+_Avoid_: node registry, type map
+
+**Union of all dialects**:
+`AllDialectNodes` in `src/shared/ast/dialects.ts`: the dialect nodes of every dialect in one union. The shared parts read the AST through it. It exists in the types only.
+_Avoid_: any dialect, generic AST

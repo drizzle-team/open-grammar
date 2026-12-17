@@ -1,0 +1,42 @@
+---
+status: accepted
+---
+
+# Dialects share the AST nodes of the SQL that they share, with the node types of the dialect as a parameter
+
+ADR 0001 gives one AST for Postgres. A second dialect, SQLite, has most of the same constructs, and the shared parts (the name logic, the document knowledge, the summary) must work on both. We decided that a node type is shared when the construct means the same in all dialects that have it. A shared node takes the node types of the dialect as a parameter, so that its children have the exact types of that dialect. A dialect extends a shared node with its own fields and adds its own nodes to its unions. The shared parts read the union of the nodes of all dialects.
+
+```ts
+interface SharedSelect<D extends DialectNodes> extends NodeBase {
+	readonly kind: 'select';
+	readonly from: readonly D['fromItem'][];
+	readonly where: D['expression'] | null;
+}
+
+// Postgres
+interface Select extends SharedSelect<PostgresNodes> {
+	readonly locking: readonly LockingClause[];
+}
+```
+
+The rules:
+
+- A field that a dialect cannot express is not in its types. It is a field of the dialect. This holds also for a field that has one fixed value in a dialect, such as `isLateral` or `tableSample` in SQLite.
+- A field whose values differ between dialects, such as the direction of a sort item (Postgres has `USING op`), is a field of each dialect.
+- A shared node without children of the dialect has no parameter and is used as it is, such as `ColumnReference`. A dialect can still extend it with its own fields.
+- `src/shared/ast/` holds the shared nodes and `DialectNodes`, the map of the node types that a dialect gives. Each dialect has its map, such as `PostgresNodes`.
+- `src/shared/ast/dialects.ts` holds the union of all dialects. It is the only file of the shared parts that names a dialect, and it imports their types only, so it loads no code. A new dialect adds its map to `AllDialectNodes` there.
+- A field of one dialect needs a check before the shared parts read it, such as `'into' in node`. With the types of one dialect only, the compiler does not ask for this check.
+- Each Postgres node still holds enough data for its Postgres node shape, as ADR 0001 requires.
+
+## Considered Options
+
+- **One set of node types with the fields of all dialects.** SQLite would set 93 Postgres fields to one fixed value. We rejected it because the types would show fields that a dialect cannot express, and a reader could not tell the real values from the fixed ones.
+- **Optional fields for the fields of one dialect.** We rejected it because ADR 0001 forbids optional fields, and the type would not tell which dialect has the field.
+- **Own node types for each dialect, without shared definitions.** We rejected it because a consumer could not write one function for a construct of all dialects, and each shared part would need a copy for each dialect.
+
+## Consequences
+
+- Hover, error messages and the declaration files of `pg-parser/postgres` still show the Postgres names, such as `Select` and `Expression`, because each Postgres node is an interface that extends its shared node.
+- The AST of a document (`ast()`), the walker of `utils.ast` and `utils.names.analyze` use the union of all dialects, also in `pg-parser/postgres`. When a second dialect is in the union, Postgres code that reads a field of Postgres only from them, such as `locking` or `into`, needs a check of the field, and a visitor function gets the node of its kind from every dialect. These functions are not bound to the nodes of one dialect.
+- The target of INSERT is an `insertTarget` node with the range of the written table name, in all dialects. The name logic reads the range of an unknown INSERT target from it. The range of the written name of a relation in FROM still comes from the dialect (`relationNameOf`), because a `relation` node covers `ONLY`, the alias and `TABLESAMPLE` too.

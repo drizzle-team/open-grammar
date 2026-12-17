@@ -372,6 +372,14 @@ test('sql document: nameProblems gives the messages of Postgres and keeps them o
 	assert.equal(relation.code, '42P01');
 });
 
+test('sql document: an unknown INSERT target is the written table name, without its alias', () => {
+	const text = 'insert into public.userz as u (email) values (1)';
+	const [problem] = createDocument(text, { schema }).nameProblems();
+	assert.equal(text.slice(problem.start, problem.end), 'public.userz');
+	assert.equal(problem.message, 'relation "public.userz" does not exist');
+	assert.deepEqual(problem.replacements, [{ start: 19, end: 24, text: 'users', label: 'users' }]);
+});
+
 test('sql document: a relation that the text defines, changes or renames counts with all its columns in every statement', () => {
 	assert.deepEqual(problemsOf('select b, c from t; create table t (a int); alter table t add column b int; alter table t rename column a to c; alter table t drop column b; select a, b, c, d from t'), ['5:d: column "d" does not exist']);
 	assert.deepEqual(problemsOf('select x from t2; create table t (x int); alter table t rename to t2; drop table t2; select y from t'), ['4:y: column "y" does not exist']);

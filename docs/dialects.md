@@ -11,7 +11,7 @@ src/postgres/  the Postgres dialect: lexer, token filter, splitter, checks, AST,
 ```
 
 - `src/core/` knows no AST and imports nothing from the other layers.
-- `src/shared/` imports only `src/core/` and itself. The AST types still live in `src/postgres/ast/types/`, and the shared parts import them as types only. `test/layers.test.ts` checks both rules.
+- `src/shared/` imports only `src/core/` and itself. The shared nodes of the AST are in `src/shared/ast/`, and the Postgres nodes are in `src/postgres/ast/types/`. The shared parts read the AST through the union of all dialects in `src/shared/ast/dialects.ts`, which is the only shared file that imports the types of a dialect (ADR 0006). `test/layers.test.ts` checks both rules.
 - A dialect gives the shared parts a document dialect (`DocumentDialect` in `src/shared/dialect.ts`): the parse dialect plus the AST builder, the token values, the quoting of names, the scope reader of the CST, and the rules of the completion, the highlighting, the statement summary, the name analysis and the name problems. For Postgres, `documentDialectOf` in `src/postgres/document.ts` builds it.
 - The Postgres entry points bind the shared parts to the Postgres data, so their functions take no dialect: `createDocument`, `utils.names.analyze` and `utils.names.findRelation`. The name data of Postgres is in `src/postgres/names.ts`, apart from the dialect, so that the query entry point loads no full tables.
 

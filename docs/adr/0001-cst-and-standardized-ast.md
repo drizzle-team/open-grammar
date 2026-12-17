@@ -18,3 +18,4 @@ The Postgres node types have no tokens, no comments, almost no end offsets and n
 - The comparison with libpg_query needs a mapper from the AST to the Postgres node shape. The mapper is used only in tests, and it is not built yet, because libpg_query has no release for Postgres 19. Every AST node must therefore keep enough data to derive its Postgres node.
 - A broken statement has only a CST. Features that work on incomplete SQL, such as completion, cannot rely on the AST.
 - The original spelling, comments and whitespace are only in the CST. Each AST node has a link to its CST node.
+- ADR 0006 extends the AST to more dialects: the dialects share the nodes of the SQL that they share.

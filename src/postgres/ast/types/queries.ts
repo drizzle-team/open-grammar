@@ -12,16 +12,39 @@ import type {
 	TypeName,
 	WindowDefinition,
 } from './expressions.ts';
+import type {
+	InsertTarget,
+	SharedAlias,
+	SharedAssignment,
+	SharedAssignmentTarget,
+	SharedCommonTableExpression,
+	SharedConflictTarget,
+	SharedDelete,
+	SharedFunctionSource,
+	SharedIndexElement,
+	SharedInsert,
+	SharedJoin,
+	SharedMultipleAssignment,
+	SharedOnConflict,
+	SharedRelation,
+	SharedReturningClause,
+	SharedSelect,
+	SharedSelectTail,
+	SharedSetOperation,
+	SharedSubquerySource,
+	SharedTarget,
+	SharedUpdate,
+	SharedValues,
+	SharedWithClause,
+} from '../../../shared/ast/queries.ts';
 import type { NodeBase, QualifiedName } from './node.ts';
+import type { PostgresNodes } from './nodes.ts';
 import type { DefinitionElement } from './options.ts';
 
+export type { InsertTarget };
+
 /** The clauses that every form of `SelectStmt` can have after its body. */
-export interface SelectTail {
-	readonly with: WithClause | null;
-	readonly orderBy: readonly SortItem[];
-	/** `LIMIT n` and `FETCH FIRST n ROWS`. `LIMIT ALL` is null. `FETCH FIRST ROW` without a count has the implied count 1. */
-	readonly limit: Expression | null;
-	readonly offset: Expression | null;
+export interface SelectTail extends SharedSelectTail<PostgresNodes> {
 	/** True for `FETCH ... WITH TIES`. */
 	readonly hasTies: boolean;
 	/** `FOR UPDATE` and the other locking clauses. `FOR READ ONLY` is an empty list. */
@@ -29,35 +52,19 @@ export interface SelectTail {
 }
 
 /** `SELECT ...`. `TABLE t` is `SELECT * FROM t`. */
-export interface Select extends NodeBase, SelectTail {
-	readonly kind: 'select';
+export interface Select extends SharedSelect<PostgresNodes>, SelectTail {
 	/** Null for no `DISTINCT` and for `ALL`. */
 	readonly distinct: Distinct | null;
-	readonly targets: readonly Target[];
 	readonly into: IntoClause | null;
-	readonly from: readonly FromItem[];
-	readonly where: Expression | null;
-	readonly groupBy: readonly GroupingElement[];
 	/** True for `GROUP BY DISTINCT`. */
 	readonly isGroupByDistinct: boolean;
-	readonly having: Expression | null;
-	readonly windows: readonly WindowDefinition[];
 }
 
 /** `VALUES (...), (...)`. */
-export interface Values extends NodeBase, SelectTail {
-	readonly kind: 'values';
-	readonly rows: readonly (readonly Expression[])[];
-}
+export interface Values extends SharedValues<PostgresNodes>, SelectTail {}
 
 /** `UNION`, `INTERSECT` and `EXCEPT`. A missing quantifier and `DISTINCT` give `isAll: false`. */
-export interface SetOperation extends NodeBase, SelectTail {
-	readonly kind: 'setOperation';
-	readonly operator: 'union' | 'intersect' | 'except';
-	readonly isAll: boolean;
-	readonly left: SelectStatement;
-	readonly right: SelectStatement;
-}
+export interface SetOperation extends SharedSetOperation<PostgresNodes>, SelectTail {}
 
 /** Parentheses around a select are dropped, and the clauses outside them go into the select node inside. */
 export type SelectStatement = Select | Values | SetOperation;
@@ -69,11 +76,7 @@ export interface Distinct extends NodeBase {
 }
 
 /** An item of a select list or a RETURNING list: `expression [AS] alias`. */
-export interface Target extends NodeBase {
-	readonly kind: 'target';
-	readonly expression: Expression;
-	readonly alias: string | null;
-}
+export interface Target extends SharedTarget<PostgresNodes> {}
 
 /** `INTO [TEMPORARY | UNLOGGED] [TABLE] name`. `TEMP`, `LOCAL` and `GLOBAL` spellings are `temporary`. */
 export interface IntoClause extends NodeBase {
@@ -82,18 +85,9 @@ export interface IntoClause extends NodeBase {
 	readonly persistence: 'permanent' | 'temporary' | 'unlogged';
 }
 
-export interface WithClause extends NodeBase {
-	readonly kind: 'with';
-	readonly isRecursive: boolean;
-	readonly queries: readonly CommonTableExpression[];
-}
+export interface WithClause extends SharedWithClause<PostgresNodes> {}
 
-export interface CommonTableExpression extends NodeBase {
-	readonly kind: 'commonTableExpression';
-	readonly name: string;
-	readonly columns: readonly string[];
-	readonly materialized: 'materialized' | 'notMaterialized' | null;
-	readonly query: PreparableStatement;
+export interface CommonTableExpression extends SharedCommonTableExpression<PostgresNodes> {
 	readonly search: SearchClause | null;
 	readonly cycle: CycleClause | null;
 }
@@ -117,19 +111,14 @@ export interface CycleClause extends NodeBase {
 }
 
 /** `AS name (columns)` after an item of FROM. */
-export interface Alias extends NodeBase {
-	readonly kind: 'alias';
-	readonly name: string;
+export interface Alias extends SharedAlias {
 	readonly columns: readonly string[];
 }
 
 /** A table, view or other relation in FROM or as the target of UPDATE, DELETE and MERGE. `t *` is `t`. */
-export interface Relation extends NodeBase {
-	readonly kind: 'relation';
-	readonly name: QualifiedName;
+export interface Relation extends SharedRelation<PostgresNodes> {
 	/** True for `ONLY t`: the inheritance children are not included. */
 	readonly isOnly: boolean;
-	readonly alias: Alias | null;
 	readonly tableSample: TableSample | null;
 }
 
@@ -142,11 +131,8 @@ export interface TableSample extends NodeBase {
 }
 
 /** `[LATERAL] (SELECT ...) [alias]`. */
-export interface SubquerySource extends NodeBase {
-	readonly kind: 'subquerySource';
-	readonly query: SelectStatement;
+export interface SubquerySource extends SharedSubquerySource<PostgresNodes> {
 	readonly isLateral: boolean;
-	readonly alias: Alias | null;
 }
 
 /** A column definition of a function in FROM: `name type [COLLATE collation]`. */
@@ -158,12 +144,9 @@ export interface FunctionColumn extends NodeBase {
 }
 
 /** `[LATERAL] f(x) [WITH ORDINALITY] [alias] [AS (column definitions)]`. */
-export interface FunctionSource extends NodeBase {
-	readonly kind: 'functionSource';
-	readonly function: FunctionExpression;
+export interface FunctionSource extends SharedFunctionSource<PostgresNodes> {
 	readonly hasOrdinality: boolean;
 	readonly isLateral: boolean;
-	readonly alias: Alias | null;
 	readonly columnDefinitions: readonly FunctionColumn[];
 }
 
@@ -268,14 +251,7 @@ export type JsonTableColumn = OrdinalityColumn | JsonTableValueColumn | JsonTabl
  * A join. `JOIN` is `inner`, `LEFT OUTER JOIN` is `left`. Parentheses around a join are dropped,
  * and an alias after them goes into `alias`.
  */
-export interface Join extends NodeBase {
-	readonly kind: 'join';
-	readonly joinType: 'inner' | 'left' | 'right' | 'full' | 'cross';
-	readonly isNatural: boolean;
-	readonly left: FromItem;
-	readonly right: FromItem;
-	readonly on: Expression | null;
-	readonly using: readonly string[];
+export interface Join extends SharedJoin<PostgresNodes> {
 	/** The alias of `USING (...) AS name`. */
 	readonly usingAlias: string | null;
 	readonly alias: Alias | null;
@@ -316,33 +292,21 @@ export interface LockingClause extends NodeBase {
 }
 
 /** A column with optional subscripts or field names, as the target of an INSERT column list or an UPDATE SET item. */
-export interface AssignmentTarget extends NodeBase {
-	readonly kind: 'assignmentTarget';
-	readonly name: string;
+export interface AssignmentTarget extends SharedAssignmentTarget {
 	readonly indirection: readonly IndirectionStep[];
 }
 
 /** `target = value` in SET. */
-export interface Assignment extends NodeBase {
-	readonly kind: 'assignment';
-	readonly target: AssignmentTarget;
-	readonly value: Expression;
-}
+export interface Assignment extends SharedAssignment<PostgresNodes> {}
 
 /** `(a, b) = value` in SET, also with one target in the parentheses. */
-export interface MultipleAssignment extends NodeBase {
-	readonly kind: 'multipleAssignment';
-	readonly targets: readonly AssignmentTarget[];
-	readonly value: Expression;
-}
+export interface MultipleAssignment extends SharedMultipleAssignment<PostgresNodes> {}
 
 export type SetItem = Assignment | MultipleAssignment;
 
 /** `RETURNING [WITH (OLD AS o, NEW AS n)] targets`. */
-export interface ReturningClause extends NodeBase {
-	readonly kind: 'returning';
+export interface ReturningClause extends SharedReturningClause<PostgresNodes> {
 	readonly aliases: readonly ReturningAlias[];
-	readonly targets: readonly Target[];
 }
 
 export interface ReturningAlias extends NodeBase {
@@ -352,26 +316,14 @@ export interface ReturningAlias extends NodeBase {
 }
 
 /** An item of an index column list, as in `ON CONFLICT (...)` and `CREATE INDEX`. `(a)` is the column `a`. */
-export interface IndexElement extends NodeBase {
-	readonly kind: 'indexElement';
-	/** The column name, or null for an expression. */
-	readonly column: string | null;
-	/** The expression, or null for a column. */
-	readonly expression: Expression | null;
-	readonly collation: QualifiedName | null;
+export interface IndexElement extends SharedIndexElement<PostgresNodes> {
 	readonly operatorClass: QualifiedName | null;
 	readonly operatorClassOptions: readonly DefinitionElement[];
-	/** Null when not written. */
-	readonly direction: 'asc' | 'desc' | null;
 	readonly nulls: 'first' | 'last' | null;
 }
 
 /** `ON CONFLICT (elements) [WHERE ...]`. */
-export interface ConflictTarget extends NodeBase {
-	readonly kind: 'conflictTarget';
-	readonly elements: readonly IndexElement[];
-	readonly where: Expression | null;
-}
+export interface ConflictTarget extends SharedConflictTarget<PostgresNodes> {}
 
 /** `ON CONFLICT ON CONSTRAINT name`. */
 export interface ConflictConstraint extends NodeBase {
@@ -379,29 +331,16 @@ export interface ConflictConstraint extends NodeBase {
 	readonly name: string;
 }
 
-export interface OnConflict extends NodeBase {
-	readonly kind: 'onConflict';
+export interface OnConflict extends SharedOnConflict<PostgresNodes> {
 	readonly target: ConflictTarget | ConflictConstraint | null;
 	readonly action: 'nothing' | 'update' | 'select';
-	/** The SET items of `DO UPDATE`. */
-	readonly assignments: readonly SetItem[];
 	/** The locking strength of `DO SELECT FOR ...`, or null. */
 	readonly lockingStrength: LockingStrength | null;
-	/** The WHERE of `DO UPDATE` or `DO SELECT`. */
-	readonly where: Expression | null;
 }
 
-export interface Insert extends NodeBase {
-	readonly kind: 'insert';
-	readonly with: WithClause | null;
-	readonly table: QualifiedName;
-	readonly alias: string | null;
-	readonly columns: readonly AssignmentTarget[];
+export interface Insert extends SharedInsert<PostgresNodes> {
 	readonly overriding: 'user' | 'system' | null;
-	/** The rows to insert, or null for `DEFAULT VALUES`. */
-	readonly query: SelectStatement | null;
 	readonly onConflict: OnConflict | null;
-	readonly returning: ReturningClause | null;
 }
 
 /** `WHERE CURRENT OF cursor` in UPDATE and DELETE. */
@@ -410,23 +349,13 @@ export interface CurrentOf extends NodeBase {
 	readonly cursorName: string;
 }
 
-export interface Update extends NodeBase {
-	readonly kind: 'update';
-	readonly with: WithClause | null;
-	readonly table: Relation;
-	readonly assignments: readonly SetItem[];
-	readonly from: readonly FromItem[];
+export interface Update extends SharedUpdate<PostgresNodes> {
 	readonly where: Expression | CurrentOf | null;
-	readonly returning: ReturningClause | null;
 }
 
-export interface Delete extends NodeBase {
-	readonly kind: 'delete';
-	readonly with: WithClause | null;
-	readonly table: Relation;
+export interface Delete extends SharedDelete<PostgresNodes> {
 	readonly using: readonly FromItem[];
 	readonly where: Expression | CurrentOf | null;
-	readonly returning: ReturningClause | null;
 }
 
 export interface Merge extends NodeBase {

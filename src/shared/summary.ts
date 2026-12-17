@@ -1,6 +1,5 @@
 import type { ParsedStatement } from '../core/types.ts';
-import type { AstNode } from '../postgres/ast/types/nodes.ts';
-import type { Statement } from '../postgres/ast/types/statement.ts';
+import type { AstNode, Statement } from './ast/dialects.ts';
 import { writesOf } from './utils/ast.ts';
 import { walk } from './utils/cst.ts';
 
@@ -72,7 +71,7 @@ function commandOf(words: SummaryWords, source: string, statement: ParsedStateme
 /** The summary of a statement. `ast` is absent for a statement with an error. */
 export function summarize(words: SummaryWords, source: string, statement: ParsedStatement, ast: Statement | undefined): StatementSummary {
 	if (ast === undefined) return { command: commandByWords(words, source, statement), returnsRows: false };
-	const isInto = ast.kind === 'select' && ast.into !== null;
+	const isInto = ast.kind === 'select' && 'into' in ast && ast.into !== null;
 	return {
 		command: commandOf(words, source, statement, ast),
 		writes: writesOf(ast).map((node) => ({ command: commandOf(words, source, statement, node), isLock: node.kind === 'lockingClause', start: node.start, end: node.end })),

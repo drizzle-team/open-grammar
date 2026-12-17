@@ -1,5 +1,43 @@
+import type {
+	AllColumns,
+	BooleanLiteral,
+	ColumnReference,
+	IntegerLiteral,
+	NullLiteral,
+	NumericLiteral,
+	Parameter,
+	SharedAndExpression,
+	SharedBetweenExpression,
+	SharedBinaryExpression,
+	SharedCaseExpression,
+	SharedCastExpression,
+	SharedCollateExpression,
+	SharedDistinctFrom,
+	SharedExistsExpression,
+	SharedFrameBound,
+	SharedFunctionCall,
+	SharedInList,
+	SharedInSubquery,
+	SharedLikeExpression,
+	SharedNotExpression,
+	SharedNullTest,
+	SharedOrExpression,
+	SharedRowConstructor,
+	SharedScalarSubquery,
+	SharedSortItem,
+	SharedUnaryExpression,
+	SharedWhenClause,
+	SharedWindowDefinition,
+	SharedWindowFrame,
+	SharedWindowSpecification,
+	StringLiteral,
+	WindowReference,
+} from '../../../shared/ast/expressions.ts';
 import type { NodeBase, QualifiedName } from './node.ts';
+import type { PostgresNodes } from './nodes.ts';
 import type { SelectStatement } from './queries.ts';
+
+export type { AllColumns, BooleanLiteral, ColumnReference, IntegerLiteral, NullLiteral, NumericLiteral, Parameter, StringLiteral, WindowReference };
 
 /**
  * A type name in its canonical form. The SQL keyword types use the internal names that `gram.y`
@@ -35,58 +73,13 @@ export type IntervalFields =
 	| 'hourToSecond'
 	| 'minuteToSecond';
 
-export interface IntegerLiteral extends NodeBase {
-	readonly kind: 'integerLiteral';
-	/** The value. The lexer makes an integer that does not fit 32 bits a numeric literal. */
-	readonly value: number;
-}
-
-export interface NumericLiteral extends NodeBase {
-	readonly kind: 'numericLiteral';
-	/** The digits as written, without underscores, with a leading `-` for a negative value. */
-	readonly value: string;
-}
-
-export interface StringLiteral extends NodeBase {
-	readonly kind: 'stringLiteral';
-	/** The content with quotes removed and escapes applied. */
-	readonly value: string;
-}
-
 export interface BitStringLiteral extends NodeBase {
 	readonly kind: 'bitStringLiteral';
 	/** The bits as `0` and `1` characters. `X'1F'` gives `00011111`. */
 	readonly value: string;
 }
 
-export interface BooleanLiteral extends NodeBase {
-	readonly kind: 'booleanLiteral';
-	readonly value: boolean;
-}
-
-export interface NullLiteral extends NodeBase {
-	readonly kind: 'nullLiteral';
-}
-
 export type Literal = IntegerLiteral | NumericLiteral | StringLiteral | BitStringLiteral | BooleanLiteral | NullLiteral;
-
-/** A column, such as `a`, `t.a` or `s.t.a`. Subscripts after the name make an `indirection` node around it. */
-export interface ColumnReference extends NodeBase {
-	readonly kind: 'columnReference';
-	readonly name: QualifiedName;
-}
-
-/** `*` or `t.*`. The qualifier is empty for a plain `*`. */
-export interface AllColumns extends NodeBase {
-	readonly kind: 'allColumns';
-	readonly qualifier: QualifiedName;
-}
-
-/** `$1`. */
-export interface Parameter extends NodeBase {
-	readonly kind: 'parameter';
-	readonly number: number;
-}
 
 /** Field selections and subscripts on an expression, such as `(row).field`, `arr[1]` or `(f(x)).*`. */
 export interface Indirection extends NodeBase {
@@ -123,42 +116,20 @@ export type IndirectionStep = FieldSelection | AllFieldsSelection | Subscript | 
  * An operator with two operands, including the comparisons. The operator is a qualified name:
  * `a + b` has `['+']`, `a OPERATOR(pg_catalog.+) b` has `['pg_catalog', '+']`. `!=` is `<>`.
  */
-export interface BinaryExpression extends NodeBase {
-	readonly kind: 'binaryExpression';
-	readonly operator: QualifiedName;
-	readonly left: Expression;
-	readonly right: Expression;
-}
+export interface BinaryExpression extends SharedBinaryExpression<PostgresNodes> {}
 
 /** A prefix operator. A minus before a numeric literal is folded into the literal. */
-export interface UnaryExpression extends NodeBase {
-	readonly kind: 'unaryExpression';
-	readonly operator: QualifiedName;
-	readonly operand: Expression;
-}
+export interface UnaryExpression extends SharedUnaryExpression<PostgresNodes> {}
 
 /** A chain of `AND`, flattened into one list of at least two operands. */
-export interface AndExpression extends NodeBase {
-	readonly kind: 'and';
-	readonly operands: readonly Expression[];
-}
+export interface AndExpression extends SharedAndExpression<PostgresNodes> {}
 
-export interface OrExpression extends NodeBase {
-	readonly kind: 'or';
-	readonly operands: readonly Expression[];
-}
+export interface OrExpression extends SharedOrExpression<PostgresNodes> {}
 
-export interface NotExpression extends NodeBase {
-	readonly kind: 'not';
-	readonly operand: Expression;
-}
+export interface NotExpression extends SharedNotExpression<PostgresNodes> {}
 
 /** `IS [NOT] NULL`, `ISNULL`, `NOTNULL`. */
-export interface NullTest extends NodeBase {
-	readonly kind: 'nullTest';
-	readonly expression: Expression;
-	readonly isNegated: boolean;
-}
+export interface NullTest extends SharedNullTest<PostgresNodes> {}
 
 /** `IS [NOT] TRUE`, `IS [NOT] FALSE`, `IS [NOT] UNKNOWN`. */
 export interface BooleanTest extends NodeBase {
@@ -169,12 +140,7 @@ export interface BooleanTest extends NodeBase {
 }
 
 /** `IS [NOT] DISTINCT FROM`. */
-export interface DistinctFrom extends NodeBase {
-	readonly kind: 'distinctFrom';
-	readonly left: Expression;
-	readonly right: Expression;
-	readonly isNegated: boolean;
-}
+export interface DistinctFrom extends SharedDistinctFrom<PostgresNodes> {}
 
 /** `IS [NOT] DOCUMENT`. */
 export interface DocumentTest extends NodeBase {
@@ -203,12 +169,7 @@ export interface JsonTest extends NodeBase {
 }
 
 /** `[NOT] LIKE` and `[NOT] ILIKE`. */
-export interface LikeExpression extends NodeBase {
-	readonly kind: 'like';
-	readonly expression: Expression;
-	readonly pattern: Expression;
-	readonly escape: Expression | null;
-	readonly isNegated: boolean;
+export interface LikeExpression extends SharedLikeExpression<PostgresNodes> {
 	readonly isCaseInsensitive: boolean;
 }
 
@@ -222,30 +183,15 @@ export interface SimilarToExpression extends NodeBase {
 }
 
 /** `[NOT] BETWEEN [SYMMETRIC | ASYMMETRIC]`. */
-export interface BetweenExpression extends NodeBase {
-	readonly kind: 'between';
-	readonly expression: Expression;
-	readonly lower: Expression;
-	readonly upper: Expression;
-	readonly isNegated: boolean;
+export interface BetweenExpression extends SharedBetweenExpression<PostgresNodes> {
 	readonly isSymmetric: boolean;
 }
 
 /** `x [NOT] IN (a, b)`. */
-export interface InList extends NodeBase {
-	readonly kind: 'inList';
-	readonly expression: Expression;
-	readonly values: readonly Expression[];
-	readonly isNegated: boolean;
-}
+export interface InList extends SharedInList<PostgresNodes> {}
 
 /** `x [NOT] IN (SELECT ...)`. */
-export interface InSubquery extends NodeBase {
-	readonly kind: 'inSubquery';
-	readonly expression: Expression;
-	readonly query: SelectStatement;
-	readonly isNegated: boolean;
-}
+export interface InSubquery extends SharedInSubquery<PostgresNodes> {}
 
 export type Quantifier = 'any' | 'all';
 
@@ -270,16 +216,10 @@ export interface ArrayComparison extends NodeBase {
 	readonly array: Expression;
 }
 
-export interface ExistsExpression extends NodeBase {
-	readonly kind: 'exists';
-	readonly query: SelectStatement;
-}
+export interface ExistsExpression extends SharedExistsExpression<PostgresNodes> {}
 
 /** A subquery in an expression that gives one value. */
-export interface ScalarSubquery extends NodeBase {
-	readonly kind: 'scalarSubquery';
-	readonly query: SelectStatement;
-}
+export interface ScalarSubquery extends SharedScalarSubquery<PostgresNodes> {}
 
 /** `ARRAY(SELECT ...)`. */
 export interface ArraySubquery extends NodeBase {
@@ -294,10 +234,7 @@ export interface ArrayConstructor extends NodeBase {
 }
 
 /** `ROW(a, b)`, `ROW()` and `(a, b)`. */
-export interface RowConstructor extends NodeBase {
-	readonly kind: 'row';
-	readonly items: readonly Expression[];
-}
+export interface RowConstructor extends SharedRowConstructor<PostgresNodes> {}
 
 /** `(a, b) OVERLAPS (c, d)`. */
 export interface OverlapsExpression extends NodeBase {
@@ -312,26 +249,12 @@ export interface GroupingExpression extends NodeBase {
 	readonly arguments: readonly Expression[];
 }
 
-export interface CaseExpression extends NodeBase {
-	readonly kind: 'case';
-	/** The operand of a simple CASE, or null for a searched CASE. */
-	readonly argument: Expression | null;
-	readonly whenClauses: readonly WhenClause[];
-	readonly defaultResult: Expression | null;
-}
+export interface CaseExpression extends SharedCaseExpression<PostgresNodes> {}
 
-export interface WhenClause extends NodeBase {
-	readonly kind: 'whenClause';
-	readonly condition: Expression;
-	readonly result: Expression;
-}
+export interface WhenClause extends SharedWhenClause<PostgresNodes> {}
 
 /** `CAST(x AS t)`, `x::t` and a typed literal such as `date '2020-01-01'` or `interval '1' day`. */
-export interface CastExpression extends NodeBase {
-	readonly kind: 'cast';
-	readonly expression: Expression;
-	readonly type: TypeName;
-}
+export interface CastExpression extends SharedCastExpression<PostgresNodes> {}
 
 /** `TREAT(x AS t)`. */
 export interface TreatExpression extends NodeBase {
@@ -340,11 +263,7 @@ export interface TreatExpression extends NodeBase {
 	readonly type: TypeName;
 }
 
-export interface CollateExpression extends NodeBase {
-	readonly kind: 'collate';
-	readonly expression: Expression;
-	readonly collation: QualifiedName;
-}
+export interface CollateExpression extends SharedCollateExpression<PostgresNodes> {}
 
 export interface AtTimeZone extends NodeBase {
 	readonly kind: 'atTimeZone';
@@ -364,22 +283,12 @@ export interface DefaultValue extends NodeBase {
 }
 
 /** `f(x)` and aggregate and window calls. */
-export interface FunctionCall extends NodeBase {
-	readonly kind: 'functionCall';
-	readonly name: QualifiedName;
-	readonly arguments: readonly FunctionArgument[];
-	/** True for `count(*)`. The argument list is then empty. */
-	readonly hasStar: boolean;
-	readonly isDistinct: boolean;
+export interface FunctionCall extends SharedFunctionCall<PostgresNodes> {
 	/** True when the last argument has `VARIADIC`. */
 	readonly isVariadic: boolean;
-	/** The `ORDER BY` inside the argument list. */
-	readonly orderBy: readonly SortItem[];
 	/** The `ORDER BY` of `WITHIN GROUP (...)`. */
 	readonly withinGroup: readonly SortItem[];
-	readonly filter: Expression | null;
 	readonly nullTreatment: 'ignoreNulls' | 'respectNulls' | null;
-	readonly over: WindowSpecification | WindowReference | null;
 }
 
 /** `name => value` and `name := value`. */
@@ -710,56 +619,23 @@ export interface JsonArrayAggregate extends NodeBase {
 }
 
 /** `ORDER BY` item. */
-export interface SortItem extends NodeBase {
-	readonly kind: 'sortItem';
-	readonly expression: Expression;
+export interface SortItem extends SharedSortItem<PostgresNodes> {
 	/** A missing direction is `asc`. */
 	readonly direction: 'asc' | 'desc' | 'using';
 	/** The operator of `USING op`, or null. */
 	readonly usingOperator: QualifiedName | null;
-	/** Null when not written. Postgres then puts nulls last for `asc` and first for `desc`. */
-	readonly nulls: 'first' | 'last' | null;
 }
 
 /** `OVER (...)` and the part in parentheses of `WINDOW w AS (...)`. */
-export interface WindowSpecification extends NodeBase {
-	readonly kind: 'windowSpecification';
-	/** The window that this one copies, as in `OVER (w ORDER BY x)`. */
-	readonly referenceName: string | null;
-	readonly partitionBy: readonly Expression[];
-	readonly orderBy: readonly SortItem[];
-	readonly frame: WindowFrame | null;
-}
-
-/** `OVER w` without parentheses. */
-export interface WindowReference extends NodeBase {
-	readonly kind: 'windowReference';
-	readonly name: string;
-}
+export interface WindowSpecification extends SharedWindowSpecification<PostgresNodes> {}
 
 /** A frame such as `ROWS BETWEEN 1 PRECEDING AND CURRENT ROW`. A frame with one bound has the implied end `CURRENT ROW`. */
-export interface WindowFrame extends NodeBase {
-	readonly kind: 'windowFrame';
-	readonly unit: 'range' | 'rows' | 'groups';
-	readonly startBound: FrameBound;
-	readonly endBound: FrameBound;
-	/** Null for a missing clause and for `EXCLUDE NO OTHERS`. */
-	readonly exclusion: 'currentRow' | 'group' | 'ties' | null;
-}
+export interface WindowFrame extends SharedWindowFrame<PostgresNodes> {}
 
-export interface FrameBound extends NodeBase {
-	readonly kind: 'frameBound';
-	readonly boundType: 'unboundedPreceding' | 'preceding' | 'currentRow' | 'following' | 'unboundedFollowing';
-	/** The offset of `n PRECEDING` and `n FOLLOWING`, or null. */
-	readonly offset: Expression | null;
-}
+export interface FrameBound extends SharedFrameBound<PostgresNodes> {}
 
 /** An item of the `WINDOW` clause. */
-export interface WindowDefinition extends NodeBase {
-	readonly kind: 'windowDefinition';
-	readonly name: string;
-	readonly specification: WindowSpecification;
-}
+export interface WindowDefinition extends SharedWindowDefinition<PostgresNodes> {}
 
 export type SpecialFunction =
 	| SqlValueFunction

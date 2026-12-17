@@ -1,27 +1,39 @@
 import type { RoleSpecification } from './access.ts';
 import type { Expression, IntegerLiteral, NumericLiteral, StringLiteral, TypeName } from './expressions.ts';
+import type {
+	ColumnNull,
+	ReferentialAction,
+	SharedCheckConstraint,
+	SharedColumnCheck,
+	SharedColumnDefault,
+	SharedColumnDefinition,
+	SharedColumnForeignKey,
+	SharedColumnGenerated,
+	SharedColumnNotNull,
+	SharedColumnPrimaryKey,
+	SharedColumnUnique,
+	SharedCreateTable,
+	SharedCreateTableAs,
+	SharedCreateView,
+} from '../../../shared/ast/tables.ts';
 import type { NodeBase, QualifiedName } from './node.ts';
+import type { PostgresNodes } from './nodes.ts';
 import type { DefinitionElement } from './options.ts';
 import type { FromItem, IndexElement, SelectStatement } from './queries.ts';
+
+export type { ColumnNull, ReferentialAction };
 
 /** `TEMP`, `TEMPORARY`, `LOCAL TEMP` and `GLOBAL TEMP` are all `temporary`. */
 export type RelationPersistence = 'permanent' | 'temporary' | 'unlogged';
 
 /** `name type [STORAGE s] [COMPRESSION c] [OPTIONS (...)] constraints` in CREATE TABLE and ALTER TABLE ADD COLUMN. */
-export interface ColumnDefinition extends NodeBase {
-	readonly kind: 'columnDefinition';
-	readonly name: string;
-	/** Null for a column of a typed table or a partition, which has no type: `name [WITH OPTIONS] constraints`. */
-	readonly type: TypeName | null;
+export interface ColumnDefinition extends SharedColumnDefinition<PostgresNodes> {
 	/** The storage mode as written, such as `plain`. `STORAGE DEFAULT` is `default`. */
 	readonly storage: string | null;
 	/** The compression method as written. `COMPRESSION DEFAULT` is `default`. */
 	readonly compression: string | null;
 	/** The foreign-data wrapper options of `OPTIONS (name 'value', ...)`. */
 	readonly options: readonly DefinitionElement[];
-	/** The `COLLATE` clause among the constraints. */
-	readonly collation: QualifiedName | null;
-	readonly constraints: readonly ColumnConstraintClause[];
 }
 
 /** The result of a ColQualList: its constraints, and the collation that the list can hold. */
@@ -31,23 +43,13 @@ export interface ColumnConstraints {
 }
 
 /** `[CONSTRAINT name] NOT NULL [NO INHERIT]` on a column. */
-export interface ColumnNotNull extends NodeBase {
-	readonly kind: 'columnNotNull';
-	readonly name: string | null;
+export interface ColumnNotNull extends SharedColumnNotNull {
 	/** False for `NO INHERIT`. */
 	readonly isInheritable: boolean;
 }
 
-/** `[CONSTRAINT name] NULL` on a column. */
-export interface ColumnNull extends NodeBase {
-	readonly kind: 'columnNull';
-	readonly name: string | null;
-}
-
 /** `[CONSTRAINT name] UNIQUE [NULLS [NOT] DISTINCT] [WITH (...)] [USING INDEX TABLESPACE t]` on a column. */
-export interface ColumnUnique extends NodeBase {
-	readonly kind: 'columnUnique';
-	readonly name: string | null;
+export interface ColumnUnique extends SharedColumnUnique {
 	/** False for `NULLS NOT DISTINCT`. */
 	readonly areNullsDistinct: boolean;
 	readonly options: readonly DefinitionElement[];
@@ -55,28 +57,19 @@ export interface ColumnUnique extends NodeBase {
 }
 
 /** `[CONSTRAINT name] PRIMARY KEY [WITH (...)] [USING INDEX TABLESPACE t]` on a column. */
-export interface ColumnPrimaryKey extends NodeBase {
-	readonly kind: 'columnPrimaryKey';
-	readonly name: string | null;
+export interface ColumnPrimaryKey extends SharedColumnPrimaryKey {
 	readonly options: readonly DefinitionElement[];
 	readonly indexTablespace: string | null;
 }
 
 /** `[CONSTRAINT name] CHECK (expression) [NO INHERIT]` on a column. */
-export interface ColumnCheck extends NodeBase {
-	readonly kind: 'columnCheck';
-	readonly name: string | null;
-	readonly expression: Expression;
+export interface ColumnCheck extends SharedColumnCheck<PostgresNodes> {
 	/** False for `NO INHERIT`. */
 	readonly isInheritable: boolean;
 }
 
 /** `[CONSTRAINT name] DEFAULT expression` on a column. */
-export interface ColumnDefault extends NodeBase {
-	readonly kind: 'columnDefault';
-	readonly name: string | null;
-	readonly expression: Expression;
-}
+export interface ColumnDefault extends SharedColumnDefault<PostgresNodes> {}
 
 export type IdentityGeneration = 'always' | 'byDefault';
 
@@ -89,22 +82,11 @@ export interface ColumnIdentity extends NodeBase {
 }
 
 /** `[CONSTRAINT name] GENERATED ALWAYS AS (expression) [STORED | VIRTUAL]`. A missing kind is `virtual`, as in Postgres. */
-export interface ColumnGenerated extends NodeBase {
-	readonly kind: 'columnGenerated';
-	readonly name: string | null;
-	readonly expression: Expression;
-	readonly storage: 'stored' | 'virtual';
-}
+export interface ColumnGenerated extends SharedColumnGenerated<PostgresNodes> {}
 
 /** `[CONSTRAINT name] REFERENCES table [(columns)] [MATCH ...] [ON UPDATE ...] [ON DELETE ...]` on a column. */
-export interface ColumnForeignKey extends NodeBase {
-	readonly kind: 'columnForeignKey';
-	readonly name: string | null;
-	readonly table: QualifiedName;
-	readonly columns: readonly string[];
+export interface ColumnForeignKey extends SharedColumnForeignKey {
 	readonly match: ForeignKeyMatch;
-	readonly onUpdate: ReferentialAction;
-	readonly onDelete: ReferentialAction;
 	/** The columns of `ON DELETE SET NULL (columns)` and `ON DELETE SET DEFAULT (columns)`. */
 	readonly onDeleteColumns: readonly string[];
 }
@@ -133,8 +115,6 @@ export type ColumnConstraintClause =
 /** `MATCH SIMPLE` and a missing clause are both `simple`. Postgres rejects `MATCH PARTIAL` in the grammar. */
 export type ForeignKeyMatch = 'simple' | 'full';
 
-/** A missing action is `noAction`. */
-export type ReferentialAction = 'noAction' | 'restrict' | 'cascade' | 'setNull' | 'setDefault';
 
 /**
  * The deferral of a constraint. `INITIALLY DEFERRED` implies `DEFERRABLE`. `NOT DEFERRABLE`,
@@ -143,10 +123,7 @@ export type ReferentialAction = 'noAction' | 'restrict' | 'cascade' | 'setNull' 
 export type ConstraintDeferral = 'notDeferrable' | 'deferrable' | 'initiallyDeferred';
 
 /** `[CONSTRAINT name] CHECK (expression)` with `NO INHERIT`, `NOT VALID` and `[NOT] ENFORCED`. */
-export interface CheckConstraint extends NodeBase {
-	readonly kind: 'checkConstraint';
-	readonly name: string | null;
-	readonly expression: Expression;
+export interface CheckConstraint extends SharedCheckConstraint<PostgresNodes> {
 	/** False for `NO INHERIT`. */
 	readonly isInheritable: boolean;
 	/** False for `NOT ENFORCED`. */
@@ -353,18 +330,14 @@ export type OnCommitAction = 'drop' | 'deleteRows' | 'preserveRows';
  * `CREATE [TEMPORARY | UNLOGGED] TABLE [IF NOT EXISTS] name (...)`, also `OF type` and `PARTITION OF parent`.
  * `WITHOUT OIDS` adds nothing.
  */
-export interface CreateTable extends NodeBase {
-	readonly kind: 'createTable';
-	readonly name: QualifiedName;
+export interface CreateTable extends SharedCreateTable<PostgresNodes> {
 	readonly persistence: RelationPersistence;
-	readonly hasIfNotExists: boolean;
 	/** The type of `OF type`. */
 	readonly ofType: QualifiedName | null;
 	/** The parent of `PARTITION OF parent`. */
 	readonly partitionOf: QualifiedName | null;
 	/** The bound of `PARTITION OF parent`. */
 	readonly partitionBound: PartitionBound | null;
-	readonly elements: readonly TableElement[];
 	readonly inherits: readonly QualifiedName[];
 	readonly partitionBy: PartitionSpecification | null;
 	readonly accessMethod: string | null;
@@ -374,17 +347,13 @@ export interface CreateTable extends NodeBase {
 }
 
 /** `CREATE [TEMPORARY | UNLOGGED] TABLE [IF NOT EXISTS] name [(columns)] ... AS query [WITH [NO] DATA]`. */
-export interface CreateTableAs extends NodeBase {
-	readonly kind: 'createTableAs';
-	readonly name: QualifiedName;
+export interface CreateTableAs extends SharedCreateTableAs<PostgresNodes> {
 	readonly persistence: RelationPersistence;
-	readonly hasIfNotExists: boolean;
 	readonly columns: readonly string[];
 	readonly accessMethod: string | null;
 	readonly options: readonly DefinitionElement[];
 	readonly onCommit: OnCommitAction | null;
 	readonly tablespace: string | null;
-	readonly query: SelectStatement;
 	/** False for `WITH NO DATA`. `WITH DATA` and a missing clause are true. */
 	readonly hasData: boolean;
 }
@@ -407,15 +376,11 @@ export interface CreateMaterializedView extends NodeBase {
  * `CREATE [OR REPLACE] [TEMPORARY] [RECURSIVE] VIEW name [(columns)] [WITH (...)] AS query [WITH [CASCADED | LOCAL] CHECK OPTION]`.
  * `WITH CHECK OPTION` is `cascaded`. The query of a recursive view is the query as written.
  */
-export interface CreateView extends NodeBase {
-	readonly kind: 'createView';
-	readonly name: QualifiedName;
+export interface CreateView extends SharedCreateView<PostgresNodes> {
 	readonly isOrReplace: boolean;
 	readonly persistence: RelationPersistence;
 	readonly isRecursive: boolean;
-	readonly columns: readonly string[];
 	readonly options: readonly DefinitionElement[];
-	readonly query: SelectStatement;
 	readonly checkOption: 'cascaded' | 'local' | null;
 }
 

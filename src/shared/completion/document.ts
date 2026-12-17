@@ -1,18 +1,7 @@
 import type { DialectParser } from '../../core/parse.ts';
 import type { ParsedStatement } from '../../core/types.ts';
-import type {
-	ColumnDefinition,
-	FromItem,
-	FunctionParameter,
-	QualifiedName,
-	Relation,
-	SelectStatement,
-	SetItem,
-	Statement,
-	TableConstraint,
-	TableElement,
-	TypeName,
-} from '../../postgres/ast/types/index.ts';
+import type { ColumnDefinition, FromItem, FunctionParameter, InsertTarget, Relation, SelectStatement, SetItem, Statement, TableElement, TypeName } from '../ast/dialects.ts';
+import type { QualifiedName } from '../ast/node.ts';
 import type { DocumentDialect } from '../dialect.ts';
 import type { DocumentKnowledge, KnowledgeOrigin, KnownColumn, KnownFunction, KnownRelation, KnownSchema, KnownType, SchemaRelation, SessionNameKind, TextRange } from './types.ts';
 
@@ -144,7 +133,7 @@ class AstReader {
 	statement(node: Statement, defaultSchema?: string): void {
 		switch (node.kind) {
 			case 'createTable':
-				this.createTable(node.name, 'table', node.elements, node.inherits, node.partitionOf, node.ofType, defaultSchema);
+				this.createTable(node.name, 'table', node.elements, 'inherits' in node ? node.inherits : [], 'partitionOf' in node ? node.partitionOf : null, 'ofType' in node ? node.ofType : null, defaultSchema);
 				return;
 			case 'createForeignTable':
 				this.createTable(node.name, 'foreign table', node.elements, node.inherits, node.partitionOf, null, defaultSchema);
@@ -164,7 +153,7 @@ class AstReader {
 				return;
 			}
 			case 'select':
-				if (node.into !== null) this.createFromQuery(node.into.table, 'table', [], node, defaultSchema);
+				if ('into' in node && node.into !== null) this.createFromQuery(node.into.table, 'table', [], node, defaultSchema);
 				else this.walk(node, []);
 				return;
 			case 'createSequence': {
@@ -318,7 +307,7 @@ class AstReader {
 		if (category !== undefined && target !== undefined) this.operations.push({ kind: 'rename', category, target, newName });
 	}
 
-	foreignKeys(elements: readonly (TableElement | TableConstraint)[], columnOwner?: Reference): void {
+	foreignKeys(elements: readonly TableElement[], columnOwner?: Reference): void {
 		for (const element of elements) {
 			if (element.kind === 'foreignKeyConstraint') {
 				const target = referenceOf(element.referencedTable);
@@ -394,7 +383,7 @@ class AstReader {
 		const columns: ColumnSource[] = [];
 		let isComplete = true;
 		const fromNames = new Map<string, Reference | null>();
-		const pending = query.from.slice().reverse();
+		const pending: FromItem[] = query.from.slice().reverse();
 		while (pending.length > 0) {
 			const item = pending.pop() as FromItem;
 			if (item.kind === 'join') {
@@ -563,7 +552,7 @@ class AstReader {
 				return;
 			case 'insert': {
 				this.walk(value.with, levels);
-				const name = value.table as QualifiedName;
+				const name = (value.table as InsertTarget).name;
 				const target = this.isCommonTableExpression(name) ? null : (referenceOf(name) ?? null);
 				if (target !== null) this.use(target, (value.columns as readonly { name: string }[]).map((column) => column.name));
 				this.walk(value.query, levels);

@@ -1,6 +1,6 @@
 import type { Dialect, RecoveryCosts } from '../core/dialect.ts';
 import type { CstNode, CstToken, LexToken, ParsedStatement } from '../core/types.ts';
-import type { Statement } from '../postgres/ast/types/statement.ts';
+import type { Statement } from './ast/dialects.ts';
 import type { CompletionRules } from './completion/engine.ts';
 import type { JoinSides, ScopeRelation, SelectAlias, UsingJoin } from './completion/types.ts';
 import type { HighlightRules } from './highlight.ts';
