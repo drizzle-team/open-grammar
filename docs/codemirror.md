@@ -29,15 +29,25 @@ import { mysqlEditorDialect } from 'pg-parser/mysql';
 const sql = sqlEditor(sqliteEditorDialect, { schema });
 ```
 
-A bundle that uses only SQLite holds no Postgres code, and `test/package.test.ts` checks it. An `EditorDialect` is plain data: `createDocument`, the quote characters of a name (`nameQuotes`), the search path when the description gives none (`defaultSearchPath`), and the hint of an unknown relation (`relationHint`). A dialect from `createPostgresDialect` changes only the documents:
+A bundle holds the code of the dialects that it imports and no other, and `test/package.test.ts` checks it for each dialect. An `EditorDialect` is plain data: `createDocument`, the quote characters of a name (`nameQuotes`), the text that starts a line comment (`lineComment`), the search path when the description gives none (`defaultSearchPath`), and the hint of an unknown relation (`relationHint`). A dialect from `createPostgresDialect` changes only the documents:
 
 ```ts
 const custom = { ...postgresEditorDialect, createDocument: (source, options) => createDocumentWith(dialect, source, options) };
 ```
 
+`mysqlEditorDialect` reads the text with the default sql_mode of the servers. `createMysqlEditorDialect({ sqlMode, version, lowerCaseTableNames })` gives the dialect of a server with other values. Its documents get these options, and with ANSI_QUOTES `"` quotes a name, also for the completion and the gray text. The same options give the same object:
+
+```ts
+const sql = sqlEditor(createMysqlEditorDialect({ sqlMode: 'ANSI_QUOTES', lowerCaseTableNames: 0 }), { schema });
+```
+
+A script with DELIMITER lines of the mysql client is split as the client splits it, so each statement between them gets its own errors, warnings and suggestions.
+
 To change the dialect of a live editor, reconfigure it with `sqlEditor` of the other dialect, for example in a `Compartment`. The editor then creates a document of that dialect for the whole text.
 
-The editor follows the quotes of the dialect. In SQLite, a name can stand in `"`, `[ ]` or backticks:
+`toggleComment` of `@codemirror/commands` (Mod-/ in its default keymap) puts the line comment of the dialect before each line: `--` in Postgres and SQLite, and `#` in MySQL, where `--` starts a comment only before white space. The block comment is `/* */` in each dialect.
+
+The editor follows the quotes of the dialect. In SQLite, a name can stand in `"`, `[ ]` or backticks, and in MySQL in backticks:
 
 - `closeBrackets()` of `@codemirror/autocomplete` closes each of them. The editor gives the brackets as language data, before the data of a language package.
 - A quote is part of the word at the cursor, so a word in quotes is replaced as a whole, and the gray text and Tab keep the quotes that the person typed: `[Ord`, Tab, gives `[Order Items]`.
@@ -58,7 +68,8 @@ The editor follows the quotes of the dialect. In SQLite, a name can stand in `"`
 An editor for several SQL languages picks the dialect value and keeps its own completion call:
 
 ```ts
-const sql = sqlEditor(dialect === 'sqlite' ? sqliteEditorDialect : postgresEditorDialect, { schema, keywordCase: 'lower' });
+const editorDialects = { postgres: postgresEditorDialect, sqlite: sqliteEditorDialect, mysql: mysqlEditorDialect };
+const sql = sqlEditor(editorDialects[dialect], { schema, keywordCase: 'lower' });
 const extensions = [
 	[sql.highlighting, sql.diagnostics, sql.nameDiagnostics, sql.inlineSuggestions, sql.keymap],
 	autocompletion({ override: [sql.completionSource, snippets] }),

@@ -143,6 +143,18 @@ test('format: comments keep their place', () => {
 	);
 });
 
+test('format: a list of a statement without clauses breaks at its commas only when it does not fit', () => {
+	formatsTo('drop table a,b; truncate a ,b', 'drop table a, b;\ntruncate a, b');
+	formatsTo(
+		'drop table first_long_table_name, second_long_table_name, third_much_longer_table_name',
+		`
+		drop table first_long_table_name,
+		second_long_table_name,
+		third_much_longer_table_name
+		`,
+	);
+});
+
 test('format: a statement with an error keeps its text, and the others are formatted', () => {
 	assert.equal(format('select  1;\nselect  from where  x;\nselect  2 from t'), 'select 1;\nselect  from where  x;\n\nselect 2\nfrom t');
 	assert.equal(format("select 'open"), "select 'open");

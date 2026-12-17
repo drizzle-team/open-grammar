@@ -1,6 +1,6 @@
 import type { LexToken } from '../../core/types.ts';
 import type { DocumentDialect } from '../dialect.ts';
-import { searchPathOf } from '../utils/names.ts';
+import { searchPathOf, type NameRules } from '../utils/names.ts';
 import type { SyntaxAnalysis } from './engine.ts';
 import type {
 	DocumentKnowledge,
@@ -258,9 +258,9 @@ function nameMapsOf<T extends { readonly name: string }>(items: readonly T[]): N
 	return { exact, lowerCase };
 }
 
-/** The item with the same name, or else the first item whose name differs only in case. */
-function findByName<T>(maps: NameMaps<T>, name: string): T | undefined {
-	return maps.exact.get(name) ?? maps.lowerCase.get(name.toLowerCase());
+/** The item with the same name, or else, when the rules allow it in the schema, the first item whose name differs only in case. */
+function findByName<T>(maps: NameMaps<T>, name: string, rules: NameRules, schemaName: string): T | undefined {
+	return maps.exact.get(name) ?? (rules.matchesOtherCase(schemaName) ? maps.lowerCase.get(name.toLowerCase()) : undefined);
 }
 
 /** The lookup maps of a schema description. They depend only on the description, so a caller can keep them. */
@@ -277,9 +277,11 @@ export class SchemaIndex {
 	readonly quoting: NameQuoting;
 	readonly systemSchemas: ReadonlySet<string>;
 	readonly key: NameKey;
+	readonly names: NameRules;
 	readonly rules: DocumentDialect['completion'];
 
 	constructor(dialect: DocumentDialect, description?: SchemaDescription) {
+		this.names = dialect.names;
 		this.quoting = { needsQuotes: dialect.needsQuotes, quote: dialect.problems.nameQuote };
 		this.systemSchemas = dialect.completion.systemSchemas;
 		this.key = dialect.names.nameKey;
@@ -291,7 +293,7 @@ export class SchemaIndex {
 		const named = searchPathOf(dialect.names, this.description);
 		const namedSchemas: SchemaNamespace[] = [];
 		for (const name of named) {
-			const schema = findByName(this.schemas, name);
+			const schema = findByName(this.schemas, name, this.names, name);
 			if (schema !== undefined) namedSchemas.push(schema);
 		}
 		// The catalog schema is searched first when the search path does not name it. Its relations still come last in the list.
@@ -326,7 +328,7 @@ class Catalog {
 	/** The schema namespaces in which an unqualified or a qualified name is looked up. */
 	lookupSchemas(schemaName: string | undefined): readonly SchemaNamespace[] {
 		if (schemaName === undefined) return this.index.searchPathSchemas;
-		const schema = findByName(this.index.schemas, schemaName);
+		const schema = findByName(this.index.schemas, schemaName, this.index.names, schemaName);
 		return schema !== undefined ? [schema] : [];
 	}
 
@@ -342,7 +344,7 @@ class Catalog {
 
 	findSchemaRelation(schemaName: string | undefined, name: string): { readonly relation: SchemaRelation; readonly schema: SchemaNamespace } | undefined {
 		for (const schema of this.lookupSchemas(schemaName)) {
-			const relation = findByName(this.index.relations.get(schema) as NameMaps<SchemaRelation>, name);
+			const relation = findByName(this.index.relations.get(schema) as NameMaps<SchemaRelation>, name, this.index.names, schema.name);
 			if (relation !== undefined) return { relation, schema };
 		}
 		return undefined;
@@ -369,7 +371,7 @@ class Catalog {
 	 */
 	#isDescribed(schemaName: string | undefined): boolean {
 		const isComplete = (name: string): boolean => {
-			const schema = findByName(this.index.schemas, name);
+			const schema = findByName(this.index.schemas, name, this.index.names, name);
 			return schema !== undefined && schema.isPartial !== true;
 		};
 		if (schemaName !== undefined) return isComplete(schemaName);
@@ -512,7 +514,7 @@ class Catalog {
 		return result;
 	}
 
-	functions(schemaName: string | undefined, keywordCase: 'upper' | 'lower' = 'lower'): Suggestion[] {
+	functions(schemaName: string | undefined, keywordCase: 'upper' | 'lower' = 'lower', hasBuiltIns = true): Suggestion[] {
 		const result: Suggestion[] = [];
 		const seen = new Set<string>();
 		for (const schema of this.lookupSchemas(schemaName)) {
@@ -529,7 +531,7 @@ class Catalog {
 		}
 		const isDescribed = this.description.schemas.some((schema) => schema.functions !== undefined);
 		const builtIn = this.index.rules.builtInFunctions;
-		if (schemaName === undefined && (builtIn.isInEveryDatabase || !isDescribed)) {
+		if (hasBuiltIns && schemaName === undefined && (builtIn.isInEveryDatabase || !isDescribed)) {
 			for (const name of builtIn.names) {
 				if (seen.has(this.key(name))) continue;
 				const detail = builtIn.classes?.get(name);
@@ -682,7 +684,7 @@ export function buildSuggestions(scope: ScopeCompletion, analysis: SyntaxAnalysi
 			if (relation === undefined) result.push(...catalog.relations(last));
 		}
 		if (has(positions, 'relation')) result.push(...catalog.relations(last));
-		if (has(positions, 'function')) result.push(...catalog.functions(last));
+		if (has(positions, 'function') || has(positions, 'routine')) result.push(...catalog.functions(last));
 		if (has(positions, 'type')) result.push(...catalog.types(last));
 		return finish(scope, withDialectWords(catalog, analysis, keywordCase, result), catalog.systemSchemas, catalog.index.rules.nameQuotes, catalog.quoting.quote);
 	}
@@ -726,6 +728,7 @@ export function buildSuggestions(scope: ScopeCompletion, analysis: SyntaxAnalysi
 	const namePrefix = catalog.index.rules.nameQuotes[scope.prefix[0] ?? ''] !== undefined ? scope.prefix.slice(1) : scope.prefix;
 	const hidesCalls = has(positions, 'relation') && namePrefix === '';
 	if (has(positions, 'function') && !hidesCalls) result.push(...catalog.functions(undefined, keywordCase));
+	else if (has(positions, 'routine')) result.push(...catalog.functions(undefined, keywordCase, false));
 	if (has(positions, 'relation') && !hidesCalls) for (const name of catalog.index.rules.tableFunctions) result.push({ kind: 'function', label: keywordCase === 'upper' ? name.toUpperCase() : name });
 	if (has(positions, 'type')) result.push(...catalog.types(undefined));
 	result.push(...keywordSuggestions(scope, analysis, keywordCase, catalog.index.rules.builtInFunctions.classes).filter((suggestion) => !(hidesCalls && suggestion.kind === 'function')));

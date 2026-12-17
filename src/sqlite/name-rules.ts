@@ -30,6 +30,7 @@ function needsQuotesOf(tables: Tables, keywords: ReadonlyMap<string, string>): (
 export const nameRules: NameRules = {
 	nameKey,
 	columnKey: nameKey,
+	matchesOtherCase: () => true,
 	catalogSchema: null,
 	catalogRelationName: /^(?:sqlite_|pragma_|(?:json_each|json_tree|jsonb_each|jsonb_tree|dbstat)$)/,
 	defaultSearchPath: (schemaNames) => ['temp', 'main', ...schemaNames.filter((name) => nameKey(name) !== 'temp' && nameKey(name) !== 'main')],

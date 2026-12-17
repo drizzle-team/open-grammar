@@ -96,6 +96,8 @@ export interface Cursor {
 	readonly before: readonly LexToken[];
 	/** The range of the statement at the cursor with its terminator. It always contains the replace range. */
 	readonly statement: TextRange;
+	/** The tokens of the whole text, trivia included. */
+	readonly tokens: readonly LexToken[];
 }
 
 function isWordToken(token: LexToken): boolean {
@@ -196,7 +198,7 @@ function cursorAt(source: string, text: TokenizedText, offset: number, quotes: C
 		start: first !== undefined ? Math.min(first.start, replace.start) : replace.start,
 		end: last !== undefined ? Math.max(last.end, replace.end) : replace.end,
 	};
-	return { source, offset, replace, prefix: source.slice(replace.start, offset), before, statement: range };
+	return { source, offset, replace, prefix: source.slice(replace.start, offset), before, statement: range, tokens: text.tokens };
 }
 
 interface Stack {
@@ -475,7 +477,7 @@ export class SyntaxEngine {
 		else if (pendingKind !== null) positionStack = this.shift(stack, this.rules.lookaheadKind(pendingKind, this.rules.identifierKind));
 		const previousIndex = qualifier.names.length > 0 ? qualifier.start - 1 : cursor.before.length - 1;
 		const positions = positionStack === null ? [] : this.positionsAt(positionStack, cursor.before.slice(0, previousIndex + 1), source);
-		if (isStringName && (positions.length === 0 || positions.includes('column') || positions.includes('function'))) return empty;
+		if (isStringName && (positions.length === 0 || positions.includes('column') || positions.includes('function') || positions.includes('routine'))) return empty;
 
 		const found = new Set<string>();
 		const phrases = new Map<string, string>();

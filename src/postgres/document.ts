@@ -84,4 +84,4 @@ export function createDocumentWith(dialect: PostgresDialect, source: string, opt
 }
 
 /** What the editor extension of `pg-parser/codemirror` needs of Postgres. */
-export const postgresEditorDialect: EditorDialect = { createDocument, nameQuotes: completionRules.nameQuotes, defaultSearchPath: nameRules.defaultSearchPath, relationHint: problemRules.messages.relationHint };
+export const postgresEditorDialect: EditorDialect = { createDocument, nameQuotes: completionRules.nameQuotes, lineComment: '--', defaultSearchPath: nameRules.defaultSearchPath, relationHint: problemRules.messages.relationHint };

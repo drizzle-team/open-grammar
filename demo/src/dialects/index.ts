@@ -1,7 +1,7 @@
 import type { PGlite } from '@electric-sql/pglite';
 import type { ArrangeSuggestions, Dialect, EditorDialect, SchemaDescription, TerminalTexts } from '../library.ts';
 
-export const dialectNames = ['postgres', 'sqlite', 'libsql'] as const;
+export const dialectNames = ['postgres', 'sqlite', 'libsql', 'mysql'] as const;
 export type DialectName = (typeof dialectNames)[number];
 
 /** The database of a dialect that the demo can run statements in. */
@@ -34,6 +34,7 @@ const loaders: Readonly<Record<DialectName, () => Promise<{ readonly dialect: De
 	postgres: () => import('./postgres.ts'),
 	sqlite: () => import('./sqlite.ts'),
 	libsql: () => import('./libsql.ts'),
+	mysql: () => import('./mysql.ts'),
 };
 
 export async function loadDialect(name: DialectName): Promise<DemoDialect> {

@@ -36,6 +36,7 @@ where t.total > 20 and u.name like 'A%'
 - The content of a clause stays on the line of its keyword when it fits into `lineWidth`. Otherwise each item gets its own line, indented one step. AND and OR start a line.
 - Parentheses, CASE and long expressions follow the same rule: one line when they fit, otherwise one item per line. A subquery that fits stays on one line.
 - The columns of CREATE TABLE always get one line each, and so do the options of CREATE FUNCTION.
+- A statement without clauses, such as `DROP TABLE a, b`, stays on one line when it fits. Otherwise it breaks after each comma.
 - An empty line between two statements stays. A statement of several lines always gets one before and after it.
 
 ## SQLite
@@ -52,7 +53,7 @@ where t.total > 20 and u.name like 'A%'
 ## MySQL
 
 - The options also take `sqlMode` and `version`, as `parse` does, because they decide what the text means: `"x"` is a name with ANSI_QUOTES, and a version comment holds SQL only for the versions that it names.
-- A construct that MySQL shares with Postgres gets the same layout: clauses, joins, CTEs, CASE, window definitions, VALUES lists and `ON DUPLICATE KEY UPDATE` in the place of `ON CONFLICT`. A statement without clauses, such as `DROP TABLE a, b`, stays on one line when it fits.
+- A construct that MySQL shares with Postgres gets the same layout: clauses, joins, CTEs, CASE, window definitions, VALUES lists and `ON DUPLICATE KEY UPDATE` in the place of `ON CONFLICT`.
 - UPDATE and DELETE of several tables give each join a line, as FROM does. WITH ROLLUP stays on the line of GROUP BY.
 - The columns, indexes and constraints of CREATE TABLE get one line each. The table options follow the closing parenthesis and get one line each when they do not fit. The partitions start a line and get one line each.
 - The statements of a program body are indented: in BEGIN ... END, IF, CASE, LOOP, WHILE, REPEAT and a handler. CREATE TRIGGER and CREATE EVENT put the body on a line of its own.

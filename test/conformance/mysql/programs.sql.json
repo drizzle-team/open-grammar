@@ -2855,5 +2855,8 @@
 	{"family":"create procedure","sql":"CREATE PROCEDURE p() BEGIN SHOW TABLES; CREATE TABLE t2 (a INT); END"},
 	{"family":"create function","sql":"CREATE FUNCTION f() RETURNS INT BEGIN DROP TABLE t2; RETURN 1; END"},
 	{"family":"create procedure","sql":"CREATE PROCEDURE p() ALTER VIEW v AS SELECT 2"},
-	{"family":"create procedure","sql":"CREATE PROCEDURE p(n INT) BEGIN DECLARE end INT DEFAULT n; WHILE n < end DO SET n = n + 1; END WHILE; END"}
+	{"family":"create procedure","sql":"CREATE PROCEDURE p(n INT) BEGIN DECLARE end INT DEFAULT n; WHILE n < end DO SET n = n + 1; END WHILE; END"},
+	{"family":"clone","sql":"CLONE INSTANCE FROM 'u'@'h' :3306 IDENTIFIED BY 'p'"},
+	{"family":"clone","sql":"CLONE INSTANCE FROM 'u'@'h': 3306 IDENTIFIED BY 'p'"},
+	{"family":"clone","sql":"CLONE INSTANCE FROM 'u'@'h'/* c */:3306 IDENTIFIED BY 'p'"}
 ]

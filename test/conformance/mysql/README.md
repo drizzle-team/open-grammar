@@ -250,13 +250,13 @@ versions.
 
 ## Statements of our own for stored programs and administration
 
-`programs.sql.json` holds 2,857 statements for stored programs, accounts,
+`programs.sql.json` holds 2,860 statements for stored programs, accounts,
 sessions and administration. They ask the servers about the forms that the
 syntax of the manual does not decide: how each version reads `$$` and
 `$tag$`, the body language and its errors, which statements a procedure, a
 function, a trigger and an event can hold, the forms of users, roles,
 GRANT, REVOKE, SET, SHOW, EXPLAIN, XA, the replication statements and their
-option values, the data types of parameters, and each non-reserved keyword
+option values, the host and the port of CLONE, the data types of parameters, and each non-reserved keyword
 as the name of a role and as a privilege. They were written for this
 purpose with names and values of our own. A statement that also appears in
 mysql-test was removed, except statements of at most 20 characters. 2,418

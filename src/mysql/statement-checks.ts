@@ -555,6 +555,14 @@ function checkSetAssignment(node: CstNode, source: string): CheckError | undefin
 	return dots.length === 2 && !scopeWords.has(nameOf(name.children[0], source).toUpperCase()) ? syntaxError(dots[1], source) : undefined;
 }
 
+/** The servers read the host, `:` and the port of CLONE INSTANCE only without white space or a comment between them. */
+function checkClonePort(node: CstNode, source: string): CheckError | undefined {
+	const parts = partsOf(node);
+	const colon = parts.findIndex((part) => isToken(part, ':'));
+	if (colon < 0) return undefined;
+	return parts[colon - 1].end !== parts[colon].start || parts[colon].end !== parts[colon + 1].start ? syntaxError(parts[colon], source) : undefined;
+}
+
 /** The checks of the statements of accounts, sessions and administration, keyed by rule name. */
 export const statementChecks: Readonly<Record<string, GrammarCheck>> = {
 	commit_statement: checkTransactionEnd,
@@ -579,4 +587,5 @@ export const statementChecks: Readonly<Record<string, GrammarCheck>> = {
 	type_attribute: checkCharacterSet,
 	create_function: checkLoadableFunction,
 	variable_name: checkVariableName,
+	clone_statement: checkClonePort,
 };

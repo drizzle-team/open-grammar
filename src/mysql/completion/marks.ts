@@ -76,7 +76,7 @@ function isRightAfterObject(before: readonly LexToken[], object: string): boolea
 
 function relationPositionAfter(before: readonly LexToken[], last: string | undefined): NamePosition | undefined {
 	const first = before[0]?.kind;
-	if (first === 'CALL' && before.length === 1) return 'function';
+	if (first === 'CALL' && before.length === 1) return 'routine';
 	if (last === 'TO' || last === 'AS' || last === '=') {
 		if (before.some((token) => token.kind === 'RENAME')) return 'name';
 	}
@@ -88,7 +88,7 @@ function relationPositionAfter(before: readonly LexToken[], last: string | undef
 	if (first === 'DROP' || first === 'ALTER' || (first === 'SHOW' && before[1]?.kind === 'CREATE')) {
 		const object = objectWordOf(before, new Set([...routineObjects, ...plainObjects, ...databaseObjects, 'TABLE', 'TABLES', 'VIEW', 'INDEX']));
 		if (object === undefined || !isRightAfterObject(before, object)) return undefined;
-		if (routineObjects.has(object)) return 'function';
+		if (routineObjects.has(object)) return 'routine';
 		if (plainObjects.has(object)) return 'name';
 		if (databaseObjects.has(object)) return 'schema';
 	}
@@ -234,12 +234,20 @@ function optionValuesAt(before: readonly LexToken[]): readonly string[] | undefi
 }
 
 /** The user variables that the text sets with SET, `:=` or INTO, in text order, without the word at the cursor. */
-function userVariablesOf(source: string, cursor: TextRange): string[] {
+function userVariablesOf(source: string, tokens: readonly LexToken[], cursor: TextRange): string[] {
 	const names: string[] = [];
 	const name = String.raw`@(?:[A-Za-z0-9_$.]+|\x60[^\x60]*\x60|'[^']*'|"[^"]*")`;
-	// The scan reads the whole text, so it also finds a name in a string or in a comment.
 	const pattern = new RegExp(String.raw`(?:\bset\s+|,\s*)(${name})\s*:?=|(${name})\s*:=|\binto\s+((?:${name}\s*,\s*)*${name})`, 'gi');
-	for (const match of source.matchAll(pattern)) {
+	// Strings and comments become spaces, so that a name in them sets nothing. The offsets stay.
+	const parts: string[] = [];
+	let end = 0;
+	for (const token of tokens) {
+		if (token.tokenClass !== 'string' && token.kind !== 'line_comment' && token.kind !== 'block_comment') continue;
+		parts.push(source.slice(end, token.start), ' '.repeat(token.end - token.start));
+		end = token.end;
+	}
+	const text = parts.join('') + source.slice(end);
+	for (const match of text.matchAll(pattern)) {
 		if (match.index <= cursor.start && cursor.start < match.index + match[0].length) continue;
 		for (const found of (match[1] ?? match[2] ?? match[3]).split(/\s*,\s*/)) if (!names.includes(found)) names.push(found);
 	}
@@ -266,7 +274,7 @@ function wordsAtOf(mask: number): (analysis: SyntaxAnalysis) => ReturnType<NonNu
 		const before = statementTokens(analysis.cursor.before);
 		const first = before[0]?.kind;
 		const words = (kind: 'keyword' | 'type' | 'variable', labels: readonly string[], replacesKeywords = false) => ({ words: labels.map((label) => ({ kind, label })), replacesKeywords });
-		if (analysis.prefix.startsWith('@')) return words('variable', userVariablesOf(source, analysis.replace), true);
+		if (analysis.prefix.startsWith('@')) return words('variable', userVariablesOf(source, analysis.cursor.tokens, analysis.replace), true);
 		if (analysis.positions.includes('variable')) {
 			const qualifier = analysis.qualifier;
 			const atSign = before.length - 1 - qualifier.length * 2;

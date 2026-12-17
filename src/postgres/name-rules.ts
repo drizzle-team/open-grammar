@@ -77,6 +77,7 @@ const fixedNames: Readonly<Record<string, string>> = {
 export const nameRules: NameRules = {
 	nameKey: (name) => name,
 	columnKey: (name) => name,
+	matchesOtherCase: () => true,
 	catalogSchema: 'pg_catalog',
 	catalogRelationName: /^pg_/,
 	defaultSearchPath: () => ['public'],

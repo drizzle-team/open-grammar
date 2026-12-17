@@ -77,12 +77,23 @@ class ReparsePlugin {
 
 const reparsePlugin = ViewPlugin.fromClass(ReparsePlugin);
 
-/** The closing quotes of the dialect for `closeBrackets()` of `@codemirror/autocomplete`, in front of the data of a language package. */
-const closingQuotes: Extension = Prec.high(
-	EditorState.languageData.of((state) => [{ closeBrackets: { brackets: [...new Set(['(', '[', '{', "'", '"', ...Object.keys(state.field(documentField).dialect.nameQuotes)])] } }]),
+/**
+ * The closing quotes of the dialect for `closeBrackets()` of `@codemirror/autocomplete`, and the comments for `toggleComment`
+ * of `@codemirror/commands`, in front of the data of a language package.
+ */
+const dialectData: Extension = Prec.high(
+	EditorState.languageData.of((state) => {
+		const dialect = state.field(documentField).dialect;
+		return [
+			{
+				closeBrackets: { brackets: [...new Set(['(', '[', '{', "'", '"', ...Object.keys(dialect.nameQuotes)])] },
+				commentTokens: { line: dialect.lineComment, block: { open: '/*', close: '*/' } },
+			},
+		];
+	}),
 );
 
-const core: Extension = [documentField, reparsePlugin, closingQuotes];
+const core: Extension = [documentField, reparsePlugin, dialectData];
 
 // Highlighting
 

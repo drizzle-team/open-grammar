@@ -9,6 +9,8 @@ export type NamePosition =
 	| 'relation'
 	| 'column'
 	| 'function'
+	/** A function or a procedure that the database or the text defines, as after CALL. The built-in functions do not go there. */
+	| 'routine'
 	| 'type'
 	| 'schema'
 	| 'name'

@@ -73,7 +73,13 @@ export function createDocument(source: string, options: DocumentOptions = {}): S
 	const lowerCaseTableNames = options.lowerCaseTableNames ?? 1;
 	const document = createSqlDocument(documentDialectOf(options), mysqlGrammar, source, { ...options, schema: schemaForRules(options.schema, lowerCaseTableNames) });
 	const setSchema = document.setSchema.bind(document);
-	document.setSchema = (schema) => setSchema(schemaForRules(schema, lowerCaseTableNames));
+	// The document reads the description of the rules, and shows the one of the caller, which an editor compares with its own.
+	let given = options.schema;
+	Object.defineProperty(document, 'schema', { get: () => given });
+	document.setSchema = (schema) => {
+		given = schema;
+		setSchema(schemaForRules(schema, lowerCaseTableNames));
+	};
 	const astOrUndefined = (statement: ParsedStatement): Statement | undefined => {
 		try {
 			return document.ast(statement);
@@ -102,10 +108,31 @@ export function createDocument(source: string, options: DocumentOptions = {}): S
 	return document;
 }
 
+const editorDialects = new Map<string, EditorDialect>();
+
+/**
+ * What the editor extension of `pg-parser/codemirror` needs of MySQL with the options of a server: its documents get
+ * the options, and with ANSI_QUOTES `"` quotes a name. The same options give the same object, because the editor reads
+ * the whole text again for another dialect object.
+ */
+export function createMysqlEditorDialect(options: Pick<DocumentOptions, 'sqlMode' | 'version' | 'lowerCaseTableNames'>): EditorDialect {
+	const { sqlMode, version, lowerCaseTableNames } = options;
+	// An option that is not given stays unknown to the summary, so it is part of the key as null.
+	const key = JSON.stringify([sqlMode ?? null, version ?? null, lowerCaseTableNames ?? null]);
+	const known = editorDialects.get(key);
+	if (known !== undefined) return known;
+	const bound = { ...(sqlMode !== undefined ? { sqlMode } : {}), ...(version !== undefined ? { version } : {}), ...(lowerCaseTableNames !== undefined ? { lowerCaseTableNames } : {}) };
+	const dialect: EditorDialect = {
+		createDocument: (source, documentOptions) => createDocument(source, { ...documentOptions, ...bound }),
+		nameQuotes: completionRulesOf(mysqlDialect.tables, lexicalModeOf(sqlMode ?? '', version ?? defaultVersion), version ?? defaultVersion).nameQuotes,
+		// `--` starts a comment only before white space, and `#` before any text.
+		lineComment: '#',
+		defaultSearchPath: nameDialectOf(lowerCaseTableNames ?? 1).names.defaultSearchPath,
+		relationHint: problemRules.messages.relationHint,
+	};
+	editorDialects.set(key, dialect);
+	return dialect;
+}
+
 /** What the editor extension of `pg-parser/codemirror` needs of MySQL with the default sql_mode. */
-export const mysqlEditorDialect: EditorDialect = {
-	createDocument,
-	nameQuotes: completionRulesOf(mysqlDialect.tables, lexicalModeOf('', defaultVersion), defaultVersion).nameQuotes,
-	defaultSearchPath: nameDialectOf(1).names.defaultSearchPath,
-	relationHint: problemRules.messages.relationHint,
-};
+export const mysqlEditorDialect: EditorDialect = createMysqlEditorDialect({});

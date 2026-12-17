@@ -160,6 +160,11 @@ export interface NameRules {
 	/** The same for a column name, an alias of the select list and a window name, which a dialect can compare by another rule. */
 	columnKey(name: string): string;
 	/**
+	 * True when the completion can take a schema, or a relation of the schema, whose name in the description differs from
+	 * the written name only in case, after it finds no exact match. False where the dialect compares the names with their case.
+	 */
+	matchesOtherCase(schemaName: string): boolean;
+	/**
 	 * The schema that every search path holds. The search path starts with it when the path does not name it.
 	 * Null when the dialect has none, and every schema has the relations of the catalog.
 	 */

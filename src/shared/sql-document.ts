@@ -87,6 +87,8 @@ export interface EditorDialect {
 	createDocument(source: string, options?: DocumentOptions): SqlDocument;
 	/** The characters that open a quoted name, each with the character that closes it. */
 	readonly nameQuotes: Readonly<Record<string, string>>;
+	/** The text that starts a line comment, which toggling a comment puts before a line. */
+	readonly lineComment: string;
 	/** The schemas that an unqualified name searches when the description gives no search path. */
 	defaultSearchPath(schemaNames: readonly string[]): readonly string[];
 	/** The hint of a name problem of an unknown relation with a close name, or undefined when the dialect gives none. */

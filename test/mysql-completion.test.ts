@@ -84,7 +84,7 @@ test('syntax: a new name is a plain name, and a database, a routine, a savepoint
 		assert.deepEqual(syntaxAt(text).positions, ['name'], text);
 	}
 	for (const text of ['USE |', 'SHOW TABLES FROM |', 'DROP DATABASE |', 'ALTER DATABASE |']) assert.deepEqual(syntaxAt(text).positions, ['schema'], text);
-	for (const text of ['CALL |', 'DROP PROCEDURE |', 'DROP FUNCTION IF EXISTS |', 'SHOW CREATE PROCEDURE |']) assert.deepEqual(syntaxAt(text).positions, ['function'], text);
+	for (const text of ['CALL |', 'DROP PROCEDURE |', 'DROP FUNCTION IF EXISTS |', 'SHOW CREATE PROCEDURE |']) assert.deepEqual(syntaxAt(text).positions, ['routine'], text);
 	for (const text of ['ROLLBACK TO |', 'ROLLBACK WORK TO SAVEPOINT |', 'RELEASE SAVEPOINT |']) assert.deepEqual(syntaxAt(text).positions, ['savepoint'], text);
 	for (const text of ['EXECUTE |', 'DEALLOCATE PREPARE |', 'DROP PREPARE |']) assert.deepEqual(syntaxAt(text).positions, ['preparedStatement'], text);
 });
@@ -521,6 +521,8 @@ test('variables: the user variables that the text sets, and the system variables
 	assert.deepEqual(labels(suggestAt(`${text}SELECT @|`), 'variable'), ['@total', '@`odd name`', '@picked']);
 	assert.deepEqual(labels(suggestAt(`${text}SELECT @to|`), 'variable'), ['@total']);
 	assert.deepEqual(labels(suggestAt('SET @fresh| = 1'), 'variable'), []);
+	const hidden = "SELECT 'set @quoted = 1'; -- SET @commented = 2\n/* SELECT 1 INTO @blocked */ /*!80000 SET @versioned = 3 */; ";
+	assert.deepEqual(labels(suggestAt(`${hidden}SELECT @|`), 'variable'), ['@versioned']);
 	includesAll(labels(suggestAt('SELECT @@|'), 'variable'), ['autocommit', 'sql_mode', 'max_connections', 'version']);
 	includesAll(labels(suggestAt('SELECT @@global.|'), 'variable'), ['max_connections', 'sql_mode']);
 	includesNone(labels(suggestAt('SELECT @@session.|'), 'variable'), ['max_connections']);
@@ -579,6 +581,9 @@ test('programs: an incomplete body and a DELIMITER script still get suggestions'
 
 test('routines: CALL offers the procedures of the text, and a body teaches no column', () => {
 	includesAll(labels(suggestAt('create procedure add_user (in n int) insert into users (id) values (n); call |'), 'function'), ['add_user']);
+	for (const text of ['create procedure add_user () select 1; call |', 'create procedure add_user () select 1; call a|', 'drop function |']) {
+		includesNone(labels(suggestAt(text), 'function'), ['CONCAT', 'concat', 'NOW', 'now', 'ABS', 'abs']);
+	}
 	assert.deepEqual(labels(suggestAt('create procedure p () select amount from notes; select | from notes'), 'column'), []);
 });
 
@@ -592,7 +597,7 @@ test('programs: the statements of a body get the rules of their own kind', () =>
 	assert.deepEqual(syntaxAt(`${body}ALTER TABLE users DROP COLUMN |`).positions, ['column']);
 	assert.deepEqual(syntaxAt(`${body}CREATE TABLE |`).positions, ['name']);
 	assert.deepEqual(syntaxAt(`${body}ROLLBACK TO |`).positions, ['savepoint']);
-	assert.deepEqual(syntaxAt(`${body}CALL |`).positions, ['function']);
+	assert.deepEqual(syntaxAt(`${body}CALL |`).positions, ['routine']);
 	includesAll(labels(suggestAt(`${body}DROP TABLE |`), 'keyword'), ['IF EXISTS']);
 	assert.deepEqual(labels(suggestAt(`${body}SHOW GLOBAL |`), 'keyword'), ['STATUS', 'VARIABLES']);
 	includesNone(syntaxAt(`${body}SELECT 1; INSERT LOW_PRIORITY |`).keywords, ['DELAYED', 'LOW_PRIORITY']);
@@ -603,6 +608,13 @@ test('scope: NEW and OLD take the spelling of the body, also when table names co
 	assert.deepEqual(labels(suggestAt('CREATE TRIGGER tr BEFORE INSERT ON users FOR EACH ROW SET new.|', schema, { lowerCaseTableNames: 0 })), ['id', 'name', 'Email', 'order']);
 	assert.deepEqual(labels(suggestAt('SELECT U.| FROM users U', schema, { lowerCaseTableNames: 0 })), ['id', 'name', 'Email', 'order']);
 	assert.deepEqual(labels(suggestAt('SELECT u.| FROM users U', schema, { lowerCaseTableNames: 0 })), []);
+});
+
+test('scope: a table of the schema in another case is no table when table names compare with case', () => {
+	assert.deepEqual(labels(suggestAt('SELECT Users.| FROM Users', schema, { lowerCaseTableNames: 0 })), []);
+	assert.deepEqual(labels(suggestAt('SELECT Users.| FROM Users', schema)), ['id', 'name', 'Email', 'order']);
+	const described: SchemaDescription = { schemas: [{ name: 'shop', relations: [] }, { name: 'information_schema', relations: [{ name: 'TABLES', kind: 'view', columns: [{ name: 'TABLE_NAME' }] }] }], searchPath: ['shop'] };
+	assert.deepEqual(labels(suggestAt('SELECT t.| FROM Information_Schema.tables t', described, { lowerCaseTableNames: 0 })), ['TABLE_NAME']);
 });
 
 test('session names: prepared statements and savepoints of the text', () => {
@@ -617,4 +629,15 @@ test('document: setSchema reads information_schema by the rules of lower_case_ta
 	document.setSchema(described);
 	assert.deepEqual(document.nameProblems(), createDocument('select * from information_schema.tables', { lowerCaseTableNames: 0, schema: described }).nameProblems());
 	assert.deepEqual(document.nameProblems(), []);
+});
+
+test('document: the schema of a document is the description that the caller gave, for each value of lower_case_table_names', () => {
+	const described: SchemaDescription = { schemas: [{ name: 'shop', relations: [] }, { name: 'information_schema', relations: [] }], searchPath: ['shop'] };
+	for (const lowerCaseTableNames of [0, 1, 2] as const) {
+		const document = createDocument('select 1', { schema: described, lowerCaseTableNames });
+		assert.equal(document.schema, described);
+		const other: SchemaDescription = { ...described };
+		document.setSchema(other);
+		assert.equal(document.schema, other);
+	}
 });

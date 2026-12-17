@@ -535,7 +535,8 @@ function formatStatement(dialect: FormatDialect, result: ParseResult, statement:
 	const withoutFirst: Comments = { ...comments, before: new Map([...all].filter((token) => token !== first).flatMap((token) => (comments.before.has(token) ? [[token, comments.before.get(token) as readonly Trivia[]]] : []))) };
 	try {
 		const builder = new dialect.builder(dialect.rules, source, options, withoutFirst, statement, tokens);
-		const layout = builder.build(statement.cst);
+		// A statement without clauses, such as `DROP TABLE a, b`, breaks at its commas only when it does not fit.
+		const layout = group(builder.build(statement.cst));
 		const text = print(statement.terminator !== undefined ? concat([layout, builder.token(statement.terminator)]) : layout, options.lineWidth, options.indent);
 		if (isSameSql(builder, original, all[0].start, text)) return text;
 		onKept(text);

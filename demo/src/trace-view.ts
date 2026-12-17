@@ -86,6 +86,21 @@ function rangesOf(steps: readonly TraceStep[], statement: ParsedStatement): { st
  * `showRange` highlights the range of a step that the buttons select. `requestRender` asks for a new `render` call,
  * after the deferred trace of a long statement is ready.
  */
+/**
+ * The text before a statement with its comments and with spaces in the place of the other tokens. The offsets stay, and a
+ * DELIMITER line of MySQL or an open version comment before the statement still changes how the statement is read.
+ */
+function commentsBefore(dialect: Dialect, source: string, end: number): string {
+	const prefix = source.slice(0, end);
+	const parts: string[] = [];
+	let offset = 0;
+	for (const token of dialect.tokenize(prefix).tokens) {
+		parts.push(' '.repeat(token.start - offset), token.isTrivia ? prefix.slice(token.start, token.end) : ' '.repeat(token.end - token.start));
+		offset = token.end;
+	}
+	return parts.join('') + ' '.repeat(end - offset);
+}
+
 export async function createTraceView(
 	container: HTMLElement,
 	dialect: Dialect,
@@ -128,9 +143,8 @@ export async function createTraceView(
 
 	let deferred: { key: string; timer: number } | undefined;
 
-	function computeData(statement: ParsedStatement, key: string, text: string): TraceData {
-		// The spaces keep the offsets of the steps equal to the offsets in the whole text.
-		const steps = trace.traceWith(dialect, ' '.repeat(statement.start) + text).filter((step) => step.statement === 0);
+	function computeData(statement: ParsedStatement, key: string, before: string, text: string): TraceData {
+		const steps = trace.traceWith(dialect, before + text).filter((step) => step.statement === 0);
 		const reads: number[] = [];
 		for (let index = 0; index < steps.length; index++) {
 			const step = steps[index];
@@ -253,7 +267,8 @@ export async function createTraceView(
 	return {
 		render(source, statement) {
 			const text = source.slice(statement.start, statement.terminator?.end ?? statement.end);
-			const key = `${statement.start}\u0000${text}`;
+			const before = commentsBefore(dialect, source, statement.start);
+			const key = `${before}\u0000${text}`;
 			const isNew = data?.key !== key;
 			if (isNew && text.length > deferredLength && deferred?.key !== key + '\u0000ready') {
 				if (deferred !== undefined) window.clearTimeout(deferred.timer);
@@ -266,7 +281,7 @@ export async function createTraceView(
 				return;
 			}
 			deferred = undefined;
-			if (isNew) data = computeData(statement, key, text);
+			if (isNew) data = computeData(statement, key, before, text);
 			if (!container.contains(root)) {
 				container.replaceChildren(root);
 				renderRows();

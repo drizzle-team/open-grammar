@@ -158,7 +158,7 @@ test('the codemirror entry point imports no file of a dialect', () => {
 	);
 });
 
-test('a consumer of the editor with SQLite or libSQL bundles no Postgres code, and one with SQLite no libSQL code', (context) => {
+test('a consumer of the editor bundles only the dialect that it imports', (context) => {
 	const editorEntry = JSON.stringify(join(repositoryDir, 'src', 'codemirror', 'index.ts'));
 	const consumerOf = (entry: string, name: string) =>
 		`import { sqlEditor } from ${editorEntry};\nimport { ${name} } from ${JSON.stringify(join(repositoryDir, 'src', ...entry.split('/'), 'index.ts'))};\nconsole.log(sqlEditor(${name}));\n`;
@@ -169,13 +169,25 @@ test('a consumer of the editor with SQLite or libSQL bundles no Postgres code, a
 	}
 	assert.ok(sqlite.includes('src/codemirror/document.ts') && sqlite.includes('src/sqlite/generated/tables.ts'), sqlite.join(', '));
 	assert.deepEqual(
-		sqlite.filter((file) => file.startsWith('src/postgres/') || file.startsWith('src/sqlite/libsql/')),
+		sqlite.filter((file) => file.startsWith('src/postgres/') || file.startsWith('src/mysql/') || file.startsWith('src/sqlite/libsql/')),
 		[],
 	);
 	const libsql = bundledFiles(consumerOf('sqlite/libsql', 'libsqlEditorDialect')) ?? [];
 	assert.ok(libsql.includes('src/sqlite/libsql/generated/tables.ts'), libsql.join(', '));
 	assert.deepEqual(
-		libsql.filter((file) => file.startsWith('src/postgres/') || file === 'src/sqlite/generated/tables.ts'),
+		libsql.filter((file) => file.startsWith('src/postgres/') || file.startsWith('src/mysql/') || file === 'src/sqlite/generated/tables.ts'),
+		[],
+	);
+	const postgres = bundledFiles(consumerOf('postgres', 'postgresEditorDialect')) ?? [];
+	assert.ok(postgres.includes('src/postgres/generated/tables.ts'), postgres.join(', '));
+	assert.deepEqual(
+		postgres.filter((file) => file.startsWith('src/mysql/') || file.startsWith('src/sqlite/')),
+		[],
+	);
+	const mysql = bundledFiles(consumerOf('mysql', 'mysqlEditorDialect')) ?? [];
+	assert.ok(mysql.includes('src/codemirror/document.ts') && mysql.includes('src/mysql/generated/tables.ts'), mysql.join(', '));
+	assert.deepEqual(
+		mysql.filter((file) => file.startsWith('src/postgres/') || file.startsWith('src/sqlite/')),
 		[],
 	);
 });

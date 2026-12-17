@@ -26,6 +26,8 @@ export function nameRulesOf(lowerCaseTableNames: LowerCaseTableNames): NameRules
 	return {
 		nameKey: lowerCaseTableNames === 0 ? (name) => name : lowerCase,
 		columnKey: lowerCase,
+		// The server compares the names of information_schema without case for every value of lower_case_table_names.
+		matchesOtherCase: (schemaName) => lowerCaseTableNames !== 0 || schemaName.toLowerCase() === 'information_schema',
 		catalogSchema: null,
 		// Every relation of the system databases needs the database name, so no unqualified name is one of them.
 		catalogRelationName: /(?!)/,

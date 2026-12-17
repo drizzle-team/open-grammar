@@ -17,7 +17,7 @@ export default defineConfig({
 	},
 	build: {
 		target: 'es2022',
-		// The chunk of the Postgres dialect holds its generated grammar tables and PGlite, so it is larger than the default limit.
+		// The chunks of the Postgres and MySQL dialects hold their generated grammar tables, and Postgres also PGlite, so they are larger than the default limit.
 		chunkSizeWarningLimit: 2000,
 		rolldownOptions: {
 			output: {
