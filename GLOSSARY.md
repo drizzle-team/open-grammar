@@ -24,6 +24,10 @@ _Avoid_: compiler, codegen, extractor
 The grammar rules that an import writes from the upstream snapshot: `grammar/postgres.ts` from `gram.y` with `npm run grammar:import`, and `grammar/sqlite.ts` from `parse.y` with `npm run grammar:import:sqlite`, in the order of the source and with its comments. Nobody edits them by hand, and a new version of the database overwrites them.
 _Avoid_: base files, generated grammar
 
+**Own rules**:
+The grammar rules of MySQL in `grammar/mysql/`. We write them by hand from the syntax of the MySQL manual, and real servers decide each case. No import writes them, and they follow no grammar of the MySQL server.
+_Avoid_: hand-written grammar, manual grammar
+
 **Grammar change**:
 A change set in its own TypeScript module that adds, replaces or removes rules, alternatives, keywords or precedence levels of the imported rules. A dialect combines the imported rules with its grammar changes.
 _Avoid_: fragment, patch, grammar extension

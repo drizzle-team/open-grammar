@@ -1,6 +1,6 @@
 # Dialects and grammar changes
 
-A dialect is a set of tables plus a lexer, a token filter, a splitter and grammar checks. The runtime in `src/core/` has no grammar edits. A new keyword, clause or statement is therefore a grammar change, and a dialect is built from imported rules and its grammar changes. The Postgres dialect imports `gram.y`, and the SQLite dialect imports `parse.y` (see "The SQLite grammar" below).
+A dialect is a set of tables plus a lexer, a token filter, a splitter and grammar checks. The runtime in `src/core/` has no grammar edits. A new keyword, clause or statement is therefore a grammar change, and a dialect is built from imported rules and its grammar changes. The Postgres dialect imports `gram.y`, and the SQLite dialect imports `parse.y` (see "The SQLite grammar" below). The MySQL rules are our own, because the MySQL grammar is GPL-2.0 (see "The MySQL grammar" below).
 
 ## The layers
 
@@ -10,6 +10,7 @@ src/shared/    the shared parts: document, name logic, completion, tree helpers,
 src/postgres/  the Postgres dialect: lexer, token filter, splitter, checks, AST, and the data of the shared parts
 src/sqlite/    the SQLite dialect: lexer, token filter, splitter, checks, AST, and the data of the shared parts
 src/sqlite/libsql/  the libSQL dialect: SQLite with the syntax that libSQL adds
+src/mysql/     the MySQL dialect: lexer, token filter, splitter and checks
 ```
 
 - `src/core/` knows no AST and imports nothing from the other layers.
@@ -29,6 +30,7 @@ gram.y + kwlist.h + scan.l  --npm run grammar:import-->  grammar/postgres.ts   -
 - `grammar/changes/` holds our grammar changes. `grammar/changes/index.ts` lists them. The list is empty today.
 - `grammar/dialects/postgres.ts` defines the grammar of the Postgres dialect: the imported rules with our changes. `grammar/dialects/query.ts` defines the query entry point.
 - `grammar/sqlite.ts` holds the imported rules of SQLite, `grammar/changes/sqlite/` its change sets, and `grammar/dialects/sqlite.ts` the grammar of the SQLite dialect. `grammar/dialects/libsql.ts` adds the change set `grammar/changes/sqlite/libsql.ts` to it.
+- `grammar/mysql/` holds the rules of MySQL, which we write by hand, `grammar/mysql.ts` their grammar, and `grammar/dialects/mysql.ts` the grammar of the MySQL dialect.
 - `npm run generate` builds the tables from these files. It never reads `upstream/`.
 
 ## The rule format
@@ -236,3 +238,79 @@ libSQL is SQLite with a change set. `grammar/changes/sqlite/libsql.ts` holds the
 - The grammar check of `table_option` accepts only ROWID after RANDOM, as after WITHOUT, with the same message. The other errors of the libSQL actions come after the parse: CREATE FUNCTION and DROP FUNCTION need a build with WebAssembly, and the release in the npm package `libsql` rejects `USING` in CREATE INDEX in `sqlite3CreateIndex`.
 
 The dialect reuses the lexer, the splitter, the checks, the AST builders and the format rules of SQLite with its own tables and keywords, and it loads no file that holds the SQLite tables. On the statements of the SQLite corpus, it gives the errors of the SQLite dialect. `test/fixtures/libsql-answers.json` holds the answers of the npm package `libsql`, which runs libSQL in the process, for the statements of libSQL; `node tools/corpus/libsql.ts <directory>` writes them with the package from a directory outside the repository. The package is a release on SQLite 3.45.1, so the file holds only statements that this release and the dialect share.
+
+## The MySQL grammar
+
+```
+grammar/mysql/*.ts  --'  grammar/mysql.ts  --npm run generate:mysql-->  src/mysql/generated/tables.ts
+```
+
+The MySQL server is GPL-2.0, so nothing is imported. We write the rules from the syntax of the MySQL reference manual, and the answers of real servers decide each case. `docs/mysql-sources.md` names the pages and the data that come from the servers. The rule format is the format above, without an import: nobody overwrites these files, and a new server version is a change by hand.
+
+The rules are split into files by topic, so that two people can add statements at the same time:
+
+- `tokens.ts`: the tokens of the lexer that are no keywords, and the names of the functions that are keywords only before `(`.
+- `keywords.ts`: one token for each word of `INFORMATION_SCHEMA.KEYWORDS` (`test/conformance/mysql/keywords.json`), and the rules of the keywords that can be names. `test/mysql-parse.test.ts` checks them against the list.
+- `names.ts`: identifiers, qualified names and aliases.
+- `expressions.ts`: the rule `expression` with the precedence levels, literals and variables.
+- `functions.ts`: function calls, the functions with keywords between their arguments, aggregates, windows and the types of CAST.
+- `queries.ts`: `select_no_parens`, `select_clause` and `simple_select`, FROM and joins, and the parts after a query.
+- `writes.ts`: INSERT, REPLACE, UPDATE and DELETE.
+- `statements.ts`: the start rule and the rule `statement`.
+
+`grammar/mysql.ts` lists the files. The tokens and rules are numbered by file name and then by line. A file of another topic adds its statements with `continueRule(statement, () => choice(...))` and adds itself to that list, so it does not edit `statements.ts`.
+
+The structure follows the Postgres rules:
+
+- One rule `expression` holds every operator, and the precedence levels decide the grouping, as `a_expr` does. Two restricted rules are needed. `bounded_expression` is the lower bound of BETWEEN, where an AND, a comparison or IS would be ambiguous with the AND of BETWEEN, as `b_expr` is in Postgres. `operand` is a value with its prefix operators and COLLATE, as `c_expr` is: the pattern of LIKE is an operand, because the servers reject `a LIKE b + 1`.
+- A query is `select_no_parens` or `select_with_parens`. A query in parentheses inside parentheses is a query and not a parenthesized expression, by the precedence of `)`, as in Postgres. The parts after a query (ORDER BY, LIMIT, INTO and the locking clauses) are one list, and a grammar check decides their order.
+- One rule `modifier_list` holds the words after SELECT, INSERT, REPLACE, UPDATE and DELETE, and a grammar check decides which words each statement takes, in which order. QUICK of DELETE has its own place, because some versions do not reserve it.
+- A call is `function_name ( arguments )`, where the name is an identifier, a keyword that a supported version does not know, or a keyword of `callable_keyword`. The forms with FROM, FOR, USING, BOTH, LEADING and TRAILING are forms of the arguments. The grammar checks count the arguments from the data of `src/mysql/functions.ts` and decide which function takes which form. Only the functions with a syntax of their own have rules: CAST, CONVERT, EXTRACT, POSITION, TIMESTAMPADD, TIMESTAMPDIFF, GET_FORMAT, JSON_VALUE, MATCH, GROUP_CONCAT, NTH_VALUE and JSON_TABLE.
+
+### Keywords and names
+
+A keyword is reserved when every supported version reserves it. A word that some version does not reserve is a name, because the parser accepts what any supported version accepts. The rule `non_reserved_keyword` holds these words, and `identifier` is `IDENT` or one of them. The servers decided where a keyword can stand: each non-reserved keyword was asked as a column, an alias with and without AS, a table, a qualifier and a function. The answers gave these exceptions:
+
+- SQL_BUFFER_RESULT and SQL_NO_CACHE are no names, because after SELECT they would be ambiguous with the options of SELECT.
+- An alias without AS (`alias_keyword`) cannot be MEMBER or SOUNDS, which continue an expression, or QUALIFY or TABLESAMPLE.
+- A function without a syntax of its own has the name `IDENT`, a keyword that a supported version does not know (`new_keyword`), or a keyword of `callable_keyword`.
+- ROLLUP cannot name a common table expression. A grammar check reports a syntax error at WITH, as the servers do.
+
+Some forms of different versions cannot be combined. 8.4 and 9.7 reserve QUALIFY and TABLESAMPLE and 8.0 does not, so `FROM t qualify` with qualify as an alias is a syntax error, and `FROM t QUALIFY expr` is a clause. 9.7 reserves EXTERNAL and LIBRARY, and 8.0 reserves MASTER_BIND and MASTER_SSL_VERIFY_SERVER_CERT. The parser takes all four as names.
+
+### The lexer and the options
+
+`parse` and `tokenize` take `{ sqlMode, version }`. The flags of sql_mode that change the parse are ANSI_QUOTES, NO_BACKSLASH_ESCAPES, PIPES_AS_CONCAT, HIGH_NOT_PRECEDENCE, IGNORE_SPACE and the combination ANSI. They choose token kinds in the lexer, so one set of tables serves every mode:
+
+- `||` is OR_OPERATOR, or CONCAT_OPERATOR with PIPES_AS_CONCAT.
+- With HIGH_NOT_PRECEDENCE, NOT is NOT2. As a prefix it binds like `!`, and the rules with NOT IN, NOT LIKE, IS NOT and the others take it through `not_keyword`. A rule that holds NOT, for example NOT NULL, must use `not_keyword` too.
+- The functions of the manual page "Function Name Parsing and Resolution", such as COUNT, are keywords only directly before `(`, and everywhere with IGNORE_SPACE.
+- The version (default 9.7.4) decides which version comments `/*!NNNNN ... */` hold SQL. 8.4 and later read six digits before white space. With fewer than five digits, the digits are SQL.
+- A word directly after a dot, or before a dot and a name, is a name, also a reserved word.
+- An optimizer hint `/*+ ... */` directly after SELECT, INSERT, REPLACE, UPDATE or DELETE is the token HINT, which the CST keeps. The grammar does not read its content, because the servers only warn about a bad hint.
+- `?` is the token PARAM_MARKER, a parameter of a prepared statement. It can stand where an expression, a count of LIMIT or a frame offset can stand.
+
+The token filter makes INTERVAL before parentheses with a comma the token INTERVAL_FUNCTION, because one token of lookahead cannot tell the function `INTERVAL(n, n1, ...)` from the value `INTERVAL (expr) unit`.
+
+### The splitter
+
+A statement ends at `;`. A line `DELIMITER text` of the mysql client sets another delimiter, which then ends a statement anywhere outside a string or a comment. The lexer keeps the line as a `line_comment` token. A program body of CREATE PROCEDURE, FUNCTION, TRIGGER or EVENT and of ALTER EVENT holds `;` between its statements: inside BEGIN ... END, IF ... END IF, CASE ... END, LOOP, WHILE and REPEAT, a `;` does not end the statement. The rules for these statements can therefore come later without a new splitter.
+
+### Conflicts and precedence
+
+The table builder reports no conflict. Each shift/reduce choice is a precedence level with its reason next to it:
+
+- The operators, in `expressionPrecedence` of `expressions.ts`, from the manual page "Operator Precedence" and the views of `structure.json`. The views show that BETWEEN, IN, LIKE, REGEXP and MEMBER OF bind tighter than the comparisons, although the page lists BETWEEN below them. The upper bound of BETWEEN can be another BETWEEN.
+- NOT before IN, BETWEEN, LIKE, REGEXP, RLIKE and MEMBER binds like IN, and as a prefix it binds weaker. The token filter gives NOT_PREDICATE there, as Postgres gives NOT_LA.
+- `)` binds tighter than a query in parentheses as an operand, so that `((SELECT 1))` is a query.
+- A string after a string is one string, and DATE, TIME and TIMESTAMP before a string start a literal (`STRING_END`).
+- ESCAPE after LIKE and its pattern is the escape clause, and elsewhere it can be an alias.
+- ON and USING belong to the nearest join, and a join after an inner join without a condition joins on its right side, as `a JOIN b LEFT JOIN c ON x ON y` needs (`queryPrecedence` of `queries.ts`). So `a JOIN b JOIN c ON x` groups as `a JOIN (b JOIN c ON x)` in the CST.
+- INTO after the select list belongs to the query block (`QUERY_BLOCK_END`).
+- QUICK after DELETE is the option (`QUICK_OMITTED`).
+
+### Errors
+
+A syntax error has the message `syntax error near "token"`, or `syntax error at the end of the statement`, and the code 42000, the SQLSTATE of error 1064. The servers quote the rest of the statement instead. Some grammar checks report a syntax error at the token where the servers stop: a wrong number of arguments of a function whose name is a keyword, a form of the arguments or a modifier that a statement does not take, and a wrong order of the parts after a query. The other grammar checks of `src/mysql/checks.ts` report the errors that the servers raise while they parse when the text alone decides them, with the message of the server and its SQLSTATE: the number of arguments of a native function (1582, 1583), a rejected internal function (3566), ALL with DISTINCT (1221), a derived table without an alias (1248), a local variable at the top level (1327), a bad date or time literal (1525), a bad UTF-8 string after an introducer (1300), a column name above U+FFFF (3854), the precision of CAST (1425, 1426, 1427), LIMIT in an IN, ALL, ANY or SOME subquery (1235), ABSENT ON NULL (1235), INTO in a subquery or twice (3953, 3954), SQL_CALC_FOUND_ROWS outside the first query (1234), a repeated table name (1066) and an unknown table of a DELETE of several tables (1109). Errors that depend on the server, such as an unknown system variable (1193), are no checks.
+
+`test/conformance/mysql-parser.test.ts` compares the parser with the servers on the statements of `test/conformance/mysql/`, and checks the grouping of the operators against `structure.json`. The README there describes the comparison.

@@ -28,6 +28,8 @@ test('the entry points load through the package name in plain Node, and the one-
 		sqliteError: 'near "selec": syntax error',
 		sqliteTokenCount: 3,
 		libsqlDropType: 'function',
+		mysqlError: 'syntax error near "selec"',
+		mysqlTokenCount: 5,
 		queryError: 'syntax error at or near "table"',
 		removedEntryPoints: 0,
 		isUtilsShared: true,
@@ -173,6 +175,24 @@ test('a consumer of the editor with SQLite or libSQL bundles no Postgres code, a
 	assert.ok(libsql.includes('src/sqlite/libsql/generated/tables.ts'), libsql.join(', '));
 	assert.deepEqual(
 		libsql.filter((file) => file.startsWith('src/postgres/') || file === 'src/sqlite/generated/tables.ts'),
+		[],
+	);
+});
+
+test('the MySQL entry point imports no file of another dialect', () => {
+	const importPattern = /(?:\bfrom\s*|\bimport\s*)['"](\.[^'"]+)['"]/g;
+	const reached = new Set<string>();
+	const pending = [join(distDir, 'mysql', 'index.js')];
+	while (pending.length > 0) {
+		const file = pending.pop()!;
+		if (reached.has(file)) continue;
+		reached.add(file);
+		for (const match of readFileSync(file, 'utf8').matchAll(importPattern)) pending.push(join(dirname(file), match[1]));
+	}
+	const names = [...reached].map((file) => file.slice(distDir.length + 1)).sort();
+	assert.ok(names.includes('mysql/generated/tables.js'), names.join(', '));
+	assert.deepEqual(
+		names.filter((name) => !name.startsWith('mysql/') && !name.startsWith('core/')),
 		[],
 	);
 });

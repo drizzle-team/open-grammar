@@ -298,7 +298,7 @@ function compileBase(base: BaseGrammar): BaseResult {
 			for (const symbol of [...alternative.symbols, ...(alternative.precedenceSymbol === undefined ? [] : [alternative.precedenceSymbol])]) {
 				if (!isNonterminal(symbol)) addTerminal(symbol);
 			}
-			productions.push(production(name, alternative, place.location.line, undefined));
+			productions.push(production(name, alternative, place.location.line, place.location.file === base.start.location.file ? undefined : place.location.file));
 		}
 	}
 	for (const [name, helper] of expander.helpers) {

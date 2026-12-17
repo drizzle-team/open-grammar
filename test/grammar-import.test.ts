@@ -67,7 +67,8 @@ test('the build reads only the TypeScript rules: it works in a copy without upst
 		execFileSync(process.execPath, [join(dir, 'generator', 'main.ts'), ...query], { cwd: dir, stdio: 'pipe' });
 		execFileSync(process.execPath, [join(dir, 'generator', 'main.ts'), '--grammar', 'grammar/dialects/sqlite.ts', '--output', 'src/sqlite/generated'], { cwd: dir, stdio: 'pipe' });
 		execFileSync(process.execPath, [join(dir, 'generator', 'main.ts'), '--grammar', 'grammar/dialects/libsql.ts', '--output', 'src/sqlite/libsql/generated'], { cwd: dir, stdio: 'pipe' });
-		const outputs = ['src/postgres/generated/tables.ts', 'src/postgres/generated/keywords.ts', 'src/postgres/query/generated/tables.ts', 'src/sqlite/generated/tables.ts', 'src/sqlite/libsql/generated/tables.ts'];
+		execFileSync(process.execPath, [join(dir, 'generator', 'main.ts'), '--grammar', 'grammar/dialects/mysql.ts', '--output', 'src/mysql/generated'], { cwd: dir, stdio: 'pipe' });
+		const outputs = ['src/postgres/generated/tables.ts', 'src/postgres/generated/keywords.ts', 'src/postgres/query/generated/tables.ts', 'src/sqlite/generated/tables.ts', 'src/sqlite/libsql/generated/tables.ts', 'src/mysql/generated/tables.ts'];
 		for (const path of outputs) {
 			assert.ok(readFileSync(join(dir, path), 'utf8') === readFileSync(join(repositoryDir, path), 'utf8'), `${path} differs. Run npm run generate.`);
 		}

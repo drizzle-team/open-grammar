@@ -1,8 +1,9 @@
 # MySQL conformance data
 
 Real MySQL servers decide which statements are valid. The data here holds
-statements and the answer of each supported server version. A later
-conformance test compares the MySQL parser with these answers.
+statements and the answer of each supported server version.
+`test/conformance/mysql-parser.test.ts` compares the MySQL parser with these
+answers (see "The comparison with the parser" below).
 
 ## Servers
 
@@ -30,6 +31,8 @@ running.
 - `structure.json` holds expressions and the text that each version printed
   for them, as `{ expression, sqlMode?, printed }`.
 - `NOTICE` holds the notices of the ported files.
+- `differences.json` lists the statements where the parser and the servers
+  differ, each with a reason.
 
 An answer is `{ "accepted": true }` or
 `{ "accepted": false, "code", "message", "position" }`. The `code` is the
@@ -121,9 +124,11 @@ that line. All 1064 answers of the ported suites have a position.
 the varchar columns `a`, `b`, `c` and `d`, and reads `SHOW CREATE VIEW`. The
 server prints every operator in parentheses. It also writes a column in a
 boolean context as `(0 <> a)` and `NOT a` as `(0 = a)`. Each bare form is
-listed with its two groupings, and in every case it prints the same as one
-of them. The three versions print the same text for every case. The text
-shows these facts:
+listed with its groupings, and in every case it prints the same as one of
+them. The three versions print the same text for every case. The server
+prints `a or b or c` and `a and b and c` as one list, so the forms
+`a or (b or c)` and `a and (b and c)` show nothing and are left out. The
+text shows these facts:
 
 - `a or b and c` groups as `a or (b and c)`.
 - `not a = b` is `not (a = b)`. With `HIGH_NOT_PRECEDENCE` it is
@@ -185,14 +190,44 @@ for: stored functions, procedures, triggers, events, XA, HANDLER, spatial
 types and reference systems, partitions, roles, replication, optimizer
 hints, version comments, sql_mode, and the additions of 8.4 and 9.x
 (`VECTOR`, JavaScript routines and libraries, JSON duality views, masking
-policies, `GROUPING SETS`, `QUALIFY`, `TABLESAMPLE`, `EXPLAIN ... INTO`).
+policies, `GROUPING SETS`, `QUALIFY`, `TABLESAMPLE`, `EXPLAIN ... INTO`),
+and the forms of queries and writes where a local run of mysql-test found a
+difference that the other statements do not show.
 The statements were written from the syntax descriptions of the MySQL
 manual, with names and values of our own. Some of them are invalid on
 purpose. None of them is in mysql-test, except statements that are made
 only of keywords and names that the server defines, such as
 `ALTER INSTANCE ROTATE INNODB MASTER KEY`, and statements of at most 20
-characters. 364 statements: 281 accepted by 8.0.46, 291 by 8.4.13 and 311 by
+characters. 404 statements: 303 accepted by 8.0.46, 313 by 8.4.13 and 333 by
 9.7.4. 42 get different answers from different versions.
+
+## The comparison with the parser
+
+`tools/corpus/mysql/conformance.ts` compares the parser with the answers. It
+compares the statements of the kinds that the grammar covers: SELECT, WITH,
+VALUES, TABLE, INSERT, REPLACE, UPDATE and DELETE, found by the first keyword
+after opening parentheses. It skips the other statements and counts them by
+kind.
+
+- The servers accept a statement when one version accepts it. Errors that
+  depend on the server and not on the text count as accepted: 1044, 1049,
+  1193, 1273 (the test collations of debug builds), 1286, 1584, 3554, and
+  1109 for a table of information_schema.
+- A statement that every version rejects with 1064 must get a syntax or
+  lexical error from the parser, at the position of the newest version when
+  the message gives one. Every other code must get a check error.
+- A text with a version comment is parsed with the `version` option of each
+  server, and it is accepted when one version accepts it.
+- The servers read one statement, so a second statement in a text is an
+  error at its start.
+- The oracle answers a text with `?` as the top level does, where `?` is a
+  syntax error. The parser takes `?` as a parameter of a prepared
+  statement, so a syntax error at a `?` counts as accepted.
+
+`node tools/corpus/mysql/conformance.ts [answers.json]` prints the new
+differences, for the repository data or for the answers of mysql-test.
+On the answers of `mysql-9.7.4`, 87,294 statements are of these kinds, and
+the parser agrees with the servers on all of them.
 
 ## mysql-test
 
