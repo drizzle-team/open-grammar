@@ -10,7 +10,7 @@ import { dialects } from '../../dialects/index.ts';
 import type { DialectKit } from '../kit/dialect.ts';
 
 const kits: Readonly<Record<string, DialectKit<object>>> = Object.fromEntries(
-	await Promise.all(dialects.map(async (dialect) => [dialect.name, ((await import(new URL(`../../${dialect.kit}`, import.meta.url).href)) as { kit: DialectKit<object> }).kit] as const)),
+	await Promise.all(dialects.flatMap((dialect) => (dialect.kit === null ? [] : [dialect.kit])).map(async (path) => [path.split('/')[1], ((await import(new URL(`../../${path}`, import.meta.url).href)) as { kit: DialectKit<object> }).kit] as const)),
 );
 const reference = 'postgres';
 

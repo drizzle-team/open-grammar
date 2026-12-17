@@ -200,6 +200,12 @@ test('the main entry point of each dialect of the list exports the same names, a
 	const repositoryDir = join(import.meta.dirname, '..', '..');
 	for (const dialect of dialects) {
 		const library = (await import(pathToFileURL(join(repositoryDir, dialect.entryPoints[0].file)).href)) as Record<string, unknown>;
+		if (dialect.kit === null) {
+			const parseNames = ['parse', 'tokenize', `${dialect.name}Dialect`];
+			assert.deepEqual(parseNames.filter((name) => library[name] === undefined), [], dialect.name);
+			assert.deepEqual((library.parse as (source: string) => { errors: readonly unknown[] })(dialect.example).errors, [], dialect.name);
+			continue;
+		}
 		const names = ['createDocument', 'format', 'parse', 'tokenize', 'utils', `${dialect.name}Dialect`, `${dialect.name}EditorDialect`, 'AstBuildError', 'AstNotImplementedError'];
 		assert.deepEqual(
 			names.filter((name) => library[name] === undefined),

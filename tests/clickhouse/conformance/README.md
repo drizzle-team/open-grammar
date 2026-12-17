@@ -3,8 +3,9 @@
 The parser of a real ClickHouse server decides which statements are valid.
 The data here holds statements of the ClickHouse tests with the answer of
 that parser, the grouping of the operators, the keywords of the parser and
-the names that the server knows. The repository has no ClickHouse parser
-yet. `tests/clickhouse/conformance/data.test.ts` checks the data files.
+the names that the server knows. `tests/clickhouse/conformance/data.test.ts`
+checks the data files, and `run.test.ts` compares the parser of
+`dialects/clickhouse` with the answers.
 
 ClickHouse is Apache-2.0. `NOTICE` here and the `NOTICE` at the root of the
 repository hold its notice.
@@ -243,6 +244,31 @@ functions and the data types with their case sensitivity, the table
 functions, the table engines, the settings and the formats: 2,033
 functions, 141 data types, 99 table functions, 85 engines, 2,052 settings
 and 117 formats. The file holds names only.
+
+## The comparison
+
+`tests/clickhouse/conformance/compare.ts` gives the difference of the
+parser from the judge for a statement: a statement that only one of them
+accepts, or an error at another position. The judge parses one statement,
+so a second statement in the text is an error at its start. The position
+is compared only when the message of the judge gives one.
+
+- `run.test.ts` compares the stored corpus and the statements of
+  `extra.json`, our own statements with the answers of the judge in
+  `extra-oracle.json`: the cases that the corpus does not reject, and each
+  keyword of the grammar in ten places of a name and an alias.
+  `differences.json` holds each difference with its reason, and a new
+  difference or a difference that is gone fails the test.
+- `run.test.ts` also prints the tree of each expression of
+  `structure.json` from the CST, in the notation of `structure.ts`, and
+  compares it with the tree of the judge. All 255 trees and error
+  positions are equal.
+- `node tests/clickhouse/conformance/compare.ts` compares the full set
+  that `port.ts` writes and prints the differences by the leading words of
+  the statement. On the full set of 244,646 statements, of which the judge
+  accepts 244,204, the parser differs on 164: 70 statements that only the
+  judge accepts, 67 that only the parser accepts, and 27 errors at another
+  position.
 
 ## Regenerate
 

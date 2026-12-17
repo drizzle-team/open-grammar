@@ -349,6 +349,7 @@ async function main(): Promise<void> {
 	if (name === undefined) throw new Error('Give the name of a dialect, for example: node tests/kit/ast-audit.ts sqlite');
 	const dialect = dialects.find((item) => item.name === name);
 	if (dialect === undefined) throw new Error(`The list of dialects in dialects/index.ts has no dialect ${name}.`);
+	if (dialect.kit === null) throw new Error(`The dialect ${name} has the parse only, and no AST to audit.`);
 	const { kit } = (await import(new URL(`../../${dialect.kit}`, import.meta.url).href)) as { kit: DialectKit<object> };
 	const isAll = !values.kinds && !values.productions && !values.audit;
 	const texts = kit.corpus();

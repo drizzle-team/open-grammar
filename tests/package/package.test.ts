@@ -188,7 +188,7 @@ test('each entry point of a dialect imports only the files of the dialect, of it
 
 test('a consumer of the editor bundles only the dialect that it imports', (context) => {
 	const editorEntry = JSON.stringify(join(repositoryDir, 'codemirror', 'index.ts'));
-	for (const dialect of dialects) {
+	for (const dialect of dialects.filter((item) => item.kit !== null)) {
 		const name = `${dialect.name}EditorDialect`;
 		const files = bundledFiles(`import { sqlEditor } from ${editorEntry};\nimport { ${name} } from ${JSON.stringify(join(repositoryDir, dialect.entryPoints[0].file))};\nconsole.log(sqlEditor(${name}));\n`);
 		if (files === null) {

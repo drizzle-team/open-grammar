@@ -13,6 +13,7 @@ dialects/postgres/  the Postgres dialect
 dialects/sqlite/    the SQLite dialect
 dialects/libsql/    the libSQL dialect: SQLite with the syntax that libSQL adds
 dialects/mysql/     the MySQL dialect
+dialects/clickhouse/ the ClickHouse dialect
 dialects/index.ts   the list of the dialects
 ```
 
@@ -74,7 +75,7 @@ Each role has the same file name in every dialect, so a person who knows one dia
 
 In SQLite, only `dialect.ts`, `document.ts`, `format.ts` and `ast/index.ts` load the SQLite tables, so libSQL puts its dialect, its document and its format together from the other files of SQLite with its own tables. For the same reason, the query entry point of Postgres takes its token filter and its checks from `token-filter.ts` and `checks/`, which load no tables.
 
-`dialects/<name>/grammar/`: `index.ts` defines the grammar of the dialect, the file with the name of the dialect (`postgres.ts`, `sqlite.ts`, `mysql.ts`) holds its base rules, and `changes/` the change sets. Postgres also has `query.ts`, the grammar of the query entry point, and the MySQL rules stand in files by topic next to `mysql.ts`.
+`dialects/<name>/grammar/`: `index.ts` defines the grammar of the dialect, the file with the name of the dialect (`postgres.ts`, `sqlite.ts`, `mysql.ts`) holds its base rules, and `changes/` the change sets. Postgres also has `query.ts`, the grammar of the query entry point, and the MySQL and ClickHouse rules stand in files by topic next to `mysql.ts` and `clickhouse.ts`.
 
 `dialects/<name>/import/`: `import.ts` writes the imported rules. Postgres also has `keywords.ts`, the reports `production-hashes.ts` and `checks.md`, and `bison.ts`, the build with Bison for the comparison. SQLite also has `lemon.ts`, which writes the report of Lemon `lemon.txt`.
 
@@ -95,8 +96,9 @@ The cases that prove shared code with the SQL of one dialect are in `tests/share
 | SQLite | `lexer.test.ts`, `token-filter.test.ts`, `split.test.ts`, `checks.test.ts`, `knowledge.test.ts`, `conformance/data.test.ts`. The conformance run covers the lexer, the splitter and the checks. |
 | libSQL | `lexer.test.ts`, `token-filter.test.ts`, `split.test.ts`, `checks.test.ts`, `grammar.test.ts`, `knowledge.test.ts`, `conformance/data.test.ts`, `conformance/names.test.ts`, `conformance/README.md` |
 | MySQL | `token-filter.test.ts`, `grammar.test.ts` |
+| ClickHouse | `token-filter.test.ts`, `checks.test.ts`, `grammar.test.ts`, `ast/`, `names.test.ts`, `knowledge.test.ts`, `completion.test.ts`, `highlight.test.ts`, `format.test.ts`, `summary.test.ts`, `conformance/names.test.ts`. The dialect has the parse only, and `parse.test.ts` and the conformance run cover the token filter and the checks. |
 
-ClickHouse has no directory in `dialects/` yet. `tests/clickhouse/conformance/` holds its judge, its corpus with the stored answers and the data for its parser, and `data.test.ts` checks that data.
+ClickHouse has the parse only: its directory has no `document.ts`, no `ast/` and no other roles of the document yet. `tests/package/structure.test.ts` requires `document.ts` of a dialect that has `ast/`.
 
 ## The test kit
 
@@ -138,7 +140,7 @@ What the kit does not run:
 The files of a new dialect are in `dialects/<name>/` and `tests/<name>/`. Outside them, a dialect changes three places: the list in `dialects/index.ts`, the exports of `package.json` and the union of the AST nodes in `shared/ast/dialects.ts`. The docs, `NOTICE` and the README of the package name the dialect too.
 
 1. Take the closest dialect as the pattern: MySQL for a grammar that is written by hand, Postgres or SQLite for an imported one. Make `dialects/<name>/` with the files of [The files of a dialect](#the-files-of-a-dialect): `README.md`, `grammar/index.ts` and the rules, and `src/` with `index.ts`, `dialect.ts`, `document.ts` and `checks/index.ts` at least. The main entry point exports `createDocument`, `format`, `parse`, `tokenize`, `utils`, `<name>Dialect` and `<name>EditorDialect`, as the other dialects do.
-2. Add the dialect to `dialects/index.ts`, with an example query in its SQL. A dialect that imports the code of another dialect names it as its base.
+2. Add the dialect to `dialects/index.ts`, with an example query in its SQL. A dialect that imports the code of another dialect names it as its base. A dialect that has the parse only, such as ClickHouse today, gives `kit: null`: the tests and tools of the document, the AST, the editor and the demo skip it, and its main entry point exports `parse`, `tokenize` and `<name>Dialect`.
 3. Run `npm run generate -- <name>`, which writes the tables into the output directory of the list.
 4. Add the AST nodes: `src/ast/types/nodes.ts` exports the map of the node types of the dialect (`<Name>Nodes`, see ADR 0006), and `shared/ast/dialects.ts` imports it and adds it to `AllDialectNodes`.
 5. Add the entry point to the exports of `package.json`, with the paths in `dist/` of the entry file of the list.
@@ -150,6 +152,7 @@ The files of a new dialect are in `dialects/<name>/` and `tests/<name>/`. Outsid
 - `dialects/postgres/grammar/postgres.ts` holds the imported rules of Postgres, and `dialects/postgres/grammar/changes/` would hold our grammar changes. Postgres has none today. `dialects/postgres/grammar/index.ts` defines the grammar of the Postgres dialect, and `dialects/postgres/grammar/query.ts` the grammar of the query entry point.
 - `dialects/sqlite/grammar/sqlite.ts` holds the imported rules of SQLite, `dialects/sqlite/grammar/changes/` its change sets, and `dialects/sqlite/grammar/index.ts` the grammar of the SQLite dialect. `dialects/libsql/grammar/index.ts` adds the change set `dialects/libsql/grammar/changes/libsql.ts` to it.
 - `dialects/mysql/grammar/` holds the rules of MySQL, which we write by hand, `dialects/mysql/grammar/mysql.ts` their grammar, and `dialects/mysql/grammar/index.ts` the grammar of the MySQL dialect.
+- `dialects/clickhouse/grammar/` holds the rules of ClickHouse, which we write from the parsers of ClickHouse, `dialects/clickhouse/grammar/clickhouse.ts` their grammar, and `dialects/clickhouse/grammar/index.ts` the grammar of the ClickHouse dialect.
 - `npm run generate` builds the tables from these files, for each grammar of the list in `dialects/index.ts`, and `npm run generate -- <name>` for one dialect. It never reads an upstream snapshot.
 
 ## The rule format

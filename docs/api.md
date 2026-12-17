@@ -176,6 +176,7 @@ Against the regression scripts of Postgres (`node dialects/postgres/tools/names.
 - `pg-parser/sqlite`: `createDocument` for SQLite SQL, all public types of the document, `parse`, `tokenize` and `format` for SQLite SQL, with the results of the same shape as for Postgres, the core types, the AST types of SQLite, `utils` with `utils.ast`, `AstBuildError`, `AstNotImplementedError`, `sqliteEditorDialect` for the editor extension, and `sqliteDialect` for `parseWith`. See below.
 - `pg-parser/mysql`: `createDocument` for MySQL SQL, all public types of the document, `parse`, `tokenize` and `format` for MySQL SQL, the core types, the AST types of MySQL, `utils` with `utils.ast`, `AstBuildError`, `AstNotImplementedError`, `mysqlEditorDialect` and `createMysqlEditorDialect` for the editor extension, and `mysqlDialect` and `createMysqlDialect` for `parseWith`. See below.
 - `pg-parser/libsql`: the same as `pg-parser/sqlite` for libSQL SQL, with the AST types of libSQL, `libsqlEditorDialect` and `libsqlDialect`. See below.
+- `pg-parser/clickhouse`: `parse` and `tokenize` for ClickHouse SQL, the core types, and `clickhouseDialect` and `createClickhouseDialect` for `parseWith`. See below.
 - `pg-parser/parser`: the dialect-neutral parts: the types, `lineColumnAt`, `cstText`, the `Dialect` interface, `parseWith` and the parser runtime for a dialect author.
 - `pg-parser/trace`: the trace of a parse for any dialect (see [debugging.md](debugging.md#the-trace)).
 
@@ -282,6 +283,19 @@ The rules of SQLite that differ from Postgres:
 - ANALYZE and REINDEX can name an index or a collation, which the description does not hold, so they give no problems. SQLite does not check the table of REFERENCES. PRAGMA and a table-valued function in FROM give no problems either.
 
 `tests/sqlite/conformance/names.test.ts` compares the problems with SQLite on the statements of its test files (see the README there).
+
+## The ClickHouse entry point
+
+`pg-parser/clickhouse` parses the SQL of ClickHouse 26.11. It loads no code of another dialect, and it has no document, AST or format yet.
+
+```ts
+import { parse, tokenize } from 'pg-parser/clickhouse';
+
+parse("INSERT INTO t FORMAT CSV\n1,2\n\nSELECT 1").statements.length; // 2: the CSV data is one token of the INSERT
+```
+
+- `parse(source, options)` and `tokenize(source, options)` take `{ settingsAfterFormatInInsert, implicitSelect }`, the parse settings `allow_settings_after_format_in_insert` and `implicit_select` of the server. Both are false by default, as on the server.
+- The inline data of an INSERT, after VALUES or after the name of the format, is one token `INSERT_DATA`, which the CST holds as text. `dialects/clickhouse/README.md` describes where it starts and ends.
 
 ## The MySQL entry point
 

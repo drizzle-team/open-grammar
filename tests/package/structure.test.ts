@@ -49,9 +49,11 @@ test('each directory of a dialect holds only the known names of the roles', () =
 	assert.deepEqual(unknown, []);
 });
 
-test('each dialect has an entry point, the dialect, a grammar definition and checks', () => {
-	const missing = dialects.flatMap((dialect) =>
-		['src/index.ts', 'src/dialect.ts', 'src/document.ts', 'src/checks/index.ts', 'grammar/index.ts', 'README.md'].map((path) => `dialects/${dialect}/${path}`).filter((path) => !existsSync(join(repositoryDir, path))),
-	);
+test('each dialect has an entry point, the dialect, a grammar definition and checks, and a dialect with an AST has a document', () => {
+	const missing = dialects.flatMap((dialect) => {
+		const paths = ['src/index.ts', 'src/dialect.ts', 'src/checks/index.ts', 'grammar/index.ts', 'README.md'];
+		if (existsSync(join(repositoryDir, 'dialects', dialect, 'src', 'ast'))) paths.push('src/document.ts');
+		return paths.map((path) => `dialects/${dialect}/${path}`).filter((path) => !existsSync(join(repositoryDir, path)));
+	});
 	assert.deepEqual(missing, []);
 });

@@ -1,7 +1,7 @@
 {
 	"name": "pg-parser",
 	"version": "0.0.0",
-	"description": "A SQL lexer and parser for JS/TS runtimes with the dialects Postgres, MySQL, SQLite and libSQL",
+	"description": "A SQL lexer and parser for JS/TS runtimes with the dialects Postgres, MySQL, SQLite, libSQL and ClickHouse",
 	"license": "Apache-2.0",
 	"author": "Drizzle Team",
 	"repository": {
@@ -33,6 +33,10 @@
 		"./mysql": {
 			"types": "./dist/dialects/mysql/src/index.d.ts",
 			"default": "./dist/dialects/mysql/src/index.js"
+		},
+		"./clickhouse": {
+			"types": "./dist/dialects/clickhouse/src/index.d.ts",
+			"default": "./dist/dialects/clickhouse/src/index.js"
 		},
 		"./codemirror": {
 			"types": "./dist/codemirror/index.d.ts",

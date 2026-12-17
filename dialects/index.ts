@@ -28,8 +28,12 @@ export interface DialectEntry {
 	readonly grammars: readonly GrammarOutput[];
 	/** A query of about 30 lines in the SQL of the dialect, for the measurements and for the demo. */
 	readonly example: string;
-	/** The module of the test kit, relative to the repository. It exports `kit`, a `DialectKit` of tests/kit/dialect.ts. */
-	readonly kit: string;
+	/**
+	 * The module of the test kit, relative to the repository. It exports `kit`, a `DialectKit` of tests/kit/dialect.ts. Null for a
+	 * dialect that has the parse only, without a document, an AST and an editor dialect: its main entry point exports `parse`,
+	 * `tokenize` and `<name>Dialect`.
+	 */
+	readonly kit: string | null;
 }
 
 const postgresExample = `with recent_orders as (
@@ -66,6 +70,14 @@ const sqliteExample = postgresExample
 	.replace("now() - interval '30 days'", "datetime('now', '-30 days')")
 	.replace('t.total::numeric(12, 2)', 'cast(t.total as numeric(12, 2))')
 	.replace('jsonb_build_object', 'json_object')
+	.replace('left join lateral (', 'left join (')
+	.replace('select l.label from labels l where l.customer_id = t.id order by l.created_at desc limit 1', 'select l.customer_id, l.label from labels l order by l.created_at desc')
+	.replace(') p on true', ') p on p.customer_id = t.id');
+
+const clickhouseExample = postgresExample
+	.replace("now() - interval '30 days'", 'now() - interval 30 day')
+	.replace('t.total::numeric(12, 2)', 't.total::Decimal(12, 2)')
+	.replace('jsonb_build_object', 'map')
 	.replace('left join lateral (', 'left join (')
 	.replace('select l.label from labels l where l.customer_id = t.id order by l.created_at desc limit 1', 'select l.customer_id, l.label from labels l order by l.created_at desc')
 	.replace(') p on true', ') p on p.customer_id = t.id');
@@ -117,5 +129,14 @@ export const dialects: readonly DialectEntry[] = [
 		grammars: [{ definition: 'dialects/mysql/grammar/index.ts', output: 'dialects/mysql/src/generated' }],
 		example: mysqlExample,
 		kit: 'tests/mysql/kit.ts',
+	},
+	{
+		name: 'clickhouse',
+		title: 'ClickHouse',
+		base: null,
+		entryPoints: [{ packagePath: './clickhouse', file: 'dialects/clickhouse/src/index.ts' }],
+		grammars: [{ definition: 'dialects/clickhouse/grammar/index.ts', output: 'dialects/clickhouse/src/generated' }],
+		example: clickhouseExample,
+		kit: null,
 	},
 ];

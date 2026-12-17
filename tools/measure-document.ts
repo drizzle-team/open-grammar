@@ -24,7 +24,8 @@ if (dialect === undefined) throw new Error(`The list of dialects in dialects/ind
 const isDocumentOnly = dialectName !== 'postgres';
 type SqlDocument = Pick<SharedSqlDocument, 'source' | 'statements' | 'update' | 'suggest' | 'highlight' | 'ast'>;
 const { createDocument } = (await import(pathToFileURL(join(repositoryDir, dialect.entryPoints[0].file)).href)) as { createDocument: (source: string) => SqlDocument };
-const kitPaths = [dialect.kit, ...dialects.filter((item) => item.name === dialect.base).map((item) => item.kit)];
+if (dialect.kit === null) throw new Error(`The dialect ${dialectName} has the parse only, and no document to measure.`);
+const kitPaths = [dialect.kit, ...dialects.filter((item) => item.name === dialect.base).flatMap((item) => (item.kit === null ? [] : [item.kit]))];
 const kits = await Promise.all(kitPaths.map(async (path) => ((await import(pathToFileURL(join(repositoryDir, path)).href)) as { kit: DialectKit<object> }).kit));
 const statements = kits.flatMap((kit) =>
 	kit

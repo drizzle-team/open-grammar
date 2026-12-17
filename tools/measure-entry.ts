@@ -151,7 +151,7 @@ function parseTime(path: string, example: string): Timing {
 		const library = await import(${JSON.stringify(pathToFileURL(path).href)});
 		const create = library.createDocument ?? library.createQueryDocument;
 		const sql = ${JSON.stringify(example)};
-		const run = () => { const start = performance.now(); create(sql).ast(0); return performance.now() - start; };
+		const run = () => { const start = performance.now(); if (create === undefined) library.parse(sql); else create(sql).ast(0); return performance.now() - start; };
 		const first = run();
 		const times = Array.from({ length: 200 }, run).sort((left, right) => left - right);
 		console.log(JSON.stringify({ first, median: times[100] }));`;
