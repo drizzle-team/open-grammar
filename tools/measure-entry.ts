@@ -1,5 +1,5 @@
-// Bundles the entry points `./postgres`, `./postgres/query`, `./sqlite`, `./libsql` and `./mysql` with esbuild and reports what each bundle holds,
-// its size by part, the module load time and the time of a parse. For Postgres the parse builds the AST too.
+// Bundles the entry points of the dialects of dialects/index.ts with esbuild and reports what each bundle holds, its size by
+// part, the module load time and the time of a parse and the AST of the example query of the dialect.
 //
 // node tools/measure-entry.ts [--list]
 //
@@ -11,55 +11,11 @@ import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
+import { dialects } from '../dialects/index.ts';
 
 const repositoryDir = resolve(fileURLToPath(import.meta.url), '..', '..');
-const entries = { postgres: 'dialects/postgres/src/index.ts', query: 'dialects/postgres/src/query/index.ts', sqlite: 'dialects/sqlite/src/index.ts', libsql: 'dialects/libsql/src/index.ts', mysql: 'dialects/mysql/src/index.ts' } as const;
-
-/** The view query of the parse measurement: 30 lines. */
-export const viewQuery = `with recent_orders as (
-	select o.id, o.customer_id, o.total, o.created_at
-	from orders o
-	where o.created_at > now() - interval '30 days'
-		and o.status in ('paid', 'shipped')
-),
-customer_totals as (
-	select c.id, c.name, sum(r.total) as total, count(*) as order_count
-	from customers c
-	join recent_orders r on r.customer_id = c.id
-	group by c.id, c.name
-)
-select
-	t.id,
-	t.name,
-	t.total::numeric(12, 2) as total,
-	t.order_count,
-	rank() over (order by t.total desc) as position,
-	coalesce(p.label, 'none') as label,
-	case when t.total > 1000 then 'large' else 'small' end as size,
-	jsonb_build_object('id', t.id, 'name', t.name) as data
-from customer_totals t
-left join lateral (
-	select l.label from labels l where l.customer_id = t.id order by l.created_at desc limit 1
-) p on true
-where t.order_count >= 2
-	and exists (select 1 from customer_flags f where f.customer_id = t.id and not f.is_blocked)
-order by t.total desc, t.name
-limit 100`;
-
-/** The view query in the SQL of SQLite, for the SQLite entry point, which has no AST yet. */
-export const sqliteViewQuery = viewQuery
-	.replace("now() - interval '30 days'", "datetime('now', '-30 days')")
-	.replace('t.total::numeric(12, 2)', 'cast(t.total as numeric(12, 2))')
-	.replace('jsonb_build_object', 'json_object')
-	.replace('left join lateral (', 'left join (')
-	.replace('select l.label from labels l where l.customer_id = t.id order by l.created_at desc limit 1', 'select l.customer_id, l.label from labels l order by l.created_at desc')
-	.replace(') p on true', ') p on p.customer_id = t.id');
-
-/** The view query in the SQL of MySQL, for the MySQL entry point. */
-export const mysqlViewQuery = viewQuery
-	.replace("now() - interval '30 days'", 'now() - interval 30 day')
-	.replace('t.total::numeric(12, 2)', 'cast(t.total as decimal(12, 2))')
-	.replace('jsonb_build_object', 'json_object');
+/** The entry points of the dialects, by package path, with the example query of their dialect. */
+const entries = dialects.flatMap((dialect) => dialect.entryPoints.map((entry) => ({ ...entry, example: dialect.example })));
 
 const parts = ['tables', 'lexer', 'core runtime', 'checks', 'AST builders', 'completion and highlighting', 'other'] as const;
 type Part = (typeof parts)[number];
@@ -69,8 +25,8 @@ function partOf(path: string): Part {
 	if (/^dialects\/[a-z]+\/src\/(lexer|token-filter|keywords|split)\.ts$|generated\/keywords\.ts$/.test(path)) return 'lexer';
 	if (path.startsWith('shared/parser/')) return 'core runtime';
 	if (/^dialects\/[a-z]+\/src\/checks\//.test(path)) return 'checks';
-	if (path.startsWith('dialects/postgres/src/ast/') || path.startsWith('dialects/mysql/src/ast/')) return 'AST builders';
-	if (/^(dialects\/postgres\/src|shared)\/(completion\/|highlight\.ts$)|^shared\/knowledge\/|^dialects\/postgres\/src\/document\.ts$|^shared\/document\/sql-document\.ts$/.test(path)) return 'completion and highlighting';
+	if (/^dialects\/[a-z]+\/src\/ast\//.test(path)) return 'AST builders';
+	if (/^(dialects\/[a-z]+\/src|shared)\/(completion\/|highlight\.ts$)|^shared\/knowledge\/|^dialects\/[a-z]+\/src\/document\.ts$|^shared\/document\/sql-document\.ts$/.test(path)) return 'completion and highlighting';
 	return 'other';
 }
 
@@ -190,14 +146,12 @@ interface Timing {
 	readonly median: number;
 }
 
-function parseTime(path: string, kind: keyof typeof entries): Timing {
-	const create = kind === 'query' ? 'createQueryDocument' : 'createDocument';
-	const isSqlite = kind === 'sqlite' || kind === 'libsql';
-	const work = isSqlite ? 'library.parse(sql)' : `library.${create}(sql).ast(0)`;
+function parseTime(path: string, example: string): Timing {
 	const script = `
 		const library = await import(${JSON.stringify(pathToFileURL(path).href)});
-		const sql = ${JSON.stringify(isSqlite ? sqliteViewQuery : kind === 'mysql' ? mysqlViewQuery : viewQuery)};
-		const run = () => { const start = performance.now(); ${work}; return performance.now() - start; };
+		const create = library.createDocument ?? library.createQueryDocument;
+		const sql = ${JSON.stringify(example)};
+		const run = () => { const start = performance.now(); create(sql).ast(0); return performance.now() - start; };
 		const first = run();
 		const times = Array.from({ length: 200 }, run).sort((left, right) => left - right);
 		console.log(JSON.stringify({ first, median: times[100] }));`;
@@ -212,9 +166,9 @@ function row(name: string, sizes: Sizes): string {
 if (import.meta.main) {
 	const dir = mkdtempSync(join(tmpdir(), 'pg-parser-entry-'));
 	try {
-		for (const [kind, entry] of Object.entries(entries) as [keyof typeof entries, string][]) {
-			const result = bundle(entry, dir);
-			console.log(`\n${entry}\n`);
+		for (const entry of entries) {
+			const result = bundle(entry.file, dir);
+			console.log(`\n${entry.file}\n`);
 			console.log('| Part | Raw | gzip -9 | brotli -q 11 |');
 			console.log('| --- | ---: | ---: | ---: |');
 			console.log(row('total', result.total));
@@ -223,10 +177,10 @@ if (import.meta.main) {
 				if (sizes.raw > 1) console.log(row(part, sizes));
 			}
 			console.log('\nThe parts are compressed one by one, so their sum is above the total.');
-			const time = parseTime(result.path, kind);
+			const time = parseTime(result.path, entry.example);
 			console.log(`Module load: ${loadTime(result.path).toFixed(1)} ms (median of 5 processes).`);
-			console.log(`${kind === 'sqlite' || kind === 'libsql' ? 'Parse' : 'Parse and AST'} of the 30-line view query: first call ${time.first.toFixed(2)} ms, then ${time.median.toFixed(3)} ms (medians).`);
-			if (kind === 'query') {
+			console.log(`Parse and AST of the 30-line example query: first call ${time.first.toFixed(2)} ms, then ${time.median.toFixed(3)} ms (medians).`);
+			if (entry.packagePath === './postgres/query') {
 				const forbidden = result.files.filter((file) => forbiddenFiles.some((pattern) => pattern.test(file)));
 				console.log(forbidden.length === 0 ? 'The bundle holds no completion, knowledge, name problem, highlight, recovery, expected-set, full-tables or statement-family file.' : `Forbidden files: ${forbidden.join(', ')}`);
 				if (process.argv.includes('--list')) console.log(`\nSource files (${result.files.length}):\n${result.files.join('\n')}`);

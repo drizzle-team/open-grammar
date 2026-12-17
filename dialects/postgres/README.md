@@ -45,7 +45,7 @@ export const grammar = defineGrammar({ base: postgres, statements: [SelectStmt, 
 
 - All tokens stay declared, because the keyword lists name them. The command reports how many tokens a rule of Postgres uses, but only the keyword category rules of the subset: 234 for the subset above. Four of them are the start tokens of the PL/pgSQL modes, and the others are keywords.
 - A rule keeps all its productions in their order, so the grammar checks and the AST builders work on a subset unchanged. The AST builders find a production by its text, which they read from the tables of the dialect. The grammar checks find it by its index in gram.y, which a subset keeps.
-- `npm run generate` builds the Postgres tables and the tables of the query entry point. `npm run generate:query` builds only the second. `tests/postgres/query-tables.test.ts` compares the query tables with Bison on `gram.y` with the same alternatives removed.
+- `npm run generate` builds the tables of each dialect, and `npm run generate -- postgres` the Postgres tables and the tables of the query entry point. `tests/postgres/query-tables.test.ts` compares the query tables with Bison on `gram.y` with the same alternatives removed.
 
 ## The dialect object
 

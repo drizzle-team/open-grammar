@@ -2,7 +2,7 @@
 
 A SQL lexer and parser for JS/TS runtimes with the dialects Postgres, MySQL, SQLite and libSQL.
 
-- `dialects/`: one directory for each dialect: `postgres`, `mysql`, `sqlite` and `libsql`. Each holds its code in `src/`, its grammar rules in `grammar/`, its tools in `tools/` and a README. An imported grammar also has its upstream snapshot in `upstream/` and its import in `import/`.
+- `dialects/`: one directory for each dialect: `postgres`, `mysql`, `sqlite` and `libsql`. Each holds its code in `src/`, its grammar rules in `grammar/`, its tools in `tools/` and a README. An imported grammar also has its upstream snapshot in `upstream/` and its import in `import/`. `dialects/index.ts` lists the dialects for the tests, the tools and the demo, and `docs/dialects.md` says how to add one.
 - `shared/`: the code that every dialect uses. `shared/parser/` is the parse runtime.
 - `codemirror/`: the editor extension for CodeMirror 6.
 - `generator/`: the build that turns grammar rules into tables.

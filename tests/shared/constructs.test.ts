@@ -1,38 +1,31 @@
-// The constructs that the dialects share: each statement runs through every dialect that has it. The format must give
-// the layout of Postgres, and the fields of the shared nodes must be equal (ADR 0006). The fields of a dialect, which
-// can have the same name in two dialects, are not compared.
+// The constructs that the dialects share: each statement runs through every dialect that parses it, and at least through the
+// dialects that it names. The format must give the layout of Postgres, and the fields of the shared nodes must be equal
+// (ADR 0006), apart from the `sharedNodeDifferences` of the kit of a dialect. The fields of a dialect, which can have the
+// same name in two dialects, are not compared.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import ts from 'typescript';
+import { dialects } from '../../dialects/index.ts';
 import type { DialectKit } from '../kit/dialect.ts';
-import { kit as libsql } from '../libsql/kit.ts';
-import { kit as mysql } from '../mysql/kit.ts';
-import { kit as postgres } from '../postgres/kit.ts';
-import { kit as sqlite } from '../sqlite/kit.ts';
 
-const kits: Readonly<Record<string, DialectKit<object>>> = { postgres, sqlite, libsql, mysql };
+const kits: Readonly<Record<string, DialectKit<object>>> = Object.fromEntries(
+	await Promise.all(dialects.map(async (dialect) => [dialect.name, ((await import(new URL(`../../${dialect.kit}`, import.meta.url).href)) as { kit: DialectKit<object> }).kit] as const)),
+);
 const reference = 'postgres';
 
 interface Construct {
 	readonly sql: string;
-	/** The dialects that have the construct. The format of a dialect gives the layout of Postgres also where Postgres does not have the construct and keeps its text. */
+	/** The dialects that must have the construct. The format of a dialect gives the layout of Postgres also where Postgres does not have the construct and keeps its text. */
 	readonly dialects: readonly string[];
-	/** The dialects whose shared nodes differ from those of Postgres, with the reason. */
-	readonly astDifferences?: Readonly<Record<string, string>>;
 }
 
 const sqliteFamily = ['postgres', 'sqlite', 'libsql'];
 const all = ['postgres', 'sqlite', 'libsql', 'mysql'];
-const postgresFoldsMinus = 'Postgres folds a minus before a number into the number, as Postgres does, so `- -1` is the number 1.';
 
 const constructs: readonly Construct[] = [
 	{ sql: 'select first_column, second_column, case when a = 1 then 2 else 3 end from t where first_column = 1 and second_column = 2', dialects: all },
-	{
-		sql: 'with a as (select 1), b as (select column_one, column_two from some_table where column_one is not null) select * from a, b where exists (select 1 from b)',
-		dialects: all,
-		astDifferences: { sqlite: 'SQLite reads a comma in FROM as a join.', libsql: 'SQLite reads a comma in FROM as a join.' },
-	},
+	{ sql: 'with a as (select 1), b as (select column_one, column_two from some_table where column_one is not null) select * from a, b where exists (select 1 from b)', dialects: all },
 	{ sql: 'insert into t(a,b) values(1,2) on conflict(a) do update set b=excluded.b returning *', dialects: sqliteFamily },
 	{ sql: 'insert into t(a,b) values(1,2),(3,4)', dialects: all },
 	{ sql: 'insert into t (a) select b from u where c > 1', dialects: all },
@@ -41,11 +34,7 @@ const constructs: readonly Construct[] = [
 	{ sql: 'delete from t where x in (select y from z)', dialects: all },
 	{ sql: 'create table t(id int primary key,price numeric(10,2) default 0, unique (id), foreign key (id) references p (id) on delete cascade)', dialects: all },
 	{ sql: 'create table t2 as select a, b from t where c > 1', dialects: all },
-	{
-		sql: 'select -1, - -1, a - -1, +b, count(*), f(a, b), t.*, x in (1, 2), x not in (select 1)',
-		dialects: all,
-		astDifferences: { sqlite: postgresFoldsMinus, libsql: postgresFoldsMinus, mysql: postgresFoldsMinus },
-	},
+	{ sql: 'select -1, - -1, a - -1, +b, count(*), f(a, b), t.*, x in (1, 2), x not in (select 1)', dialects: all },
 	{ sql: 'select sum(x) filter (where y) over (partition by z order by w), count(*) over w from t window w as (order by a)', dialects: sqliteFamily },
 	{ sql: 'select sum(x) over (partition by z order by w), count(*) over w from t window w as (order by a)', dialects: all },
 	{ sql: 'select row_number() over (partition by some_long_column order by other_long_column rows between unbounded preceding and current row) from t', dialects: all },
@@ -114,6 +103,11 @@ function differences(left: unknown, right: unknown, path: string, into: string[]
 	if (JSON.stringify(left) !== JSON.stringify(right)) into.push(`${path}: ${JSON.stringify(left)} and ${JSON.stringify(right)}`);
 }
 
+/** The dialects that the construct names, and every other dialect that parses it. */
+function dialectsOf(construct: Construct): string[] {
+	return Object.keys(kits).filter((name) => construct.dialects.includes(name) || kits[name].parse(construct.sql, {}).errors.length === 0);
+}
+
 function astsOf(kit: DialectKit<object>, sql: string): unknown[] {
 	const document = kit.createDocument(sql, {});
 	assert.deepEqual(document.errors, [], `${kit.name}: ${sql}`);
@@ -127,33 +121,36 @@ test('the shared nodes have the fields of their interfaces', () => {
 
 test('each dialect that has a shared construct formats it with the layout of Postgres', () => {
 	for (const construct of constructs) {
-		for (const name of construct.dialects) {
+		for (const name of dialectsOf(construct)) {
 			for (const lineWidth of [80, 30]) assert.equal(kits[name].format(construct.sql, { lineWidth }), kits[reference].format(construct.sql, { lineWidth }), `${name}: ${construct.sql}`);
 		}
 	}
 });
 
-test('each dialect that has a shared construct builds the shared nodes of Postgres, apart from the listed differences', () => {
+test('each dialect that has a shared construct builds the shared nodes of Postgres, apart from the differences of its kit', () => {
 	const found: string[] = [];
-	const listed: string[] = [];
+	const used = new Set<string>();
 	for (const construct of constructs.filter((item) => item.dialects.includes(reference))) {
 		const expected = astsOf(kits[reference], construct.sql);
-		for (const name of construct.dialects.filter((dialect) => dialect !== reference)) {
+		for (const name of dialectsOf(construct).filter((dialect) => dialect !== reference)) {
 			const into: string[] = [];
 			differences(expected, astsOf(kits[name], construct.sql), name, into);
-			if (construct.astDifferences?.[name] !== undefined) listed.push(...(into.length === 0 ? [`${name}: ${construct.sql}`] : []));
-			else found.push(...into.map((line) => `${line} in ${construct.sql}`));
+			if (kits[name].sharedNodeDifferences?.[construct.sql] === undefined) found.push(...into.map((line) => `${line} in ${construct.sql}`));
+			else if (into.length > 0) used.add(`${name}: ${construct.sql}`);
 		}
 	}
 	assert.deepEqual(found, []);
-	assert.deepEqual(listed, [], 'These listed differences are gone. Remove them from the list.');
+	const listed = Object.values(kits).flatMap((kit) => Object.keys(kit.sharedNodeDifferences ?? {}).map((sql) => `${kit.name}: ${sql}`));
+	assert.deepEqual(
+		listed.filter((item) => !used.has(item)),
+		[],
+		'These differences of the kits are gone. Remove them from sharedNodeDifferences.',
+	);
 });
 
-test('a dialect that does not list a construct rejects it', () => {
-	const accepted = constructs.flatMap((construct) =>
-		Object.keys(kits)
-			.filter((name) => !construct.dialects.includes(name) && kits[name].parse(construct.sql, {}).errors.length === 0)
-			.map((name) => `${name}: ${construct.sql}`),
+test('the constructs name only dialects of the list', () => {
+	assert.deepEqual(
+		constructs.flatMap((construct) => construct.dialects.filter((name) => kits[name] === undefined)),
+		[],
 	);
-	assert.deepEqual(accepted, []);
 });

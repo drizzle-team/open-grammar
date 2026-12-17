@@ -1,6 +1,9 @@
 // The type checks of this file run in `npm run typecheck`. Each `@ts-expect-error` line must fail to compile.
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { dialects } from '../../dialects/index.ts';
 import { createDocument as createPostgresDocument, utils, type NameProblem as PostgresNameProblem, type Statement as PostgresStatement } from '../../dialects/postgres/src/index.ts';
 import { createDocument as createLibsqlDocument, type Statement as LibsqlStatement } from '../../dialects/libsql/src/index.ts';
 import { createDocument as createSqliteDocument, utils as sqliteUtils, type NameProblem as SqliteNameProblem, type Statement as SqliteStatement } from '../../dialects/sqlite/src/index.ts';
@@ -191,4 +194,21 @@ test('the AST of ./mysql has the MySQL nodes only, and its types have no field t
 	// @ts-expect-error MySQL has no FULL JOIN.
 	const full: Mysql.Join['joinType'] = 'full';
 	assert.ok(full !== undefined && distinct !== undefined);
+});
+
+test('the main entry point of each dialect of the list exports the same names, and its AST of the example query is a select', async () => {
+	const repositoryDir = join(import.meta.dirname, '..', '..');
+	for (const dialect of dialects) {
+		const library = (await import(pathToFileURL(join(repositoryDir, dialect.entryPoints[0].file)).href)) as Record<string, unknown>;
+		const names = ['createDocument', 'format', 'parse', 'tokenize', 'utils', `${dialect.name}Dialect`, `${dialect.name}EditorDialect`, 'AstBuildError', 'AstNotImplementedError'];
+		assert.deepEqual(
+			names.filter((name) => library[name] === undefined),
+			[],
+			dialect.name,
+		);
+		const createDocument = library.createDocument as (source: string) => { ast(index: number): { kind: string }; errors: readonly unknown[] };
+		const document = createDocument(dialect.example);
+		assert.deepEqual(document.errors, [], dialect.name);
+		assert.equal(document.ast(0).kind, 'select', dialect.name);
+	}
 });

@@ -1,5 +1,5 @@
 import { format, mysqlDialect, mysqlEditorDialect, type SchemaDescription, type SchemaRelation } from '../../../dialects/mysql/src/index.ts';
-import type { DemoDialect } from './index.ts';
+import type { DemoDialectFile } from './index.ts';
 
 const integer = (name: string, extra: Partial<SchemaRelation['columns'][number]> = {}) => ({ name, type: 'int', isNotNull: true, ...extra });
 const text = (name: string, isNotNull = true) => ({ name, type: 'varchar(255)', isNotNull });
@@ -90,9 +90,7 @@ with recent as (select id, status from orders) select statu from recent;
 select name from products where price > ;
 `;
 
-export const dialect: DemoDialect = {
-	name: 'mysql',
-	title: 'MySQL',
+export const dialect: DemoDialectFile = {
 	editor: mysqlEditorDialect,
 	sample,
 	format,

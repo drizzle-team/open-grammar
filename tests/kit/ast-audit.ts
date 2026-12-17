@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { dialects } from '../../dialects/index.ts';
 import { readProductionTexts } from '../../shared/ast/cst.ts';
 import { rightSideOfRule } from '../../shared/parser/tables.ts';
 import type { CstElement, CstNode, CstToken, ParsedStatement } from '../../shared/parser/types.ts';
@@ -346,7 +347,9 @@ async function main(): Promise<void> {
 	const { values, positionals } = parseArgs({ allowPositionals: true, options: { kinds: { type: 'boolean' }, productions: { type: 'boolean' }, audit: { type: 'boolean' } } });
 	const name = positionals[0];
 	if (name === undefined) throw new Error('Give the name of a dialect, for example: node tests/kit/ast-audit.ts sqlite');
-	const { kit } = (await import(new URL(`../${name}/kit.ts`, import.meta.url).href)) as { kit: DialectKit<object> };
+	const dialect = dialects.find((item) => item.name === name);
+	if (dialect === undefined) throw new Error(`The list of dialects in dialects/index.ts has no dialect ${name}.`);
+	const { kit } = (await import(new URL(`../../${dialect.kit}`, import.meta.url).href)) as { kit: DialectKit<object> };
 	const isAll = !values.kinds && !values.productions && !values.audit;
 	const texts = kit.corpus();
 	if (isAll || values.kinds) printKinds(kit, texts);

@@ -1,6 +1,6 @@
 import { format, libsqlDialect, libsqlEditorDialect } from '../../../dialects/libsql/src/index.ts';
 import { libsqlKeywordTokens } from '../../../dialects/libsql/src/keywords.ts';
-import type { DemoDialect } from './index.ts';
+import type { DemoDialectFile } from './index.ts';
 import { sqliteSample, sqliteSchema } from './sqlite-samples.ts';
 
 const sample = `-- The syntax that libSQL adds to SQLite.
@@ -18,9 +18,7 @@ drop function add_tax;
 
 ${sqliteSample}`;
 
-export const dialect: DemoDialect = {
-	name: 'libsql',
-	title: 'libSQL',
+export const dialect: DemoDialectFile = {
 	editor: libsqlEditorDialect,
 	sample,
 	format,

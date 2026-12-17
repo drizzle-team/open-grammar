@@ -270,6 +270,10 @@ export const kit: DialectKit = {
 	formatText,
 	tables,
 	audit: sqliteAuditRules(tables, sqliteAstBuilder),
+	sharedNodeDifferences: {
+		'with a as (select 1), b as (select column_one, column_two from some_table where column_one is not null) select * from a, b where exists (select 1 from b)': 'SQLite reads a comma in FROM as a join.',
+		'select -1, - -1, a - -1, +b, count(*), f(a, b), t.*, x in (1, 2), x not in (select 1)': 'Postgres folds a minus before a number into the number, as Postgres does, so `- -1` is the number 1.',
+	},
 };
 
 /**

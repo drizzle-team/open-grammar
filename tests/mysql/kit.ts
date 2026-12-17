@@ -300,4 +300,7 @@ export const kit: DialectKit<MysqlTextOptions> = {
 		isStartProduction: (production) => mysqlAstBuilder.hasBuilder(tables.symbolNames[tables.r1[production]]),
 		isListedProduction: (production) => !isWordRule(tables.r1[production]),
 	},
+	sharedNodeDifferences: {
+		'select -1, - -1, a - -1, +b, count(*), f(a, b), t.*, x in (1, 2), x not in (select 1)': 'Postgres folds a minus before a number into the number, as Postgres does, so `- -1` is the number 1.',
+	},
 };

@@ -3,9 +3,10 @@ import { existsSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { dialects as dialectList } from '../../dialects/index.ts';
 
 const repositoryDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const dialects = readdirSync(join(repositoryDir, 'dialects'));
+const dialects = dialectList.map((dialect) => dialect.name);
 
 /** The names that a directory of each dialect may hold, as docs/dialects.md lists the roles. A dialect has a name only when it has the role. */
 const knownNames: Readonly<Record<string, readonly string[]>> = {

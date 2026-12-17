@@ -82,6 +82,8 @@ export interface DialectKit<Options extends object = Record<never, never>> {
 	formatText(sql: string, options: Options & FormatOptions, onKept: (text: string) => void): string;
 	readonly tables: Tables;
 	readonly audit: AstAuditRules;
+	/** The statements of tests/shared/constructs.test.ts whose shared nodes differ from those of Postgres, each with the reason. */
+	readonly sharedNodeDifferences?: Readonly<Record<string, string>>;
 }
 
 /** The texts of the corpus that the database accepts and the parser accepts too. */

@@ -3,7 +3,7 @@ import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { lintKeymap } from '@codemirror/lint';
 import { Compartment, EditorSelection, Prec, StateEffect, StateField, type Extension } from '@codemirror/state';
 import { Decoration, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, type DecorationSet } from '@codemirror/view';
-import { isDialectName, loadDialect, type DemoDatabase, type DemoDialect, type DialectName } from './dialects/index.ts';
+import { dialectChoices, isDialectName, loadDialect, type DemoDatabase, type DemoDialect, type DialectName } from './dialects/index.ts';
 import {
 	astOf,
 	countCst,
@@ -817,20 +817,42 @@ async function switchDialect(name: DialectName): Promise<void> {
 	renderCompletionAtCursor();
 }
 
-/** The dialect of the checked input. After a reload, the browser restores the last checked input without a change event. */
+/** The storage key of the chosen dialect. The page writes its choices, so the browser does not restore them after a reload. */
+const dialectKey = 'pg-parser-demo-dialect';
+
+/** One choice for each dialect of the list. The dialect of the last visit is checked, or the first one. */
+function renderDialectChoices(): void {
+	const stored = sessionStorage.getItem(dialectKey);
+	const checked = stored !== null && isDialectName(stored) ? stored : dialectChoices[0].name;
+	const fieldset = document.querySelector<HTMLFieldSetElement>('fieldset[aria-label="Dialect"]')!;
+	for (const choice of dialectChoices) {
+		const input = document.createElement('input');
+		Object.assign(input, { type: 'radio', name: 'dialect', id: `dialect-${choice.name}`, value: choice.name, checked: choice.name === checked });
+		const label = document.createElement('label');
+		label.htmlFor = input.id;
+		label.textContent = choice.title;
+		fieldset.append(input, label);
+	}
+}
+
+/** The dialect of the checked input. */
 function checkedDialect(): DialectName {
-	const checked = document.querySelector<HTMLInputElement>('input[name="dialect"]:checked')?.value ?? 'postgres';
-	return isDialectName(checked) ? checked : 'postgres';
+	const checked = document.querySelector<HTMLInputElement>('input[name="dialect"]:checked')?.value ?? dialectChoices[0].name;
+	return isDialectName(checked) ? checked : dialectChoices[0].name;
 }
 
 function setupDialectSwitch(): void {
-	const readCheckedChoice = (): void => void switchDialect(checkedDialect());
+	const readCheckedChoice = (): void => {
+		sessionStorage.setItem(dialectKey, checkedDialect());
+		void switchDialect(checkedDialect());
+	};
 	for (const input of document.querySelectorAll<HTMLInputElement>('input[name="dialect"]')) input.addEventListener('change', readCheckedChoice);
 	window.addEventListener('pageshow', readCheckedChoice);
 }
 
 // Start
 
+renderDialectChoices();
 dialect = await loadDialect(checkedDialect());
 useDialectSchema();
 setupTreeViewer();

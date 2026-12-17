@@ -10,7 +10,7 @@ The tests are in `tests/libsql/`.
 
 ## The grammar
 
-libSQL is SQLite with a change set. `dialects/libsql/grammar/changes/libsql.ts` holds the differences of the libSQL `parse.y` from the `parse.y` of SQLite 3.47.0, its base, and `dialects/libsql/upstream/bb96e508ea6b/` holds the libSQL files of the commit `bb96e508ea6b` of its `main` branch. `npm run generate:libsql` writes `dialects/libsql/src/generated/tables.ts` from `dialects/libsql/grammar/index.ts`: 961 states and 469 rules.
+libSQL is SQLite with a change set. `dialects/libsql/grammar/changes/libsql.ts` holds the differences of the libSQL `parse.y` from the `parse.y` of SQLite 3.47.0, its base, and `dialects/libsql/upstream/bb96e508ea6b/` holds the libSQL files of the commit `bb96e508ea6b` of its `main` branch. `npm run generate -- libsql` writes `dialects/libsql/src/generated/tables.ts` from `dialects/libsql/grammar/index.ts`: 961 states and 469 rules.
 
 - The keywords FUNCTION, LANGUAGE, RANDOM and READONLY fall back to ID, so each can still be a name, as in libSQL. SQLite has FUNCTION as a token without a keyword. The keyword list `dialects/libsql/src/keywords.ts` is the list of SQLite with these four words, and a test compares it with `mkkeywordhash.c` of libSQL.
 - New alternatives: `BEGIN READONLY`, the table option `RANDOM ROWID`, `CREATE FUNCTION [IF NOT EXISTS] name LANGUAGE name AS string|blob`, `DROP FUNCTION [IF EXISTS] name`, and `ALTER TABLE t ALTER COLUMN name TO name definition`.
@@ -24,5 +24,5 @@ The dialect reuses the lexer, the splitter, the checks, the AST builders and the
 
 1. Copy `parse.y`, `mkkeywordhash.c` and `LICENSE.md` of the commit into a new directory of `dialects/libsql/upstream/`, and set the directory in `upstreamDir` of `dialects/libsql/grammar/changes/libsql.ts`.
 2. For each file whose hash test fails, review the diff against the change set and the keyword list, then record the new hash.
-3. Run `npm run generate:libsql`, and `node tests/libsql/conformance/oracle.ts <directory>` to write the answers of the package `libsql` again.
+3. Run `npm run generate -- libsql`, and `node tests/libsql/conformance/oracle.ts <directory>` to write the answers of the package `libsql` again.
 4. Replace the old commit in the docs and in NOTICE.

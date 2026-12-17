@@ -1,7 +1,7 @@
 import { format, postgresDialect, postgresEditorDialect } from '../../../dialects/postgres/src/index.ts';
 import { readSchema, startDatabase } from '../database.ts';
 import { hideSystemObjects } from '../system-objects.ts';
-import type { DemoDialect } from './index.ts';
+import type { DemoDialectFile } from './index.ts';
 
 const sample = `-- Paid orders with the customer and the total.
 select u.name, o.status, t.total
@@ -38,9 +38,7 @@ select name from products where price > ;
 insert into audit.events (table_name, action) values ('products', 'update');
 `;
 
-export const dialect: DemoDialect = {
-	name: 'postgres',
-	title: 'Postgres',
+export const dialect: DemoDialectFile = {
 	editor: postgresEditorDialect,
 	sample,
 	format,

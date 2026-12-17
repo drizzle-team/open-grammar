@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { dialects as dialectList } from '../../dialects/index.ts';
 
 const repositoryDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -32,12 +33,8 @@ function importsOf(dir: string): Import[] {
 	return result;
 }
 
-const dialects = readdirSync(join(repositoryDir, 'dialects'));
-const baseOf: Readonly<Record<string, string>> = { libsql: 'sqlite' };
-
-test('the dialects are the directories of dialects/', () => {
-	assert.deepEqual([...dialects].sort(), ['libsql', 'mysql', 'postgres', 'sqlite']);
-});
+const dialects = dialectList.map((dialect) => dialect.name);
+const baseOf: Readonly<Record<string, string>> = Object.fromEntries(dialectList.flatMap((dialect) => (dialect.base === null ? [] : [[dialect.name, dialect.base]])));
 
 test('the shared parts, the editor extension and the generator import no dialect, and only the union of all dialects names the types of the dialects', () => {
 	const unionFile = join('shared', 'ast', 'dialects.ts');
@@ -110,11 +107,12 @@ test('the code of a dialect imports the shared parts, itself and its base dialec
 	}
 });
 
-test('the test kit imports no dialect and no test of a dialect', () => {
+test('the test kit imports no dialect and no test of a dialect, only the list of the dialects', () => {
 	const imports = importsOf('tests/kit');
 	assert.ok(imports.length > 0);
+	const isDialect = (target: string): boolean => (target.startsWith('dialects/') && target !== join('dialects', 'index.ts')) || dialects.some((name) => target.startsWith(`tests/${name}/`));
 	assert.deepEqual(
-		imports.filter((item) => item.target.startsWith('dialects/') || dialects.some((name) => item.target.startsWith(`tests/${name}/`))).map((item) => `${item.file}: ${item.target}`),
+		imports.filter((item) => isDialect(item.target)).map((item) => `${item.file}: ${item.target}`),
 		[],
 	);
 });

@@ -1,0 +1,121 @@
+// The list of the dialects, for the tests, the tools, `npm run generate` and the demo. It holds paths and text only, so it
+// loads no code of a dialect. No code of the package imports it: package.json and the union of the AST nodes in
+// shared/ast/dialects.ts name the dialects by hand, and tests/package/dialects.test.ts compares them with this list.
+
+/** An entry point of the package. */
+export interface EntryPoint {
+	/** The path in the exports of package.json, such as `./sqlite`. */
+	readonly packagePath: string;
+	/** The source file, relative to the repository. */
+	readonly file: string;
+}
+
+/** A grammar definition and the directory that `npm run generate` writes its tables into, both relative to the repository. */
+export interface GrammarOutput {
+	readonly definition: string;
+	readonly output: string;
+}
+
+export interface DialectEntry {
+	/** The name of the directories `dialects/<name>/` and `tests/<name>/`. */
+	readonly name: string;
+	/** The name in texts, such as `SQLite`. */
+	readonly title: string;
+	/** The dialect whose code this dialect imports, or null. */
+	readonly base: string | null;
+	/** The entry points. The first is the main one, which exports `createDocument`, `format`, `<name>Dialect` and `<name>EditorDialect`. */
+	readonly entryPoints: readonly EntryPoint[];
+	readonly grammars: readonly GrammarOutput[];
+	/** A query of about 30 lines in the SQL of the dialect, for the measurements and for the demo. */
+	readonly example: string;
+	/** The module of the test kit, relative to the repository. It exports `kit`, a `DialectKit` of tests/kit/dialect.ts. */
+	readonly kit: string;
+}
+
+const postgresExample = `with recent_orders as (
+	select o.id, o.customer_id, o.total, o.created_at
+	from orders o
+	where o.created_at > now() - interval '30 days'
+		and o.status in ('paid', 'shipped')
+),
+customer_totals as (
+	select c.id, c.name, sum(r.total) as total, count(*) as order_count
+	from customers c
+	join recent_orders r on r.customer_id = c.id
+	group by c.id, c.name
+)
+select
+	t.id,
+	t.name,
+	t.total::numeric(12, 2) as total,
+	t.order_count,
+	rank() over (order by t.total desc) as position,
+	coalesce(p.label, 'none') as label,
+	case when t.total > 1000 then 'large' else 'small' end as size,
+	jsonb_build_object('id', t.id, 'name', t.name) as data
+from customer_totals t
+left join lateral (
+	select l.label from labels l where l.customer_id = t.id order by l.created_at desc limit 1
+) p on true
+where t.order_count >= 2
+	and exists (select 1 from customer_flags f where f.customer_id = t.id and not f.is_blocked)
+order by t.total desc, t.name
+limit 100`;
+
+const sqliteExample = postgresExample
+	.replace("now() - interval '30 days'", "datetime('now', '-30 days')")
+	.replace('t.total::numeric(12, 2)', 'cast(t.total as numeric(12, 2))')
+	.replace('jsonb_build_object', 'json_object')
+	.replace('left join lateral (', 'left join (')
+	.replace('select l.label from labels l where l.customer_id = t.id order by l.created_at desc limit 1', 'select l.customer_id, l.label from labels l order by l.created_at desc')
+	.replace(') p on true', ') p on p.customer_id = t.id');
+
+const mysqlExample = postgresExample
+	.replace("now() - interval '30 days'", 'now() - interval 30 day')
+	.replace('t.total::numeric(12, 2)', 'cast(t.total as decimal(12, 2))')
+	.replace('jsonb_build_object', 'json_object');
+
+export const dialects: readonly DialectEntry[] = [
+	{
+		name: 'postgres',
+		title: 'Postgres',
+		base: null,
+		entryPoints: [
+			{ packagePath: './postgres', file: 'dialects/postgres/src/index.ts' },
+			{ packagePath: './postgres/query', file: 'dialects/postgres/src/query/index.ts' },
+		],
+		grammars: [
+			{ definition: 'dialects/postgres/grammar/index.ts', output: 'dialects/postgres/src/generated' },
+			{ definition: 'dialects/postgres/grammar/query.ts', output: 'dialects/postgres/src/query/generated' },
+		],
+		example: postgresExample,
+		kit: 'tests/postgres/kit.ts',
+	},
+	{
+		name: 'sqlite',
+		title: 'SQLite',
+		base: null,
+		entryPoints: [{ packagePath: './sqlite', file: 'dialects/sqlite/src/index.ts' }],
+		grammars: [{ definition: 'dialects/sqlite/grammar/index.ts', output: 'dialects/sqlite/src/generated' }],
+		example: sqliteExample,
+		kit: 'tests/sqlite/kit.ts',
+	},
+	{
+		name: 'libsql',
+		title: 'libSQL',
+		base: 'sqlite',
+		entryPoints: [{ packagePath: './libsql', file: 'dialects/libsql/src/index.ts' }],
+		grammars: [{ definition: 'dialects/libsql/grammar/index.ts', output: 'dialects/libsql/src/generated' }],
+		example: sqliteExample,
+		kit: 'tests/libsql/kit.ts',
+	},
+	{
+		name: 'mysql',
+		title: 'MySQL',
+		base: null,
+		entryPoints: [{ packagePath: './mysql', file: 'dialects/mysql/src/index.ts' }],
+		grammars: [{ definition: 'dialects/mysql/grammar/index.ts', output: 'dialects/mysql/src/generated' }],
+		example: mysqlExample,
+		kit: 'tests/mysql/kit.ts',
+	},
+];

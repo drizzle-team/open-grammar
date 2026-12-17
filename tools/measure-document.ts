@@ -1,46 +1,37 @@
 // Measures the document instance and the pure functions on texts of corpus statements.
 //
-// node --expose-gc tools/measure-document.ts [--baseline <dir>] [--dialect sqlite|libsql|mysql]
+// node --expose-gc tools/measure-document.ts [--baseline <dir>] [--dialect <name>]
 //
-// With --dialect sqlite or libsql, it measures the document of that dialect on the statements of the SQLite corpus that SQLite accepts, without
-// the pure functions, which SQLite does not have. With --dialect mysql, it measures the document of MySQL on the ported statements
-// that MySQL 9.7.4 accepts with the default sql_mode, also without the pure functions. With --baseline, the pure functions come from another copy of the repository in which
+// The dialect is one of dialects/index.ts, Postgres without --dialect. The texts are the statements of the corpora of the test kits
+// of the dialect and of its base that the database accepts without options of the reading, such as a sql_mode. Only Postgres has the pure functions; for another
+// dialect it measures the document alone. With --baseline, the pure functions come from another copy of the repository in which
 // `src/postgres/index.ts` exports `parse` and `highlightTokens`, and `src/postgres/completion/index.ts`
 // exports `suggest`, for example a `git archive` export of an older commit.
 
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { ParseResult } from '../shared/parser/types.ts';
-import { createDocument as createPostgresDocument } from '../dialects/postgres/src/document.ts';
 import type { SqlDocument as SharedSqlDocument } from '../shared/document/sql-document.ts';
-import { createDocument as createMysqlDocument } from '../dialects/mysql/src/document.ts';
-import { createDocument as createSqliteDocument } from '../dialects/sqlite/src/document.ts';
-import { createDocument as createLibsqlDocument } from '../dialects/libsql/src/document.ts';
+import { dialects } from '../dialects/index.ts';
+import type { DialectKit } from '../tests/kit/dialect.ts';
 
 const repositoryDir = resolve(fileURLToPath(import.meta.url), '..', '..');
 const dialectName = process.argv.includes('--dialect') ? process.argv[process.argv.indexOf('--dialect') + 1] : 'postgres';
-const isSqlite = dialectName === 'sqlite' || dialectName === 'libsql';
-const isMysql = dialectName === 'mysql';
+const dialect = dialects.find((item) => item.name === dialectName);
+if (dialect === undefined) throw new Error(`The list of dialects in dialects/index.ts has no dialect ${dialectName}. Give one of ${dialects.map((item) => item.name).join(', ')}.`);
 /** True for a dialect without the pure functions of Postgres. */
-const isDocumentOnly = isSqlite || isMysql;
+const isDocumentOnly = dialectName !== 'postgres';
 type SqlDocument = Pick<SharedSqlDocument, 'source' | 'statements' | 'update' | 'suggest' | 'highlight' | 'ast'>;
-const createDocument: (source: string) => SqlDocument = dialectName === 'libsql' ? createLibsqlDocument : isSqlite ? createSqliteDocument : isMysql ? createMysqlDocument : createPostgresDocument;
-const mysqlStatements = (): string[] => {
-	const directory = join(repositoryDir, 'tests', 'mysql', 'conformance');
-	const ported = JSON.parse(readFileSync(join(directory, 'ported.json'), 'utf8')) as { sql: string; sqlMode?: string }[];
-	const answers = JSON.parse(readFileSync(join(directory, 'ported-oracle.json'), 'utf8')) as Record<string, { accepted: boolean }>[];
-	return ported.filter((entry, index) => entry.sqlMode === undefined && answers[index]['9.7.4']?.accepted === true).map((entry) => entry.sql);
-};
-const statements = isMysql
-	? mysqlStatements()
-	: isSqlite
-	? Object.values(JSON.parse(readFileSync(join(repositoryDir, 'tests', 'sqlite', 'conformance', 'corpus.json'), 'utf8')) as Record<string, [number, string, true | string][]>)
-			.flat()
-			.filter(([, , answer]) => answer === true)
-			.map(([, sql]) => sql)
-	: (JSON.parse(readFileSync(join(repositoryDir, 'tests', 'postgres', 'conformance', 'corpus.json'), 'utf8')) as { sql: string }[]).map((item) => item.sql);
+const { createDocument } = (await import(pathToFileURL(join(repositoryDir, dialect.entryPoints[0].file)).href)) as { createDocument: (source: string) => SqlDocument };
+const kitPaths = [dialect.kit, ...dialects.filter((item) => item.name === dialect.base).map((item) => item.kit)];
+const kits = await Promise.all(kitPaths.map(async (path) => ((await import(pathToFileURL(join(repositoryDir, path)).href)) as { kit: DialectKit<object> }).kit));
+const statements = kits.flatMap((kit) =>
+	kit
+		.corpus()
+		.filter((text) => text.isAccepted && Object.keys(text.options).length === 0)
+		.map((text) => text.sql),
+);
 
 function textOf(count: number, first = 0): string {
 	return `${statements.slice(first, first + count).join(';\n')};\n`;

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { dialects, type DialectEntry } from '../../dialects/index.ts';
 
 const repositoryDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const distDir = join(repositoryDir, 'dist');
@@ -128,24 +129,6 @@ function reachedFiles(entry: string): string[] {
 	return [...reached].map((file) => file.slice(distDir.length + 1)).sort();
 }
 
-test('the SQLite entry point imports no file of another dialect', () => {
-	const names = reachedFiles(join('dialects', 'sqlite', 'src', 'index.js'));
-	assert.ok(names.includes('dialects/sqlite/src/generated/tables.js') && names.includes('dialects/sqlite/src/ast/index.js'), names.join(', '));
-	assert.deepEqual(
-		names.filter((name) => !name.startsWith('dialects/sqlite/src/') && !name.startsWith('shared/')),
-		[],
-	);
-});
-
-test('the libSQL entry point imports neither the SQLite tables nor a file of the Postgres dialect', () => {
-	const names = reachedFiles(join('dialects', 'libsql', 'src', 'index.js'));
-	assert.ok(names.includes('dialects/libsql/src/generated/tables.js') && names.includes('dialects/sqlite/src/ast/build/tables.js'), names.join(', '));
-	assert.deepEqual(
-		names.filter((name) => name === 'dialects/sqlite/src/generated/tables.js' || (!name.startsWith('dialects/libsql/src/') && !name.startsWith('dialects/sqlite/src/') && !name.startsWith('shared/'))),
-		[],
-	);
-});
-
 test('the parser entry point imports only the files of shared/parser/', () => {
 	const names = reachedFiles(join('shared', 'parser', 'index.js'));
 	assert.ok(names.includes('shared/parser/parser.js') && names.includes('shared/parser/tables.js'), names.join(', '));
@@ -177,47 +160,48 @@ test('the codemirror entry point imports no file of a dialect', () => {
 	);
 });
 
-test('a consumer of the editor bundles only the dialect that it imports', (context) => {
-	const editorEntry = JSON.stringify(join(repositoryDir, 'codemirror', 'index.ts'));
-	const consumerOf = (entry: string, name: string) =>
-		`import { sqlEditor } from ${editorEntry};\nimport { ${name} } from ${JSON.stringify(join(repositoryDir, 'dialects', entry, 'src', 'index.ts'))};\nconsole.log(sqlEditor(${name}));\n`;
-	const sqlite = bundledFiles(consumerOf('sqlite', 'sqliteEditorDialect'));
-	if (sqlite === null) {
-		context.skip('esbuild is not available');
-		return;
+/** The generated tables of a dialect, as paths of the source with the extension. */
+function tablesOf(dialect: DialectEntry, extension: string): string[] {
+	return dialect.grammars.map((grammar) => `${grammar.output}/tables${extension}`);
+}
+
+/** True for a file of a dialect that is neither the dialect nor its base, or for the tables of the base. */
+function isForeign(dialect: DialectEntry, file: string, extension: string): boolean {
+	const base = dialects.find((other) => other.name === dialect.base);
+	if (base !== undefined && tablesOf(base, extension).includes(file)) return true;
+	return file.startsWith('dialects/') && !file.startsWith(`dialects/${dialect.name}/src/`) && (base === undefined || !file.startsWith(`dialects/${base.name}/src/`));
+}
+
+test('each entry point of a dialect imports only the files of the dialect, of its base without its tables, and of shared/', () => {
+	for (const dialect of dialects) {
+		for (const entry of dialect.entryPoints) {
+			const names = reachedFiles(entry.file.replace(/\.ts$/, '.js'));
+			assert.ok(names.some((name) => tablesOf(dialect, '.js').includes(name)), `${entry.packagePath}: ${names.join(', ')}`);
+			assert.deepEqual(
+				names.filter((name) => isForeign(dialect, name, '.js') || (!name.startsWith('dialects/') && !name.startsWith('shared/'))),
+				[],
+				entry.packagePath,
+			);
+		}
 	}
-	assert.ok(sqlite.includes('codemirror/state.ts') && sqlite.includes('dialects/sqlite/src/generated/tables.ts'), sqlite.join(', '));
-	assert.deepEqual(
-		sqlite.filter((file) => file.startsWith('dialects/postgres/src/') || file.startsWith('dialects/mysql/src/') || file.startsWith('dialects/libsql/src/')),
-		[],
-	);
-	const libsql = bundledFiles(consumerOf('libsql', 'libsqlEditorDialect')) ?? [];
-	assert.ok(libsql.includes('dialects/libsql/src/generated/tables.ts'), libsql.join(', '));
-	assert.deepEqual(
-		libsql.filter((file) => file.startsWith('dialects/postgres/src/') || file.startsWith('dialects/mysql/src/') || file === 'dialects/sqlite/src/generated/tables.ts'),
-		[],
-	);
-	const postgres = bundledFiles(consumerOf('postgres', 'postgresEditorDialect')) ?? [];
-	assert.ok(postgres.includes('dialects/postgres/src/generated/tables.ts'), postgres.join(', '));
-	assert.deepEqual(
-		postgres.filter((file) => file.startsWith('dialects/mysql/src/') || file.startsWith('dialects/sqlite/src/') || file.startsWith('dialects/libsql/src/')),
-		[],
-	);
-	const mysql = bundledFiles(consumerOf('mysql', 'mysqlEditorDialect')) ?? [];
-	assert.ok(mysql.includes('codemirror/state.ts') && mysql.includes('dialects/mysql/src/generated/tables.ts'), mysql.join(', '));
-	assert.deepEqual(
-		mysql.filter((file) => file.startsWith('dialects/postgres/src/') || file.startsWith('dialects/sqlite/src/') || file.startsWith('dialects/libsql/src/')),
-		[],
-	);
 });
 
-test('the MySQL entry point imports no file of another dialect', () => {
-	const names = reachedFiles(join('dialects', 'mysql', 'src', 'index.js'));
-	assert.ok(names.includes('dialects/mysql/src/generated/tables.js') && names.includes('dialects/mysql/src/ast/build/queries.js'), names.join(', '));
-	assert.deepEqual(
-		names.filter((name) => !name.startsWith('dialects/mysql/src/') && !name.startsWith('shared/')),
-		[],
-	);
+test('a consumer of the editor bundles only the dialect that it imports', (context) => {
+	const editorEntry = JSON.stringify(join(repositoryDir, 'codemirror', 'index.ts'));
+	for (const dialect of dialects) {
+		const name = `${dialect.name}EditorDialect`;
+		const files = bundledFiles(`import { sqlEditor } from ${editorEntry};\nimport { ${name} } from ${JSON.stringify(join(repositoryDir, dialect.entryPoints[0].file))};\nconsole.log(sqlEditor(${name}));\n`);
+		if (files === null) {
+			context.skip('esbuild is not available');
+			return;
+		}
+		assert.ok(files.includes('codemirror/state.ts') && files.includes(tablesOf(dialect, '.ts')[0]), files.join(', '));
+		assert.deepEqual(
+			files.filter((file) => isForeign(dialect, file, '.ts')),
+			[],
+			dialect.name,
+		);
+	}
 });
 
 test('only the codemirror entry point imports CodeMirror, and no other entry point reaches it', () => {

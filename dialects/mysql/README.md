@@ -11,7 +11,7 @@ The tests are in `tests/mysql/`. `tests/mysql/conformance/` compares the parser 
 ## The grammar
 
 ```
-dialects/mysql/grammar/*.ts  --'  dialects/mysql/grammar/mysql.ts  --npm run generate:mysql-->  dialects/mysql/src/generated/tables.ts
+dialects/mysql/grammar/*.ts  --'  dialects/mysql/grammar/mysql.ts  --npm run generate -- mysql-->  dialects/mysql/src/generated/tables.ts
 ```
 
 The MySQL server is GPL-2.0, so nothing is imported. We write the rules from the syntax of the MySQL reference manual, and the answers of real servers decide each case. `dialects/mysql/sources.md` names the pages and the data that come from the servers. The rule format is the format of `docs/dialects.md`, without an import: nobody overwrites these files, and a new server version is a change by hand.

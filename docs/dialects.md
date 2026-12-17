@@ -13,7 +13,10 @@ dialects/postgres/  the Postgres dialect
 dialects/sqlite/    the SQLite dialect
 dialects/libsql/    the libSQL dialect: SQLite with the syntax that libSQL adds
 dialects/mysql/     the MySQL dialect
+dialects/index.ts   the list of the dialects
 ```
+
+`dialects/index.ts` lists each dialect with what the tests, the tools, `npm run generate` and the demo need: its name and title, its base dialect, its entry points with their package paths, its grammar definitions with the directory of their tables, an example query of about 30 lines, and the module of its test kit. The list holds paths and text only, so it loads no code of a dialect. No code of the package imports it, so a dialect is named by hand in two more places: the exports of `package.json` and the union of the AST nodes in `shared/ast/dialects.ts`. `tests/package/dialects.test.ts` compares both with the list and checks that each path of the list exists. The layer test, the structure test, the bundle tests of `tests/package/package.test.ts`, the test of the exports of each entry point in `tests/package/dialect-types.test.ts`, `tools/generate.ts`, `tools/measure-entry.ts`, `tools/measure-document.ts`, `node tests/kit/ast-audit.ts`, `tests/shared/constructs.test.ts` and the demo read the list.
 
 Each dialect has the same directories: `src/` holds the code of the package (lexer, token filter, splitter, checks, AST, formatter and the data of the shared parts), `grammar/` its rules, and `tools/` the programs that do not prepare test data. An imported grammar also has `upstream/`, the upstream snapshot, and `import/`, the program that writes the imported rules from it. The tests and their data are in `tests/`, in one directory for each dialect. Each file has the same name in every dialect for the same role, as [The files of a dialect](#the-files-of-a-dialect) lists them.
 
@@ -120,7 +123,7 @@ A file of known differences, such as `conformance/differences.json`, holds the d
 
 `node tests/kit/ast-audit.ts <name>` prints the audit, the statement kinds and the unreached productions of a dialect on its whole corpus.
 
-`tests/shared/constructs.test.ts` runs the constructs that the dialects share through each dialect that has them. The format must give the layout of Postgres, and the fields of the shared nodes of ADR 0006 must be equal. The test reads the fields of each shared node from the interfaces of `shared/ast/`, so a field of a dialect, which can have the same name in two dialects, is not compared. A difference of a dialect, such as SQLite reading a comma in FROM as a join, is listed with its reason.
+`tests/shared/constructs.test.ts` runs the constructs that the dialects share through each dialect that parses them, and at least through the dialects that each construct names. The format must give the layout of Postgres, and the fields of the shared nodes of ADR 0006 must be equal. The test reads the fields of each shared node from the interfaces of `shared/ast/`, so a field of a dialect, which can have the same name in two dialects, is not compared. A dialect lists its differences with their reasons in `sharedNodeDifferences` of its kit, such as SQLite reading a comma in FROM as a join.
 
 What the kit does not run:
 
@@ -128,12 +131,24 @@ What the kit does not run:
 - The Postgres corpus leaves 1,059 productions of the built statement kinds unreached, so Postgres has no coverage test yet.
 - libSQL has no stored answers of a database for its name problems.
 
+## Add a dialect
+
+The files of a new dialect are in `dialects/<name>/` and `tests/<name>/`. Outside them, a dialect changes three places: the list in `dialects/index.ts`, the exports of `package.json` and the union of the AST nodes in `shared/ast/dialects.ts`. The docs, `NOTICE` and the README of the package name the dialect too.
+
+1. Take the closest dialect as the pattern: MySQL for a grammar that is written by hand, Postgres or SQLite for an imported one. Make `dialects/<name>/` with the files of [The files of a dialect](#the-files-of-a-dialect): `README.md`, `grammar/index.ts` and the rules, and `src/` with `index.ts`, `dialect.ts`, `document.ts` and `checks/index.ts` at least. The main entry point exports `createDocument`, `format`, `parse`, `tokenize`, `utils`, `<name>Dialect` and `<name>EditorDialect`, as the other dialects do.
+2. Add the dialect to `dialects/index.ts`, with an example query in its SQL. A dialect that imports the code of another dialect names it as its base.
+3. Run `npm run generate -- <name>`, which writes the tables into the output directory of the list.
+4. Add the AST nodes: `src/ast/types/nodes.ts` exports the map of the node types of the dialect (`<Name>Nodes`, see ADR 0006), and `shared/ast/dialects.ts` imports it and adds it to `AllDialectNodes`.
+5. Add the entry point to the exports of `package.json`, with the paths in `dist/` of the entry file of the list.
+6. Write `tests/<name>/kit.ts`, as [The test kit](#the-test-kit) describes: the corpus with the answers of the database, the functions of the dialect and the rules of the AST audit. Then write the test files of the roles in `tests/<name>/`, each a few lines that call the checks of the kit, and copy their pattern from the closest dialect. A difference from the database goes into a file of known differences with its reason.
+7. Run `npm run typecheck` and `npm test`. The package tests check the list, the exports, the union, the layers, the names of the files and the bundles. `tests/shared/constructs.test.ts` runs each shared construct that the dialect parses, and the demo shows the dialect with its example query.
+
 ## Where the rules live
 
 - `dialects/postgres/grammar/postgres.ts` holds the imported rules of Postgres, and `dialects/postgres/grammar/changes/` would hold our grammar changes. Postgres has none today. `dialects/postgres/grammar/index.ts` defines the grammar of the Postgres dialect, and `dialects/postgres/grammar/query.ts` the grammar of the query entry point.
 - `dialects/sqlite/grammar/sqlite.ts` holds the imported rules of SQLite, `dialects/sqlite/grammar/changes/` its change sets, and `dialects/sqlite/grammar/index.ts` the grammar of the SQLite dialect. `dialects/libsql/grammar/index.ts` adds the change set `dialects/libsql/grammar/changes/libsql.ts` to it.
 - `dialects/mysql/grammar/` holds the rules of MySQL, which we write by hand, `dialects/mysql/grammar/mysql.ts` their grammar, and `dialects/mysql/grammar/index.ts` the grammar of the MySQL dialect.
-- `npm run generate` builds the tables from these files. It never reads an upstream snapshot.
+- `npm run generate` builds the tables from these files, for each grammar of the list in `dialects/index.ts`, and `npm run generate -- <name>` for one dialect. It never reads an upstream snapshot.
 
 ## The rule format
 

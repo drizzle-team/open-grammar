@@ -13,7 +13,7 @@ The tests are in `tests/sqlite/`. libSQL is a dialect of its own on this one, in
 ## The grammar
 
 ```
-parse.y  --npm run grammar:import:sqlite-->  dialects/sqlite/grammar/sqlite.ts            --npm run generate:sqlite-->  dialects/sqlite/src/generated/tables.ts
+parse.y  --npm run grammar:import:sqlite-->  dialects/sqlite/grammar/sqlite.ts            --npm run generate -- sqlite-->  dialects/sqlite/src/generated/tables.ts
                                              dialects/sqlite/grammar/changes/*.ts  --'
 ```
 
@@ -39,7 +39,7 @@ The hand ports of `dialects/sqlite/src/` record the hashes of their upstream fil
 
 1. Set `sqliteVersion` in `dialects/sqlite/import/import.ts`, and install the package of that version: `npm install --save-dev --save-exact @sqlite.org/sqlite-wasm@<version>-build<n>`.
 2. `git mv` the directory `dialects/sqlite/upstream/version-<old>` to the new version, and copy `src/complete.c`, `src/global.c`, `src/parse.y`, `src/tokenize.c`, `tool/mkkeywordhash.c` and `LICENSE.md` of the tag into it.
-3. Run `npm run grammar:import:sqlite`, `npm run generate:sqlite` and `npm run generate:libsql`. Build Lemon from `tool/lemon.c` of the tag and run `node dialects/sqlite/import/lemon.ts <lemon> tool/lempar.c`.
+3. Run `npm run grammar:import:sqlite`, `npm run generate -- sqlite libsql`. Build Lemon from `tool/lemon.c` of the tag and run `node dialects/sqlite/import/lemon.ts <lemon> tool/lempar.c`.
 4. For each file whose hash test fails, review the diff against its port, then record the new hash. Also diff the C functions that the header of `dialects/sqlite/src/checks/index.ts` names, because they have no hash.
 5. Build the corpus from `test/*.test` of the tag, as its README shows, with a Node whose `node:sqlite` has FTS3, FTS4 and Geopoly, such as Node 24.19.0, then run `node tests/sqlite/conformance/oracle.ts --report`, `node tests/sqlite/conformance/names.ts --write` and `node dialects/sqlite/tools/completion-data.ts`. Each new difference needs a fix or a reason.
 6. Check the pragma data of `dialects/sqlite/src/summary.ts` and `dialects/sqlite/src/completion/marks.ts`, which is kept by hand. The package lacks the pragmas `encoding`, `default_cache_size` and `lock_proxy_file`, so the data keeps them without a check.
