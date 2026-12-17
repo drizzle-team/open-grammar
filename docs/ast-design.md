@@ -4,7 +4,7 @@ The AST follows ADR 0001. This document makes its rules concrete. `src/postgres/
 
 `buildAst` builds one statement of a parse result. It throws `AstBuildError` if the statement has errors, a repair or no content (the empty statement of `;;`). It throws `AstNotImplementedError` (with `cstKind`) if no builder covers the statement kind.
 
-`src/sqlite/ast/index.ts` exports `buildAst` with the same errors for SQLite. The section "SQLite" below gives its forms. The rules of the sections "Nodes", "Shared nodes", "Positions" and "Deep statements" hold for both dialects, and the other sections are about Postgres.
+`src/sqlite/ast/index.ts` exports `buildAst` with the same errors for SQLite. The section "SQLite" below gives its forms, and the section "libSQL" the forms of `src/sqlite/libsql/ast/index.ts`. The rules of the sections "Nodes", "Shared nodes", "Positions" and "Deep statements" hold for both dialects, and the other sections are about Postgres.
 
 ## Nodes
 
@@ -262,3 +262,15 @@ The canonical forms of SQLite:
 The chains that the parser nests on one side are loops, as in Postgres: the operators with a left operand (also COLLATE, IS and the null tests), AND and OR, redundant parentheses, the joins of FROM, compound selects, and the lists that nest once per item (`selcollist`, `sortlist`, `setlist`, `columnlist`, `conslist`, `mvalues`, `case_exprlist`) and the ON CONFLICT clauses, which nest on the right. Nesting that the SQL writes recurses, and the builders reach deeper than SQLite itself allows: SQLite stops at 43 nested subqueries, 831 nested calls and 415 nested subqueries in FROM.
 
 `node tools/sqlite-ast.ts` runs the builders on the SQLite corpus. It lists the statement kinds with their counts, the productions of the built kinds that no corpus statement reaches, the values of the source that the AST does not hold, the shape errors and the keywords that the AST ignores. Its tables name each normalization above. `test/sqlite-ast/audit.test.ts` runs the audit on a sample of the corpus, and checks that the corpus and a few more statements reach every production of the built kinds. The tests of the constructs check the AST of these statements. `collate` in a list of column names and an index clause in a trigger step are not reachable, because grammar checks reject them.
+
+## libSQL
+
+The nodes of libSQL are in `src/sqlite/libsql/ast/types/nodes.ts`, with `LibsqlNodes`, and its builders in `src/sqlite/libsql/ast/index.ts`. A libSQL statement has the node of SQLite, except where libSQL adds a field or a node:
+
+- `beginTransaction` has `isReadOnly`, true for `BEGIN READONLY`. Its `mode` is then `deferred`, because libSQL starts it as a DEFERRED transaction.
+- `createTable` has `hasRandomRowid`, true for the option `RANDOM ROWID`.
+- `createIndex` has `indexType`, the names of `USING name, ...`, and the empty list without USING.
+- `alterTable` can have the action `alterColumn` for `ALTER COLUMN name TO definition`, with the old `column` name and the new `definition`, a `columnDefinition`. A type after the old name adds nothing, because libSQL reads only the name there.
+- `drop` has the object type `function` for DROP FUNCTION. The name has one part.
+- `createUserFunction` is CREATE FUNCTION with `hasIfNotExists`, `name`, `language` and `body`, a `stringLiteral` or a `blobLiteral`. It is no `createFunction` of Postgres, because it has no parameters and no return type.
+- `explain` holds a libSQL statement.

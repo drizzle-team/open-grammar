@@ -27,6 +27,7 @@ test('the entry points load through the package name in plain Node, and the one-
 		queryAstKind: 'createView',
 		sqliteError: 'near "selec": syntax error',
 		sqliteTokenCount: 3,
+		libsqlDropType: 'function',
 		queryError: 'syntax error at or near "table"',
 		removedEntryPoints: 0,
 		isUtilsShared: true,
@@ -109,20 +110,38 @@ test('a consumer that does not use utils bundles none of it, and a consumer of u
 	);
 });
 
-test('the SQLite entry point imports no file of the Postgres dialect', () => {
+/** The files of dist/ that an entry point imports, directly or through other files, relative to dist/. */
+function reachedFiles(entry: string): string[] {
 	const importPattern = /(?:\bfrom\s*|\bimport\s*)['"](\.[^'"]+)['"]/g;
 	const reached = new Set<string>();
-	const pending = [join(distDir, 'sqlite', 'index.js')];
+	const pending = [join(distDir, entry)];
 	while (pending.length > 0) {
 		const file = pending.pop()!;
 		if (reached.has(file)) continue;
 		reached.add(file);
 		for (const match of readFileSync(file, 'utf8').matchAll(importPattern)) pending.push(join(dirname(file), match[1]));
 	}
-	const names = [...reached].map((file) => file.slice(distDir.length + 1)).sort();
+	return [...reached].map((file) => file.slice(distDir.length + 1)).sort();
+}
+
+test('the SQLite entry point imports no file of the Postgres dialect and no file of libSQL', () => {
+	const names = reachedFiles(join('sqlite', 'index.js'));
 	assert.ok(names.includes('sqlite/generated/tables.js') && names.includes('sqlite/ast/index.js'), names.join(', '));
 	assert.deepEqual(
 		names.filter((name) => !name.startsWith('sqlite/') && !name.startsWith('core/') && !name.startsWith('shared/')),
+		[],
+	);
+	assert.deepEqual(
+		names.filter((name) => name.startsWith('sqlite/libsql/')),
+		[],
+	);
+});
+
+test('the libSQL entry point imports neither the SQLite tables nor a file of the Postgres dialect', () => {
+	const names = reachedFiles(join('sqlite', 'libsql', 'index.js'));
+	assert.ok(names.includes('sqlite/libsql/generated/tables.js') && names.includes('sqlite/ast/build/tables.js'), names.join(', '));
+	assert.deepEqual(
+		names.filter((name) => name === 'sqlite/generated/tables.js' || (!name.startsWith('sqlite/') && !name.startsWith('core/') && !name.startsWith('shared/'))),
 		[],
 	);
 });

@@ -39,7 +39,7 @@ test('the shared parts import only the core and each other, and only the union o
 	);
 	const unionFile = join('shared', 'ast', 'dialects.ts');
 	const isAllowed = (item: Import): boolean =>
-		item.target.startsWith('shared/') || item.target.startsWith('core/') || (item.file === unionFile && item.isTypeOnly && /^[a-z]+\/ast\/types\//.test(item.target));
+		item.target.startsWith('shared/') || item.target.startsWith('core/') || (item.file === unionFile && item.isTypeOnly && /^([a-z]+\/)+ast\/types\//.test(item.target));
 	assert.deepEqual(
 		imports.filter((item) => !isAllowed(item)).map((item) => `${item.file}: ${item.target}`),
 		[],

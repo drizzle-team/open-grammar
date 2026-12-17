@@ -51,7 +51,7 @@ const space = 'SPACE';
 const comment = 'COMMENT';
 
 /** The kind and the end of the token at `start`, as `sqlite3GetToken` finds them. */
-function scanToken(source: string, start: number): { kind: string; end: number } {
+function scanToken(source: string, start: number, keywords: ReadonlyMap<string, string>): { kind: string; end: number } {
 	const at = (index: number): number => (index < source.length ? source.charCodeAt(index) : 0);
 	const code = at(start);
 	const character = source[start];
@@ -141,7 +141,7 @@ function scanToken(source: string, start: number): { kind: string; end: number }
 		let end = start + 1;
 		while (isKeywordCharacter(at(end))) end++;
 		if (!isIdCharacter(at(end))) {
-			const keyword = end - start > 1 ? keywordTokens.get(source.slice(start, end).toLowerCase()) : undefined;
+			const keyword = end - start > 1 ? keywords.get(source.slice(start, end).toLowerCase()) : undefined;
 			return { kind: keyword ?? 'ID', end };
 		}
 		while (isIdCharacter(at(end))) end++;
@@ -232,11 +232,16 @@ export function tokenClassOf(kind: string, firstCharacter: string): TokenClass {
 
 /** Splits SQLite SQL into tokens that cover it without gaps. Text that forms no token is an `invalid` token with the error of SQLite. */
 export function tokenize(source: string): LexResult {
+	return tokenizeWith(keywordTokens, source);
+}
+
+/** `tokenize` with another keyword list, such as the one of libSQL. */
+export function tokenizeWith(keywords: ReadonlyMap<string, string>, source: string): LexResult {
 	const tokens: LexToken[] = [];
 	const errors: ParseError[] = [];
 	let start = 0;
 	while (start < source.length) {
-		const { kind, end } = scanToken(source, start);
+		const { kind, end } = scanToken(source, start, keywords);
 		if (kind === space) {
 			tokens.push({ kind: 'whitespace', start, end, tokenClass: 'whitespace', isTrivia: true });
 		} else if (kind === comment) {

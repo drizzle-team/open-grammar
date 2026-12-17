@@ -9,6 +9,7 @@ src/core/      the parse runtime: tables, parser, recovery, expected set, trace
 src/shared/    the shared parts: document, name logic, completion, tree helpers, layout printer
 src/postgres/  the Postgres dialect: lexer, token filter, splitter, checks, AST, and the data of the shared parts
 src/sqlite/    the SQLite dialect: lexer, token filter, splitter, checks and AST
+src/sqlite/libsql/  the libSQL dialect: SQLite with the syntax that libSQL adds
 ```
 
 - `src/core/` knows no AST and imports nothing from the other layers.
@@ -27,7 +28,7 @@ gram.y + kwlist.h + scan.l  --npm run grammar:import-->  grammar/postgres.ts   -
 - `grammar/postgres.ts` holds the imported rules. `npm run grammar:import` writes it from `upstream/postgres/REL_19_0/gram.y`, `kwlist.h` and `scan.l`. Nobody edits this file: `test/grammar-import.test.ts` fails when it differs from a new import. A new Postgres version is a new import that overwrites it.
 - `grammar/changes/` holds our grammar changes. `grammar/changes/index.ts` lists them. The list is empty today.
 - `grammar/dialects/postgres.ts` defines the grammar of the Postgres dialect: the imported rules with our changes. `grammar/dialects/query.ts` defines the query entry point.
-- `grammar/sqlite.ts` holds the imported rules of SQLite, `grammar/changes/sqlite/` its change sets, and `grammar/dialects/sqlite.ts` the grammar of the SQLite dialect.
+- `grammar/sqlite.ts` holds the imported rules of SQLite, `grammar/changes/sqlite/` its change sets, and `grammar/dialects/sqlite.ts` the grammar of the SQLite dialect. `grammar/dialects/libsql.ts` adds the change set `grammar/changes/sqlite/libsql.ts` to it.
 - `npm run generate` builds the tables from these files. It never reads `upstream/`.
 
 ## The rule format
@@ -193,7 +194,7 @@ A change that removes alternatives before others, or that replaces a rule, moves
 
 ## Fallback tokens and the wildcard
 
-The imported grammar can give a token a fallback, as the Lemon grammars of SQLite do: `fallbacks` in the grammar definition maps a token to the token to use when the parser cannot shift it. The tables then hold `fallback`: for each terminal, the terminal to use when the terminal itself would not be shifted, or -1. The parser checks this before any reduction, and takes the first terminal of the chain that would be shifted. A token that the top state shifts needs no more work; any other token with a fallback takes a trial on the state stack. The token keeps its own kind in the CST. The expected set holds a token when its fallback is expected. Tables without `fallback` take no extra work. The Postgres grammar has no fallbacks, and a change set cannot add one yet.
+The imported grammar can give a token a fallback, as the Lemon grammars of SQLite do: `fallbacks` in the grammar definition maps a token to the token to use when the parser cannot shift it. The tables then hold `fallback`: for each terminal, the terminal to use when the terminal itself would not be shifted, or -1. The parser checks this before any reduction, and takes the first terminal of the chain that would be shifted. A token that the top state shifts needs no more work; any other token with a fallback takes a trial on the state stack. The token keeps its own kind in the CST. The expected set holds a token when its fallback is expected. Tables without `fallback` take no extra work. The Postgres grammar has no fallbacks. A change set adds fallbacks with an exported `fallback(...)` map, for tokens that have none.
 
 `wildcard` in the grammar definition names the token that matches any other token without an action, as the Lemon `%wildcard` does. It never matches the end of the input or `$undefined`. The tables hold its terminal as `wildcard`. As in Lemon, a state with an action on the wildcard has no default reduction, so the parser looks at the wildcard only when `actionFor` gives an error, and a statement without errors takes no extra work. Lemon tries the fallback before the wildcard in each state; the parser does too, because the trial of the fallback runs first. The recovery and the trial functions (`advanceStates`, `wouldShift`, `reduceBeforeShift`) use both. The expected set holds the wildcard token itself, not all tokens.
 
@@ -223,3 +224,15 @@ The grammar of parse.y reads a list of statements, each with its `;` (`ecmd ::= 
 The hand ports of `src/sqlite/` record the hashes of their upstream files: the lexer and the token filter for WINDOW, OVER and FILTER (`tokenize.c`, `global.c`), the keyword list (`mkkeywordhash.c`), the splitter (`sqlite3_complete` of `complete.c`) and the grammar checks (`parse.y`). The grammar checks are the checks of the C code of parse.y that reject a form of the syntax, and the checks of the functions that the actions call for the same purpose: an unknown table option, ORDER BY or LIMIT before a compound operator, an unknown join type, a `#1` register, a bad `_` in a number, COLLATE, ASC or DESC in a list of column names, INDEXED BY, NOT INDEXED and schema names in a trigger body (only when the trigger name or its table names a schema other than `temp`, because a trigger on a temporary table can name a schema, and only the schema of the database tells that the table is temporary), ON or USING on the first FROM item, a duplicate column name and a second PRIMARY KEY. A check that needs the schema, such as a name lookup, is no grammar check. The other errors that SQLite raises in functions of build.c while it parses, such as `AUTOINCREMENT is only allowed on an INTEGER PRIMARY KEY` or `default value of column is not constant`, are not ported.
 
 `test/conformance-sqlite/` compares the parser with `node:sqlite` on the statements of SQLite's test files. Its README describes the corpus.
+
+## The libSQL grammar
+
+libSQL is SQLite with a change set. `grammar/changes/sqlite/libsql.ts` holds the differences of the libSQL `parse.y` from the `parse.y` of SQLite 3.47.0, its base, and `upstream/libsql/bb96e508ea6b/` holds the libSQL files of the commit `bb96e508ea6b` of its `main` branch. `npm run generate:libsql` writes `src/sqlite/libsql/generated/tables.ts` from `grammar/dialects/libsql.ts`: 961 states and 469 rules.
+
+- The keywords FUNCTION, LANGUAGE, RANDOM and READONLY fall back to ID, so each can still be a name, as in libSQL. SQLite has FUNCTION as a token without a keyword. The keyword list `src/sqlite/libsql/keywords.ts` is the list of SQLite with these four words, and a test compares it with `mkkeywordhash.c` of libSQL.
+- New alternatives: `BEGIN READONLY`, the table option `RANDOM ROWID`, `CREATE FUNCTION [IF NOT EXISTS] name LANGUAGE name AS string|blob`, `DROP FUNCTION [IF EXISTS] name`, and `ALTER TABLE t ALTER COLUMN name TO name definition`.
+- CREATE INDEX gets the rule `indextype`, `USING name, ...` or nothing, after the index name. The alternative of SQLite without it is removed.
+- The base of the dialect is SQLite 3.53.3, so the dialect also accepts the syntax that SQLite added after 3.47.0. In one grammar, `ALTER kwcolumn_opt nm DROP NOT NULL` of SQLite 3.53.3 conflicts with `ALTER COLUMN columnname TO ...` of libSQL after COLUMN. The libSQL alternative therefore has `kwcolumn_opt`, and a grammar check of `src/sqlite/libsql/dialect.ts` rejects it without COLUMN with the message of libSQL.
+- The grammar check of `table_option` accepts only ROWID after RANDOM, as after WITHOUT, with the same message. The other errors of the libSQL actions come after the parse: CREATE FUNCTION and DROP FUNCTION need a build with WebAssembly, and the release in the npm package `libsql` rejects `USING` in CREATE INDEX in `sqlite3CreateIndex`.
+
+The dialect reuses the lexer, the splitter, the checks, the AST builders and the format rules of SQLite with its own tables and keywords, and it loads no file that holds the SQLite tables. On the statements of the SQLite corpus, it gives the errors of the SQLite dialect. `test/fixtures/libsql-answers.json` holds the answers of the npm package `libsql`, which runs libSQL in the process, for the statements of libSQL; `node tools/corpus/libsql.ts <directory>` writes them with the package from a directory outside the repository. The package is a release on SQLite 3.45.1, so the file holds only statements that this release and the dialect share.

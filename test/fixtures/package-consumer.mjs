@@ -4,6 +4,7 @@ import * as postgres from 'pg-parser/postgres';
 import * as query from 'pg-parser/postgres/query';
 import * as codemirror from 'pg-parser/codemirror';
 import * as sqlite from 'pg-parser/sqlite';
+import * as libsql from 'pg-parser/sqlite/libsql';
 
 async function isExported(specifier) {
 	try {
@@ -31,6 +32,7 @@ console.log(
 		queryAstKind: view.ast(0).kind,
 		sqliteError: sqlite.parse('selec 1').errors[0].message,
 		sqliteTokenCount: sqlite.tokenize('select 1').tokens.length,
+		libsqlDropType: libsql.createDocument('drop function f').ast(0).objectType,
 		queryError: view.errors[0]?.message,
 		removedEntryPoints: (await Promise.all(['pg-parser/postgres/completion', 'pg-parser/postgres/ast'].map(isExported))).filter(Boolean).length,
 		isUtilsShared: postgres.utils.names.analyze === query.utils.names.analyze && postgres.utils.ast.walk === query.utils.ast.walk,

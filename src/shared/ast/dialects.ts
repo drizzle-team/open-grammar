@@ -1,4 +1,5 @@
 import type { PostgresNodes } from '../../postgres/ast/types/nodes.ts';
+import type { LibsqlNodes } from '../../sqlite/libsql/ast/types/nodes.ts';
 import type { SqliteNodes } from '../../sqlite/ast/types/nodes.ts';
 import type { NodeOfKind } from '../utils/ast.ts';
 
@@ -7,7 +8,7 @@ import type { NodeOfKind } from '../utils/ast.ts';
  * A field that only some dialects have needs a check before it is read. This file is the only one of the shared parts
  * that names the dialects, and it imports their types only, so it loads no code of a dialect.
  */
-export type AllDialectNodes = PostgresNodes | SqliteNodes;
+export type AllDialectNodes = PostgresNodes | SqliteNodes | LibsqlNodes;
 
 export type AstNode = AllDialectNodes['node'];
 export type Statement = AllDialectNodes['statement'];

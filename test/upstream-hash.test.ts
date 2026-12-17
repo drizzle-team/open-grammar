@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readKeywords } from '../generator/keywords.ts';
-import { normalizeSource, readUpstreamFile, sqliteUpstreamDir, upstreamDir, upstreamHash } from '../generator/upstream-hash.ts';
+import { upstreamFiles as libsqlGrammarFiles } from '../grammar/changes/sqlite/libsql.ts';
+import { libsqlUpstreamDir, normalizeSource, readUpstreamFile, sqliteUpstreamDir, upstreamDir, upstreamHash } from '../generator/upstream-hash.ts';
 import { upstreamFiles as lexerFiles } from '../src/postgres/lexer.ts';
 import { upstreamFiles as splitFiles } from '../src/postgres/split.ts';
 import { upstreamFiles as filterFiles } from '../src/postgres/token-filter.ts';
@@ -10,6 +11,7 @@ import { upstreamFiles as sqliteCheckFiles } from '../src/sqlite/checks.ts';
 import { keywordTokens, upstreamFiles as sqliteKeywordFiles } from '../src/sqlite/keywords.ts';
 import { upstreamFiles as sqliteLexerFiles } from '../src/sqlite/lexer.ts';
 import { upstreamFiles as sqliteSplitFiles } from '../src/sqlite/split.ts';
+import { libsqlKeywordTokens, upstreamFiles as libsqlKeywordFiles } from '../src/sqlite/libsql/keywords.ts';
 
 const ports: [string, Record<string, string>, URL][] = [
 	['src/postgres/lexer.ts', lexerFiles, upstreamDir],
@@ -19,6 +21,8 @@ const ports: [string, Record<string, string>, URL][] = [
 	['src/sqlite/keywords.ts', sqliteKeywordFiles, sqliteUpstreamDir],
 	['src/sqlite/split.ts', sqliteSplitFiles, sqliteUpstreamDir],
 	['src/sqlite/checks.ts', sqliteCheckFiles, sqliteUpstreamDir],
+	['grammar/changes/sqlite/libsql.ts', libsqlGrammarFiles, libsqlUpstreamDir],
+	['src/sqlite/libsql/keywords.ts', libsqlKeywordFiles, libsqlUpstreamDir],
 ];
 
 for (const [port, files, dir] of ports) {
@@ -29,12 +33,23 @@ for (const [port, files, dir] of ports) {
 	}
 }
 
-test('the SQLite keyword list is the keyword table of mkkeywordhash.c for the default build', () => {
-	const table = readUpstreamFile('mkkeywordhash.c', sqliteUpstreamDir);
+/** The keywords of the keyword table of mkkeywordhash.c for the default build, in lower case, with their tokens. */
+function keywordRows(dir: URL): [string, string][] {
+	const table = readUpstreamFile('mkkeywordhash.c', dir);
 	const rows = [...table.matchAll(/\{ "(\w+)",\s*"TK_(\w+)",\s*([A-Z|]+),/g)].filter((row) => row[3] !== 'ORDERSET');
+	return rows.map((row) => [row[1].toLowerCase(), row[2]]);
+}
+
+test('the SQLite keyword list is the keyword table of mkkeywordhash.c for the default build', () => {
+	assert.deepEqual([...keywordTokens], keywordRows(sqliteUpstreamDir));
+});
+
+test('the libSQL keyword list adds the keywords of the libSQL keyword table that SQLite does not have', () => {
+	const added = keywordRows(libsqlUpstreamDir).filter(([name]) => !keywordTokens.has(name));
+	assert.deepEqual(added.map(([name]) => name), ['function', 'language', 'random', 'readonly']);
 	assert.deepEqual(
-		[...keywordTokens],
-		rows.map((row) => [row[1].toLowerCase(), row[2]]),
+		[...libsqlKeywordTokens].filter(([name]) => !keywordTokens.has(name)),
+		added,
 	);
 });
 

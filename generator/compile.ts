@@ -362,6 +362,7 @@ function listAlternatives(ruleName: string, alternatives: readonly Alternative[]
  *   and the productions of new rules follow them, by rule name and in the order of each rule;
  * - the precedence levels of each change come above all base levels. The changes are sorted by the text of their levels.
  * A keyword token adds itself to the rule of its category, and to `bare_label_keyword` for a bare label.
+ * An exported `fallback` map adds fallbacks for tokens that have none.
  */
 function applyChanges(baseResult: BaseResult, changeModules: readonly GrammarModule[]): Omit<CompiledGrammar, 'subsetReport'> {
 	const { grammar: base, names, alternativesOf } = baseResult;
@@ -373,9 +374,18 @@ function applyChanges(baseResult: BaseResult, changeModules: readonly GrammarMod
 
 	const changes: NamedChange[] = [];
 	const newKeywords: { readonly token: Token; readonly exportName: string }[] = [];
+	const fallbacks = new Map(base.fallbacks);
 	for (const module of changeModules) {
 		for (const [key, value] of Object.entries(module)) {
-			if (isRule(value)) {
+			if (value instanceof Map) {
+				for (const [from, to] of value as ReadonlyMap<Token, Token>) {
+					if (fallbacks.has(from.name)) throw new Error(`The change set export ${key} gives ${from.name} a fallback, but it already has one.`);
+					fallbacks.set(from.name, to.name);
+					usedTokens.add(from.name);
+					usedTokens.add(to.name);
+					names.addToken(from);
+				}
+			} else if (isRule(value)) {
 				const baseRule = baseRules.get(key);
 				if (baseRule !== undefined && baseRule !== value) {
 					throw new Error(`The change set exports the rule ${key} of ${where(value.location)}, but the base grammar has a rule ${key} (${where(baseRule.location)}). Use replaceRule to change it.`);
@@ -568,6 +578,7 @@ function applyChanges(baseResult: BaseResult, changeModules: readonly GrammarMod
 		nonterminals: [...base.nonterminals.filter((name) => !removedRules.has(name)), ...[...newRules.map(([name]) => name), ...helperNames].sort(compareText)],
 		precedences,
 		productions: numberAlternatives(productions),
+		fallbacks,
 		keywords: keywords.sort((left, right) => compareText(left.name, right.name)),
 	};
 	const reachable = removeUnreachableRules(changed);

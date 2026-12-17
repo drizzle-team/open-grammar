@@ -90,7 +90,7 @@ function storageOf(ctx: BuildContext, node: CstNode): 'stored' | 'virtual' {
  * A column of CREATE TABLE. `CONSTRAINT name` names the constraint after it. COLLATE is the collation of the column,
  * and the last COLLATE wins.
  */
-function buildColumn(ctx: BuildContext, cst: CstNode, name: CstNode, typeToken: CstNode, constraintList: CstNode): ColumnDefinition {
+export function buildColumn(ctx: BuildContext, cst: CstNode, name: CstNode, typeToken: CstNode, constraintList: CstNode): ColumnDefinition {
 	let named: CstNode | null = null;
 	let collation: readonly string[] | null = null;
 	const constraints: ColumnConstraint[] = [];
@@ -231,7 +231,7 @@ export function buildCreateTable(ctx: BuildContext, node: CstNode): CreateTable 
 		...fields,
 		elements,
 		hasRowid: !options.some((option) => hasToken(option, 'WITHOUT')),
-		isStrict: options.some((option) => !hasToken(option, 'WITHOUT')),
+		isStrict: options.some((option) => option.children.length === 1),
 	});
 }
 

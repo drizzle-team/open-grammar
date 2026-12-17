@@ -8,7 +8,7 @@ import type { Expression } from '../types/expressions.ts';
 import type { Statement } from '../types/statement.ts';
 import type { BeginTransaction, Drop, ExplainableStatement, Pragma } from '../types/utility.ts';
 
-const transactionModes: Readonly<Record<string, BeginTransaction['mode']>> = { DEFERRED: 'deferred', IMMEDIATE: 'immediate', EXCLUSIVE: 'exclusive' };
+export const transactionModes: Readonly<Record<string, BeginTransaction['mode']>> = { DEFERRED: 'deferred', IMMEDIATE: 'immediate', EXCLUSIVE: 'exclusive' };
 
 function buildDrop(objectType: Drop['objectType']): (ctx: BuildContext, node: CstNode) => Drop {
 	return (ctx, node) => {

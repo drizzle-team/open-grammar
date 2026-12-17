@@ -37,7 +37,7 @@ The step between the lexer and the parser that replaces a token after a look at 
 _Avoid_: lookahead filter, token rewriter
 
 **Upstream snapshot**:
-The copy of the source files of a database grammar in the repo, taken from one pinned release tag: Postgres in `upstream/postgres/`, SQLite in `upstream/sqlite/`.
+The copy of the source files of a database grammar in the repo, taken from one pinned release tag: Postgres in `upstream/postgres/`, SQLite in `upstream/sqlite/`, libSQL in `upstream/libsql/`. libSQL has no release tag with its current grammar, so its snapshot is of one commit.
 _Avoid_: vendored source, pinned source
 
 **Hand port**:

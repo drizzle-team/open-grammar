@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createDocument as createPostgresDocument, utils, type Statement as PostgresStatement } from '../src/postgres/index.ts';
+import { createDocument as createLibsqlDocument, type Statement as LibsqlStatement } from '../src/sqlite/libsql/index.ts';
 import { createDocument as createSqliteDocument, utils as sqliteUtils, type Statement as SqliteStatement } from '../src/sqlite/index.ts';
 
 test('the AST of each entry point has the nodes of its dialect only', () => {
@@ -46,4 +47,15 @@ test('the walker of ./sqlite gives SQLite nodes without a check of the dialect',
 	assert.deepEqual(flags, [true, false]);
 	assert.equal(sqliteUtils.ast.find(statement, 'relation')?.canUseIndex, false);
 	assert.deepEqual(sqliteUtils.ast.writesOf(statement), []);
+});
+
+test('the AST of ./sqlite/libsql has the libSQL nodes, which are no SQLite nodes', () => {
+	const libsql = createLibsqlDocument('create table t (a) random rowid').ast(0);
+	const sqlite = createSqliteDocument('create table t (a)').ast(0);
+	// @ts-expect-error A libSQL statement is no SQLite statement.
+	const libsqlAsSqlite: SqliteStatement = libsql;
+	// @ts-expect-error A SQLite CREATE TABLE has no hasRandomRowid.
+	const sqliteAsLibsql: LibsqlStatement = sqlite;
+	assert.notEqual(libsqlAsSqlite, sqliteAsLibsql);
+	assert.equal(libsql.kind === 'createTable' && libsql.hasRandomRowid, true);
 });

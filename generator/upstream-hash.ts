@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 
 export const upstreamDir = new URL('../upstream/postgres/REL_19_0/', import.meta.url);
 export const sqliteUpstreamDir = new URL('../upstream/sqlite/version-3.53.3/', import.meta.url);
+export const libsqlUpstreamDir = new URL('../upstream/libsql/bb96e508ea6b/', import.meta.url);
 
 /**
  * Removes C comments and whitespace, so that a hash changes only when code changes.
