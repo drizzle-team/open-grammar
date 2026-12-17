@@ -200,7 +200,7 @@ The imported grammar can give a token a fallback, as the Lemon grammars of SQLit
 
 `wildcard` in the grammar definition names the token that matches any other token without an action, as the Lemon `%wildcard` does. It never matches the end of the input or `$undefined`. The tables hold its terminal as `wildcard`. As in Lemon, a state with an action on the wildcard has no default reduction, so the parser looks at the wildcard only when `actionFor` gives an error, and a statement without errors takes no extra work. Lemon tries the fallback before the wildcard in each state; the parser does too, because the trial of the fallback runs first. The recovery and the trial functions (`advanceStates`, `wouldShift`, `reduceBeforeShift`) use both. The expected set holds the wildcard token itself, not all tokens.
 
-On the 45,862 statements of the SQLite corpus, the parse with the wildcard takes as long as the parse without it (389 ms and 402 ms), and a fallback to ANY for each token takes 484 ms.
+On 45,862 statements of SQLite's test files, the parse with the wildcard takes as long as the parse without it (389 ms and 402 ms), and a fallback to ANY for each token takes 484 ms.
 
 ## The SQLite grammar
 
@@ -209,7 +209,7 @@ parse.y  --npm run grammar:import:sqlite-->  grammar/sqlite.ts            --npm 
                                              grammar/changes/sqlite/*.ts  --'
 ```
 
-`npm run grammar:import:sqlite` (`generator/sqlite-import.ts`) reads `upstream/sqlite/version-3.53.3/parse.y` and writes `grammar/sqlite.ts` in the rule format above, with the guarantees of the Postgres import: the order and the comments of parse.y outside the C code, and nobody edits the file. `test/sqlite-grammar.test.ts` fails when the file differs from a new import or loses a comment. The import keeps the parts of `%ifdef`, `%ifndef` and `%if` for the default build, in which no option macro is defined: the ordered-set aggregates and `SQLITE_ENABLE_UPDATE_DELETE_LIMIT` are out, and every `SQLITE_OMIT_` part is in. This is the build of `node:sqlite`.
+`npm run grammar:import:sqlite` (`generator/sqlite-import.ts`) reads `upstream/sqlite/version-3.55.0/parse.y` and writes `grammar/sqlite.ts` in the rule format above, with the guarantees of the Postgres import: the order and the comments of parse.y outside the C code, and nobody edits the file. `test/sqlite-grammar.test.ts` fails when the file differs from a new import or loses a comment. The import keeps the parts of `%ifdef`, `%ifndef` and `%if` for the default build, in which no option macro is defined: the ordered-set aggregates and `SQLITE_ENABLE_UPDATE_DELETE_LIMIT` are out, and every `SQLITE_OMIT_` part is in.
 
 The forms for the parts of Lemon:
 
@@ -225,7 +225,17 @@ The grammar of parse.y reads a list of statements, each with its `;` (`ecmd ::= 
 
 The hand ports of `src/sqlite/` record the hashes of their upstream files: the lexer and the token filter for WINDOW, OVER and FILTER (`tokenize.c`, `global.c`), the keyword list (`mkkeywordhash.c`), the splitter (`sqlite3_complete` of `complete.c`) and the grammar checks (`parse.y`). The grammar checks are the checks of the C code of parse.y that reject a form of the syntax, and the checks of the functions that the actions call for the same purpose: an unknown table option, ORDER BY or LIMIT before a compound operator, an unknown join type, a `#1` register, a bad `_` in a number, COLLATE, ASC or DESC in a list of column names, INDEXED BY, NOT INDEXED and schema names in a trigger body (only when the trigger name or its table names a schema other than `temp`, because a trigger on a temporary table can name a schema, and only the schema of the database tells that the table is temporary), ON or USING on the first FROM item, a duplicate column name and a second PRIMARY KEY. A check that needs the schema, such as a name lookup, is no grammar check. The other errors that SQLite raises in functions of build.c while it parses, such as `AUTOINCREMENT is only allowed on an INTEGER PRIMARY KEY` or `default value of column is not constant`, are not ported.
 
-`test/conformance-sqlite/` compares the parser with `node:sqlite` on the statements of SQLite's test files. Its README describes the corpus.
+`test/conformance-sqlite/` compares the parser with SQLite on the statements of SQLite's test files. Its README describes the corpus. The tests and the tools compare with the pinned development dependency `@sqlite.org/sqlite-wasm` through `tools/sqlite-database.ts`, never with `node:sqlite`, so the Node version does not matter. `generator/upstream-hash.ts` holds the version in `sqliteVersion`, and a test fails when the package has another version.
+
+### A new SQLite version
+
+1. Set `sqliteVersion` in `generator/upstream-hash.ts`, and install the package of that version: `npm install --save-dev --save-exact @sqlite.org/sqlite-wasm@<version>-build<n>`.
+2. `git mv` the directory `upstream/sqlite/version-<old>` to the new version, and copy `src/complete.c`, `src/global.c`, `src/parse.y`, `src/tokenize.c`, `tool/mkkeywordhash.c` and `LICENSE.md` of the tag into it.
+3. Run `npm run grammar:import:sqlite`, `npm run generate:sqlite` and `npm run generate:libsql`. Build Lemon from `tool/lemon.c` of the tag and run `node tools/lemon-report.ts <lemon> tool/lempar.c`.
+4. For each file whose hash test fails, review the diff against its port, then record the new hash. Also diff the C functions that the header of `src/sqlite/checks.ts` names, because they have no hash.
+5. Build the corpus from `test/*.test` of the tag, as its README shows, then run `node tools/corpus/sqlite.ts --report`, `node tools/corpus/sqlite-names.ts --write` and `node tools/sqlite-functions.ts`. Each new difference needs a fix or a reason.
+6. Check the pragma data of `src/sqlite/summary.ts` and `src/sqlite/completion/marks.ts`, which is kept by hand. The package lacks the pragmas `encoding`, `default_cache_size` and `lock_proxy_file`, so the data keeps them without a check.
+7. Replace the old version in the docs and in NOTICE.
 
 ## The libSQL grammar
 
@@ -234,7 +244,7 @@ libSQL is SQLite with a change set. `grammar/changes/sqlite/libsql.ts` holds the
 - The keywords FUNCTION, LANGUAGE, RANDOM and READONLY fall back to ID, so each can still be a name, as in libSQL. SQLite has FUNCTION as a token without a keyword. The keyword list `src/sqlite/libsql/keywords.ts` is the list of SQLite with these four words, and a test compares it with `mkkeywordhash.c` of libSQL.
 - New alternatives: `BEGIN READONLY`, the table option `RANDOM ROWID`, `CREATE FUNCTION [IF NOT EXISTS] name LANGUAGE name AS string|blob`, `DROP FUNCTION [IF EXISTS] name`, and `ALTER TABLE t ALTER COLUMN name TO name definition`.
 - CREATE INDEX gets the rule `indextype`, `USING name, ...` or nothing, after the index name. The alternative of SQLite without it is removed.
-- The base of the dialect is SQLite 3.53.3, so the dialect also accepts the syntax that SQLite added after 3.47.0. In one grammar, `ALTER kwcolumn_opt nm DROP NOT NULL` of SQLite 3.53.3 conflicts with `ALTER COLUMN columnname TO ...` of libSQL after COLUMN. The libSQL alternative therefore has `kwcolumn_opt`, and a grammar check of `src/sqlite/libsql/dialect.ts` rejects it without COLUMN with the message of libSQL.
+- The base of the dialect is SQLite 3.55.0, so the dialect also accepts the syntax that SQLite added after 3.47.0. In one grammar, `ALTER kwcolumn_opt nm DROP NOT NULL` of SQLite 3.55.0 conflicts with `ALTER COLUMN columnname TO ...` of libSQL after COLUMN. The libSQL alternative therefore has `kwcolumn_opt`, and a grammar check of `src/sqlite/libsql/dialect.ts` rejects it without COLUMN with the message of libSQL.
 - The grammar check of `table_option` accepts only ROWID after RANDOM, as after WITHOUT, with the same message. The other errors of the libSQL actions come after the parse: CREATE FUNCTION and DROP FUNCTION need a build with WebAssembly, and the release in the npm package `libsql` rejects `USING` in CREATE INDEX in `sqlite3CreateIndex`.
 
 The dialect reuses the lexer, the splitter, the checks, the AST builders and the format rules of SQLite with its own tables and keywords, and it loads no file that holds the SQLite tables. On the statements of the SQLite corpus, it gives the errors of the SQLite dialect. `test/fixtures/libsql-answers.json` holds the answers of the npm package `libsql`, which runs libSQL in the process, for the statements of libSQL; `node tools/corpus/libsql.ts <directory>` writes them with the package from a directory outside the repository. The package is a release on SQLite 3.45.1, so the file holds only statements that this release and the dialect share.

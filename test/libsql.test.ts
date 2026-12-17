@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { formatText } from '../src/sqlite/libsql/format.ts';
 import { createDocument, format, parse, utils, type SchemaDescription } from '../src/sqlite/libsql/index.ts';
 import { createDocument as createSqliteDocument, format as formatSqlite, parse as parseSqlite } from '../src/sqlite/index.ts';
 import { findDifferences, readAnswers } from '../tools/corpus/libsql.ts';
 import { readCorpus } from '../tools/corpus/sqlite.ts';
+import { openDatabase } from '../tools/sqlite-database.ts';
 
 /** The statements that libSQL adds to SQLite. */
 const libsqlStatements = [
@@ -25,17 +25,12 @@ const libsqlStatements = [
 	"EXPLAIN CREATE FUNCTION f LANGUAGE wasm AS 'body'",
 ];
 
-const sqlite = new DatabaseSync(':memory:');
+const sqlite = openDatabase();
 
-/** The message of node:sqlite for a statement that its parser rejects, or null when it parses. */
+/** The message of SQLite for a statement that its parser rejects, or null when it parses. */
 function sqliteSyntaxError(sql: string): string | null {
-	try {
-		sqlite.prepare(sql);
-		return null;
-	} catch (error) {
-		const message = (error as Error).message;
-		return /syntax error|incomplete input|unknown table option/.test(message) ? message : null;
-	}
+	const { message } = sqlite.prepare(sql);
+	return message !== null && /syntax error|incomplete input|unknown table option/.test(message) ? message : null;
 }
 
 test('libSQL parses each statement that it adds, and SQLite rejects each of them', () => {
@@ -176,7 +171,7 @@ test('the format keeps the tokens of each new statement, a second run changes no
 	assert.equal(format('select random() from function where readonly', { keywordCase: 'upper' }), 'SELECT random()\nFROM function\nWHERE readonly');
 });
 
-test('libSQL gives the errors of SQLite 3.53.3 on each statement of the SQLite corpus', () => {
+test('libSQL gives the errors of SQLite on each statement of the SQLite corpus', () => {
 	const differences: string[] = [];
 	for (const { sql } of readCorpus()) {
 		const errors = (result: ReturnType<typeof parse>) => result.errors.map(({ message, start, end }) => ({ message, start, end }));

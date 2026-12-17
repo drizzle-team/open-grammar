@@ -9,7 +9,7 @@ import { keywordTokens } from './keywords.ts';
  */
 export const upstreamFiles = {
 	'tokenize.c': 'a995489a18e4aaaeec304abbac91e0b53d547301c4f0567d995224d2cdabce9d',
-	'global.c': '3d2b7a974a41bc8ebef8591509ae30b5884b9116ad801a5d16171c712db0b97c',
+	'global.c': '6793591c87715339fbd6624b4f0a69e163e535d6748cc746f915c854fffc053f',
 } as const;
 
 /** `sqlite3Isspace`: tab, newline, vertical tab, form feed, carriage return and space. */

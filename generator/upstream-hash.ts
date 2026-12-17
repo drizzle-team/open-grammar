@@ -2,7 +2,9 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 export const upstreamDir = new URL('../upstream/postgres/REL_19_0/', import.meta.url);
-export const sqliteUpstreamDir = new URL('../upstream/sqlite/version-3.53.3/', import.meta.url);
+/** The SQLite version of the grammar, of the upstream files, of the test files and of the package that the tests compare with. */
+export const sqliteVersion = '3.55.0';
+export const sqliteUpstreamDir = new URL(`../upstream/sqlite/version-${sqliteVersion}/`, import.meta.url);
 export const libsqlUpstreamDir = new URL('../upstream/libsql/bb96e508ea6b/', import.meta.url);
 
 /**

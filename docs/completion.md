@@ -183,7 +183,7 @@ The grammar of SQLite reads most keywords as a name where a name can stand, and 
 
 The parts of SQLite:
 
-- The built-in functions, from `pragma function_list` of the SQLite of node:sqlite, are offered where a value goes, also with a schema description, in the case of the keywords. The table functions, such as `json_each` and the `pragma_` functions, are offered where a table goes, with a typed letter. `node tools/sqlite-functions.ts` writes both lists.
+- The built-in functions, from `pragma function_list` of the package `@sqlite.org/sqlite-wasm`, are offered where a value goes, also with a schema description, in the case of the keywords. The table functions, such as `json_each` and the `pragma_` functions, are offered where a table goes, with a typed letter. `node tools/sqlite-functions.ts` writes both lists.
 - `PRAGMA` offers the names of the pragmas, also after a schema. After `=` or `(`, it offers the values of the pragma, such as `WAL` for `journal_mode`, or the tables for a pragma that reads a table, such as `table_info`.
 - A column definition and CAST offer the common type names, such as `INTEGER` and `TEXT`, because SQLite takes any words as a type. After the column list of CREATE TABLE come `STRICT` and `WITHOUT ROWID`.
 - `rowid` is a column of each table in scope, but it is offered only when the prefix is its start, as in `ro`. A view, a subquery and a table with `hasSystemColumns: false` have none.

@@ -6,7 +6,7 @@ import type { Statement } from './ast/types/statement.ts';
 import type { Pragma } from './ast/types/utility.ts';
 import { nameKey } from './lexer.ts';
 
-// The pragma data comes from `PRAGMA pragma_list` and from running each form in node:sqlite of SQLite 3.53.3.
+// The pragma data comes from `PRAGMA pragma_list` and from running each form in SQLite 3.55.0.
 
 /** The pragmas that SQLite knows. SQLite ignores a PRAGMA of another name, but the summary counts it as a write. */
 export const knownPragmas: ReadonlySet<string> = new Set([

@@ -80,7 +80,7 @@ test('20,000 operators, AND items, COLLATE clauses, postfix tests and parenthese
 });
 
 test('nesting that the SQL writes builds to the depth that SQLite itself accepts', () => {
-	// The depths are the largest that node:sqlite prepares. Deeper nesting fails in SQLite with "Expression tree is too large" or "Recursion limit".
+	// The depths are the largest that SQLite prepares. Deeper nesting fails in SQLite with "Expression tree is too large" or "Recursion limit".
 	let statement = ast(`select ${'(select '.repeat(43)}1${')'.repeat(43)}`) as Select;
 	for (let depth = 0; depth < 43; depth++) {
 		const inner: Expression = statement.targets[0].expression;

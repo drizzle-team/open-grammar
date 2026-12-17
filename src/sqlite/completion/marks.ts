@@ -49,7 +49,7 @@ function lookaheadKind(pendingKind: string, nextKind: string | undefined): strin
 	return pendingKind;
 }
 
-// The values come from the documentation of the pragmas of SQLite 3.53.3. A boolean pragma takes ON and OFF.
+// The values come from the documentation of the pragmas of SQLite 3.55.0. A boolean pragma takes ON and OFF.
 const switches = ['ON', 'OFF'];
 const pragmaValues: Readonly<Record<string, readonly string[]>> = {
 	auto_vacuum: ['NONE', 'FULL', 'INCREMENTAL'],

@@ -211,7 +211,7 @@ The view statements cost 1,148 bytes brotli of the query entry point.
 
 ## The SQLite entry point
 
-`pg-parser/sqlite` parses the SQL of SQLite 3.53.3 in its default build. It loads no code of the Postgres dialect.
+`pg-parser/sqlite` parses the SQL of SQLite 3.55.0 in its default build. It loads no code of the Postgres dialect.
 
 ```ts
 import { createDocument, parse, tokenize } from 'pg-parser/sqlite';
@@ -227,7 +227,7 @@ createDocument('select a from t').ast(0); // { kind: 'select', targets: [...], f
 - `createDocument(source, options)` gives the `SqlDocument` of the Postgres document, with the same members and options: the statements, the errors, the AST, the summary, the name problems, the knowledge, the highlighting, the expected set and the completion. `update` parses only the statements whose text changed. `ast` gives the AST of every statement of SQLite. It throws `AstBuildError` for a statement with errors and for a statement that SQLite rejects in a way that the AST cannot hold. `ast-design.md` describes the nodes. [completion.md](completion.md#sqlite) describes the completion of SQLite.
 - `summary(statement)` gives the `StatementSummary` of the Postgres document: the command, the writes and `returnsRows`. A statement without an AST has `writes` undefined, so it never looks like a read.
 
-The summary of SQLite counts as a write every statement but a query, EXPLAIN and a PRAGMA that only reads. BEGIN, SAVEPOINT, ATTACH, DETACH, VACUUM, REINDEX, ANALYZE and the DDL write. The rules of PRAGMA come from SQLite 3.53.3:
+The summary of SQLite counts as a write every statement but a query, EXPLAIN and a PRAGMA that only reads. BEGIN, SAVEPOINT, ATTACH, DETACH, VACUUM, REINDEX, ANALYZE and the DDL write. The rules of PRAGMA come from SQLite 3.55.0:
 
 - A PRAGMA without a value only reads its setting, but `optimize`, `wal_checkpoint`, `incremental_vacuum` and `shrink_memory` act, so they write.
 - A PRAGMA with a value sets it, so it writes. The pragmas whose value is the object to read only read: `table_info(t)`, `table_xinfo`, `table_list`, `index_info`, `index_xinfo`, `index_list`, `foreign_key_list`, `foreign_key_check`, `integrity_check` and `quick_check`.
@@ -348,7 +348,7 @@ A view whose definition is not in the text can call a function that writes. The 
 
 ## The libSQL entry point
 
-`pg-parser/sqlite/libsql` parses the SQL of libSQL: SQLite 3.53.3 with the syntax that libSQL adds. libSQL itself is on SQLite 3.47.0, so the entry point also accepts the syntax that SQLite added after that version, such as `ALTER TABLE t ALTER COLUMN a DROP NOT NULL`. It loads no code of the Postgres dialect, and no tables of SQLite. `pg-parser/sqlite` loads no code of libSQL.
+`pg-parser/sqlite/libsql` parses the SQL of libSQL: SQLite 3.55.0 with the syntax that libSQL adds. libSQL itself is on SQLite 3.47.0, so the entry point also accepts the syntax that SQLite added after that version, such as `ALTER TABLE t ALTER COLUMN a DROP NOT NULL`. It loads no code of the Postgres dialect, and no tables of SQLite. `pg-parser/sqlite` loads no code of libSQL.
 
 ```ts
 import { createDocument, format, parse } from 'pg-parser/sqlite/libsql';

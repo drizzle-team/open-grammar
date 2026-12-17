@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readKeywords } from '../generator/keywords.ts';
 import { upstreamFiles as libsqlGrammarFiles } from '../grammar/changes/sqlite/libsql.ts';
-import { libsqlUpstreamDir, normalizeSource, readUpstreamFile, sqliteUpstreamDir, upstreamDir, upstreamHash } from '../generator/upstream-hash.ts';
+import { libsqlUpstreamDir, normalizeSource, readUpstreamFile, sqliteUpstreamDir, sqliteVersion, upstreamDir, upstreamHash } from '../generator/upstream-hash.ts';
+import { openDatabase } from '../tools/sqlite-database.ts';
 import { upstreamFiles as lexerFiles } from '../src/postgres/lexer.ts';
 import { upstreamFiles as splitFiles } from '../src/postgres/split.ts';
 import { upstreamFiles as filterFiles } from '../src/postgres/token-filter.ts';
@@ -66,4 +67,9 @@ test('normalizeSource removes whitespace and comments only', () => {
 
 test('the generated keyword list matches kwlist.h', () => {
 	assert.deepEqual(keywords, readKeywords(readUpstreamFile('kwlist.h')));
+});
+
+test('the SQLite that the tests compare with has the version of the upstream SQLite files', () => {
+	assert.equal(openDatabase().value('select sqlite_version()'), sqliteVersion);
+	assert.ok(sqliteUpstreamDir.pathname.endsWith(`/upstream/sqlite/version-${sqliteVersion}/`));
 });

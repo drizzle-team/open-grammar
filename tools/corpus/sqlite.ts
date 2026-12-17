@@ -1,13 +1,13 @@
 // Builds the SQLite conformance corpus and its oracle, and compares the parser with the oracle.
 //
-// node tools/corpus/sqlite.ts <directory with test/*.test of SQLite 3.53.3>   writes the corpus and the oracle
-// node tools/corpus/sqlite.ts --report                                       prints the differences
+// node tools/corpus/sqlite.ts <directory with test/*.test of SQLite>   writes the corpus and the oracle
+// node tools/corpus/sqlite.ts --report                                 prints the differences
 //
 // The statements are the literal bodies of `execsql {...}`, `catchsql {...}`, `db eval {...}`, `do_execsql_test name {...}`
 // and `do_catchsql_test name {...}` of SQLite's own test files, split by the splitter of the dialect, without duplicates.
-// node:sqlite prepares each statement in a database per test file, in which the CREATE statements of that file before it
-// ran, so fewer statements stop at a name error. A statement that creates an object which the database already has is
-// prepared again in an empty database. Preparing runs no statement.
+// The SQLite of tools/sqlite-database.ts prepares each statement in a database per test file, in which the CREATE
+// statements of that file before it ran, so fewer statements stop at a name error. A statement that creates an object
+// which the database already has is prepared again in an empty database. Preparing runs no statement.
 
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -20,7 +20,7 @@ export interface SqliteCorpusEntry {
 	/** The line of the first character of the statement in the test file, from 1. */
 	readonly line: number;
 	readonly sql: string;
-	/** The answer of `prepare` of node:sqlite: true for an accept, or the error message. */
+	/** The answer of `prepare` of SQLite: true for an accept, or the error message. */
 	readonly answer: true | string;
 }
 
@@ -36,7 +36,6 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const sqliteCorpusDir = join(root, 'test', 'conformance-sqlite');
 export const sqliteCorpusPath = join(sqliteCorpusDir, 'corpus.json');
 export const differencesPath = join(sqliteCorpusDir, 'differences.json');
-export const sqliteVersion = '3.53.3';
 
 /** The messages of SQLite for text that no token or no rule accepts. */
 const syntaxMessage = /^(near ".*": syntax error|incomplete input|unrecognized token: ".*")$/s;
@@ -123,20 +122,12 @@ export function splitBody(body: string): { sql: string; offset: number }[] {
 
 
 async function build(directory: string): Promise<void> {
-	const { DatabaseSync } = await import('node:sqlite');
-	const probe = new DatabaseSync(':memory:');
-	const version = (probe.prepare('select sqlite_version() as version').get() as { version: string }).version;
-	probe.close();
-	if (version !== sqliteVersion) throw new Error(`node:sqlite has SQLite ${version}, but the grammar is SQLite ${sqliteVersion}. Use a Node version with SQLite ${sqliteVersion}.`);
-	type Database = InstanceType<typeof DatabaseSync>;
+	const { openDatabase } = await import('../sqlite-database.ts');
+	type Database = ReturnType<typeof openDatabase>;
 	const prepare = (database: Database, sql: string): true | string => {
-		let statement;
-		try {
-			statement = database.prepare(sql);
-		} catch (error) {
-			return (error as Error).message;
-		}
-		if (tokenize(sql.slice(statement.sourceSQL.length)).tokens.some((token) => !token.isTrivia)) {
+		const prepared = database.prepare(sql);
+		if (prepared.message !== null) return prepared.message;
+		if (tokenize(sql.slice(prepared.statement.length)).tokens.some((token) => !token.isTrivia)) {
 			throw new Error(`SQLite ends the statement before the splitter does: ${JSON.stringify(sql.slice(0, 200))}`);
 		}
 		return true;
@@ -147,14 +138,14 @@ async function build(directory: string): Promise<void> {
 	let count = 0;
 	for (const file of files) {
 		const script = readFileSync(join(directory, file), 'utf8');
-		const database = new DatabaseSync(':memory:');
+		const database = openDatabase();
 		for (const { body, line } of extractBodies(script)) {
 			for (const { sql, offset } of splitBody(body)) {
 				if (!seen.has(sql)) {
 					seen.add(sql);
 					let answer = prepare(database, sql);
 					if (answer !== true && /already exists/.test(answer)) {
-						const empty = new DatabaseSync(':memory:');
+						const empty = openDatabase();
 						answer = prepare(empty, sql);
 						empty.close();
 					}

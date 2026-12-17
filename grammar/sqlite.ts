@@ -1,4 +1,4 @@
-// This file is written by `npm run grammar:import:sqlite` from upstream/sqlite/version-3.53.3/parse.y. Do not edit it.
+// This file is written by `npm run grammar:import:sqlite` from upstream/sqlite/version-3.55.0/parse.y. Do not edit it.
 import { baseGrammar, bindsLike, choice, continueRule, fallback, left, list, nonAssociative, nothing, optional, right, rule, sequence, token, type BaseGrammar } from '../generator/rules.ts';
 import * as sqlite from './sqlite.ts';
 
@@ -577,13 +577,13 @@ export const seltablist = rule(() => choice(
 	sequence(stl_prefix, LP, seltablist, RP, as, on_using),
 ));
 
-// parse.y line 820
+// parse.y line 826
 export const dbnm = rule(() => choice(nothing, sequence(DOT, nm)));
 
-// parse.y line 825
+// parse.y line 831
 export const fullname = rule(() => choice(nm, sequence(nm, DOT, nm)));
 
-// parse.y line 836
+// parse.y line 842
 export const xfullname = rule(() => choice(
 	nm,
 	sequence(nm, DOT, nm),
@@ -592,7 +592,7 @@ export const xfullname = rule(() => choice(
 ));
 
 export const JOIN = token('JOIN');
-// parse.y line 867
+// parse.y line 871
 export const joinop = rule(() => choice(
 	choice(COMMA, JOIN),
 	sequence(JOIN_KW, JOIN),
@@ -619,7 +619,7 @@ export const joinop = rule(() => choice(
 //
 //%destructor on_using {sqlite3ClearOnOrUsing(pParse->db, &$$);}
 export const USING = token('USING');
-// parse.y line 894
+// parse.y line 898
 export const on_using = rule(() => choice(sequence(ON, expr), sequence(USING, LP, idlist, RP), bindsLike(OR, nothing)));
 
 // Note that this block abuses the Token type just a little. If there is
@@ -632,10 +632,10 @@ export const on_using = rule(() => choice(sequence(ON, expr), sequence(USING, LP
 // normally illegal. The sqlite3SrcListIndexedBy() function 
 // recognizes and interprets this as a special case.
 //
-// parse.y line 910
+// parse.y line 914
 export const indexed_opt = rule(() => choice(nothing, indexed_by));
 
-// parse.y line 912
+// parse.y line 916
 export const indexed_by = rule(() => choice(sequence(INDEXED, BY, nm), sequence(NOT, INDEXED)));
 
 // the sortlist non-terminal stores a list of expression where each
@@ -643,27 +643,27 @@ export const indexed_by = rule(() => choice(sequence(INDEXED, BY, nm), sequence(
 // sort order.
 //
 export const ORDER = token('ORDER');
-// parse.y line 925
+// parse.y line 929
 export const orderby_opt = rule(() => choice(nothing, sequence(ORDER, BY, sortlist)));
 
-// parse.y line 927
+// parse.y line 931
 export const sortlist = rule(() => choice(
 	sequence(sortlist, COMMA, expr, sortorder, nulls),
 	sequence(expr, sortorder, nulls),
 ));
 
-// parse.y line 938
+// parse.y line 942
 export const sortorder = rule(() => optional(choice(ASC, DESC)));
 
-// parse.y line 943
+// parse.y line 947
 export const nulls = rule(() => optional(choice(sequence(NULLS, FIRST), sequence(NULLS, LAST))));
 
 export const GROUP = token('GROUP');
-// parse.y line 949
+// parse.y line 953
 export const groupby_opt = rule(() => choice(nothing, sequence(GROUP, BY, nexprlist)));
 
 export const HAVING = token('HAVING');
-// parse.y line 954
+// parse.y line 958
 export const having_opt = rule(() => choice(nothing, sequence(HAVING, expr)));
 
 // The destructor for limit_opt will never fire in the current grammar.
@@ -675,7 +675,7 @@ export const having_opt = rule(() => choice(nothing, sequence(HAVING, expr)));
 //
 //%destructor limit_opt {sqlite3ExprDelete(pParse->db, $$);}
 export const LIMIT = token('LIMIT');
-// parse.y line 967
+// parse.y line 971
 export const limit_opt = rule(() => choice(
 	nothing,
 	sequence(LIMIT, expr),
@@ -685,15 +685,15 @@ export const limit_opt = rule(() => choice(
 
 /////////////////////////// The DELETE statement /////////////////////////////
 //
-// parse.y line 991
+// parse.y line 995
 export const cmd_8 = continueRule(cmd, () => sequence(with_, DELETE, FROM, xfullname, indexed_opt, where_opt_ret));
 
 export const WHERE = token('WHERE');
-// parse.y line 1002
+// parse.y line 1006
 export const where_opt = rule(() => choice(nothing, sequence(WHERE, expr)));
 
 export const RETURNING = token('RETURNING');
-// parse.y line 1004
+// parse.y line 1008
 export const where_opt_ret = rule(() => choice(
 	nothing,
 	sequence(WHERE, expr),
@@ -703,10 +703,10 @@ export const where_opt_ret = rule(() => choice(
 
 ////////////////////////// The UPDATE command ////////////////////////////////
 //
-// parse.y line 1040
+// parse.y line 1044
 export const cmd_9 = continueRule(cmd, () => sequence(with_, UPDATE, orconf, xfullname, indexed_opt, SET, setlist, from, where_opt_ret));
 
-// parse.y line 1065
+// parse.y line 1069
 export const setlist = rule(() => choice(
 	sequence(setlist, COMMA, nm, EQ, expr),
 	sequence(setlist, COMMA, LP, idlist, RP, EQ, expr),
@@ -717,7 +717,7 @@ export const setlist = rule(() => choice(
 ////////////////////////// The INSERT command /////////////////////////////////
 //
 export const INTO = token('INTO');
-// parse.y line 1082
+// parse.y line 1086
 export const cmd_10 = continueRule(cmd, () => choice(
 	sequence(with_, insert_cmd, INTO, xfullname, idlist_opt, select, upsert),
 	sequence(with_, insert_cmd, INTO, xfullname, idlist_opt, DEFAULT, VALUES, returning),
@@ -729,7 +729,7 @@ export const cmd_10 = continueRule(cmd, () => choice(
 // avoid unreachable code.
 //%destructor upsert {sqlite3UpsertDelete(pParse->db,$$);}
 export const NOTHING = token('NOTHING');
-// parse.y line 1098
+// parse.y line 1102
 export const upsert = rule(() => choice(
 	nothing,
 	sequence(RETURNING, selcollist),
@@ -739,21 +739,21 @@ export const upsert = rule(() => choice(
 	sequence(ON, CONFLICT, DO, UPDATE, SET, setlist, where_opt, returning),
 ));
 
-// parse.y line 1110
+// parse.y line 1114
 export const returning = rule(() => optional(sequence(RETURNING, selcollist)));
 
-// parse.y line 1114
+// parse.y line 1118
 export const insert_cmd = rule(() => choice(sequence(INSERT, orconf), REPLACE));
 
-// parse.y line 1122
+// parse.y line 1126
 export const idlist_opt = rule(() => choice(nothing, sequence(LP, idlist, RP)));
 
-// parse.y line 1124
+// parse.y line 1128
 export const idlist = rule(() => choice(sequence(idlist, COMMA, nm), nm));
 
 /////////////////////////// Expression Processing /////////////////////////////
 //
-// parse.y line 1175
+// parse.y line 1179
 export const expr = rule(() => choice(
 	term,
 	sequence(LP, expr, RP),
@@ -765,11 +765,11 @@ export const expr = rule(() => choice(
 export const FLOAT = token('FLOAT');
 export const BLOB = token('BLOB');
 export const INTEGER = token('INTEGER');
-// parse.y line 1193
+// parse.y line 1197
 export const term = rule(() => choice(choice(NULL, FLOAT, BLOB), STRING, INTEGER));
 
 export const VARIABLE = token('VARIABLE');
-// parse.y line 1204
+// parse.y line 1208
 export const expr_2 = continueRule(expr, () => choice(
 	VARIABLE,
 	sequence(expr, COLLATE, ids),
@@ -782,10 +782,10 @@ export const expr_2 = continueRule(expr, () => choice(
 	sequence(idj, LP, STAR, RP, filter_over),
 ));
 
-// parse.y line 1329
+// parse.y line 1333
 export const term_2 = continueRule(term, () => CTIME_KW);
 
-// parse.y line 1333
+// parse.y line 1337
 export const expr_3 = continueRule(expr, () => choice(
 	sequence(LP, nexprlist, COMMA, expr, RP),
 	sequence(expr, AND, expr),
@@ -798,10 +798,10 @@ export const expr_3 = continueRule(expr, () => choice(
 	sequence(expr, CONCAT, expr),
 ));
 
-// parse.y line 1361
+// parse.y line 1365
 export const likeop = rule(() => choice(choice(LIKE_KW, MATCH), sequence(NOT, choice(LIKE_KW, MATCH))));
 
-// parse.y line 1363
+// parse.y line 1367
 export const expr_4 = continueRule(expr, () => choice(
 	bindsLike(LIKE_KW, sequence(expr, likeop, expr)),
 	bindsLike(LIKE_KW, sequence(expr, likeop, expr, ESCAPE, expr)),
@@ -812,7 +812,7 @@ export const expr_4 = continueRule(expr, () => choice(
 //    expr1 IS expr2       same as    expr1 IS NOT DISTINCT FROM expr2
 //    expr1 IS NOT expr2   same as    expr1 IS DISTINCT FROM expr2
 //
-// parse.y line 1435
+// parse.y line 1441
 export const expr_5 = continueRule(expr, () => choice(
 	sequence(expr, IS, expr),
 	sequence(expr, IS, NOT, expr),
@@ -824,16 +824,16 @@ export const expr_5 = continueRule(expr, () => choice(
 	sequence(expr, PTR, expr),
 ));
 
-// parse.y line 1473
+// parse.y line 1479
 export const between_op = rule(() => choice(BETWEEN, sequence(NOT, BETWEEN)));
 
-// parse.y line 1475
+// parse.y line 1481
 export const expr_6 = continueRule(expr, () => bindsLike(BETWEEN, sequence(expr, between_op, expr, AND, expr)));
 
-// parse.y line 1489
+// parse.y line 1495
 export const in_op = rule(() => choice(IN, sequence(NOT, IN)));
 
-// parse.y line 1491
+// parse.y line 1497
 export const expr_7 = continueRule(expr, () => choice(
 	bindsLike(IN, sequence(expr, in_op, LP, exprlist, RP)),
 	sequence(LP, select, RP),
@@ -844,42 +844,42 @@ export const expr_7 = continueRule(expr, () => choice(
 
 /* CASE expressions */
 export const CASE = token('CASE');
-// parse.y line 1569
+// parse.y line 1582
 export const expr_8 = continueRule(expr, () => sequence(CASE, case_operand, case_exprlist, case_else, END));
 
 export const WHEN = token('WHEN');
 export const THEN = token('THEN');
-// parse.y line 1581
+// parse.y line 1594
 export const case_exprlist = rule(() => choice(
 	sequence(case_exprlist, WHEN, expr, THEN, expr),
 	sequence(WHEN, expr, THEN, expr),
 ));
 
 export const ELSE = token('ELSE');
-// parse.y line 1591
+// parse.y line 1604
 export const case_else = rule(() => optional(sequence(ELSE, expr)));
 
-// parse.y line 1595
+// parse.y line 1608
 export const case_operand = rule(() => optional(expr));
 
-// parse.y line 1603
+// parse.y line 1616
 export const exprlist = rule(() => optional(nexprlist));
 
-// parse.y line 1605
+// parse.y line 1618
 export const nexprlist = rule(() => choice(sequence(nexprlist, COMMA, expr), expr));
 
 /* A paren_exprlist is an optional expression list contained inside
 ** of parenthesis */
-// parse.y line 1615
+// parse.y line 1628
 export const paren_exprlist = rule(() => choice(nothing, sequence(LP, exprlist, RP)));
 
 ///////////////////////////// The CREATE INDEX command ///////////////////////
 //
 export const INDEX = token('INDEX');
-// parse.y line 1622
+// parse.y line 1635
 export const cmd_11 = continueRule(cmd, () => sequence(createkw, uniqueflag, INDEX, ifnotexists, nm, dbnm, ON, nm, LP, sortlist, RP, where_opt));
 
-// parse.y line 1633
+// parse.y line 1646
 export const uniqueflag = rule(() => optional(UNIQUE));
 
 // The eidlist non-terminal (Expression Id List) generates an ExprList
@@ -898,34 +898,34 @@ export const uniqueflag = rule(() => optional(UNIQUE));
 // historical schemas.
 //
 // end %include
-// parse.y line 1682
+// parse.y line 1695
 export const eidlist_opt = rule(() => choice(nothing, sequence(LP, eidlist, RP)));
 
-// parse.y line 1684
+// parse.y line 1697
 export const eidlist = rule(() => choice(
 	sequence(eidlist, COMMA, nm, collate, sortorder),
 	sequence(nm, collate, sortorder),
 ));
 
-// parse.y line 1692
+// parse.y line 1705
 export const collate = rule(() => choice(nothing, sequence(COLLATE, ids)));
 
 ///////////////////////////// The DROP INDEX command /////////////////////////
 //
-// parse.y line 1698
+// parse.y line 1711
 export const cmd_12 = continueRule(cmd, () => sequence(DROP, INDEX, ifexists, fullname));
 
 ///////////////////////////// The VACUUM command /////////////////////////////
 //
-// parse.y line 1705
+// parse.y line 1718
 export const cmd_13 = continueRule(cmd, () => choice(sequence(VACUUM, vinto), sequence(VACUUM, nm, vinto)));
 
-// parse.y line 1707
+// parse.y line 1720
 export const vinto = rule(() => optional(sequence(INTO, expr)));
 
 ///////////////////////////// The PRAGMA command /////////////////////////////
 //
-// parse.y line 1714
+// parse.y line 1727
 export const cmd_14 = continueRule(cmd, () => choice(
 	sequence(PRAGMA, nm, dbnm),
 	sequence(PRAGMA, nm, dbnm, EQ, nmnum),
@@ -934,36 +934,36 @@ export const cmd_14 = continueRule(cmd, () => choice(
 	sequence(PRAGMA, nm, dbnm, LP, minus_num, RP),
 ));
 
-// parse.y line 1722
+// parse.y line 1735
 export const nmnum = rule(() => choice(plus_num, nm, ON, DELETE, DEFAULT));
 export const number = choice(INTEGER, FLOAT);
 
-// parse.y line 1729
+// parse.y line 1742
 export const plus_num = rule(() => choice(sequence(PLUS, number), number));
 
-// parse.y line 1731
+// parse.y line 1744
 export const minus_num = rule(() => sequence(MINUS, number));
 
 //////////////////////////// The CREATE TRIGGER command /////////////////////
-// parse.y line 1736
+// parse.y line 1749
 export const cmd_15 = continueRule(cmd, () => sequence(createkw, trigger_decl, BEGIN, trigger_cmd_list, END));
 
-// parse.y line 1743
+// parse.y line 1756
 export const trigger_decl = rule(() => sequence(temp, TRIGGER, ifnotexists, nm, dbnm, trigger_time, trigger_event, ON, fullname, foreach_clause, when_clause));
 
-// parse.y line 1755
+// parse.y line 1768
 export const trigger_time = rule(() => optional(choice(choice(BEFORE, AFTER), sequence(INSTEAD, OF))));
 
-// parse.y line 1761
+// parse.y line 1774
 export const trigger_event = rule(() => choice(choice(DELETE, INSERT), UPDATE, sequence(UPDATE, OF, idlist)));
 
-// parse.y line 1765
+// parse.y line 1778
 export const foreach_clause = rule(() => choice(nothing, sequence(FOR, EACH, ROW)));
 
-// parse.y line 1770
+// parse.y line 1783
 export const when_clause = rule(() => choice(nothing, sequence(WHEN, expr)));
 
-// parse.y line 1775
+// parse.y line 1788
 export const trigger_cmd_list = rule(() => choice(
 	sequence(trigger_cmd_list, trigger_cmd, SEMI),
 	sequence(trigger_cmd, SEMI),
@@ -973,15 +973,15 @@ export const trigger_cmd_list = rule(() => choice(
 // statements within triggers.  We make a specific error message for this
 // since it is an exception to the default grammar rules.
 //
-// parse.y line 1787
+// parse.y line 1800
 export const tridxby = rule(() => choice(nothing, sequence(INDEXED, BY, nm), sequence(NOT, INDEXED)));
 
 // UPDATE 
-// parse.y line 1804
+// parse.y line 1817
 export const trigger_cmd = rule(() => sequence(UPDATE, orconf, xfullname, tridxby, SET, setlist, from, where_opt, scanpt));
 
 // INSERT
-// parse.y line 1809
+// parse.y line 1822
 export const trigger_cmd_2 = continueRule(trigger_cmd, () => choice(
 	sequence(scanpt, insert_cmd, INTO, xfullname, idlist_opt, select, upsert, scanpt),
 	// DELETE
@@ -989,60 +989,60 @@ export const trigger_cmd_2 = continueRule(trigger_cmd, () => choice(
 ));
 
 // SELECT
-// parse.y line 1818
+// parse.y line 1831
 export const trigger_cmd_3 = continueRule(trigger_cmd, () => sequence(scanpt, select, scanpt));
 
 // The special RAISE expression that may occur in trigger programs
-// parse.y line 1822
+// parse.y line 1835
 export const expr_9 = continueRule(expr, () => choice(
 	sequence(RAISE, LP, IGNORE, RP),
 	sequence(RAISE, LP, raisetype, COMMA, expr, RP),
 ));
 
-// parse.y line 1837
+// parse.y line 1850
 export const raisetype = rule(() => choice(ROLLBACK, ABORT, FAIL));
 
 ////////////////////////  DROP TRIGGER statement //////////////////////////////
-// parse.y line 1844
+// parse.y line 1857
 export const cmd_16 = continueRule(cmd, () => sequence(DROP, TRIGGER, ifexists, fullname));
 
 //////////////////////// ATTACH DATABASE file AS name /////////////////////////
-// parse.y line 1851
+// parse.y line 1864
 export const cmd_17 = continueRule(cmd, () => choice(
 	sequence(ATTACH, database_kw_opt, expr, AS, expr, key_opt),
 	sequence(DETACH, database_kw_opt, expr),
 ));
 
-// parse.y line 1860
+// parse.y line 1873
 export const key_opt = rule(() => choice(nothing, sequence(KEY, expr)));
 
-// parse.y line 1863
+// parse.y line 1876
 export const database_kw_opt = rule(() => optional(DATABASE));
 
 ////////////////////////// REINDEX collation //////////////////////////////////
-// parse.y line 1869
+// parse.y line 1882
 export const cmd_18 = continueRule(cmd, () => choice(REINDEX, sequence(REINDEX, nm, dbnm)));
 
 /////////////////////////////////// ANALYZE ///////////////////////////////////
-// parse.y line 1875
+// parse.y line 1888
 export const cmd_19 = continueRule(cmd, () => choice(ANALYZE, sequence(ANALYZE, nm, dbnm)));
 
 //////////////////////// ALTER TABLE table ... ////////////////////////////////
 export const ALTER = token('ALTER');
-// parse.y line 1882
+// parse.y line 1895
 export const cmd_20 = continueRule(cmd, () => sequence(ALTER, TABLE, fullname, RENAME, TO, nm));
 
 // The ALTER TABLE ADD COLUMN command. This is broken into two sections so
 // that sqlite3AlterBeginAddColumn() is called before parsing the various
 // constraints and so on (carglist) attached to the new column definition.
-// parse.y line 1889
+// parse.y line 1902
 export const cmd_21 = continueRule(cmd, () => sequence(alter_add, carglist));
 
 export const ADD = token('ADD');
-// parse.y line 1893
+// parse.y line 1906
 export const alter_add = rule(() => sequence(ALTER, TABLE, fullname, ADD, kwcolumn_opt, nm, typetoken));
 
-// parse.y line 1900
+// parse.y line 1913
 export const cmd_22 = continueRule(cmd, () => choice(
 	sequence(ALTER, TABLE, fullname, DROP, kwcolumn_opt, nm),
 	sequence(ALTER, TABLE, fullname, RENAME, kwcolumn_opt, nm, TO, nm),
@@ -1053,46 +1053,46 @@ export const cmd_22 = continueRule(cmd, () => choice(
 	sequence(ALTER, TABLE, fullname, ADD, CHECK, LP, expr, RP, onconf),
 ));
 
-// parse.y line 1922
+// parse.y line 1935
 export const kwcolumn_opt = rule(() => choice(nothing, COLUMNKW));
 
 //////////////////////// CREATE VIRTUAL TABLE ... /////////////////////////////
-// parse.y line 1930
+// parse.y line 1943
 export const cmd_23 = continueRule(cmd, () => choice(create_vtab, sequence(create_vtab, LP, vtabarglist, RP)));
 
-// parse.y line 1932
+// parse.y line 1945
 export const create_vtab = rule(() => sequence(createkw, VIRTUAL, TABLE, ifnotexists, nm, dbnm, USING, nm));
 
-// parse.y line 1936
+// parse.y line 1949
 export const vtabarglist = rule(() => list(vtabarg, { separator: COMMA }));
 
-// parse.y line 1938
+// parse.y line 1951
 export const vtabarg = rule(() => choice(nothing, sequence(vtabarg, vtabargtoken)));
 
-// parse.y line 1940
+// parse.y line 1953
 export const vtabargtoken = rule(() => choice(ANY, sequence(lp, anylist, RP)));
 
-// parse.y line 1942
+// parse.y line 1955
 export const lp = rule(() => LP);
 
-// parse.y line 1943
+// parse.y line 1956
 export const anylist = rule(() => choice(nothing, sequence(anylist, LP, anylist, RP), sequence(anylist, ANY)));
 
 //////////////////////// COMMON TABLE EXPRESSIONS ////////////////////////////
 // %destructor wqitem {sqlite3CteDelete(pParse->db, $$);} // not reachable
-// parse.y line 1955
+// parse.y line 1968
 export const with_ = rule(() => choice(nothing, sequence(WITH, wqlist), sequence(WITH, RECURSIVE, wqlist)), 'with');
 
-// parse.y line 1961
+// parse.y line 1974
 export const wqas = rule(() => choice(AS, sequence(AS, MATERIALIZED), sequence(AS, NOT, MATERIALIZED)));
 
-// parse.y line 1964
+// parse.y line 1977
 export const wqitem = rule(() => sequence(withnm, eidlist_opt, wqas, LP, select, RP));
 
-// parse.y line 1967
+// parse.y line 1980
 export const withnm = rule(() => nm);
 
-// parse.y line 1968
+// parse.y line 1981
 export const wqlist = rule(() => list(wqitem, { separator: COMMA }));
 
 //////////////////////// WINDOW FUNCTION EXPRESSIONS /////////////////////////
@@ -1102,13 +1102,13 @@ export const wqlist = rule(() => list(wqitem, { separator: COMMA }));
 // tokens that may be output by the tokenizer except TK_SPACE, TK_COMMENT,
 // and TK_ILLEGAL.
 //
-// parse.y line 1986
+// parse.y line 1999
 export const windowdefn_list = rule(() => list(windowdefn, { separator: COMMA }));
 
-// parse.y line 1996
+// parse.y line 2009
 export const windowdefn = rule(() => sequence(nm, AS, LP, window, RP));
 
-// parse.y line 2030
+// parse.y line 2043
 export const window = rule(() => choice(
 	sequence(PARTITION, BY, nexprlist, orderby_opt, frame_opt),
 	sequence(nm, PARTITION, BY, nexprlist, orderby_opt, frame_opt),
@@ -1118,44 +1118,44 @@ export const window = rule(() => choice(
 	sequence(nm, frame_opt),
 ));
 
-// parse.y line 2047
+// parse.y line 2060
 export const frame_opt = rule(() => choice(
 	nothing,
 	sequence(range_or_rows, frame_bound_s, frame_exclude_opt),
 	sequence(range_or_rows, BETWEEN, frame_bound_s, AND, frame_bound_e, frame_exclude_opt),
 ));
 
-// parse.y line 2058
+// parse.y line 2071
 export const range_or_rows = rule(() => choice(RANGE, ROWS, GROUPS));
 
-// parse.y line 2060
+// parse.y line 2073
 export const frame_bound_s = rule(() => choice(frame_bound, sequence(UNBOUNDED, PRECEDING)));
 
-// parse.y line 2062
+// parse.y line 2075
 export const frame_bound_e = rule(() => choice(frame_bound, sequence(UNBOUNDED, FOLLOWING)));
 
-// parse.y line 2065
+// parse.y line 2078
 export const frame_bound = rule(() => choice(sequence(expr, choice(PRECEDING, FOLLOWING)), sequence(CURRENT, ROW)));
 
-// parse.y line 2070
+// parse.y line 2083
 export const frame_exclude_opt = rule(() => choice(nothing, sequence(EXCLUDE, frame_exclude)));
 
-// parse.y line 2074
+// parse.y line 2087
 export const frame_exclude = rule(() => choice(sequence(NO, OTHERS), sequence(CURRENT, ROW), choice(GROUP, TIES)));
 
 export const WINDOW = token('WINDOW');
-// parse.y line 2081
+// parse.y line 2094
 export const window_clause = rule(() => sequence(WINDOW, windowdefn_list));
 
-// parse.y line 2083
+// parse.y line 2096
 export const filter_over = rule(() => choice(sequence(filter_clause, over_clause), over_clause, filter_clause));
 
 export const OVER = token('OVER');
-// parse.y line 2104
+// parse.y line 2117
 export const over_clause = rule(() => choice(sequence(OVER, LP, window, RP), sequence(OVER, nm)));
 
 export const FILTER = token('FILTER');
-// parse.y line 2115
+// parse.y line 2128
 export const filter_clause = rule(() => sequence(FILTER, LP, WHERE, expr, RP));
 
 /*
@@ -1180,7 +1180,7 @@ export const SPAN = token('SPAN'); /* The span operator */
 export const ERROR = token('ERROR'); /* An expression containing an error */
 
 export const QNUMBER = token('QNUMBER');
-// parse.y line 2141
+// parse.y line 2154
 export const term_3 = continueRule(term, () => QNUMBER);
 
 /* There must be no more than 255 tokens defined above.  If this grammar

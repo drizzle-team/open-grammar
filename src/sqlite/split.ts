@@ -3,7 +3,7 @@ import type { LexToken } from '../core/types.ts';
 
 /** SHA-256 hash of the upstream file with `sqlite3_complete`, which this splitter follows, after `normalizeSource` in generator/upstream-hash.ts. */
 export const upstreamFiles = {
-	'complete.c': '81cd96165066385a410ced71084cd537d7f5a2310aaf6e5d4d6f1bf19509967d',
+	'complete.c': '9b20996040e8378be81891cdc1c013abce1c56b27c1a3047a9bad01c70dc5d80',
 } as const;
 
 const semicolon = 0;

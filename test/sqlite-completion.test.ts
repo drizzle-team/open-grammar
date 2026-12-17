@@ -1,11 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { createDocument, type SchemaDescription, type ScopeRelation, type SuggestionList } from '../src/sqlite/index.ts';
 import { createDocument as createLibsqlDocument } from '../src/sqlite/libsql/index.ts';
+import { openDatabase } from '../tools/sqlite-database.ts';
 
 /** Splits a text with one "|" into the source and the cursor offset. */
 function cursor(text: string): [string, number] {
@@ -561,17 +558,10 @@ function generateJoin(random: () => number): { readonly text: string; readonly a
 }
 
 test('the columns that the scope offers in ON agree with SQLite', () => {
-	const database = new DatabaseSync(':memory:');
+	const database = openDatabase();
 	try {
 		database.exec(Object.entries(joinTables).map(([name, columns]) => `create table ${name} (${columns.join(', ')});`).join('\n'));
-		const accepts = (sql: string): boolean => {
-			try {
-				database.prepare(sql);
-				return true;
-			} catch {
-				return false;
-			}
-		};
+		const accepts = (sql: string): boolean => database.prepare(sql).message === null;
 		const random = seededRandom(11);
 		let checked = 0;
 		const failures: string[] = [];
@@ -608,7 +598,7 @@ test('the columns that the scope offers in ON agree with SQLite', () => {
 });
 
 test('a column of each keyword name is inserted so that SQLite reads back its value', () => {
-	const database = new DatabaseSync(':memory:');
+	const database = openDatabase();
 	try {
 		const words = ['key', 'action', 'replace', 'left', 'if', 'filter', 'over', 'window', 'temp', 'rowid', 'indexed', 'current_date', 'cast', 'raise', 'null', 'order', 'select', 'default', 'glob', 'match'];
 		database.exec(`create table t (${words.map((word) => `"${word}"`).join(', ')})`);
@@ -621,7 +611,7 @@ test('a column of each keyword name is inserted so that SQLite reads back its va
 			const inserted = column.insertText ?? column.label;
 			if (inserted !== column.label) quoted.push(column.label);
 			for (const sql of [`select ${inserted} as value from t`, `select value from (select ${inserted} as value from t where ${inserted} = '${column.label}')`]) {
-				assert.deepEqual(database.prepare(sql).all().map((row) => ({ ...row })), [{ value: column.label }], sql);
+				assert.deepEqual(database.rows(sql).map((row) => ({ ...row })), [{ value: column.label }], sql);
 			}
 		}
 		assert.deepEqual(quoted, ['current_date', 'cast', 'raise', 'null', 'order', 'select', 'default']);
@@ -631,31 +621,26 @@ test('a column of each keyword name is inserted so that SQLite reads back its va
 });
 
 test('each pragma value that the completion offers sets a setting of its own in SQLite', () => {
-	const directory = mkdtempSync(join(tmpdir(), 'pragma-values-'));
-	try {
-		const pragmas = labels(createDocument('PRAGMA ', { keywordCase: 'lower' }).suggest(7));
-		let checked = 0;
-		for (const pragma of pragmas) {
-			const values = labels(suggestAt(`PRAGMA ${pragma} = |`));
-			const settings = values.map((value) => {
-				// Some settings, such as auto_vacuum, change only in a new database. The defensive mode of node:sqlite ignores journal_mode OFF.
-				const database = new DatabaseSync(join(directory, `${checked++}.db`), { defensive: false });
-				try {
-					if (pragma === 'wal_checkpoint') return JSON.stringify(database.prepare(`PRAGMA ${pragma}(${value})`).all().length) + value;
-					// A pragma such as journal_mode gives the new setting. SQLite does not read case_sensitive_like back, so LIKE shows it.
-					const written = database.prepare(`PRAGMA ${pragma} = ${value}`).all();
-					const read = pragma === 'case_sensitive_like' ? "SELECT 'a' LIKE 'A' AS value" : `PRAGMA ${pragma}`;
-					return JSON.stringify(written.length > 0 ? written : database.prepare(read).all());
-				} finally {
-					database.close();
-				}
-			});
-			assert.equal(new Set(settings).size, values.length, `${pragma}: ${values.join(', ')} give ${settings.join(', ')}`);
-		}
-		assert.ok(checked > 40, `${checked} values`);
-	} finally {
-		rmSync(directory, { recursive: true });
+	const pragmas = labels(createDocument('PRAGMA ', { keywordCase: 'lower' }).suggest(7));
+	let checked = 0;
+	for (const pragma of pragmas) {
+		const values = labels(suggestAt(`PRAGMA ${pragma} = |`));
+		const settings = values.map((value) => {
+			// Some settings, such as auto_vacuum, change only in a new database, and journal_mode WAL needs a database file.
+			const database = openDatabase(`file:/pragma-${checked++}.db?vfs=unix-excl`);
+			try {
+				if (pragma === 'wal_checkpoint') return JSON.stringify(database.rows(`PRAGMA ${pragma}(${value})`).length) + value;
+				// A pragma such as journal_mode gives the new setting. SQLite does not read case_sensitive_like back, so LIKE shows it.
+				const written = database.rows(`PRAGMA ${pragma} = ${value}`);
+				const read = pragma === 'case_sensitive_like' ? "SELECT 'a' LIKE 'A' AS value" : `PRAGMA ${pragma}`;
+				return JSON.stringify(written.length > 0 ? written : database.rows(read));
+			} finally {
+				database.close();
+			}
+		});
+		assert.equal(new Set(settings).size, values.length, `${pragma}: ${values.join(', ')} give ${settings.join(', ')}`);
 	}
+	assert.ok(checked > 40, `${checked} values`);
 });
 
 test('a trigger body teaches the columns of a table that the text never creates, in the order of the text', () => {

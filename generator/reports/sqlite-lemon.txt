@@ -1,4 +1,4 @@
-# What Lemon reports for upstream/sqlite/version-3.53.3/parse.y without -D options. Written by node tools/lemon-report.ts. Do not edit it.
+# What Lemon reports for upstream/sqlite/version-3.55.0/parse.y without -D options. Written by node tools/lemon-report.ts. Do not edit it.
 
 ## Statistics
 terminal symbols 187

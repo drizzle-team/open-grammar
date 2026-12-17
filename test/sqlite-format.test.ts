@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { format as formatPostgres } from '../src/postgres/index.ts';
 import { formatText } from '../src/sqlite/format.ts';
 import { format as formatLibsql } from '../src/sqlite/libsql/index.ts';
 import { createDocument, format, parse, tokenize, type FormatOptions } from '../src/sqlite/index.ts';
+import { openDatabase, type Database } from '../tools/sqlite-database.ts';
 
 /** Checks the result, and that a second run changes nothing. */
 function formatsTo(source: string, expected: string, options?: FormatOptions): void {
@@ -276,7 +276,7 @@ test('sqlite format: the views and the tables of a query in the corpus keep the 
 	const corpus = JSON.parse(readFileSync(new URL('conformance-sqlite/corpus.json', import.meta.url), 'utf8')) as Record<string, [number, string, true | string][]>;
 	const quoted = (name: string): string => `"${name.replaceAll('"', '""')}"`;
 	/** The column names of the view or table that the statement creates, or the error of SQLite after `error: `. The database stays as it was. */
-	function createdColumns(database: DatabaseSync, sql: string, schema: string, name: string): string {
+	function createdColumns(database: Database, sql: string, schema: string, name: string): string {
 		database.exec('savepoint created');
 		// The corpus keeps each text once, so the object can already exist from another statement.
 		for (const kind of ['view', 'table']) {
@@ -290,7 +290,7 @@ test('sqlite format: the views and the tables of a query in the corpus keep the 
 		try {
 			database.exec(sql);
 			// SQLite adds a number to a name that is already in the list, and from the fourth copy on the number is random.
-			columns = (database.prepare(`pragma ${quoted(schema)}.table_xinfo(${quoted(name)})`).all() as { name: string }[]).map((column) => column.name.replace(/:\d+$/, '')).join(', ');
+			columns = (database.rows(`pragma ${quoted(schema)}.table_xinfo(${quoted(name)})`) as { name: string }[]).map((column) => column.name.replace(/:\d+$/, '')).join(', ');
 		} catch (error) {
 			columns = `error: ${(error as Error).message}`;
 		}
@@ -302,10 +302,9 @@ test('sqlite format: the views and the tables of a query in the corpus keep the 
 	let compared = 0;
 	let brokenFiles = 0;
 	for (const entries of Object.values(corpus)) {
-		const database = new DatabaseSync(':memory:', { enableDoubleQuotedStringLiterals: true });
+		const database = openDatabase(':memory:', { hasDoubleQuotedStrings: true });
+		let isOpen = true;
 		for (const [, sql, answer] of entries) {
-			// Some test files damage the schema on purpose, and then a savepoint fails. The rest of such a file is not compared.
-			if (!database.isOpen) break;
 			if (answer !== true || parse(sql).errors.length > 0) continue;
 			const statement = createDocument(sql).ast(0);
 			if (statement.kind === 'createTableAs' || (statement.kind === 'createView' && statement.columns.length === 0)) {
@@ -318,8 +317,10 @@ test('sqlite format: the views and the tables of a query in the corpus keep the 
 					}
 					if (!original.startsWith('error: ')) compared++;
 				} catch {
+					// Some test files damage the schema on purpose, and then a savepoint fails. The rest of such a file is not compared.
 					brokenFiles++;
 					database.close();
+					isOpen = false;
 					break;
 				}
 			}
@@ -331,7 +332,7 @@ test('sqlite format: the views and the tables of a query in the corpus keep the 
 				}
 			}
 		}
-		if (database.isOpen) database.close();
+		if (isOpen) database.close();
 	}
 	context.diagnostic(`${compared} statements create their view or table, ${brokenFiles} files stopped at a damaged schema`);
 	assert.ok(compared > 250, `only ${compared} statements create their view or table`);

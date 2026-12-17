@@ -4,16 +4,17 @@
 // node tools/corpus/sqlite-names.ts --write    writes the false problems to test/conformance-sqlite/name-differences.json,
 //                                              with the reasons of the entries that the file already has
 //
-// The statements of each test file run in their own in-memory database of node:sqlite, in the order of the corpus, with
-// double-quoted strings on, as in the default build of SQLite. Each statement is prepared in the database as it is at that
-// point, the schema description is read from the same database, and the statement gets the name problems of a document
-// with that description. After that, a CREATE statement runs, so that the later statements see its object.
+// The statements of each test file run in their own in-memory database of tools/sqlite-database.ts, in the order of the
+// corpus, with double-quoted strings on, as in the default build of SQLite. Each statement is prepared in the database
+// as it is at that point, the schema description is read from the same database, and the statement gets the name
+// problems of a document with that description. After that, a CREATE statement runs, so that the later statements see
+// its object.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { createDocument, type SchemaDescription, type SchemaRelation } from '../../src/sqlite/index.ts';
-import { readCorpus, sqliteCorpusDir, sqliteVersion, type SqliteCorpusEntry } from './sqlite.ts';
+import { openDatabase, type Database } from '../sqlite-database.ts';
+import { readCorpus, sqliteCorpusDir, type SqliteCorpusEntry } from './sqlite.ts';
 
 export const nameDifferencesPath = join(sqliteCorpusDir, 'name-differences.json');
 
@@ -43,8 +44,6 @@ const nameMessage = /^(no such (table|column): |ambiguous column name: |table \S
 
 const createStatement = /^\s*create\s+(?!.*\bas\s+select\b)/is;
 
-type Database = InstanceType<typeof DatabaseSync>;
-
 function quoted(name: string): string {
 	return `"${name.replaceAll('"', '""')}"`;
 }
@@ -56,11 +55,11 @@ function quoted(name: string): string {
  */
 export function describeDatabase(database: Database): SchemaDescription {
 	const schemas = new Map<string, SchemaRelation[]>([['temp', []]]);
-	for (const row of database.prepare('pragma database_list').all() as { name: string }[]) schemas.set(row.name, []);
-	for (const row of database.prepare('pragma table_list').all() as { schema: string; name: string; type: string; wr: number }[]) {
+	for (const row of database.rows('pragma database_list') as { name: string }[]) schemas.set(row.name, []);
+	for (const row of database.rows('pragma table_list') as { schema: string; name: string; type: string; wr: number }[]) {
 		let columns: { name: string }[] | undefined;
 		try {
-			columns = (database.prepare(`pragma ${quoted(row.schema)}.table_xinfo(${quoted(row.name)})`).all() as { name: string }[]).map((column) => ({ name: column.name }));
+			columns = (database.rows(`pragma ${quoted(row.schema)}.table_xinfo(${quoted(row.name)})`) as { name: string }[]).map((column) => ({ name: column.name }));
 		} catch {
 			// A view whose query fails, for example one that is defined in a circle, has no known columns.
 		}
@@ -70,20 +69,7 @@ export function describeDatabase(database: Database): SchemaDescription {
 	return { schemas: [...schemas].map(([name, relations]) => ({ name, relations })) };
 }
 
-function prepare(database: Database, sql: string): string {
-	try {
-		database.prepare(sql);
-		return '';
-	} catch (error) {
-		return (error as Error).message;
-	}
-}
-
 export function compareNames(entries: readonly SqliteCorpusEntry[]): NameComparison {
-	const probe = new DatabaseSync(':memory:');
-	const version = (probe.prepare('select sqlite_version() as version').get() as { version: string }).version;
-	probe.close();
-	if (version !== sqliteVersion) throw new Error(`node:sqlite has SQLite ${version}, but the grammar is SQLite ${sqliteVersion}. Use a Node version with SQLite ${sqliteVersion}.`);
 	const falseProblems: NameDifference[] = [];
 	const misses: NameDifference[] = [];
 	let prepared = 0;
@@ -95,10 +81,10 @@ export function compareNames(entries: readonly SqliteCorpusEntry[]): NameCompari
 		else list.push(entry);
 	}
 	for (const list of byFile.values()) {
-		const database = new DatabaseSync(':memory:', { enableDoubleQuotedStringLiterals: true });
+		const database = openDatabase(':memory:', { hasDoubleQuotedStrings: true });
 		let schema: SchemaDescription | undefined;
 		for (const entry of list) {
-			const sqlite = prepare(database, entry.sql);
+			const sqlite = database.prepare(entry.sql).message ?? '';
 			const isName = nameMessage.test(sqlite);
 			if (sqlite === '' || isName) {
 				schema ??= describeDatabase(database);

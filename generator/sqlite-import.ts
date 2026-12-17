@@ -15,6 +15,7 @@ import {
 	type AlternativeComments,
 	type SourceComment,
 } from './import.ts';
+import { sqliteVersion } from './upstream-hash.ts';
 
 /**
  * The import of the SQLite grammar. It reads the Lemon grammar parse.y for the default build options and writes it as one
@@ -22,7 +23,7 @@ import {
  * that reads parse.y.
  */
 
-export const sqliteUpstreamName = 'upstream/sqlite/version-3.53.3';
+export const sqliteUpstreamName = `upstream/sqlite/version-${sqliteVersion}`;
 export const sqliteImportedFile = 'grammar/sqlite.ts';
 const command = 'npm run grammar:import:sqlite';
 const namespaceName = 'sqlite';

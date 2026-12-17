@@ -10,7 +10,7 @@ import { dequote, nameKey } from './lexer.ts';
  * `sqlite3SrcListAppendFromTerm`, `sqlite3AddColumn` and `sqlite3AddPrimaryKey` in build.c that read only the statement.
  */
 export const upstreamFiles = {
-	'parse.y': '5fa4a2e48cca28feb3bd1ca439ecc15a93b4fc8c38a39406de8129673ae47667',
+	'parse.y': '4cc2dfd36a2b127759eff2e2b599378ab4bc1bf55d5645479ae682a55811cfd0',
 } as const;
 
 function isNode(element: CstElement | undefined, kind: string): element is CstNode {
