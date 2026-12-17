@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createRandom } from '../kit/random.ts';
 import type { Completion } from '@codemirror/autocomplete';
 import { EditorState, StateEffect } from '@codemirror/state';
 import { diagnosticsOf, inlineSuggestionAt, parseStatusOf, sqlEditor, tabActionOf, updateEditorOptions, type SqlEditorOptions } from '../../codemirror/index.ts';
@@ -266,18 +267,8 @@ test('tab: an open popup with another entry accepts that entry', () => {
 
 // Random keys
 
-function random(seed: number): () => number {
-	let state = seed;
-	return () => {
-		state = (state + 0x6d2b79f5) | 0;
-		let value = Math.imul(state ^ (state >>> 15), 1 | state);
-		value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
-		return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
-	};
-}
-
 test('inline: 2000 random keys never throw, and the inline text is the continuation of the best entry', () => {
-	const next = random(20261215);
+	const next = createRandom(20261215);
 	const characters = 'selctfromuwhrdinapy *,.();\n"';
 	const words = ['select ', 'from ', 'where ', 'join ', 'insert into ', 'update ', 'sel', 'fr', 'us', 'na', 'o.', 'u.', 'users u ', 'orders o ', 'id = ', ';\n'];
 	const sql = withSchema('');

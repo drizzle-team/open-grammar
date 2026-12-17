@@ -1,12 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { AuditExample } from '../../kit/ast-audit.ts';
+import { assertAuditPasses, runAstAudit, sampleTexts, unreachedProductions } from '../../kit/ast-audit.ts';
 import { createRandom } from '../../kit/random.ts';
-import { acceptedStatements, corpusSources, runMysqlAudit, unreachedProductions } from '../../../dialects/mysql/tools/ast.ts';
-
-function describe(groups: Map<string, AuditExample[]>): string {
-	return [...groups].map(([key, examples]) => `${examples.length} x ${key}: ${examples[0].sql}`).join('\n');
-}
+import { kit } from '../kit.ts';
 
 /** Statements for the productions that no corpus statement reaches. The tests of the constructs check their ASTs. */
 const extraStatements = [
@@ -383,22 +379,15 @@ const extraStatements = [
 	"create library l language javascript as $$ x $$",
 	"load index into cache t index (i)",
 	"create json duality view v as select json_duality_object(with no insert update 'a': x) from t",
-].map((sql) => ({ sql }));
+].map((sql) => ({ sql, options: {}, isAccepted: true }));
 
 test('the MySQL AST of a corpus sample and of the extra statements keeps every value and keyword and has a valid shape', () => {
-	const sources = corpusSources();
-	const random = createRandom(1);
-	const sample = Array.from({ length: 4000 }, () => sources[Math.floor(random() * sources.length)]);
-	const report = runMysqlAudit(acceptedStatements([...sample, ...extraStatements]), true);
-	assert.ok(report.built >= 1000, `${report.built} statements built`);
-	assert.equal(report.failures.size, 0, describe(report.failures));
-	assert.equal(report.mismatchCount, 0, describe(report.mismatches));
-	assert.equal(report.shapeErrorCount, 0, describe(report.shapeErrors));
-	assert.equal(report.keywordCount, 0, describe(report.ignoredKeywords));
+	const sample = sampleTexts(kit.corpus(), 4000, createRandom(1), false);
+	assertAuditPasses(runAstAudit(kit, [...sample, ...extraStatements], true), 1000);
 });
 
 test('the corpus and the extra statements reach every production of the statement kinds with a builder', () => {
-	assert.equal(acceptedStatements(extraStatements).length, extraStatements.length);
+	assert.deepEqual(extraStatements.filter((text) => kit.parse(text.sql, text.options).errors.length > 0), []);
 	// Grammar checks reject the rest in these statements: the options
 	// of databases, tablespaces and ALTER TABLE, a signed number or ON as an option value, a derived table without an alias,
 	// ON DELETE CURRENT_TIMESTAMP, LOW_PRIORITY and DELAYED after another modifier, the order of the words after SHOW and
@@ -407,7 +396,7 @@ test('the corpus and the extra statements reach every production of the statemen
 	// spatial reference system without attributes, a library without LANGUAGE, and a value of the wrong kind for an option
 	// of a server. A list takes the production of its last item, so the first item of a list of indexes and of the annotations of a
 	// duality object stays unreached.
-	const unreached = unreachedProductions(acceptedStatements([...corpusSources(), ...extraStatements]));
+	const unreached = unreachedProductions(kit, [...kit.corpus(), ...extraStatements]);
 	assert.deepEqual(unreached, [
 		"show_modifier_list ::= show_modifier_list GLOBAL",
 		"show_modifier_list ::= show_modifier_list SESSION",

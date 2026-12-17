@@ -110,6 +110,15 @@ test('the code of a dialect imports the shared parts, itself and its base dialec
 	}
 });
 
+test('the test kit imports no dialect and no test of a dialect', () => {
+	const imports = importsOf('tests/kit');
+	assert.ok(imports.length > 0);
+	assert.deepEqual(
+		imports.filter((item) => item.target.startsWith('dialects/') || dialects.some((name) => item.target.startsWith(`tests/${name}/`))).map((item) => `${item.file}: ${item.target}`),
+		[],
+	);
+});
+
 test('the grammar, the import and the tools of a dialect import no other dialect than its base', () => {
 	for (const dialect of dialects) {
 		const imports = ['grammar', 'import', 'tools'].flatMap((part) => {

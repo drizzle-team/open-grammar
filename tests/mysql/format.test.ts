@@ -1,25 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CstElement, CstToken } from '../../shared/parser/types.ts';
-import { buildAst } from '../../dialects/mysql/src/ast/index.ts';
 import { formatText } from '../../dialects/mysql/src/format.ts';
 import { format, parse, tokenize, type FormatOptions } from '../../dialects/mysql/src/index.ts';
 import { functionKeywords, spacedFunctionKeywords } from '../../dialects/mysql/src/keywords.ts';
-import { format as formatPostgres } from '../../dialects/postgres/src/index.ts';
-import { readEntries } from './conformance/conformance.ts';
+import { acceptedTexts } from '../kit/dialect.ts';
+import { assertCommentsKept, assertFormatKeepsCorpus, assertLongStatementsFormat, longFormatCases, standardComments } from '../kit/format.ts';
+import { kit } from './kit.ts';
 
 /** Checks the result, and that a second run changes nothing. */
 function formatsTo(source: string, expected: string, options?: FormatOptions): void {
 	const lines = expected.replace(/^\n/, '').replace(/\n\t*$/, '').replace(/^\t\t/gm, '');
 	assert.equal(format(source, options), lines);
 	assert.equal(format(lines, options), lines);
-}
-
-/** The texts of the corpus that a server accepts and our parser accepts too, with their sql_mode. */
-function acceptedTexts(): { sql: string; sqlMode: string | undefined }[] {
-	return readEntries()
-		.filter((entry) => Object.values(entry.answers).some((answer) => answer.accepted) && parse(entry.sql, { sqlMode: entry.sqlMode }).errors.length === 0)
-		.map((entry) => ({ sql: entry.sql, sqlMode: entry.sqlMode }));
 }
 
 /** For each `(` of a call or after a built-in function name, in the order of the text: true when it follows the name directly. */
@@ -53,20 +46,6 @@ function versionOrderOf(sql: string, sqlMode: string | undefined): string {
 			.tokens.filter((token) => !token.isTrivia || (token.kind === 'block_comment' && /^(\*\/|\/\*!\d*)$/.test(sql.slice(token.start, token.end))))
 			.map((token) => sql.slice(token.start, token.end).toLowerCase()),
 	);
-}
-
-/** The AST of each statement as JSON, or null for a kind without an AST. */
-function astsOf(sql: string, sqlMode: string | undefined): (unknown | null)[] {
-	const result = parse(sql, { sqlMode });
-	return result.statements
-		.filter((statement) => statement.end > statement.start)
-		.map((statement) => {
-			try {
-				return JSON.parse(JSON.stringify(buildAst(result.source, statement, { sqlMode })));
-			} catch {
-				return null;
-			}
-		});
 }
 
 /** The options whose word the keyword case changes, as the AST names them. */
@@ -113,36 +92,6 @@ test('mysql format: each clause and each join starts a line', () => {
 		`,
 	);
 	formatsTo('select * from a join b join c on b.x = c.x straight_join d', 'select *\nfrom a\njoin b\njoin c on b.x = c.x\nstraight_join d');
-});
-
-test('mysql format: the layout of a construct is the layout of Postgres', () => {
-	for (const sql of [
-		'select first_column, second_column, case when a = 1 then 2 else 3 end from t where first_column = 1 and second_column = 2',
-		'with a as (select 1), b as (select column_one, column_two from some_table where column_one is not null) select * from a, b where exists (select 1 from b)',
-		'insert into t(a,b) values(1,2),(3,4)',
-		'insert into t (a) select b from u where c > 1',
-		'update t set a=1, b=2 where id=3',
-		'delete from t where x in (select y from z)',
-		'create table t(id int primary key,price numeric(10,2) default 0, unique (id), foreign key (id) references p (id) on delete cascade)',
-		'select -1, - -1, a - -1, +b, count(*), f(a, b), t.*, x in (1, 2), x not in (select 1)',
-		'select sum(x) over (partition by z order by w), count(*) over w from t window w as (order by a)',
-		'select row_number() over (partition by some_long_column order by other_long_column rows between unbounded preceding and current row) from t',
-		'select a from t union all select b from u except select c from v order by 1',
-		'select * from a join b on a.id = b.id left join c using (id) cross join d where a.x = 1 group by a.y having count(*) > 1 order by 1 desc limit 5 offset 10',
-		"select case x when 1 then 'one' when 2 then 'two' else 'many' end as name from t",
-		'select (select max(b) from u where u.a = t.a) as m from t for update',
-		'create view v as select a, b from t',
-		'create index i on t (a, b)',
-		'alter table t add column c int, drop column d',
-		'explain select a from t where x = 1',
-		'grant select, insert on t to u',
-		'create table t2 as select a, b from t where c > 1',
-		'call p(1, 2)',
-		"prepare s from 'select 1'",
-		'select a, -- first\n/* b */ b\n-- own\n, c from t -- tail\nwhere x; -- end\n-- last',
-	]) {
-		for (const lineWidth of [80, 30]) assert.equal(format(sql, { lineWidth }), formatPostgres(sql, { lineWidth }), sql);
-	}
 });
 
 test('mysql format: CREATE TABLE has one column, index or constraint per line, then the options and the partitions', () => {
@@ -383,61 +332,33 @@ test('mysql format: a statement with an error keeps its text, and a text that is
 });
 
 test('mysql format: very deep statements and very long lists keep their text or are formatted, without an error', () => {
-	const deep = `select ${'('.repeat(20000)}1${')'.repeat(20000)}`;
-	assert.equal(format(deep), deep);
-	const lineCount = (sql: string): number => format(sql).split('\n').length;
-	assert.equal(lineCount(`select ${Array.from({ length: 10000 }, () => 'a').join(' + ')}`), 10001);
-	assert.equal(lineCount(`select ${Array.from({ length: 10000 }, (_, index) => `c${index}`).join(', ')} from t`), 10002);
-	assert.equal(lineCount(`select 1 from t where ${Array.from({ length: 10000 }, () => 'a = 1').join(' and ')}`), 10003);
-	assert.equal(lineCount(`update t set ${Array.from({ length: 10000 }, (_, index) => `c${index} = 1`).join(', ')}`), 10002);
-	assert.equal(lineCount(`insert into t values ${Array.from({ length: 10000 }, () => '(1)').join(', ')}`), 10002);
-	assert.equal(lineCount(Array.from({ length: 3000 }, () => 'select 1').join(' union ')), 5999);
-	assert.equal(lineCount(`select * from ${Array.from({ length: 3000 }, (_, index) => `t${index}`).join(' join ')}`), 3001);
-	assert.equal(lineCount(`select * from t0 ${Array.from({ length: 3000 }, (_, index) => `join t${index + 1} on a = b`).join(' ')}`), 3002);
-	assert.equal(lineCount(`create procedure p() begin ${'delete from y; '.repeat(5000)}end`), 5003);
-	assert.equal(lineCount(`create procedure p() begin if a then select 1; ${'elseif a then select 1; '.repeat(5000)}end if; end`), 10006);
-	assert.equal(lineCount(`create procedure p() begin case a ${'when 1 then select 1; '.repeat(5000)}end case; end`), 10005);
-	assert.equal(lineCount(`select case ${'when 1 then 2 '.repeat(5000)}end`), 5003);
-	assert.equal(lineCount(`create table t(${Array.from({ length: 10000 }, (_, index) => `c${index} int not null`).join(', ')})`), 10002);
-	assert.equal(lineCount(`alter table t ${Array.from({ length: 5000 }, (_, index) => `add c${index} int`).join(', ')}`), 5001);
+	const lines = (count: number, item: (index: number) => string, separator: string) => Array.from({ length: count }, (_, index) => item(index)).join(separator);
+	assertLongStatementsFormat(kit, {}, [
+		...longFormatCases,
+		{ sql: `select 1 from t where ${lines(10000, () => 'a = 1', ' and ')}`, lineCount: 10003 },
+		{ sql: `select * from ${lines(3000, (index) => `t${index}`, ' join ')}`, lineCount: 3001 },
+		{ sql: `create procedure p() begin ${'delete from y; '.repeat(5000)}end`, lineCount: 5003 },
+		{ sql: `create procedure p() begin if a then select 1; ${'elseif a then select 1; '.repeat(5000)}end if; end`, lineCount: 10006 },
+		{ sql: `create procedure p() begin case a ${'when 1 then select 1; '.repeat(5000)}end case; end`, lineCount: 10005 },
+		{ sql: `alter table t ${lines(5000, (index) => `add c${index} int`, ', ')}`, lineCount: 5001 },
+	]);
 });
 
 test('mysql format: every accepted corpus statement keeps its tokens and its calls, a second run changes nothing, and the result has the same AST', () => {
-	const kept: string[] = [];
-	const unstable: string[] = [];
-	const invalid: string[] = [];
-	const changedAst: string[] = [];
-	const changedCalls: string[] = [];
-	const movedVersionComments: string[] = [];
-	for (const { sql, sqlMode } of acceptedTexts()) {
-		const asts = astsOf(sql, sqlMode);
-		const calls = callParentheses(sql, sqlMode);
-		const versionOrder = versionOrderOf(sql, sqlMode);
-		for (const options of [{ sqlMode }, { lineWidth: 40, keywordCase: 'upper', indent: '\t', sqlMode }] as const) {
-			const once = formatText(sql, options, () => kept.push(sql));
-			if (format(once, options) !== once) unstable.push(sql);
-			if (parse(once, { sqlMode }).errors.length > 0) {
-				invalid.push(sql);
-				continue;
-			}
-			if (!isSameAst(asts, astsOf(once, sqlMode), 'keywordCase' in options)) changedAst.push(sql);
-			if (JSON.stringify(callParentheses(once, sqlMode)) !== JSON.stringify(calls)) changedCalls.push(sql);
-			if (versionOrderOf(once, sqlMode) !== versionOrder) movedVersionComments.push(sql);
-		}
-	}
-	assert.deepEqual(kept, []);
-	assert.deepEqual(unstable, []);
-	assert.deepEqual(invalid, []);
-	assert.deepEqual(changedAst, []);
-	assert.deepEqual(changedCalls, []);
-	assert.deepEqual(movedVersionComments, []);
+	assertFormatKeepsCorpus(kit, acceptedTexts(kit), {
+		isSameAst,
+		invariants: {
+			calls: (sql, options) => JSON.stringify(callParentheses(sql, options.sqlMode)),
+			versionComments: (sql, options) => versionOrderOf(sql, options.sqlMode),
+		},
+	});
 });
 
 test('mysql format: with IGNORE_SPACE, every accepted corpus statement keeps its tokens and its calls', () => {
 	const kept: string[] = [];
 	const changedCalls: string[] = [];
-	for (const { sql, sqlMode } of acceptedTexts()) {
-		const mode = sqlMode === undefined ? 'IGNORE_SPACE' : `${sqlMode},IGNORE_SPACE`;
+	for (const { sql, options } of acceptedTexts(kit)) {
+		const mode = options.sqlMode === undefined ? 'IGNORE_SPACE' : `${options.sqlMode},IGNORE_SPACE`;
 		if (parse(sql, { sqlMode: mode }).errors.length > 0) continue;
 		const once = formatText(sql, { sqlMode: mode }, () => kept.push(sql));
 		if (JSON.stringify(callParentheses(once, mode)) !== JSON.stringify(callParentheses(sql, mode))) changedCalls.push(sql);
@@ -447,30 +368,11 @@ test('mysql format: with IGNORE_SPACE, every accepted corpus statement keeps its
 });
 
 test('mysql format: comments and version comments between the tokens of corpus statements are never lost or moved', () => {
-	let seed = 7;
-	const random = (limit: number): number => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % limit;
-	const comments = ['-- a\n', '/* b */ ', '\n-- c\n', '/* d\n e */', '\n/* f */\n', '# g\n'];
-	const kept: string[] = [];
-	const moved: string[] = [];
-	let checked = 0;
-	acceptedTexts().forEach(({ sql, sqlMode }, index) => {
-		if (index % 10 !== 0) return;
-		const tokens = tokenize(sql, { sqlMode }).tokens;
-		const text = tokens
-			.map((token) => {
-				const tokenText = sql.slice(token.start, token.end);
-				if (token.kind === 'whitespace') return tokenText + (random(97) < 30 ? comments[random(101) % comments.length] : '');
-				// A version comment around one token holds the same SQL.
-				if (!token.isTrivia && token.kind !== ';' && random(97) < 10) return `/*!80000${random(2) === 0 ? ' ' : '\n'}${tokenText}${random(2) === 0 ? ' ' : '\n'}*/`;
-				return tokenText;
-			})
-			.join('');
-		if (parse(text, { sqlMode }).errors.length > 0) return;
-		checked++;
-		const once = formatText(text, { lineWidth: 40, keywordCase: 'upper', sqlMode }, () => kept.push(text));
-		if (versionOrderOf(once, sqlMode) !== versionOrderOf(text, sqlMode)) moved.push(text);
+	assertCommentsKept(kit, acceptedTexts(kit), {
+		comments: [...standardComments, '# g\n'],
+		// A version comment around one token holds the same SQL.
+		wrapToken: (text, token, random) => (!token.isTrivia && token.kind !== ';' && random(97) < 10 ? `/*!80000${random(2) === 0 ? ' ' : '\n'}${text}${random(2) === 0 ? ' ' : '\n'}*/` : text),
+		invariant: (sql, options) => versionOrderOf(sql, options.sqlMode),
+		minimumChecked: 500,
 	});
-	assert.ok(checked > 500, `only ${checked} texts were checked`);
-	assert.deepEqual(kept, []);
-	assert.deepEqual(moved, []);
 });

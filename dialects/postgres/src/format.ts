@@ -59,6 +59,13 @@ const clausePartRules: ReadonlySet<string> = new Set([
 ]);
 
 class PostgresLayout extends LayoutBuilder {
+	separator(left: CstElement, right: CstElement, parent: CstNode): string {
+		// The lexer reads N'text' as the keyword NCHAR, which is the letter N, and the string. A space between them would make N a name.
+		const previous = this.tokensByEnd.get(left.end);
+		if (previous !== undefined && previous.kind === 'NCHAR' && previous.end - previous.start === 1 && previous.end === right.start) return '';
+		return super.separator(left, right, parent);
+	}
+
 	statementClauses(node: CstNode, children: readonly CstElement[]): Layout[] {
 		const result: Layout[] = [];
 		switch (node.kind) {
@@ -71,8 +78,21 @@ class PostgresLayout extends LayoutBuilder {
 			case 'simple_select': {
 				if (!this.isToken(children[0], 'SELECT')) {
 					if (children[0].type === 'token' || children.length === 1) return [this.sequence(children, node)];
-					const right = children.length - 1;
-					return [...this.clauses(children[0]), this.sequence(children.slice(1, right), node), ...this.clauses(children[right])];
+					// A chain of set operations nests in the first child. The loop walks the chain, so that a long chain does not exceed the call stack.
+					const tails: Layout[][] = [];
+					let current = node;
+					let parts = children;
+					for (;;) {
+						const right = parts.length - 1;
+						tails.push([this.sequence(parts.slice(1, right), current), ...this.clauses(parts[right])]);
+						const left = this.clauseStatement(parts[0]);
+						if (left === undefined || left.kind !== 'simple_select') break;
+						const leftParts = childrenOf(left);
+						if (leftParts[0].type === 'token' || leftParts.length === 1) break;
+						current = left;
+						parts = leftParts;
+					}
+					return [...this.clauses(parts[0]), ...tails.reverse().flat()];
 				}
 				const targets = children.findIndex((child) => child.type === 'node' && (child.kind === 'target_list' || child.kind === 'opt_target_list'));
 				result.push(targets < 0 ? this.build(children[0]) : this.clause(children.slice(0, targets + 1), node));

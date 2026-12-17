@@ -71,12 +71,12 @@ const libsqlBuilders: Readonly<Record<string, (ctx: BuildContext, node: CstNode)
 
 // The SQLite builders are typed with the SQLite statements. They build the statements that libSQL keeps, and the
 // libSQL builders above replace the others, so a tree of these builders holds libSQL nodes only.
-const astBuilder = createAstBuilder(tables, { ...queryBuilders, ...tableBuilders, ...utilityBuilders, ...libsqlBuilders } as BuildersByKind);
+export const libsqlAstBuilder = createAstBuilder(tables, { ...queryBuilders, ...tableBuilders, ...utilityBuilders, ...libsqlBuilders } as BuildersByKind);
 
 /**
  * Builds the AST of one statement of a libSQL parse result.
  * Throws `AstBuildError` if the statement has errors, a repair or no content.
  */
 export function buildAst(source: string, statement: ParsedStatement): Statement {
-	return astBuilder.build(source, statement) as Statement;
+	return libsqlAstBuilder.build(source, statement) as Statement;
 }

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Expression, FromItem, Insert, Join, Select, Values } from '../../../dialects/postgres/src/ast/index.ts';
+import type { Expression, Join, Select, Values } from '../../../dialects/postgres/src/ast/index.ts';
 import { parse } from '../../../dialects/postgres/src/dialect.ts';
+import { assertLongStatementsBuild } from '../../kit/long-statements.ts';
 import { ast } from './helpers.ts';
 
 // The ASTs of these statements are too deep for `deepStrictEqual` and `JSON.stringify`, so the tests walk them in loops.
@@ -10,28 +11,11 @@ function rowsOf(count: number): string {
 	return Array.from({ length: count }, (_, index) => `(${index}, 'name ${index}')`).join(', ');
 }
 
-test('VALUES and INSERT with 100,000 rows', () => {
+test('VALUES with 100,000 rows', () => {
 	const values = ast(`VALUES ${rowsOf(100_000)}`) as Values;
 	assert.equal(values.rows.length, 100_000);
 	assert.deepEqual(values.rows[0].map((item) => item.kind), ['integerLiteral', 'stringLiteral']);
 	assert.deepEqual(values.rows[99_999][0], { kind: 'integerLiteral', value: 99_999, start: values.rows[99_999][0].start, end: values.rows[99_999][0].end });
-	const insert = ast(`INSERT INTO t (a, b) VALUES ${rowsOf(100_000)}`) as Insert;
-	assert.equal((insert.query as Values).rows.length, 100_000);
-});
-
-test('a chain of 20,000 joins', () => {
-	const count = 20_000;
-	const joins = Array.from({ length: count }, (_, index) => `JOIN t${index + 1} ON t${index}.a = t${index + 1}.a`).join(' ');
-	const select = ast(`SELECT * FROM t0 ${joins}`) as Select;
-	let item: FromItem = select.from[0];
-	let depth = 0;
-	for (; item.kind === 'join'; item = item.left) {
-		const right = item.right;
-		assert.equal(right.kind === 'relation' && right.name[0], `t${count - depth}`);
-		depth++;
-	}
-	assert.equal(depth, count);
-	assert.equal(item.kind === 'relation' && item.name[0], 't0');
 });
 
 test('a chain of joins in parentheses with an alias keeps the alias on its join', () => {
@@ -103,4 +87,8 @@ test('the check for a second ORDER BY finds the location in 20,000 parentheses',
 	const [error] = parse(sql).statements[0].errors;
 	assert.equal(error.message, 'multiple ORDER BY clauses not allowed');
 	assert.equal(error.start, sql.indexOf('a)'));
+});
+
+test('INSERT with 100,000 rows, and chains of 20,000 joins, parentheses, AND items, operators and set operations build into the shared nodes', () => {
+	assertLongStatementsBuild(ast);
 });

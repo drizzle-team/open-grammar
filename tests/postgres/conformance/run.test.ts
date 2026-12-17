@@ -1,33 +1,29 @@
-import { existsSync } from 'node:fs';
 import { test } from 'node:test';
-import {
-	compare,
-	corpusPath,
-	extraCorpusPath,
-	extraOraclePath,
-	formatReport,
-	oraclePath,
-	readJson,
-	type CorpusEntry,
-	type OracleEntry,
-} from './report.ts';
+import { assertKnownDifferences } from '../../kit/known.ts';
+import { compare, corpusPath, extraCorpusPath, extraOraclePath, formatReport, oraclePath, readJson, type CorpusEntry, type Example, type OracleEntry } from './report.ts';
 
-for (const [title, inputPath, outputPath] of [
-	['corpus', corpusPath, oraclePath],
-	['extra', extraCorpusPath, extraOraclePath],
-] as const) {
-	test(`the parser agrees with Postgres on the ${title} statements`, (context) => {
-		if (!existsSync(inputPath) || !existsSync(outputPath)) {
-			context.skip(`${inputPath} or ${outputPath} does not exist.`);
-			return;
-		}
-		const entries = readJson<CorpusEntry[]>(inputPath);
-		const oracle = readJson<OracleEntry[]>(outputPath);
-		if (entries.length !== oracle.length) {
-			context.skip(`The ${title} file has ${entries.length} entries and its oracle has ${oracle.length}. Regenerate the oracle.`);
-			return;
-		}
-		const comparison = compare(entries, oracle);
-		context.diagnostic(formatReport(title, comparison).split('\n')[0]);
-	});
+/** A difference as the file of known differences holds it: the text, the answer of Postgres and ours, each a message and a position or `accepted`. */
+function differenceOf(example: Example): { readonly sql: string; readonly postgres: string; readonly ours: string } {
+	const postgres = example.oracle.accepted ? 'accepted' : `${example.oracle.message} @${example.oracle.position}`;
+	const ours = example.ours.accepted ? 'accepted' : `${example.ours.message} @${example.ours.position}`;
+	return { sql: example.entry.sql, postgres, ours };
 }
+
+test('the parser agrees with Postgres on the corpus and the extra statements, except for the known differences', (context) => {
+	const found = [];
+	for (const [title, inputPath, outputPath] of [
+		['corpus', corpusPath, oraclePath],
+		['extra', extraCorpusPath, extraOraclePath],
+	] as const) {
+		const comparison = compare(readJson<CorpusEntry[]>(inputPath), readJson<OracleEntry[]>(outputPath));
+		found.push(...[...comparison.weAcceptSyntax, ...[...comparison.weAcceptOther.values()].flat(), ...comparison.weReject, ...comparison.bothRejectDiffer].map(differenceOf));
+		context.diagnostic(formatReport(title, comparison).split('\n')[0]);
+	}
+	assertKnownDifferences({
+		found,
+		file: new URL('differences.json', import.meta.url),
+		key: (item) => JSON.stringify([item.sql, item.postgres, item.ours]),
+		newText: 'These statements differ from Postgres. Fix the parser',
+		goneText: 'These known differences are gone',
+	});
+});

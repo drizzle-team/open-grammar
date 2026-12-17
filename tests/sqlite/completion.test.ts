@@ -1,15 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createRandom } from '../kit/random.ts';
+import { cursor, includesAll, includesNone, labels, relationNames } from '../kit/completion.ts';
 import { createDocument, type SchemaDescription, type ScopeRelation, type SuggestionList } from '../../dialects/sqlite/src/index.ts';
 import { createDocument as createLibsqlDocument } from '../../dialects/libsql/src/index.ts';
 import { openDatabase } from './conformance/database.ts';
-
-/** Splits a text with one "|" into the source and the cursor offset. */
-function cursor(text: string): [string, number] {
-	const offset = text.indexOf('|');
-	assert.ok(offset >= 0, 'The text has no cursor');
-	return [text.slice(0, offset) + text.slice(offset + 1), offset];
-}
 
 const schema: SchemaDescription = {
 	schemas: [
@@ -33,22 +28,6 @@ const schema: SchemaDescription = {
 const syntaxAt = (text: string) => createDocument(cursor(text)[0]).syntaxAt(cursor(text)[1]);
 const scopeAt = (text: string) => createDocument(cursor(text)[0]).scopeAt(cursor(text)[1]);
 const suggestAt = (text: string, description?: SchemaDescription) => createDocument(cursor(text)[0], { schema: description }).suggest(cursor(text)[1]);
-
-function labels(list: SuggestionList, kind?: string): string[] {
-	return list.suggestions.filter((suggestion) => kind === undefined || suggestion.kind === kind).map((suggestion) => suggestion.label);
-}
-
-function relationNames(relations: readonly ScopeRelation[]): string[] {
-	return relations.map((relation) => `${relation.kind}:${relation.alias ?? relation.name ?? ''}`);
-}
-
-function includesAll(found: readonly string[], expected: readonly string[]): void {
-	for (const item of expected) assert.ok(found.includes(item), `${item} is missing from ${JSON.stringify(found.slice(0, 40))}`);
-}
-
-function includesNone(found: readonly string[], unexpected: readonly string[]): void {
-	for (const item of unexpected) assert.ok(!found.includes(item), `${item} must not be in ${JSON.stringify(found.slice(0, 40))}`);
-}
 
 // Grammar
 
@@ -529,16 +508,6 @@ test('document: a table of the text gets a definition detail, and a dropped one 
 const joinTables: Readonly<Record<string, readonly string[]>> = { ta: ['id', 'a1', 'a2'], tb: ['id', 'b1', 'b2'], tc: ['id', 'c1', 'c2'], td: ['id', 'd1', 'd2'] };
 const joinSchema: SchemaDescription = { schemas: [{ name: 'main', relations: Object.entries(joinTables).map(([name, columns]) => ({ name, kind: 'table', columns: columns.map((column) => ({ name: column })) })) }] };
 
-/** A pseudo-random generator with a fixed seed, so that the generated set is the same in every run. */
-function seededRandom(seed: number): () => number {
-	let state = seed;
-	return () => {
-		state = (state + 0x6d2b79f5) | 0;
-		let value = Math.imul(state ^ (state >>> 15), 1 | state);
-		value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
-		return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
-	};
-}
 
 /** A FROM clause of comma items, joins, nested joins in parentheses and subqueries in ON, with `@` in each ON condition. */
 function generateJoin(random: () => number): { readonly text: string; readonly aliases: ReadonlyMap<string, string> } {
@@ -570,7 +539,7 @@ test('the columns that the scope offers in ON agree with SQLite', () => {
 	try {
 		database.exec(Object.entries(joinTables).map(([name, columns]) => `create table ${name} (${columns.join(', ')});`).join('\n'));
 		const accepts = (sql: string): boolean => database.prepare(sql).message === null;
-		const random = seededRandom(11);
+		const random = createRandom(11);
 		let checked = 0;
 		const failures: string[] = [];
 		for (let count = 0; count < 150; count++) {

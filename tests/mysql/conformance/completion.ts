@@ -12,6 +12,7 @@ import { createDocument, type SchemaDescription } from '../../../dialects/mysql/
 import { keywords } from '../../../dialects/mysql/src/keywords.ts';
 import { dataDir } from './conformance.ts';
 import { servers, startServer } from './servers.ts';
+import { createRandom } from '../../kit/random.ts';
 
 export const completionOraclePath = join(dataDir, 'completion-oracle.json');
 
@@ -22,17 +23,6 @@ export const joinSchema: SchemaDescription = {
 	schemas: [{ name: database, relations: Object.entries(joinTables).map(([name, columns]) => ({ name, kind: 'table', columns: columns.map((column) => ({ name: column })) })) }],
 	searchPath: [database],
 };
-
-/** A pseudo-random generator with a fixed seed, so that the generated set is the same in every run. */
-function seededRandom(seed: number): () => number {
-	let state = seed;
-	return () => {
-		state = (state + 0x6d2b79f5) | 0;
-		let value = Math.imul(state ^ (state >>> 15), 1 | state);
-		value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
-		return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
-	};
-}
 
 /**
  * A FROM clause of comma items, joins with and without ON, NATURAL and STRAIGHT_JOIN, lists in parentheses, derived tables
@@ -85,7 +75,7 @@ export interface JoinCase {
 
 /** The generated joins, each with one cursor, and the statements that ask the server about them. */
 export function joinCases(): JoinCase[] {
-	const random = seededRandom(11);
+	const random = createRandom(11);
 	const cases: JoinCase[] = [];
 	for (let count = 0; count < 200; count++) {
 		const join = generateJoin(random);

@@ -1,23 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { AuditExample } from '../../kit/ast-audit.ts';
+import { assertAuditPasses, runAstAudit, sampleTexts, unreachedProductions } from '../../kit/ast-audit.ts';
 import { createRandom } from '../../kit/random.ts';
-import { acceptedStatements, corpusSources, runSqliteAudit, unreachedProductions } from '../../../dialects/sqlite/tools/ast.ts';
-
-function describe(groups: Map<string, AuditExample[]>): string {
-	return [...groups].map(([key, examples]) => `${examples.length} x ${key}: ${examples[0].sql}`).join('\n');
-}
+import { kit } from '../kit.ts';
 
 test('the SQLite AST of a corpus sample keeps every value and keyword and has a valid shape', () => {
-	const sources = corpusSources();
-	const random = createRandom(1);
-	const sample = Array.from({ length: 3000 }, () => sources[Math.floor(random() * sources.length)]);
-	const report = runSqliteAudit(acceptedStatements(sample), true);
-	assert.ok(report.built >= 2000, `${report.built} statements built`);
-	assert.equal(report.failures.size, 0, describe(report.failures));
-	assert.equal(report.mismatchCount, 0, describe(report.mismatches));
-	assert.equal(report.shapeErrorCount, 0, describe(report.shapeErrors));
-	assert.equal(report.keywordCount, 0, describe(report.ignoredKeywords));
+	assertAuditPasses(runAstAudit(kit, sampleTexts(kit.corpus(), 3000, createRandom(1), false), true), 2000);
 });
 
 /** Statements for the productions that no corpus statement reaches. The tests of the constructs check their ASTs. */
@@ -37,7 +25,7 @@ const extraStatements = [
 
 test('the corpus and a few statements reach every production of the statement kinds with a builder', () => {
 	// Grammar checks reject COLLATE in a list of column names and an index clause in a trigger step, so no valid statement reaches these.
-	assert.deepEqual(unreachedProductions(acceptedStatements([...corpusSources(), ...extraStatements])), [
+	assert.deepEqual(unreachedProductions(kit, [...kit.corpus(), ...extraStatements.map((sql) => ({ sql, options: {}, isAccepted: true }))]), [
 		'collate ::= COLLATE ID',
 		'collate ::= COLLATE STRING',
 		'tridxby ::= INDEXED BY nm',

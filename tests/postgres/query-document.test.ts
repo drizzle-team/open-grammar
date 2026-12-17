@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createRandom } from '../kit/random.ts';
 import type { ParseError } from '../../shared/parser/types.ts';
 import { buildAst } from '../../dialects/postgres/src/ast/index.ts';
 import { parse } from '../../dialects/postgres/src/dialect.ts';
@@ -182,16 +183,6 @@ test('an error inside a query has the message and the position of the full parse
 	}
 });
 
-/** A pseudo-random generator with a fixed seed, so that the sample is the same in every run. */
-function createRandom(seed: number): () => number {
-	let state = seed;
-	return () => {
-		state = (state + 0x6d2b79f5) | 0;
-		let value = Math.imul(state ^ (state >>> 15), 1 | state);
-		value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
-		return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
-	};
-}
 
 test('on a sample of the corpus, the query entry point agrees with the full parser', () => {
 	const entries = readJson<CorpusEntry[]>(corpusPath);

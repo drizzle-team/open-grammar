@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createDocument, type FromItem, type Statement } from '../../../dialects/mysql/src/index.ts';
+import { assertLongStatementsBuild } from '../../kit/long-statements.ts';
 
 const count = 20_000;
 
@@ -56,4 +57,8 @@ test('long chains of operators, prefix operators, assignments, set operations an
 		`CREATE TABLE t (${repeat(count, (index) => `c${index} int`, ', ')})`,
 	];
 	for (const sql of sources) assert.equal(typeof build(sql).kind, 'string', sql.slice(0, 40));
+});
+
+test('INSERT with 100,000 rows, and chains of 20,000 joins, parentheses, AND items, operators and set operations build into the shared nodes', () => {
+	assertLongStatementsBuild(build);
 });

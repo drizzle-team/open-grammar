@@ -14,6 +14,9 @@ The MySQL data and its oracle are described in `tests/mysql/conformance/README.m
   kinds that are rare or missing in the regression scripts, typical
   application queries, and some errors. Each entry is `{ kind, sql }`.
 - `extra-oracle.json` holds one result per extra statement.
+- `differences.json` lists the statements where the parser and Postgres
+  differ, each with a reason. It is empty. `run.test.ts` fails on a difference
+  that the list does not have, and on an entry that no longer differs.
 
 A result is `{ "accepted": true }` or
 `{ "accepted": false, "message", "code", "position", "detail"?, "hint"? }`.

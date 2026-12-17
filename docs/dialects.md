@@ -75,11 +75,12 @@ In SQLite, only `dialect.ts`, `document.ts`, `format.ts` and `ast/index.ts` load
 
 `dialects/<name>/import/`: `import.ts` writes the imported rules. Postgres also has `keywords.ts`, the reports `production-hashes.ts` and `checks.md`, and `bison.ts`, the build with Bison for the comparison. SQLite also has `lemon.ts`, which writes the report of Lemon `lemon.txt`.
 
-`dialects/<name>/tools/`: `ast.ts` reports what the AST builders do on the corpus, `completion-data.ts` writes `src/completion/data.ts`, `names.ts` measures the false name problems on the regression scripts of Postgres, `summary.ts` checks the summary of MySQL on a server, and `trace.ts` prints the steps of a parse of Postgres.
+`dialects/<name>/tools/`: `completion-data.ts` writes `src/completion/data.ts`, `names.ts` measures the false name problems on the regression scripts of Postgres, `summary.ts` checks the summary of MySQL on a server, and `trace.ts` prints the steps of a parse of Postgres.
 
 `tests/<name>/`:
 
 - `parse.test.ts`, `lexer.test.ts`, `token-filter.test.ts`, `split.test.ts`, `checks.test.ts`, `grammar.test.ts` (the import and the tables against the upstream generator), `ast/`, `names.test.ts`, `knowledge.test.ts` (what the text shows about the database), `completion.test.ts`, `highlight.test.ts`, `format.test.ts` and `summary.test.ts`.
+- `kit.ts`: what the dialect gives the test kit, as [The test kit](#the-test-kit) describes it.
 - `conformance/`: the comparison with the real database. `run.test.ts` compares the parser with the stored answers, `data.test.ts` checks the stored data, `names.test.ts` compares the name problems, `oracle.ts` writes the answers, and `README.md` describes the data. MySQL also has `completion.test.ts`, and Postgres `mutation.test.ts`.
 - `grammar-changes.test.ts` builds the grammar with the change sets of `fixtures/`, for Postgres, SQLite and MySQL. Postgres also has `query-document.test.ts` and `query-tables.test.ts`.
 
@@ -91,6 +92,41 @@ The cases that prove shared code with the SQL of one dialect are in `tests/share
 | SQLite | `lexer.test.ts`, `token-filter.test.ts`, `split.test.ts`, `checks.test.ts`, `knowledge.test.ts`, `conformance/data.test.ts`. The conformance run covers the lexer, the splitter and the checks. |
 | libSQL | `lexer.test.ts`, `token-filter.test.ts`, `split.test.ts`, `checks.test.ts`, `grammar.test.ts`, `knowledge.test.ts`, `conformance/data.test.ts`, `conformance/names.test.ts`, `conformance/README.md` |
 | MySQL | `token-filter.test.ts`, `grammar.test.ts` |
+
+## The test kit
+
+The checks that every dialect needs are in `tests/kit/`. A check knows no dialect: `tests/package/layers.test.ts` checks that `tests/kit/` imports no file of `dialects/` and no test of a dialect. A dialect gives the kit its functions, its corpus, its judges and its known exceptions with reasons in `tests/<name>/kit.ts`, which exports `kit`, a `DialectKit` of `tests/kit/dialect.ts`:
+
+- `name`, and `corpus()`: the texts of the corpus, each with the options of its reading and `isAccepted`, the answer of the database. MySQL reads a text with its sql_mode, so its options are `{ sqlMode }`, and a dialect without options uses `{}`. The checks skip a text that the parser rejects. `acceptedTexts(kit)` gives the texts that the database and the parser both accept.
+- `parse`, `tokenize`, `createDocument`, `buildAst`, `format` and `formatText` of the dialect, each with the options of the text, and `isNotImplemented`, true for the error of a statement kind without a builder.
+- `tables`, the generated tables, and `audit`, the rules of the AST audit: the statement node and kind of a parsed statement, the tokens that the AST must hold as values, the normalizations, the keywords without effect with their reasons, the rule of a keyword, and the productions where the coverage starts.
+
+Each check is one function, and each test file of the dialect calls the checks of its role:
+
+| Check | Function | Test file |
+| --- | --- | --- |
+| The AST keeps each value and keyword of the source and has a valid shape | `runAstAudit`, `assertAuditPasses` (`ast-audit.ts`) | `ast/audit.test.ts` |
+| The statements reach every production of the built statement kinds | `unreachedProductions` (`ast-audit.ts`) | `ast/audit.test.ts` |
+| Each accepted statement has an AST and a summary with writes and a command | `assertCorpusBuilds` (`ast-corpus.ts`) | `ast/corpus.test.ts` |
+| Long statements build into the shared nodes | `assertLongStatementsBuild` (`long-statements.ts`) | `ast/long-statements.test.ts` |
+| The parser agrees with the database, apart from the known differences | `assertKnownDifferences` (`known.ts`) | `conformance/run.test.ts` |
+| The name problems agree with the database, below 0.2% false problems | `assertKnownDifferences`, `assertFewFalseProblems` (`known.ts`) | `conformance/names.test.ts` |
+| The format keeps the tokens, a second run changes nothing, the result parses and has the same AST | `assertFormatKeepsCorpus` (`format.ts`) | `format.test.ts` |
+| Comments at random places stay | `assertCommentsKept` (`format.ts`) | `format.test.ts` |
+| Long and deep statements format, with the same number of lines in each dialect | `assertLongStatementsFormat` (`format.ts`) | `format.test.ts` |
+| The highlighting covers each text of the corpus in order | `assertHighlightCoversCorpus` (`highlight.ts`) | `highlight.test.ts` |
+
+A file of known differences, such as `conformance/differences.json`, holds the differences that the dialect keeps, each with a `reason`. A new difference fails, and so does a known difference that the check no longer finds, so the file stays true. A judge decides what counts as the same: `isSameAst` of the format check compares the ASTs before and after the format, and `isSameAstApartFromCase` makes a judge for words whose case the keyword case changes, such as the values of a PRAGMA in SQLite. The helpers of the tests are in the kit too: `astHelpers` (`ast-helpers.ts`) gives `ast`, `statementData`, `expression` and `assertSameAst` for the `createDocument` of a dialect, `completion.ts` gives `cursor` for a text with the cursor mark `|` and the helpers of the suggestion lists, `highlight.ts` gives `highlightClasses`, and `random.ts` the seeded generator.
+
+`node tests/kit/ast-audit.ts <name>` prints the audit, the statement kinds and the unreached productions of a dialect on its whole corpus.
+
+`tests/shared/constructs.test.ts` runs the constructs that the dialects share through each dialect that has them. The format must give the layout of Postgres, and the fields of the shared nodes of ADR 0006 must be equal. The test reads the fields of each shared node from the interfaces of `shared/ast/`, so a field of a dialect, which can have the same name in two dialects, is not compared. A difference of a dialect, such as SQLite reading a comma in FROM as a join, is listed with its reason.
+
+What the kit does not run:
+
+- Postgres compares its name problems with a database in the tool `dialects/postgres/tools/names.ts`, which runs the regression scripts in PGlite for about six minutes. The tests have no stored answers for it.
+- The Postgres corpus leaves 1,059 productions of the built statement kinds unreached, so Postgres has no coverage test yet.
+- libSQL has no stored answers of a database for its name problems.
 
 ## Where the rules live
 

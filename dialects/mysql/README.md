@@ -4,7 +4,7 @@ The MySQL dialect parses the SQL that any of the MySQL servers 8.0.46, 8.4.13 an
 
 - `src/`: the dialect.
 - `grammar/`: the rules in files by topic, their grammar `mysql.ts` and the grammar definition `index.ts`.
-- `tools/`: the audit of the AST builders (`ast.ts`), the program that writes the names of the completion from the servers (`completion-data.ts`) and the check of the statement summary on a server (`summary.ts`).
+- `tools/`: the program that writes the names of the completion from the servers (`completion-data.ts`) and the check of the statement summary on a server (`summary.ts`). `node tests/kit/ast-audit.ts mysql` runs the audit of the AST builders.
 
 The tests are in `tests/mysql/`. `tests/mysql/conformance/` compares the parser with the servers, and its README describes the data and the method.
 

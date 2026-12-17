@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { cursor } from '../kit/completion.ts';
 import { createDocument, type SchemaDescription } from '../../dialects/libsql/src/index.ts';
 
 const schema: SchemaDescription = {
@@ -8,11 +9,6 @@ const schema: SchemaDescription = {
 		{ name: 'temp', relations: [] },
 	],
 };
-
-/** The source and the offset of a text with one "|". */
-function cursor(text: string): [string, number] {
-	return [text.replace('|', ''), text.indexOf('|')];
-}
 
 test('the completion offers the keywords of libSQL and the columns of the schema', () => {
 	const labels = (sql: string) => {

@@ -1,6 +1,8 @@
 import { PGlite } from '@electric-sql/pglite';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createRandom } from '../kit/random.ts';
+import { cursor, includesAll, includesNone, labels, relationNames } from '../kit/completion.ts';
 import {
 	completeScope,
 	completeSyntax,
@@ -12,13 +14,6 @@ import {
 	type SuggestionList,
 } from '../shared/postgres.ts';
 import { createDocument } from '../../dialects/postgres/src/document.ts';
-
-/** Splits a text with one "|" into the source and the cursor offset. */
-function cursor(text: string): [string, number] {
-	const offset = text.indexOf('|');
-	assert.ok(offset >= 0, 'The text has no cursor');
-	return [text.slice(0, offset) + text.slice(offset + 1), offset];
-}
 
 const syntaxAt = (text: string) => completeSyntax(...cursor(text));
 const scopeAt = (text: string) => completeScope(...cursor(text));
@@ -39,24 +34,8 @@ const schema: SchemaDescription = {
 	],
 };
 
-function labels(list: SuggestionList, kind?: string): string[] {
-	return list.suggestions.filter((suggestion) => kind === undefined || suggestion.kind === kind).map((suggestion) => suggestion.label);
-}
-
 /** The suggestion list without a schema, or with the one given. */
 const suggestAt = (text: string, description?: SchemaDescription) => suggest(...cursor(text), description);
-
-function relationNames(relations: readonly ScopeRelation[]): string[] {
-	return relations.map((relation) => `${relation.kind}:${relation.alias ?? relation.name ?? ''}`);
-}
-
-function includesAll(found: readonly string[], expected: readonly string[]): void {
-	for (const item of expected) assert.ok(found.includes(item), `${item} is missing from ${JSON.stringify(found.slice(0, 40))}`);
-}
-
-function includesNone(found: readonly string[], unexpected: readonly string[]): void {
-	for (const item of unexpected) assert.ok(!found.includes(item), `${item} must not be in ${JSON.stringify(found.slice(0, 40))}`);
-}
 
 // Grammar
 
@@ -1016,16 +995,6 @@ test('quoted prefix: the replace range starts at the quote, and the names are in
 const joinTables: Readonly<Record<string, readonly string[]>> = { ta: ['id', 'a1', 'a2'], tb: ['id', 'b1', 'b2'], tc: ['id', 'c1', 'c2'], td: ['id', 'd1', 'd2'] };
 const joinSchema: SchemaDescription = { schemas: [{ name: 'public', relations: Object.entries(joinTables).map(([name, columns]) => ({ name, kind: 'table', columns: columns.map((column) => ({ name: column })) })) }] };
 
-/** A pseudo-random generator with a fixed seed, so that the generated set is the same in every run. */
-function seededRandom(seed: number): () => number {
-	let state = seed;
-	return () => {
-		state = (state + 0x6d2b79f5) | 0;
-		let value = Math.imul(state ^ (state >>> 15), 1 | state);
-		value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
-		return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
-	};
-}
 
 interface GeneratedJoin {
 	/** The statement with `@` in each ON condition. One of them gets the cursor, the others `true`. */
@@ -1065,7 +1034,7 @@ test('the columns that the scope offers in ON agree with Postgres', async () => 
 	const db = await PGlite.create();
 	try {
 		await db.exec(Object.entries(joinTables).map(([name, columns]) => `create table ${name} (${columns.map((column) => `${column} int`).join(', ')});`).join('\n'));
-		const random = seededRandom(11);
+		const random = createRandom(11);
 		let checked = 0;
 		const failures: string[] = [];
 		const accepts = async (sql: string): Promise<boolean> => {

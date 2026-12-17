@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { createRandom } from '../../kit/random.ts';
 import { cstText, parseWith, type CstElement, type CstNode, type Dialect, type ParseResult } from '../../../shared/parser/index.ts';
 import { postgresDialect, parse, tokenize } from '../../../dialects/postgres/src/dialect.ts';
 
@@ -147,21 +148,10 @@ test('a dialect without recovery costs keeps the error root', () => {
 	assert.equal(result.statements[0].hasRepair, false);
 });
 
-/** A small seeded generator, so that the broken statements are the same in every run. */
-function seededRandom(seed: number): () => number {
-	let state = seed >>> 0;
-	return () => {
-		state = (state + 0x6d2b79f5) >>> 0;
-		let value = state;
-		value = Math.imul(value ^ (value >>> 15), value | 1);
-		value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
-		return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
-	};
-}
 
 function brokenStatements(count: number): string[] {
 	const corpus = JSON.parse(readFileSync(new URL('../../postgres/conformance/corpus.json', import.meta.url), 'utf8')) as { sql: string }[];
-	const random = seededRandom(20261215);
+	const random = createRandom(20261215);
 	const result: string[] = [];
 	while (result.length < count) {
 		const sql = corpus[Math.floor(random() * corpus.length)].sql;

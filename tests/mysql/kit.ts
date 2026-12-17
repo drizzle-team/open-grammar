@@ -1,25 +1,20 @@
-// Runs the MySQL AST builders on every statement of the MySQL conformance data that the parser accepts and reports:
-// the statement kinds with their counts and builder state, the productions of the built kinds that no statement reaches,
-// the values of the source that the AST does not hold, the shape errors, and the keywords that the AST ignores.
-// Usage: node dialects/mysql/tools/ast.ts [--kinds] [--productions] [--audit]   (all three without an option)
-import { fileURLToPath } from 'node:url';
-import { parseArgs } from 'node:util';
-import { rightSideOfRule } from '../../../shared/parser/tables.ts';
-import type { CstElement, CstNode, CstToken, ParsedStatement } from '../../../shared/parser/types.ts';
-import { readProductionTexts } from '../../../shared/ast/cst.ts';
-import { AstNotImplementedError, buildAst, mysqlAstBuilder } from '../src/ast/index.ts';
-import { unquote } from '../src/ast/build/names.ts';
-import { tables } from '../src/generated/tables.ts';
-import { parse } from '../src/dialect.ts';
-import { addExample, checkShape, collectAstValues, pathOf, printGroups, take, type AstValue, type AuditExample } from '../../../tests/kit/ast-audit.ts';
-import { readEntries } from '../../../tests/mysql/conformance/conformance.ts';
+import { readProductionTexts } from '../../shared/ast/cst.ts';
+import { rightSideOfRule } from '../../shared/parser/tables.ts';
+import type { CstElement, CstNode, CstToken, ParsedStatement } from '../../shared/parser/types.ts';
+import { AstNotImplementedError, buildAst, mysqlAstBuilder } from '../../dialects/mysql/src/ast/index.ts';
+import { unquote } from '../../dialects/mysql/src/ast/build/names.ts';
+import { parse, tokenize } from '../../dialects/mysql/src/dialect.ts';
+import { createDocument } from '../../dialects/mysql/src/document.ts';
+import { format, formatText } from '../../dialects/mysql/src/format.ts';
+import { tables } from '../../dialects/mysql/src/generated/tables.ts';
+import type { DialectKit, KeywordsWithoutEffect, KitText, Normalization, SourceToken } from '../kit/dialect.ts';
+import { readEntries } from './conformance/conformance.ts';
 
 const productionTexts = readProductionTexts(tables);
 
-export interface SourceStatement {
-	readonly sql: string;
-	readonly sqlMode: string | undefined;
-	readonly statement: ParsedStatement;
+/** The options of a reading of a MySQL text. */
+export interface MysqlTextOptions {
+	readonly sqlMode?: string;
 }
 
 /** The statement kind as the builder keys it: the rule name of the child of `statement`. Null for an empty statement. */
@@ -30,67 +25,14 @@ function kindOf(statement: ParsedStatement): string | null {
 	return child.type === 'node' ? child.kind : productionTexts[node.production];
 }
 
-/** The texts of the MySQL conformance data with their sql_mode. */
-export function corpusSources(): { readonly sql: string; readonly sqlMode: string | undefined }[] {
-	return readEntries().map((entry) => ({ sql: entry.sql, sqlMode: entry.sqlMode }));
-}
-
-/** The statements of the texts that the parser accepts, without the empty ones. */
-export function acceptedStatements(sources: readonly { readonly sql: string; readonly sqlMode?: string | undefined }[]): SourceStatement[] {
-	const result: SourceStatement[] = [];
-	for (const { sql, sqlMode } of sources) {
-		const parsed = parse(sql, { sqlMode });
-		if (parsed.errors.length > 0) continue;
-		for (const statement of parsed.statements) if (kindOf(statement) !== null) result.push({ sql, sqlMode, statement });
+/** True for a rule of one token in each production, such as `alias_keyword`, which the builders read as one name or word. */
+function isWordRule(rule: number): boolean {
+	for (let production = 1; production <= tables.ruleCount; production++) {
+		if (tables.r1[production] !== rule) continue;
+		const symbols = [...rightSideOfRule(tables, production)];
+		if (symbols.length !== 1 || symbols[0] >= tables.terminalCount) return false;
 	}
-	return result;
-}
-
-function sortedCounts(counts: Map<string, number>): [string, number][] {
-	return [...counts].sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]));
-}
-
-/** The productions of the rules that the built statement kinds can reach. */
-function reachableProductions(): Set<number> {
-	const productionsOf = new Map<number, number[]>();
-	for (let rule = 1; rule <= tables.ruleCount; rule++) {
-		const left = tables.r1[rule];
-		productionsOf.set(left, [...(productionsOf.get(left) ?? []), rule]);
-	}
-	const reachable = new Set<number>();
-	const pending: number[] = [];
-	for (let rule = 1; rule <= tables.ruleCount; rule++) {
-		if (mysqlAstBuilder.hasBuilder(tables.symbolNames[tables.r1[rule]])) pending.push(rule);
-	}
-	const seenSymbols = new Set<number>();
-	while (pending.length > 0) {
-		const rule = pending.pop() as number;
-		if (reachable.has(rule)) continue;
-		reachable.add(rule);
-		for (const symbol of rightSideOfRule(tables, rule)) {
-			if (seenSymbols.has(symbol)) continue;
-			seenSymbols.add(symbol);
-			pending.push(...(productionsOf.get(symbol) ?? []));
-		}
-	}
-	return reachable;
-}
-
-function collectProductions(element: CstElement, into: Set<number>): void {
-	const pending: CstElement[] = [element];
-	while (pending.length > 0) {
-		const current = pending.pop() as CstElement;
-		if (current.type !== 'node') continue;
-		into.add(current.production);
-		pending.push(...current.children);
-	}
-}
-
-/** A token of the source that the AST must hold as a value, with the ancestors from the statement node down. */
-interface SourceToken {
-	readonly token: CstToken;
-	readonly text: string;
-	readonly ancestors: readonly CstNode[];
+	return true;
 }
 
 const literalKinds = new Set(['IDENT', 'TEXT_STRING', 'NCHAR_STRING', 'NUM', 'DECIMAL_NUM', 'FLOAT_NUM', 'HEX_NUMBER', 'BIN_NUMBER', 'USER_VARIABLE', 'UNDERSCORE_CHARSET', 'PARAM_MARKER', 'HINT']);
@@ -100,6 +42,14 @@ const operatorKinds = new Set(['=', '<', '>', 'LESS_OR_EQUAL', 'GREATER_OR_EQUAL
 const nameRules = new Set(['identifier', 'function_name', 'callable_keyword', 'niladic_keyword', 'alias_keyword', 'aggregate_name', 'window_function_name', 'encoding_name']);
 const operatorRules = new Set(['expression', 'bounded_expression', 'operand', 'comparison_operator']);
 
+function isValueToken(token: CstToken, ancestors: readonly CstNode[]): boolean {
+	const isName = ancestors.some((node) => nameRules.has(node.kind)) && token.kind !== 'AS';
+	const parent = ancestors[ancestors.length - 1];
+	const isOperator = parent !== undefined && operatorRules.has(parent.kind) && operatorKinds.has(token.kind);
+	return literalKinds.has(token.kind) || isName || isOperator;
+}
+
+/** The value tokens below a node, in source order. */
 function collectValueTokens(source: string, root: CstNode): SourceToken[] {
 	const found: SourceToken[] = [];
 	const stack: { element: CstElement; ancestors: CstNode[] }[] = [{ element: root, ancestors: [] }];
@@ -110,10 +60,8 @@ function collectValueTokens(source: string, root: CstNode): SourceToken[] {
 			for (let index = element.children.length - 1; index >= 0; index--) stack.push({ element: element.children[index], ancestors: next });
 			continue;
 		}
-		const isName = ancestors.some((node) => nameRules.has(node.kind)) && element.kind !== 'AS';
-		const parent = ancestors[ancestors.length - 1];
-		const isOperator = parent !== undefined && operatorRules.has(parent.kind) && operatorKinds.has(element.kind);
-		if (literalKinds.has(element.kind) || isName || isOperator) found.push({ token: element, text: source.slice(element.start, element.end), ancestors });
+		const text = source.slice(element.start, element.end);
+		if (isValueToken(element, ancestors)) found.push({ token: element, text, value: text, previousKind: '', ancestors });
 	}
 	return found.sort((left, right) => left.token.start - right.token.start);
 }
@@ -124,14 +72,6 @@ function hasAncestor(token: SourceToken, kind: string): boolean {
 
 function parentKind(token: SourceToken): string {
 	return token.ancestors[token.ancestors.length - 1]?.kind ?? '';
-}
-
-interface Normalization {
-	readonly name: string;
-	readonly reason: string;
-	readonly applies: (token: SourceToken, source: string) => boolean;
-	/** The forms of the value in the AST. An empty list means that the AST holds the word as a field or a boolean. */
-	readonly alternatives: (token: SourceToken, source: string) => string[];
 }
 
 /** The value of a quoted string or name, with and without the escapes of the backslash, which depend on sql_mode. */
@@ -269,33 +209,9 @@ const normalizations: readonly Normalization[] = [
 	},
 ];
 
-/** The values of the AST: the strings and numbers, and the booleans that a source word gives. */
-function auditValues(source: string, root: CstNode, ast: unknown, into: Map<string, AuditExample[]>, kind: string): number {
-	const values = new Map<string, AstValue[]>();
-	const node = ast as { start: number; end: number };
-	collectAstValues(ast, node.start, node.end, values);
-	let count = 0;
-	for (const token of collectValueTokens(source, root)) {
-		const rows = normalizations.filter((row) => row.applies(token, source));
-		const isField = operatorKinds.has(token.token.kind) && rows.some((row) => row.alternatives(token, source).length === 0);
-		if (isField || take(values, [token.text], token.token)) continue;
-		let isExplained = false;
-		for (const row of rows) {
-			const alternatives = row.alternatives(token, source);
-			if (alternatives.length === 0 || take(values, alternatives, token.token)) {
-				isExplained = true;
-				break;
-			}
-		}
-		if (isExplained) continue;
-		count++;
-		addExample(into, `${kind} | ${pathOf(token.ancestors.slice(-4))}`, { sql: source, detail: token.text });
-	}
-	return count;
-}
 
 /** The keyword tokens that add nothing to the AST, by the rule that holds them, with the reason. */
-const keywordsWithoutEffect: Readonly<Record<string, { readonly keywords: readonly string[]; readonly reason: string }>> = {
+const keywordsWithoutEffect: KeywordsWithoutEffect = {
 	insert_target: { keywords: ['INTO'], reason: 'INTO after INSERT and REPLACE adds nothing.' },
 	target_alias: { keywords: ['AS'], reason: 'AS before an alias adds nothing.' },
 	alias_clause: { keywords: ['AS'], reason: 'AS before an alias adds nothing.' },
@@ -344,167 +260,44 @@ const keywordsWithoutEffect: Readonly<Record<string, { readonly keywords: readon
 	event_status: { keywords: ['ENABLE'], reason: 'The manual page "CREATE EVENT Statement": ENABLE is the default status of a new event.' },
 };
 
-/** The entry of the table for a rule or for a helper rule of it, such as `insert_target_optional_INTO`. */
-function knownKeywordsOf(kind: string): { readonly keywords: readonly string[]; readonly reason: string } | undefined {
+/** The rule of the table for a rule or for a helper rule of it, such as `insert_target_optional_INTO`. */
+function tableRuleOf(kind: string): string {
 	const rule = Object.keys(keywordsWithoutEffect)
 		.filter((name) => kind === name || kind.startsWith(`${name}_`))
 		.sort((left, right) => right.length - left.length)[0];
-	return rule === undefined ? undefined : keywordsWithoutEffect[rule];
+	return rule ?? kind;
 }
 
 /** The helper rules of the label after END, which repeats the label before BEGIN, LOOP, WHILE or REPEAT. */
 const endLabelRules = /^(block|loop_statement|while_statement|repeat_statement)_optional_identifier$/;
 
-/** The keyword tokens with the rule that holds them. A keyword in an end label is a name that adds nothing, so it is left out. */
-function keywordsOf(root: CstNode): { readonly token: CstToken; readonly parent: CstNode }[] {
-	const found: { token: CstToken; parent: CstNode }[] = [];
-	const stack: CstNode[] = [root];
-	while (stack.length > 0) {
-		const node = stack.pop() as CstNode;
-		if (endLabelRules.test(node.kind)) continue;
-		for (const child of node.children) {
-			if (child.type === 'node') stack.push(child);
-			else if (child.tokenClass === 'keyword') found.push({ token: child, parent: node });
-		}
-	}
-	return found;
+/** The texts of the conformance data with their sql_mode and the answers of the servers. */
+function corpus(): KitText<MysqlTextOptions>[] {
+	return readEntries().map((entry) => ({ sql: entry.sql, options: entry.sqlMode === undefined ? {} : { sqlMode: entry.sqlMode }, isAccepted: Object.values(entry.answers).some((answer) => answer.accepted) }));
 }
 
-function astData(value: unknown): string {
-	return JSON.stringify(value, (key, item: unknown) => (key === 'start' || key === 'end' ? undefined : item));
-}
-
-/** The keywords whose deletion keeps the statement valid and gives the same AST, and that the table above does not explain. */
-function auditKeywords(item: SourceStatement, expected: string, into: Map<string, AuditExample[]>, kind: string): number {
-	const { sql, sqlMode, statement } = item;
-	let count = 0;
-	let statementCount: number | undefined;
-	for (const { token, parent } of keywordsOf(statement.cst)) {
-		const changed = sql.slice(0, token.start) + ' ' + sql.slice(token.end);
-		const result = parse(changed, { sqlMode });
-		const other = result.statements[statement.index];
-		statementCount ??= parse(sql, { sqlMode }).statements.length;
-		if (result.statements.length !== statementCount || other === undefined || other.errors.length > 0 || other.hasRepair) continue;
-		let data: string;
-		try {
-			data = astData(buildAst(changed, other, { sqlMode }));
-		} catch {
-			continue;
-		}
-		if (data !== expected) continue;
-		const known = knownKeywordsOf(parent.kind);
-		if (known !== undefined && known.keywords.includes(token.kind)) continue;
-		count++;
-		addExample(into, `${kind} | ${token.kind} | ${parent.kind}`, { sql, detail: token.kind });
-	}
-	return count;
-}
-
-export interface MysqlAuditReport {
-	readonly built: number;
-	readonly failures: Map<string, AuditExample[]>;
-	readonly mismatchCount: number;
-	readonly mismatches: Map<string, AuditExample[]>;
-	readonly shapeErrorCount: number;
-	readonly shapeErrors: Map<string, AuditExample[]>;
-	readonly keywordCount: number;
-	readonly ignoredKeywords: Map<string, AuditExample[]>;
-}
-
-/** Builds each statement and checks that its AST keeps the values of the source, has a valid shape and ignores no keyword. */
-export function runMysqlAudit(statements: readonly SourceStatement[], checkKeywords: boolean): MysqlAuditReport {
-	const failures = new Map<string, AuditExample[]>();
-	const mismatches = new Map<string, AuditExample[]>();
-	const shapeErrors = new Map<string, AuditExample[]>();
-	const ignoredKeywords = new Map<string, AuditExample[]>();
-	let built = 0;
-	let mismatchCount = 0;
-	let shapeErrorCount = 0;
-	let keywordCount = 0;
-	for (const item of statements) {
-		const { sql, sqlMode, statement } = item;
-		const kind = kindOf(statement) as string;
-		let ast: unknown;
-		try {
-			ast = buildAst(sql, statement, { sqlMode });
-		} catch (error) {
-			if (!(error instanceof AstNotImplementedError)) addExample(failures, (error as Error).message, { sql, detail: kind });
-			continue;
-		}
-		built++;
-		mismatchCount += auditValues(sql, statement.cst, ast, mismatches, kind);
-		const errors: string[] = [];
-		checkShape(ast, null, 'statement', errors);
-		for (const error of errors) {
-			shapeErrorCount++;
-			addExample(shapeErrors, error.replace(/\[\d+\]/g, '[]').replace(/\d+-\d+/g, 'n-n').replace(/\d+/g, 'n'), { sql, detail: error });
-		}
-		if (checkKeywords) keywordCount += auditKeywords(item, astData(ast), ignoredKeywords, kind);
-	}
-	return { built, failures, mismatchCount, mismatches, shapeErrorCount, shapeErrors, keywordCount, ignoredKeywords };
-}
-
-/** True for a rule of one token in each production, such as `alias_keyword`, which the builders read as one name or word. */
-function isWordRule(rule: number): boolean {
-	for (let production = 1; production <= tables.ruleCount; production++) {
-		if (tables.r1[production] !== rule) continue;
-		const symbols = [...rightSideOfRule(tables, production)];
-		if (symbols.length !== 1 || symbols[0] >= tables.terminalCount) return false;
-	}
-	return true;
-}
-
-/**
- * The productions of the built statement kinds that no statement of the list reaches, as `rule ::= production`. The rules of
- * one token in each production are not listed.
- */
-export function unreachedProductions(statements: readonly SourceStatement[]): string[] {
-	const reached = new Set<number>();
-	for (const { sql, sqlMode, statement } of statements) {
-		try {
-			buildAst(sql, statement, { sqlMode });
-		} catch {
-			continue;
-		}
-		collectProductions(statement.cst, reached);
-	}
-	return [...reachableProductions()]
-		.filter((rule) => !reached.has(rule) && !isWordRule(tables.r1[rule]))
-		.sort((left, right) => left - right)
-		.map((rule) => `${tables.symbolNames[tables.r1[rule]]} ::= ${productionTexts[rule] || '<empty>'}`);
-}
-
-function main(): void {
-	const { values } = parseArgs({ options: { kinds: { type: 'boolean' }, productions: { type: 'boolean' }, audit: { type: 'boolean' }, keywords: { type: 'boolean' } } });
-	const isAll = !values.kinds && !values.productions && !values.audit;
-	const statements = acceptedStatements(corpusSources());
-	console.log(`statements: ${statements.length}`);
-	if (isAll || values.kinds) {
-		const kinds = new Map<string, number>();
-		for (const { statement } of statements) {
-			const kind = kindOf(statement) as string;
-			kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
-		}
-		console.log('statement kinds (count, builder):');
-		for (const [kind, count] of sortedCounts(kinds)) console.log(`  ${count}\t${mysqlAstBuilder.hasBuilder(kind) ? 'built' : 'missing'}\t${kind}`);
-	}
-	if (isAll || values.productions) {
-		const unreached = unreachedProductions(statements);
-		console.log(`productions of the built kinds that no statement reaches: ${unreached.length}`);
-		for (const production of unreached) console.log(`  ${production}`);
-	}
-	if (isAll || values.audit) {
-		const report = runMysqlAudit(statements, isAll || values.keywords === true);
-		console.log(`built: ${report.built}`);
-		console.log(`exceptions: ${[...report.failures.values()].reduce((sum, list) => sum + list.length, 0)}`);
-		printGroups(report.failures);
-		console.log(`unexplained mismatches: ${report.mismatchCount}`);
-		printGroups(report.mismatches);
-		console.log(`shape errors: ${report.shapeErrorCount}`);
-		printGroups(report.shapeErrors);
-		console.log(`unexplained ignored keywords: ${report.keywordCount}`);
-		printGroups(report.ignoredKeywords);
-	}
-}
-
-if (process.argv[1] === fileURLToPath(import.meta.url)) main();
+export const kit: DialectKit<MysqlTextOptions> = {
+	name: 'mysql',
+	corpus,
+	parse,
+	tokenize,
+	createDocument,
+	buildAst,
+	isNotImplemented: (error) => error instanceof AstNotImplementedError,
+	format,
+	formatText,
+	tables,
+	audit: {
+		statementNode: (statement) => (kindOf(statement) === null ? null : statement.cst),
+		statementKind: (statement) => kindOf(statement) ?? '',
+		hasBuilder: (kind) => mysqlAstBuilder.hasBuilder(kind),
+		isValueToken,
+		operatorKinds,
+		normalizations,
+		keywordsWithoutEffect,
+		// A keyword in an end label is a name that adds nothing.
+		keywordRule: (ancestors) => (ancestors.some((node) => endLabelRules.test(node.kind)) ? null : tableRuleOf(ancestors[ancestors.length - 1].kind)),
+		isStartProduction: (production) => mysqlAstBuilder.hasBuilder(tables.symbolNames[tables.r1[production]]),
+		isListedProduction: (production) => !isWordRule(tables.r1[production]),
+	},
+};

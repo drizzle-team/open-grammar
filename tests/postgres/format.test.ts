@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatText } from '../../dialects/postgres/src/format.ts';
 import { format, type FormatOptions } from '../../dialects/postgres/src/index.ts';
-import { parse, tokenize } from '../../dialects/postgres/src/dialect.ts';
-import { corpusPath, readJson, type CorpusEntry } from './conformance/report.ts';
+import { acceptedTexts } from '../kit/dialect.ts';
+import { assertCommentsKept, assertFormatKeepsCorpus, assertLongStatementsFormat, longFormatCases, standardComments } from '../kit/format.ts';
+import { kit } from './kit.ts';
 
 /** Checks the result, and that a second run changes nothing. */
 function formatsTo(source: string, expected: string, options?: FormatOptions): void {
@@ -124,6 +124,11 @@ test('format: spaces of signs, casts, subscripts, calls and operators', () => {
 		assert.equal(format(line), line);
 });
 
+test('format: a national string keeps its N next to the quote, and the type NCHAR keeps its space', () => {
+	formatsTo("select N'x', n'y', nchar 'z' from t", "\n\t\tselect N'x', n'y', nchar 'z'\n\t\tfrom t\n\t");
+	formatsTo("select N'x'", "\n\t\tSELECT N'x'\n\t", { keywordCase: 'upper' });
+});
+
 test('format: comments keep their place', () => {
 	formatsTo(
 		'-- head\nselect a, -- first\n/* b */ b\n-- own\n, c from t -- tail\nwhere x; -- end\n-- last',
@@ -174,35 +179,14 @@ test('format: the keyword case leaves names, types and functions alone', () => {
 	assert.equal(format('SELECT Name FROM T', { keywordCase: 'lower' }), 'select Name\nfrom T');
 });
 
-test('format: a very deep expression keeps its text or is formatted, without an error', () => {
-	const deep = `select ${'('.repeat(20000)}1${')'.repeat(20000)}`;
-	assert.equal(format(deep), deep);
-	assert.equal(format(`select ${Array.from({ length: 10000 }, () => 'a').join('||')}`).split('\n').length, 10001);
+test('format: very deep statements and very long lists keep their text or are formatted, without an error', () => {
+	assertLongStatementsFormat(kit, {}, [...longFormatCases, { sql: `select ${Array.from({ length: 10000 }, () => 'a').join('||')}`, lineCount: 10001 }]);
 });
 
-test('format: every corpus statement keeps its tokens, and a second run changes nothing', () => {
-	const kept: string[] = [];
-	const unstable: string[] = [];
-	for (const { sql } of readJson<CorpusEntry[]>(corpusPath)) {
-		if (parse(sql).errors.length > 0) continue;
-		const once = formatText(sql, {}, () => kept.push(sql));
-		if (format(once) !== once) unstable.push(sql);
-	}
-	assert.deepEqual(kept, []);
-	assert.deepEqual(unstable, []);
+test('format: every accepted corpus statement keeps its tokens, a second run changes nothing, the result parses and has the same AST', () => {
+	assertFormatKeepsCorpus(kit, acceptedTexts(kit));
 });
 
 test('format: comments between the tokens of corpus statements are never lost', () => {
-	let seed = 7;
-	const random = (limit: number): number => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % limit;
-	const comments = ['-- a\n', '/* b */ ', '\n-- c\n', '/* d\n e */', '\n/* f */\n'];
-	const kept: string[] = [];
-	readJson<CorpusEntry[]>(corpusPath).forEach(({ sql }, index) => {
-		if (index % 10 !== 0) return;
-		const text = tokenize(sql)
-			.tokens.map((token) => sql.slice(token.start, token.end) + (token.kind === 'whitespace' && random(97) < 30 ? comments[random(101) % comments.length] : ''))
-			.join('');
-		if (parse(text).errors.length === 0) formatText(text, { lineWidth: 40, keywordCase: 'upper' }, () => kept.push(text));
-	});
-	assert.deepEqual(kept, []);
+	assertCommentsKept(kit, acceptedTexts(kit), { comments: standardComments, minimumChecked: 5000 });
 });

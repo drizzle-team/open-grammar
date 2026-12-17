@@ -17,9 +17,9 @@ const knownNames: Readonly<Record<string, readonly string[]>> = {
 	'dialects/<dialect>/src/completion': ['marks.ts', 'scope.ts', 'data.ts'],
 	'dialects/<dialect>/src/utils': ['index.ts', 'ast.ts', 'names.ts'],
 	'dialects/<dialect>/import': ['import.ts', 'keywords.ts', 'checks.md', 'production-hashes.ts', 'bison.ts', 'lemon.ts', 'lemon.txt'],
-	'dialects/<dialect>/tools': ['ast.ts', 'completion-data.ts', 'names.ts', 'summary.ts', 'trace.ts'],
+	'dialects/<dialect>/tools': ['completion-data.ts', 'names.ts', 'summary.ts', 'trace.ts'],
 	'tests/<dialect>': [
-		'README.md', 'parse.test.ts', 'lexer.test.ts', 'token-filter.test.ts', 'split.test.ts', 'checks.test.ts', 'grammar.test.ts', 'ast', 'names.test.ts',
+		'README.md', 'kit.ts', 'parse.test.ts', 'lexer.test.ts', 'token-filter.test.ts', 'split.test.ts', 'checks.test.ts', 'grammar.test.ts', 'ast', 'names.test.ts',
 		'knowledge.test.ts', 'completion.test.ts', 'highlight.test.ts', 'format.test.ts', 'summary.test.ts', 'conformance',
 		'grammar-changes.test.ts', 'query-document.test.ts', 'query-tables.test.ts', 'fixtures',
 	],

@@ -1,0 +1,35 @@
+import { AstNotImplementedError } from '../../shared/ast/errors.ts';
+import { buildAst, libsqlAstBuilder } from '../../dialects/libsql/src/ast/index.ts';
+import { parse, tokenize } from '../../dialects/libsql/src/dialect.ts';
+import { createDocument } from '../../dialects/libsql/src/document.ts';
+import { format, formatText } from '../../dialects/libsql/src/format.ts';
+import { tables } from '../../dialects/libsql/src/generated/tables.ts';
+import type { DialectKit } from '../kit/dialect.ts';
+import { sqliteAuditRules } from '../sqlite/kit.ts';
+import { readAnswers } from './conformance/oracle.ts';
+
+export const kit: DialectKit = {
+	name: 'libsql',
+	/** The statements of the stored answers of the libsql package. */
+	corpus: () => readAnswers().map(([sql, answer]) => ({ sql, options: {}, isAccepted: answer === true })),
+	parse: (sql) => parse(sql),
+	tokenize: (sql) => tokenize(sql),
+	createDocument: (sql) => createDocument(sql),
+	buildAst: (sql, statement) => buildAst(sql, statement),
+	isNotImplemented: (error) => error instanceof AstNotImplementedError,
+	format,
+	formatText,
+	tables,
+	audit: sqliteAuditRules(tables, libsqlAstBuilder, [
+		{
+			name: 'type of the old column',
+			reason: 'In `ALTER TABLE t ALTER COLUMN a type TO definition`, libSQL passes only the name of the old column to libsqlAlterAlterColumn.',
+			applies: (token) => {
+				const index = token.ancestors.findIndex((node) => node.kind === 'columnname');
+				const isFirstColumn = index > 0 && token.ancestors[index - 1].children.find((child) => child.kind === 'columnname') === token.ancestors[index];
+				return isFirstColumn && token.ancestors.some((node) => node.kind === 'typetoken');
+			},
+			alternatives: () => [],
+		},
+	]),
+};

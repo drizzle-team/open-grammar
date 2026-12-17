@@ -6,7 +6,7 @@ The SQLite dialect parses the SQL of SQLite 3.55.0 in its default build. Its gra
 - `grammar/`: the imported rules `sqlite.ts`, the change set `changes/statement.ts` and the grammar definition `index.ts`.
 - `import/`: `npm run grammar:import:sqlite` (`import.ts`), the Lemon report `lemon.txt` and the program `lemon.ts` that writes it.
 - `upstream/version-3.55.0/`: the upstream snapshot of the tag `version-3.55.0`: `complete.c`, `global.c`, `parse.y`, `tokenize.c`, `mkkeywordhash.c` and `LICENSE.md`.
-- `tools/`: the audit of the AST builders (`ast.ts`) and the program that writes the built-in functions of the completion (`completion-data.ts`).
+- `tools/`: the program that writes the built-in functions of the completion (`completion-data.ts`). `node tests/kit/ast-audit.ts sqlite` runs the audit of the AST builders.
 
 The tests are in `tests/sqlite/`. libSQL is a dialect of its own on this one, in `dialects/libsql/`.
 

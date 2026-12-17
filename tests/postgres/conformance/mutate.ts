@@ -3,8 +3,12 @@
 // message, code and position, or that both accept it.
 //
 // Usage: node tests/postgres/conformance/mutate.ts [--count 20000] [--seed 1] [--output tests/postgres/conformance/mutation-disagreements.json]
+//
+// With --audit, it runs the AST audit of tests/kit/ast-audit.ts on the mutants that Postgres accepts instead. The accepted
+// mutants are saved to the file of --mutants-file, and a later run reads them from it.
+// Usage: node tests/postgres/conformance/mutate.ts --audit [--count 20000] [--seed 1] [--mutants-file path]
 
-import { writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -12,7 +16,9 @@ import { keywords } from '../../../dialects/postgres/src/generated/keywords.ts';
 import { parse, tokenize } from '../../../dialects/postgres/src/dialect.ts';
 import { Oracle, writeJsonList, type OracleResult } from './oracle.ts';
 import { corpusPath, oraclePath, readJson, type CorpusEntry, type OracleEntry } from './report.ts';
+import { printAuditReport, runAstAudit } from '../../kit/ast-audit.ts';
 import { createRandom } from '../../kit/random.ts';
+import { kit } from '../kit.ts';
 
 const maxStatementLength = 2000;
 const healthCheckInterval = 500;
@@ -167,14 +173,49 @@ export function formatMutationReport(result: MutationResult): string {
 	return lines.join('\n');
 }
 
+/** The mutants that the Postgres oracle accepts. */
+async function acceptedMutants(count: number, seed: number): Promise<string[]> {
+	const oracle = new Oracle();
+	await oracle.start();
+	const accepted: string[] = [];
+	try {
+		for (const mutant of buildMutants(count, seed)) {
+			if ((await oracle.check(mutant.sql)).accepted) accepted.push(mutant.sql);
+		}
+	} finally {
+		await oracle.db?.close();
+	}
+	return accepted;
+}
+
+async function auditMutants(count: number, seed: number, file: string | undefined): Promise<void> {
+	let sources: string[];
+	if (file !== undefined && existsSync(file)) {
+		sources = JSON.parse(readFileSync(file, 'utf8')) as string[];
+	} else {
+		sources = await acceptedMutants(count, seed);
+		if (file !== undefined) writeFileSync(file, JSON.stringify(sources));
+	}
+	const texts = sources.map((sql) => ({ sql, options: {}, isAccepted: true }));
+	console.log(`mutants accepted by Postgres: ${sources.length}`);
+	console.log(`rejected by our parser: ${texts.filter((text) => parse(text.sql).errors.length > 0).length}`);
+	printAuditReport(runAstAudit(kit, texts, true));
+}
+
 async function main(): Promise<void> {
 	const { values } = parseArgs({
 		options: {
 			count: { type: 'string', default: '20000' },
 			seed: { type: 'string', default: '1' },
 			output: { type: 'string', default: join('tests', 'postgres', 'conformance', 'mutation-disagreements.json') },
+			audit: { type: 'boolean' },
+			'mutants-file': { type: 'string' },
 		},
 	});
+	if (values.audit === true) {
+		await auditMutants(Number(values.count), Number(values.seed), values['mutants-file']);
+		return;
+	}
 	const result = await runMutations(Number(values.count), Number(values.seed));
 	console.log(formatMutationReport(result));
 	const outputPath = resolve(values.output);

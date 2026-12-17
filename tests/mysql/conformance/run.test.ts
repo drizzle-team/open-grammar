@@ -3,27 +3,21 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { parse, type CstElement } from '../../../dialects/mysql/src/index.ts';
+import { assertKnownDifferences } from '../../kit/known.ts';
 import { compareAll, coveredKinds, dataDir, differenceKey, differencesPath, kindOf, readEntries, type KnownDifference } from './conformance.ts';
 import { servers } from './servers.ts';
 
 const entries = readEntries();
 
 test('the parser agrees with the servers on the statements of its kinds, except for the known differences', (context) => {
-	const known = JSON.parse(readFileSync(differencesPath, 'utf8')) as KnownDifference[];
 	const { differences, compared, skipped } = compareAll(entries);
-	const knownKeys = new Set(known.map(differenceKey));
-	const foundKeys = new Set(differences.map(differenceKey));
-	assert.deepEqual(
-		differences.filter((item) => !knownKeys.has(differenceKey(item))),
-		[],
-		'These statements differ from the servers. Fix the parser, or add them with a reason to tests/mysql/conformance/differences.json.',
-	);
-	assert.deepEqual(
-		known.filter((item) => !foundKeys.has(differenceKey(item))),
-		[],
-		'These known differences are gone. Remove them from tests/mysql/conformance/differences.json.',
-	);
-	assert.ok(known.every((item) => item.reason.length > 0));
+	const known = assertKnownDifferences({
+		found: differences,
+		file: new URL('differences.json', import.meta.url),
+		key: differenceKey,
+		newText: 'These statements differ from the servers. Fix the parser',
+		goneText: 'These known differences are gone',
+	});
 	const skippedText = [...skipped].sort((left, right) => right[1] - left[1]).map(([kind, count]) => `${kind} ${count}`).join(', ');
 	context.diagnostic(`${compared} statements compared, ${known.length} known differences. Skipped by kind: ${skippedText}.`);
 });

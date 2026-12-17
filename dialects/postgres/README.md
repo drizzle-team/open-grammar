@@ -6,7 +6,7 @@ The Postgres dialect parses the SQL of PostgreSQL 19.0. Its grammar is imported 
 - `grammar/`: the imported rules, the grammar changes and the grammar definitions of the dialect and of the query entry point.
 - `import/`: `npm run grammar:import` (`import.ts` with the keyword reader `keywords.ts`), the production hashes and the report of the grammar checks that it writes, and `bison.ts`, which builds tables with Bison for a comparison.
 - `upstream/REL_19_0/`: the upstream snapshot of the tag `REL_19_0`: `gram.y`, `kwlist.h`, `scan.l`, `scansup.c`, `parser.c`, the regression scripts in `regress/sql/` and `COPYRIGHT`.
-- `tools/`: the trace (`trace.ts`), the coverage of the AST builders (`ast.ts`) and the false alarms of the name problems on the regression scripts (`names.ts`).
+- `tools/`: the trace (`trace.ts`) and the false alarms of the name problems on the regression scripts (`names.ts`). `node tests/kit/ast-audit.ts postgres` reports the coverage of the AST builders.
 
 The tests are in `tests/postgres/`. `tests/postgres/conformance/` compares the parser with the raw parser of Postgres 19.0 in PGlite, and its README describes the corpus.
 

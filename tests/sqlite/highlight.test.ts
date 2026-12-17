@@ -1,29 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createDocument } from '../../dialects/sqlite/src/index.ts';
+import { assertHighlightCovers, assertHighlightCoversCorpus, highlightClasses, highlightClassOf } from '../kit/highlight.ts';
+import { kit } from './kit.ts';
 
 function classes(source: string): [string, string][] {
-	return createDocument(source)
-		.highlight()
-		.filter((token) => token.class !== 'whitespace')
-		.map((token) => [source.slice(token.start, token.end), token.class]);
+	return highlightClasses(source, createDocument(source).highlight());
 }
 
 function classOf(source: string, word: string, from = 0): string | undefined {
-	const start = source.indexOf(word, from);
-	return createDocument(source)
-		.highlight()
-		.find((token) => token.start === start)?.class;
+	return highlightClassOf(source, createDocument(source).highlight(), word, from);
 }
 
 test('sqlite highlight: the entries cover the text in order, with trivia and terminators', () => {
 	for (const source of ['select 1; -- note\nselect a from t /* x */ ;  ', 'select a, from t', ') select 1', '', 'create table ( ;;; ) )) foo']) {
-		let offset = 0;
-		for (const token of createDocument(source).highlight()) {
-			assert.equal(token.start, offset, `${source}: a gap or an overlap at ${offset}`);
-			offset = token.end;
-		}
-		assert.equal(offset, source.length, source);
+		assertHighlightCovers(source, createDocument(source).highlight());
 	}
 });
 
@@ -74,4 +65,8 @@ test('sqlite highlight: TRUE, FALSE and NULL as values, and the table options an
 	const table = 'create table t (a int generated always as (1) stored, b as (2) virtual) strict, without rowid';
 	for (const word of ['stored', 'virtual', 'strict', 'without', 'rowid']) assert.equal(classOf(table, word), 'keyword', word);
 	assert.equal(classOf('select rowid from t', 'rowid'), 'identifier');
+});
+
+test('sqlite highlight: the entries cover each text of the corpus in order', () => {
+	assertHighlightCoversCorpus(kit, kit.corpus());
 });

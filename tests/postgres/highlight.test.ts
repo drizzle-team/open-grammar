@@ -1,27 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { highlightFragment, highlightTokens, type HighlightToken } from '../../dialects/postgres/src/highlight.ts';
+import { highlightFragment, highlightTokens } from '../../dialects/postgres/src/highlight.ts';
 import { parse } from '../../dialects/postgres/src/dialect.ts';
+import { assertHighlightCovers, assertHighlightCoversCorpus, highlightClasses } from '../kit/highlight.ts';
+import { kit } from './kit.ts';
 
 function classes(source: string): [string, string][] {
-	return highlightTokens(parse(source))
-		.filter((token) => token.class !== 'whitespace')
-		.map((token) => [source.slice(token.start, token.end), token.class]);
-}
-
-function assertCovers(source: string, tokens: readonly HighlightToken[]): void {
-	let offset = 0;
-	for (const token of tokens) {
-		assert.equal(token.start, offset, `A gap or an overlap at ${offset}`);
-		assert.ok(token.end > token.start);
-		offset = token.end;
-	}
-	assert.equal(offset, source.length);
+	return highlightClasses(source, highlightTokens(parse(source)));
 }
 
 test('the entries cover the input in order, with trivia and terminators', () => {
 	for (const source of ['SELECT 1; -- note\nSELECT a FROM t /* x */ ;  ', 'SELECT a, FROM t', ') SELECT 1', '', '   ', 'CREATE TABLE ( ;;; ) )) foo']) {
-		assertCovers(source, highlightTokens(parse(source)));
+		assertHighlightCovers(source, highlightTokens(parse(source)));
 	}
 	assert.deepEqual(classes('SELECT 1; -- note'), [
 		['SELECT', 'keyword'],
@@ -112,7 +102,7 @@ test('TRUE, FALSE and NULL in a phrase of keywords are keywords', () => {
 /** The fragment as `text:class` pairs without whitespace, and its kind. */
 function fragment(source: string, kind?: 'statement' | 'expression' | 'type'): string {
 	const result = highlightFragment(source, kind);
-	assertCovers(source, result.tokens);
+	assertHighlightCovers(source, result.tokens);
 	return `${result.kind}: ${result.tokens
 		.filter((token) => token.class !== 'whitespace')
 		.map((token) => `${source.slice(token.start, token.end)}:${token.class}`)
@@ -141,4 +131,8 @@ test('highlightFragment gives the lexer classes and the errors with offsets of t
 	assert.deepEqual(open.errors.map((error) => [error.message, error.start, error.end]), [['syntax error at end of input', 10, 10]]);
 	assert.deepEqual(highlightFragment("'open").errors.map((error) => [error.message, error.start, error.end]), [['unterminated quoted string at or near "\'open"', 0, 5]]);
 	assert.deepEqual(highlightFragment('select from where', 'statement').errors.map((error) => [error.start, error.end]), [[12, 17]]);
+});
+
+test('the entries cover each text of the corpus in order', () => {
+	assertHighlightCoversCorpus(kit, kit.corpus());
 });
