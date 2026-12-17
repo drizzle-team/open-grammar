@@ -160,8 +160,15 @@ class AstReader {
 				this.createTable(node.name, 'foreign table', node.elements, node.inherits, node.partitionOf, null, defaultSchema);
 				return;
 			case 'createTableAs':
-				this.createFromQuery(node.name, 'table', 'columns' in node ? node.columns : [], node.query, defaultSchema);
+				// A MySQL CREATE TABLE ... SELECT has the defined columns first, then the columns of the query.
+				this.createFromQuery(node.name, 'table', 'columns' in node ? node.columns : [], node.query, defaultSchema, 'elements' in node ? node.elements.filter((element) => element.kind === 'columnDefinition').map((element) => this.column(element)) : []);
 				return;
+			case 'createTableLike': {
+				const target = referenceOf(node.name, defaultSchema);
+				const copy = referenceOf(node.table);
+				if (target !== undefined && copy !== undefined) this.operations.push({ kind: 'defineRelation', target, relationKind: 'table', columns: [{ copy, from: 'relation' }], isComplete: true });
+				return;
+			}
 			case 'createMaterializedView':
 				this.createFromQuery(node.name, 'materialized view', node.columns, node.query, defaultSchema);
 				return;
@@ -386,7 +393,7 @@ class AstReader {
 	}
 
 	/** CREATE TABLE AS, CREATE VIEW, CREATE MATERIALIZED VIEW and SELECT INTO: the output names of the query. */
-	createFromQuery(name: QualifiedName, relationKind: SchemaRelation['kind'], names: readonly string[], query: SelectStatement, defaultSchema?: string): void {
+	createFromQuery(name: QualifiedName, relationKind: SchemaRelation['kind'], names: readonly string[], query: SelectStatement, defaultSchema?: string, ownColumns: readonly ColumnSource[] = []): void {
 		const target = referenceOf(name, defaultSchema);
 		this.collectCommonTableExpressions(query);
 		this.walk(query, []);
@@ -399,7 +406,7 @@ class AstReader {
 			isComplete = isComplete && !columns.some((column) => 'copy' in column) && columns.length <= names.length;
 			columns = [...names.map((column) => ({ name: column })), ...columns.slice(names.length).filter((column) => !('copy' in column))];
 		}
-		this.operations.push({ kind: 'defineRelation', target, relationKind, columns, isComplete });
+		this.operations.push({ kind: 'defineRelation', target, relationKind, columns: [...ownColumns, ...columns], isComplete });
 	}
 
 	outputColumns(query: SelectStatement): { columns: ColumnSource[]; isComplete: boolean } {

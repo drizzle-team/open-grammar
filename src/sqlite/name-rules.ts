@@ -29,6 +29,7 @@ function needsQuotesOf(tables: Tables, keywords: ReadonlyMap<string, string>): (
  */
 export const nameRules: NameRules = {
 	nameKey,
+	columnKey: nameKey,
 	catalogSchema: null,
 	catalogRelationName: /^(?:sqlite_|pragma_|(?:json_each|json_tree|jsonb_each|jsonb_tree|dbstat)$)/,
 	defaultSearchPath: (schemaNames) => ['temp', 'main', ...schemaNames.filter((name) => nameKey(name) !== 'temp' && nameKey(name) !== 'main')],
@@ -40,12 +41,19 @@ export const nameRules: NameRules = {
 	hasReturningRows: false,
 	areExcludedColumnsVisible: false,
 	isEveryCommonTableExpressionVisible: true,
-	isOutputNameVisibleInExpressions: true,
+	areLaterCommonTableExpressionsVisibleWithRecursive: true,
+	isWithOfQueryTermSeparate: false,
+	canStarQualifierBeAmbiguous: true,
+	outputNameVisibility: (field) => (field === 'targets' ? 'none' : 'afterColumns'),
+	canOutputNameResolveAmbiguousGroupName: false,
+	areTargetColumnsVisibleInInsertValues: false,
+	insertValueFunctionName: null,
 	canOutputNameBeAmbiguous: false,
 	isSetOperationOrderLimitedToOutputs: false,
 	areSystemColumnsVisibleThroughJoins: true,
 	isOutputNameFromText: true,
 	unnamedColumn: '',
+	valuesColumnName: (index) => `column${index + 1}`,
 	expressionName: () => undefined,
 };
 
@@ -62,6 +70,7 @@ export const problemRules: ProblemRules = {
 	hiddenDefinition: /^create\s+virtual\b/i,
 	brokenDefinition: /^(?:create\s+(?:temp\s+|temporary\s+)?(?:table|view|virtual)|alter)\b/i,
 	unnamedSubquery: 'subquery',
+	nameQuote: '"',
 	isViewCheckedAtCreation: false,
 	isUnusedCommonTableExpressionChecked: false,
 	// SQLite names the schema only for an object that is not temporary.

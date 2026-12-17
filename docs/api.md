@@ -292,7 +292,38 @@ document.ast(0); // a select whose join tree is (t1 JOIN t2) JOIN t3 ON ...
 ```
 
 - `parse(source, options)` and `tokenize(source, options)` take `{ sqlMode, version }`. `docs/dialects.md` describes the flags of sql_mode that change the parse.
-- `createDocument(source, options)` gives a document with `source`, `update`, `statements`, `errors` and `ast`. The options are the options of `parse`, and they also decide what the text means: with ANSI_QUOTES `"x"` is a name, with PIPES_AS_CONCAT `||` joins strings, with NO_BACKSLASH_ESCAPES a backslash in a string is a backslash, and with REAL_AS_FLOAT the type REAL is FLOAT. `ast` gives the AST of SELECT, VALUES, TABLE, INSERT, REPLACE, UPDATE, DELETE and CREATE TABLE, and throws `AstNotImplementedError` for the other statements. `ast-design.md` describes the nodes. The completion, the highlighting, the name problems, the summary and the formatter of MySQL are not part of the entry point yet.
+- `createDocument(source, options)` gives a document with `source`, `update`, `statements`, `errors`, `ast`, `schema` and `nameProblems()`. The options are the options of `parse`, `schema`, and `lowerCaseTableNames` (see below). The options of `parse` also decide what the text means: with ANSI_QUOTES `"x"` is a name, with PIPES_AS_CONCAT `||` joins strings, with NO_BACKSLASH_ESCAPES a backslash in a string is a backslash, and with REAL_AS_FLOAT the type REAL is FLOAT. `ast` gives the AST of SELECT, VALUES, TABLE, INSERT, REPLACE, UPDATE, DELETE and CREATE TABLE, and throws `AstNotImplementedError` for the other statements. `ast-design.md` describes the nodes. The completion, the highlighting, the summary and the formatter of MySQL are not part of the entry point yet.
+- `utils` has `utils.ast` and `utils.names` (see [utils.md](utils.md#mysql)).
+
+### Name problems of MySQL
+
+`nameProblems()` follows the rules of [Name problems](#name-problems), with the name rules of MySQL. The messages and the codes are the ones of the server, with the clause where the server names one: `Unknown column 'x' in 'field list'` (and `'where clause'`, `'on clause'`, `'group statement'`, `'having clause'`, `'order clause'`, `'window partition by'`, `'window order by'` and `'a table function argument'`), `Unknown column 't.x' in 'field list'`, `Column 'x' in field list is ambiguous`, `Table 'db.t' doesn't exist` and `Unknown table 't'` for `t.*`. The codes are the SQLSTATE values 42S22, 23000 and 42S02, as for the other MySQL errors of this library. MySQL gives no hints. A replacement quotes a name with backticks when it is a keyword or has other characters than letters, digits, `_` and `$`.
+
+```ts
+const document = createDocument('select emial from users', { schema, lowerCaseTableNames: 0 });
+document.nameProblems();
+// [{ kind: 'unknownColumn', code: '42S22', message: "Unknown column 'emial' in 'field list'", start: 7, end: 12, statement: 0,
+//    replacements: [{ start: 7, end: 12, text: 'email', label: 'users.email' }] }]
+```
+
+A schema of the description is a database. The first item of `searchPath` is the current database, which holds the tables of an unqualified name. Without `searchPath`, a description with one database besides `information_schema`, `mysql`, `performance_schema` and `sys` makes that database the current one. Else the current database is unknown, and no unqualified table is missing. A database that the description does not hold proves nothing, so a table of `information_schema` is never missing unless the description holds that database. The server compares the names of `information_schema` without regard to case for every value of lower_case_table_names, so with `lowerCaseTableNames: 0` no name of it is missing.
+
+The rules of MySQL that differ from Postgres:
+
+- Column names, aliases of the select list and window names compare without regard to case. Database, table, alias and CTE names follow `lowerCaseTableNames`: with 0 they compare with their case, as on Linux, and with 1 and 2 without it. The default is 1. With 0, a server with the value 1 or 2 would get a false problem for every name in another case, and with 1, a server with the value 0 gets one only for two tables whose names differ only in case.
+- A column can have a database and a table before it, as in `db.t.c`. `t.*` of two tables named `t` means the first one.
+- An alias of the select list counts in GROUP BY, HAVING and ORDER BY, also inside an expression and in a subquery of these clauses and of the select list, and not in WHERE, ON and the windows. HAVING takes the alias before the columns, and a bare GROUP BY name that more than one column has means the alias. ORDER BY of a bare name that two different output columns have is ambiguous, and so is GROUP BY.
+- MySQL limits HAVING to the columns of GROUP BY, of the select list and of the aggregates. The document does not check this limit, so such a name is a miss and never a false problem.
+- ON sees the tables of its join only, and a comma joins more loosely than JOIN. A derived table sees no other item of its FROM list, LATERAL and JSON_TABLE see the items before them. USING and NATURAL merge the columns of the same name.
+- A CTE sees the CTEs before it in its WITH clause, also with RECURSIVE, and itself only with RECURSIVE. The document does not look at the names of a CTE that no query uses. A query of a set operation or in parentheses that has its own WITH sees no CTE of the WITH around it, and the WITH of the first query of a set operation counts for the whole set operation.
+- The columns of VALUES are `column_0`, `column_1` and so on. An output column without an alias that is not a column has the text of its expression as its name, which the document does not see.
+- The rows of INSERT ... VALUES and the values of INSERT ... SET see the columns of the target. The query of INSERT ... SELECT does not. ON DUPLICATE KEY UPDATE sees the target, the row alias with its column list, and the FROM items of an INSERT ... SELECT whose query is one select without GROUP BY. VALUES(a) there names a column of the target.
+- Each SET item of an UPDATE finds the table of its column in the list of tables, also through an alias. ORDER BY of UPDATE and DELETE sees the table. The parser itself reports a table of a DELETE of several tables that the list does not have (error 1109).
+- User variables, system variables, interval units, the type of GET_FORMAT and the strings of the default sql_mode are no columns. With ANSI_QUOTES, `"x"` is a column.
+- The names of queries, INSERT, REPLACE, UPDATE, DELETE and CREATE TABLE ... SELECT without IF NOT EXISTS are checked. The statements without an AST give no problems, and the bodies of stored programs, where variables and parameters look like columns, have no AST yet.
+- CREATE TABLE, CREATE TABLE ... SELECT and CREATE TABLE ... LIKE in the text define tables. A CREATE, ALTER or RENAME that the document cannot read, such as CREATE VIEW today, stops all name problems of the text, because the document does not know what it defines. USE makes every unqualified table uncertain, and CALL, PREPARE, EXECUTE and IMPORT TABLE make every table uncertain.
+
+`test/conformance/mysql-names.test.ts` compares the problems with MySQL 9.7.4 on the queries and writes of the corpus (see the README in `test/conformance/mysql/`).
 
 ## The libSQL entry point
 

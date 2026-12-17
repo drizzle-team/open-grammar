@@ -76,6 +76,7 @@ const fixedNames: Readonly<Record<string, string>> = {
 
 export const nameRules: NameRules = {
 	nameKey: (name) => name,
+	columnKey: (name) => name,
 	catalogSchema: 'pg_catalog',
 	catalogRelationName: /^pg_/,
 	defaultSearchPath: () => ['public'],
@@ -87,12 +88,19 @@ export const nameRules: NameRules = {
 	hasReturningRows: true,
 	areExcludedColumnsVisible: true,
 	isEveryCommonTableExpressionVisible: false,
-	isOutputNameVisibleInExpressions: false,
+	areLaterCommonTableExpressionsVisibleWithRecursive: true,
+	isWithOfQueryTermSeparate: false,
+	canStarQualifierBeAmbiguous: true,
+	outputNameVisibility: () => 'none',
+	canOutputNameResolveAmbiguousGroupName: false,
+	areTargetColumnsVisibleInInsertValues: false,
+	insertValueFunctionName: null,
 	canOutputNameBeAmbiguous: true,
 	isSetOperationOrderLimitedToOutputs: true,
 	areSystemColumnsVisibleThroughJoins: false,
 	isOutputNameFromText: false,
 	unnamedColumn: '?column?',
+	valuesColumnName: (index) => `column${index + 1}`,
 	expressionName(expression: Expression) {
 		switch (expression.kind) {
 			case 'sqlValueFunction':

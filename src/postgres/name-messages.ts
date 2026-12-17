@@ -23,6 +23,7 @@ export const problemRules: ProblemRules = {
 	searchPathChange: /search_path|^set\s+(?:(?:session|local)\s+)?schema\b/i,
 	hiddenDefinition: /^(?:do|call|create\s+extension|alter\s+extension|import\s+foreign\s+schema)\b/i,
 	unnamedSubquery: 'unnamed_subquery',
+	nameQuote: '"',
 	isViewCheckedAtCreation: true,
 	isUnusedCommonTableExpressionChecked: true,
 	relationNameTokens(node) {
@@ -30,7 +31,7 @@ export const problemRules: ProblemRules = {
 		return name === null ? null : tokensOf(name);
 	},
 	messages: {
-		ambiguousOutputColumn: (clause, name) => problem('42702', `${clause} ${quotedName(name)} is ambiguous`),
+		ambiguousOutputColumn: (clause, name) => problem('42702', `${clause === 'distinctOn' ? 'DISTINCT ON' : clause === 'orderBy' ? 'ORDER BY' : 'GROUP BY'} ${quotedName(name)} is ambiguous`),
 		ambiguousColumn: (name) => problem('42702', `column reference ${quotedName(name)} is ambiguous`),
 		ambiguousRelation: (name) => problem('42P09', `table reference ${quotedName(name)} is ambiguous`),
 		unknownColumn: (name) => problem('42703', `column ${quotedName(name)} does not exist`),

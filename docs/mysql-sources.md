@@ -287,6 +287,17 @@ The canonical forms of the MySQL AST (`docs/ast-design.md`) come from these page
 
 The pages Cast Functions and Operators, JOIN Clause, CREATE TABLE Statement, CHECK Constraints, CREATE TABLE and Generated Columns, Numeric Data Type Syntax, String Data Type Syntax and Using Data Types from Other Database Engines of the list above give the forms of casts, joins, tables and types.
 
+## Pages of the manual for the name rules
+
+The name rules of `src/mysql/name-rules.ts` and the MySQL parts of `src/shared/utils/names.ts` come from these pages, besides SELECT Statement, INSERT Statement, UPDATE Statement, DELETE Statement and WITH (Common Table Expressions) of the list above:
+
+- Identifier Case Sensitivity, for lower_case_table_names and the names that never compare with their case: https://dev.mysql.com/doc/refman/9.7/en/identifier-case-sensitivity.html
+- Identifier Qualifiers, for `db.t.c`: https://dev.mysql.com/doc/refman/9.7/en/identifier-qualifiers.html
+- Problems with Column Aliases, for the clauses that see an alias: https://dev.mysql.com/doc/refman/9.7/en/problems-with-alias.html
+- INSERT ... ON DUPLICATE KEY UPDATE Statement, for VALUES(), the row alias and INSERT ... SELECT: https://dev.mysql.com/doc/refman/9.7/en/insert-on-duplicate.html
+- Derived Tables: https://dev.mysql.com/doc/refman/9.7/en/derived-tables.html
+- Lateral Derived Tables, also for JSON_TABLE: https://dev.mysql.com/doc/refman/9.7/en/lateral-derived-tables.html
+
 ## Answers of the servers
 
 The servers of `tools/corpus/mysql/servers.ts` (8.0.46, 8.4.13 and 9.7.4) were asked through the oracle of `tools/corpus/mysql/oracle.ts`, which never runs a statement. Their answers verify each rule, and they decide where the manual and a server disagree. Two examples: the manual says that a version comment with fewer than five digits is a comment, and the servers read the digits as SQL. The manual gives `NESTED [PATH]` in JSON_TABLE, and the servers reject NESTED without PATH.
@@ -307,6 +318,7 @@ The data that comes from the servers:
 - The names that SET CHARACTER SET takes besides the character sets, cp1250_latin2 and cp1251_koi8: the answers to the statements of mysql-test, which a local run compares (see `test/conformance/mysql/README.md`).
 - How the versions read `$$`, `$tag$`, a lone `@` after a user name, and the values of each option of the replication statements: the answers to statements with each form. These statements are in `test/conformance/mysql/programs.sql.json`.
 - The lexical forms: the answers to statements with each kind of literal, comment, variable and operator, also with the flags of sql_mode.
+- The rules of names and the messages of the name problems: the answers of PREPARE on 9.7.4 to statements over fixed tables, in `test/conformance/mysql/names.sql.json` and `names-oracle.json`. They decide what the pages leave open: HAVING takes an alias before the columns and does not see the other columns, a GROUP BY name that two tables have means the alias, a CTE of WITH RECURSIVE does not see the CTEs after it, a query with its own WITH inside a set operation does not see the WITH around it, `t.*` of two tables named `t` is no error, the columns of VALUES are `column_0` and on, a subquery of the select list sees its aliases, and the clause of each message.
 - How the servers group a chain of joins: the views of SHOW CREATE VIEW for the joins of `test/conformance/mysql/joins.json`, which `tools/corpus/mysql/structure.ts` writes, and the answers of PREPARE to an ON clause that names a table that only one grouping can see.
 
 `test/conformance/mysql-parser.test.ts` compares the parser with the answers of the servers on the statements of `test/conformance/mysql/`, and a local run compares it on the statements of mysql-test (see the README there).

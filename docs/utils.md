@@ -6,7 +6,7 @@
 - `utils.cst`: walk the CST, and read tokens, comments and text.
 - `utils.names`: ask what a name of a statement means, with the rules of Postgres.
 
-`pg-parser/sqlite` exports `utils` with `utils.ast` only, which takes and gives SQLite nodes. `pg-parser/sqlite/libsql` exports the same with libSQL nodes. `pg-parser/mysql` exports `utils` with `utils.ast` only, which takes and gives MySQL nodes, without `writesOf`. The helpers of `utils.ast` are the same code in all entry points, and each entry point gives them the node types of its dialect.
+`pg-parser/sqlite` exports `utils` with `utils.ast` only, which takes and gives SQLite nodes. `pg-parser/sqlite/libsql` exports the same with libSQL nodes. `pg-parser/mysql` exports `utils` with `utils.ast`, which takes and gives MySQL nodes, without `writesOf`, and `utils.names` with the rules of MySQL (see [MySQL](#mysql) below). The helpers of `utils.ast` are the same code in all entry points, and each entry point gives them the node types of its dialect.
 
 A node has no parent link. A visitor gets the parent through the path.
 
@@ -110,6 +110,18 @@ The search path comes from `SchemaDescription.searchPath`, and the default is `p
 - The queries in a function body or a rule can see other names, such as parameters or the rows of the rule. A name there that no relation holds is `unknown`. A name outside all queries, such as in a CHECK constraint, is `unknown` too.
 - A relation name with a database, `database.schema.table`, and a four-part column name `database.schema.table.column` are `unknown`, because the analysis does not know the database name.
 - The names of a `JOIN ... USING` list are strings in the AST, so `resolve` does not take them. A USING name that one side does not have gives no merged column.
+
+## MySQL
+
+`utils.names` of `pg-parser/mysql` has `analyze(statement, options)` and `findRelation(name, schema, lowerCaseTableNames)` with the rules of MySQL. The options of `analyze` take `lowerCaseTableNames` besides `schema`, with the default 1 (see [Name problems of MySQL](api.md#name-problems-of-mysql)). A schema of the description is a database, and the first item of `searchPath` is the current database. An UPDATE or DELETE of MySQL has no single target: `resolve` of a SET column gives the table of the list that has the column, and `relations()` gives `write` for the tables that a SET item changes, for the tables that a DELETE names, and for the one table of a DELETE without names.
+
+```ts
+import { createDocument, utils } from 'pg-parser/mysql';
+
+const ast = createDocument('update t as v join u on v.a = u.a set v.b = d').ast(0);
+const analysis = utils.names.analyze(ast, { schema });
+analysis.relations().map((usage) => `${usage.name} ${usage.access}`); // ['t write', 'u read']
+```
 
 ## Bundle size
 

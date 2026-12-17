@@ -37,6 +37,10 @@ running.
   for them, as `{ expression, sqlMode?, printed }`.
 - `joins.json` holds chains of joins and the text that each version printed
   for them, as `{ from, printed }`.
+- `names.sql.json` holds statements of our own about the rules of names, in the form of `extra.sql.json`. None of
+  them is in mysql-test, except statements of at most 20 characters.
+- `names-oracle.json` holds the answers of 9.7.4 for the name problems, and `name-differences.json` the known false
+  problems (see "Name problems" below).
 - `NOTICE` holds the notices of the ported files.
 - `differences.json` lists the statements where the parser and the servers
   differ, each with a reason.
@@ -328,6 +332,60 @@ of them under another delimiter. 8.0.46 accepts 169,567 of them, 8.4.13
 versions. Most rejections by 9.7.4 are 1193 (5,505, mostly variables of
 debug builds and plugins that are not loaded) and 1286 (1,726, storage
 engines that are not loaded). 280 are 1064.
+
+## Name problems
+
+`tools/corpus/mysql/names.ts` compares the name problems of the document with the server. It takes the statements of
+`ported.json`, `extra.sql.json`, `definition.sql.json`, `programs.sql.json` and `names.sql.json` that parse without
+errors to an AST of a query, INSERT, REPLACE, UPDATE, DELETE or CREATE TABLE ... SELECT. The corpus has no schema, so
+the tool builds the tables that each statement needs. A table of the statement gets each column that the statement
+qualifies with its name or alias, and the first table of the statement gets each column without a qualifier. A name that
+the statement itself defines gets no column: an alias of a select list, and a column of a CTE, of a derived table, of
+JSON_TABLE and of a row alias. The names of USING go to the first table of each side. A CTE name and a name of a system
+database give no table. The statements of `names.sql.json` share fixed tables instead, `t (a, b, c)`, `u (a, d)`,
+`T (z)`, `n1 (k, x)` and `n2 (k, y)` and `q.t (a, e)`, so that two tables have columns of the same name.
+
+For each statement, the tool creates the tables with `varchar(64)` columns in empty databases on 9.7.4, with the current
+database `sql_names` and lower_case_table_names 0, and asks PREPARE, which resolves the names and runs nothing. It asks
+a second time with the same tables, each with only one column `sql_names_filler`. The columns of the first variant come
+from the AST, so a name that the AST takes for a column by mistake gets a column there and can never be a false problem.
+In the second variant the server alone decides which names are columns. The tool writes the tables and both answers of
+each statement to `names-oracle.json`. `test/conformance/mysql-names.test.ts` gives the same tables to the document as
+its schema description, with `lowerCaseTableNames: 0`, and compares both variants without a server.
+
+The answer sorts each statement. PREPARE succeeds: the server resolves the statement, and each name problem is false.
+Errors 1054, 1052, 1146 and 1051 are errors of names: a statement without a problem is a miss, and a statement whose
+problems do not include the message of the server has another message. Every other error, such as a missing function
+(1305) or ONLY_FULL_GROUP_BY (1055), counts in neither group. PREPARE stops at the first error, so such a statement can
+also hide an error of a name.
+
+Of 2,789 statements, the server resolves 2,183 with the columns of the statements, and 1,451 with only the filler
+column. The document reports no problem on any of them. The server rejects 295 and 1,123 of them for a name. With the
+columns of the statements, the document gives the same message for 272 and no problem for 23. With only the filler
+column, it gives the same message for 1,087, no problem for 26, and another message for 10. The misses have these
+causes, with the counts of both variants:
+
+- The names of USING that one side does not have (2 and 12). The document does not check them.
+- HAVING sees only the columns of GROUP BY, of the select list and of the aggregates (6 and 0). The document does not
+  check this limit.
+- A name with a database before the table, such as `a.b.c`, `a.b.*` and `dev.v.1`, whose database and table the FROM
+  list does not have (9 and 9). The document proves no such qualifier.
+- An output column without an alias that is not a column has the text of its expression as its name, such as `1` (5
+  and 4).
+- A column of a table of `information_schema`, which the description does not hold (1 and 1).
+
+The 10 other messages: the server checks USING first and stops there, and the document reports the names after it (9).
+`t.a` of two tables named `t`, where neither has `a`, is an unknown column for the server and ambiguous for the
+document (1).
+
+A local run of the variant with the columns of the statements on 8.0.46 and 8.4.13 gave no false problem either. On 8.0.46, one statement got
+another message, because the version comment `/*!401011 from*/` holds SQL for that version and the document reads the
+text as 9.7.4 does.
+
+```sh
+node tools/corpus/mysql/names.ts --oracle
+node tools/corpus/mysql/names.ts [--write]
+```
 
 ## Regenerate
 

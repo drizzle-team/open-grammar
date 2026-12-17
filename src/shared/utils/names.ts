@@ -155,8 +155,10 @@ const transparentKinds: ReadonlySet<string> = new Set([...queryKinds, 'explain',
  * because a dialect can take two spellings as one name. The sets of names hold keys.
  */
 export interface NameRules {
-	/** The form of a name in which two names that the dialect takes as the same name are equal. */
+	/** The form of a relation, schema, alias or CTE name in which two names that the dialect takes as the same name are equal. */
 	nameKey(name: string): string;
+	/** The same for a column name, an alias of the select list and a window name, which a dialect can compare by another rule. */
+	columnKey(name: string): string;
 	/**
 	 * The schema that every search path holds. The search path starts with it when the path does not name it.
 	 * Null when the dialect has none, and every schema has the relations of the catalog.
@@ -185,11 +187,28 @@ export interface NameRules {
 	readonly areExcludedColumnsVisible: boolean;
 	/** True when every CTE of a WITH clause sees all CTEs of the clause, also without RECURSIVE. */
 	readonly isEveryCommonTableExpressionVisible: boolean;
+	/** True when a CTE of WITH RECURSIVE sees the CTEs after it in the clause. Else it sees itself and the CTEs before it. */
+	readonly areLaterCommonTableExpressionsVisibleWithRecursive: boolean;
 	/**
-	 * True when a name that no column has means the output column of the select with that name, everywhere in the select
-	 * but in its select list. In ORDER BY, GROUP BY and DISTINCT ON a bare output name counts in every dialect.
+	 * True when a query of a set operation or in parentheses that has its own WITH sees no CTE of the WITH clauses of the set
+	 * operations and parentheses around it, and the WITH of the first query of a set operation counts for the whole set
+	 * operation in place of its own WITH.
 	 */
-	readonly isOutputNameVisibleInExpressions: boolean;
+	readonly isWithOfQueryTermSeparate: boolean;
+	/** True when `t.*` is ambiguous when more than one relation has the name `t`. Else it means the first of them. */
+	readonly canStarQualifierBeAmbiguous: boolean;
+	/**
+	 * Whether a name in an expression of a field of a select can mean an alias of its select list: never, only when no column
+	 * has the name, or before the columns. `isInSubquery` is true for a name in a subquery of that field.
+	 * In ORDER BY, GROUP BY and DISTINCT ON a bare output name counts in every dialect.
+	 */
+	outputNameVisibility(field: string, isInSubquery: boolean): 'none' | 'afterColumns' | 'beforeColumns';
+	/** True when a bare GROUP BY name that more than one column has means the output column with that name. */
+	readonly canOutputNameResolveAmbiguousGroupName: boolean;
+	/** True when the rows of INSERT ... VALUES and the values of INSERT ... SET see the columns of the target. */
+	readonly areTargetColumnsVisibleInInsertValues: boolean;
+	/** The column key of the function that reads a column of the proposed row in ON DUPLICATE KEY UPDATE, such as VALUES, or null. */
+	readonly insertValueFunctionName: string | null;
 	/** True when an ORDER BY name that two output columns have is an error. Else the first output column counts. */
 	readonly canOutputNameBeAmbiguous: boolean;
 	/**
@@ -206,6 +225,8 @@ export interface NameRules {
 	readonly isOutputNameFromText: boolean;
 	/** The name of an output column whose expression gives no name. */
 	readonly unnamedColumn: string;
+	/** The name of the column of VALUES at the index from 0. */
+	valuesColumnName(index: number): string;
 	/** The column name that an expression gives by its kind alone, such as `coalesce` for COALESCE, or undefined. */
 	expressionName(expression: Expression): string | undefined;
 }
@@ -338,9 +359,12 @@ function joinedItemsOf(query: QueryNode): readonly FromItem[] {
 	return query.kind === 'merge' ? [query.source] : [];
 }
 
-/** The target of UPDATE and DELETE. A MySQL UPDATE or DELETE has a list of tables, and its first item stands for the target. */
-function targetOf(query: Update | Delete): FromItem {
-	return 'table' in query ? query.table : joinedItemsOf(query)[0];
+/**
+ * The target of UPDATE and DELETE, or null for a MySQL UPDATE or DELETE. Its list of tables holds the targets: each SET item
+ * finds the table of its column, and DELETE names its tables.
+ */
+function targetOf(query: Update | Delete): FromItem | null {
+	return 'table' in query ? query.table : null;
 }
 
 function lastOf(name: QualifiedName): string {
@@ -440,6 +464,10 @@ class Analysis implements NameAnalysis {
 		return isSameName(this.#rules, left, right);
 	}
 
+	#isSameColumn(left: string | null, right: string | null): boolean {
+		return left === right || (left !== null && right !== null && this.#rules.columnKey(left) === this.#rules.columnKey(right));
+	}
+
 	// Contexts.
 
 	#contextOf(node: AstNode): Context {
@@ -476,7 +504,17 @@ class Analysis implements NameAnalysis {
 	}
 
 	#commonTableExpressionsOf(query: QueryNode): CommonTableExpressionEntry[] {
-		return (('with' in query ? query.with?.queries : undefined) ?? []).map((definition) => ({ name: definition.name, definition }));
+		let owner: QueryNode = query;
+		if (this.#rules.isWithOfQueryTermSeparate) {
+			for (let first: QueryNode = query; first.kind === 'setOperation' || first.kind === 'parenthesizedQuery'; ) {
+				first = first.kind === 'setOperation' ? first.left : first.query;
+				if ('with' in first && first.with !== null) {
+					owner = first;
+					break;
+				}
+			}
+		}
+		return (('with' in owner ? owner.with?.queries : undefined) ?? []).map((definition) => ({ name: definition.name, definition }));
 	}
 
 	#childContext(parent: AstNode, context: Context, child: AstNode, field: string, index: number | null): Context {
@@ -485,7 +523,8 @@ class Analysis implements NameAnalysis {
 		if (parent.kind === 'with') {
 			const owner = (this.#parents.get(parent) as ParentInfo).parent as QueryNode;
 			const queries = parent.queries;
-			const visible = parent.isRecursive || this.#rules.isEveryCommonTableExpressionVisible ? queries : queries.slice(0, index ?? 0);
+			const isAllVisible = this.#rules.isEveryCommonTableExpressionVisible || (parent.isRecursive && this.#rules.areLaterCommonTableExpressionsVisibleWithRecursive);
+			const visible = isAllVisible ? queries : queries.slice(0, (index ?? 0) + (parent.isRecursive ? 1 : 0));
 			return { kind: 'expression', chain: this.#pushLevel(owner, [], visible.map((definition) => ({ name: definition.name, definition })), outer) };
 		}
 		if (parent.kind === 'onConflict') {
@@ -493,9 +532,19 @@ class Analysis implements NameAnalysis {
 			const items = field === 'target' ? [this.#targetItem(insert)] : [this.#targetItem(insert), this.#rowItem(insert, 'excluded', 'excluded')];
 			return { kind: 'expression', chain: this.#pushLevel(insert, items, this.#commonTableExpressionsOf(insert), this.#chainOf(insert)) };
 		}
+		if (parent.kind === 'functionCall' && parent.name.length === 1 && this.#rules.insertValueFunctionName !== null && this.#rules.columnKey(parent.name[0]) === this.#rules.insertValueFunctionName) {
+			// VALUES(a) in ON DUPLICATE KEY UPDATE names a column of the target, also when another relation has the name.
+			const insert = outer?.level.query;
+			if (insert?.kind === 'insert') return { kind: 'expression', chain: this.#pushLevel(insert, [this.#targetItem(insert)], [], this.#chainOf(insert)) };
+		}
 		if (!queryKinds.has(parent.kind)) return context;
 		const query = parent as QueryNode;
 		if (field === 'with') return context;
+		if (this.#rules.isWithOfQueryTermSeparate && (query.kind === 'setOperation' || query.kind === 'parenthesizedQuery') && field !== 'orderBy' && 'with' in child && child.with !== null) {
+			let chain = outer;
+			while (chain !== null && (chain.level.query?.kind === 'setOperation' || chain.level.query?.kind === 'parenthesizedQuery')) chain = chain.outer;
+			return { kind: 'expression', chain };
+		}
 		const commonTableExpressions = this.#commonTableExpressionsOf(query);
 		const level = (items: readonly Item[]): Context => ({ kind: 'expression', chain: this.#pushLevel(query, items, commonTableExpressions, outer) });
 		const from = (lateral: readonly Item[]): Context => ({ kind: 'from', query, lateral, commonTableExpressions, outer });
@@ -512,13 +561,15 @@ class Analysis implements NameAnalysis {
 			case 'insert':
 				if (field === 'returning') return level(this.#withReturningRows(query, [this.#targetItem(query)]));
 				if (field === 'onConflict' || field === 'upserts') return level([this.#targetItem(query), this.#rowItem(query, 'excluded', 'excluded')]);
+				if (field === 'onDuplicateKeyUpdate') return level(this.#duplicateKeyItems(query));
+				if (this.#rules.areTargetColumnsVisibleInInsertValues && (field === 'assignments' || (field === 'query' && child.kind === 'values'))) return level([this.#targetItem(query)]);
 				return level([]);
 			case 'update':
 			case 'delete': {
 				const list = joinedItemsOf(query);
 				if (field === 'from' || field === 'using' || field === 'tables') return from(list.slice(0, index ?? 0).flatMap((item) => this.#namespaceOf(item)));
 				if (field === 'table') return level([]);
-				const items = [this.#targetItem(query), ...list.flatMap((item) => this.#namespaceOf(item))];
+				const items = [...this.#targetItems(query), ...list.flatMap((item) => this.#namespaceOf(item))];
 				return level(field === 'returning' ? this.#withReturningRows(query, items) : items);
 			}
 			case 'merge': {
@@ -647,8 +698,37 @@ class Analysis implements NameAnalysis {
 		return ((info.parent.kind === 'update' || info.parent.kind === 'delete') && info.field === 'table') || (info.parent.kind === 'merge' && info.field === 'target');
 	}
 
-	#targetRelation(query: Insert | Update | Delete | Merge): RelationInstance {
-		if (query.kind === 'update' || query.kind === 'delete') return this.#relationOf(targetOf(query));
+	/** The target relation, or null for an UPDATE or DELETE whose list of tables holds its targets. */
+	/**
+	 * True for a table of the list of a MySQL UPDATE that a SET item changes, for a table that a MySQL DELETE names, and for
+	 * the one table of a MySQL DELETE without names.
+	 */
+	#isListTarget(node: Relation): boolean {
+		let info = this.#parents.get(node);
+		while (info !== undefined && info.parent.kind === 'join') info = this.#parents.get(info.parent);
+		if (info === undefined) return false;
+		const owner = info.parent;
+		if (owner.kind === 'update' && info.field === 'tables' && targetOf(owner) === null) {
+			const relation = this.#relationOf(node);
+			return owner.assignments.some((item) => {
+				if (!('target' in item) || item.target.kind !== 'assignmentTarget') return false;
+				const result = this.resolve(item.target);
+				return result.kind === 'column' && result.relation === relation;
+			});
+		}
+		if (owner.kind !== 'delete' || info.field !== 'from' || !('targets' in owner)) return false;
+		if (owner.targets.length === 0) return true;
+		const relation = this.#relationOf(node);
+		return owner.targets.some((target) => (target.name.length === 1 ? this.#isSame(relation.referenceName, target.name[0]) : relation.alias === null && this.#isSame(relation.name, lastOf(target.name)) && this.#isSame(relation.schema, target.name[0])));
+	}
+
+	#targetRelation(query: Insert | Merge): RelationInstance;
+	#targetRelation(query: Insert | Update | Delete | Merge): RelationInstance | null;
+	#targetRelation(query: Insert | Update | Delete | Merge): RelationInstance | null {
+		if (query.kind === 'update' || query.kind === 'delete') {
+			const target = targetOf(query);
+			return target === null ? null : this.#relationOf(target);
+		}
 		if (query.kind === 'merge') return this.#relationOf(query.target);
 		const known = this.#relations.get(query);
 		if (known !== undefined) return known;
@@ -668,8 +748,25 @@ class Analysis implements NameAnalysis {
 		return relation;
 	}
 
-	#targetItem(query: Insert | Update | Delete | Merge): Item {
+	#targetItem(query: Insert | Merge): Item {
 		return { relation: this.#targetRelation(query), isNameVisible: true, areColumnsVisible: true };
+	}
+
+	#targetItems(query: Insert | Update | Delete | Merge): Item[] {
+		const relation = this.#targetRelation(query);
+		return relation === null ? [] : [{ relation, isNameVisible: true, areColumnsVisible: true }];
+	}
+
+	/**
+	 * ON DUPLICATE KEY UPDATE sees the target, the row alias, and the FROM items of an INSERT ... SELECT whose query is one
+	 * select without GROUP BY.
+	 */
+	#duplicateKeyItems(insert: Insert): Item[] {
+		const items = [this.#targetItem(insert)];
+		if ('rowAlias' in insert && insert.rowAlias !== null) items.push(this.#rowItem(insert, 'excluded', insert.rowAlias.name));
+		const query = insert.query;
+		if (query?.kind === 'select' && query.groupBy.length === 0) items.push(...this.#fullNamespace(query));
+		return items;
 	}
 
 	/** `excluded`, `old` or `new`: a row of the target. The columns of `excluded` are visible without its name, as in Postgres. */
@@ -719,7 +816,15 @@ class Analysis implements NameAnalysis {
 			case 'excluded':
 			case 'old':
 			case 'new': {
-				const target = this.columnListOf(this.#targetRelation(node as Insert | Update | Delete | Merge));
+				if (relation.kind === 'excluded' && node.kind === 'insert' && 'rowAlias' in node && node.rowAlias !== null) {
+					// A row alias names the inserted columns, and its column list renames them.
+					const written = node.columns.length > 0 ? node.columns.map((column) => column.name) : node.assignments.map((assignment) => assignment.target.name);
+					const names = node.rowAlias.columns.length > 0 ? node.rowAlias.columns : written;
+					if (names.length > 0) return completeList(entriesOf(relation, names));
+				}
+				const targetRelation = this.#targetRelation(node as Insert | Update | Delete | Merge);
+				if (targetRelation === null) return unknownList;
+				const target = this.columnListOf(targetRelation);
 				return { ...target, entries: entriesOf(relation, target.entries.map((entry) => entry.name)) };
 			}
 			case 'table': {
@@ -776,9 +881,9 @@ class Analysis implements NameAnalysis {
 		const right = this.columnListOf(this.#relationOf(join.right));
 		let using: readonly string[] | null = join.using;
 		if (join.isNatural) {
-			const rightNames = new Set(right.entries.map((entry) => this.#rules.nameKey(entry.name)));
+			const rightNames = new Set(right.entries.map((entry) => this.#rules.columnKey(entry.name)));
 			const leftNames = new Map<string, string>();
-			for (const entry of left.entries) if (rightNames.has(this.#rules.nameKey(entry.name))) leftNames.set(this.#rules.nameKey(entry.name), entry.name);
+			for (const entry of left.entries) if (rightNames.has(this.#rules.columnKey(entry.name))) leftNames.set(this.#rules.columnKey(entry.name), entry.name);
 			using = left.isComplete && right.isComplete ? [...leftNames.values()] : null;
 		}
 		let list: ColumnList;
@@ -786,17 +891,17 @@ class Analysis implements NameAnalysis {
 			list = unknownList;
 		} else {
 			// Postgres rejects a USING name that one side does not have, so such a name gives no column.
-			const usable = using.filter((name) => (!left.isComplete || left.entries.some((entry) => this.#isSame(entry.name, name))) && (!right.isComplete || right.entries.some((entry) => this.#isSame(entry.name, name))));
-			const usingNames = new Set(usable.map((name) => this.#rules.nameKey(name)));
+			const usable = using.filter((name) => (!left.isComplete || left.entries.some((entry) => this.#isSameColumn(entry.name, name))) && (!right.isComplete || right.entries.some((entry) => this.#isSameColumn(entry.name, name))));
+			const usingNames = new Set(usable.map((name) => this.#rules.columnKey(name)));
 			const merged = usable.map((name): Entry => {
-				const fromLeft = left.entries.find((entry) => this.#isSame(entry.name, name));
-				const fromRight = right.entries.find((entry) => this.#isSame(entry.name, name));
+				const fromLeft = left.entries.find((entry) => this.#isSameColumn(entry.name, name));
+				const fromRight = right.entries.find((entry) => this.#isSameColumn(entry.name, name));
 				const [first, second] = join.joinType === 'right' ? [fromRight, fromLeft] : [fromLeft, fromRight];
 				const main = first ?? second;
 				const others = [first === main ? second : undefined].filter((entry) => entry !== undefined).map((entry) => entry.relation);
 				return { name, relation: main?.relation ?? relation, column: main?.column ?? name, mergedWith: others, target: null };
 			});
-			const rest = [...left.entries.filter((entry) => !usingNames.has(this.#rules.nameKey(entry.name))), ...right.entries.filter((entry) => !usingNames.has(this.#rules.nameKey(entry.name)))];
+			const rest = [...left.entries.filter((entry) => !usingNames.has(this.#rules.columnKey(entry.name))), ...right.entries.filter((entry) => !usingNames.has(this.#rules.columnKey(entry.name)))];
 			const isComplete = left.isComplete && right.isComplete;
 			const isLeftOrdered = left.isComplete && left.prefix === left.entries.length;
 			const isOrdered = isComplete && isLeftOrdered && right.prefix === right.entries.length;
@@ -852,7 +957,7 @@ class Analysis implements NameAnalysis {
 	#computeOutputs(query: Exclude<QueryNode, SetOperation | NodeOfKind<'parenthesizedQuery'>>): ColumnList {
 		if (query.kind === 'values') {
 			const count = query.rows[0]?.length ?? 0;
-			return completeList(Array.from({ length: count }, (_, index) => ({ name: `column${index + 1}`, relation: outputRelation, column: `column${index + 1}`, mergedWith: [], target: null })));
+			return completeList(Array.from({ length: count }, (_, index) => ({ name: this.#rules.valuesColumnName(index), relation: outputRelation, column: this.#rules.valuesColumnName(index), mergedWith: [], target: null })));
 		}
 		let targets: readonly Target[];
 		let starItems: () => readonly Item[];
@@ -863,7 +968,7 @@ class Analysis implements NameAnalysis {
 			if (!('returning' in query) || query.returning === null) return completeList([]);
 			targets = query.returning.targets;
 			const list = joinedItemsOf(query);
-			starItems = () => [this.#targetItem(query), ...list.flatMap((item) => this.#namespaceOf(item))];
+			starItems = () => [...this.#targetItems(query), ...list.flatMap((item) => this.#namespaceOf(item))];
 		}
 		const entries: Entry[] = [];
 		let isComplete = true;
@@ -951,9 +1056,9 @@ class Analysis implements NameAnalysis {
 
 	/** A table has system columns, and so do the rows `old` and `new` of a table. A view, a join and `excluded` have none. */
 	#isSystemColumnOf(relation: RelationInstance, name: string): boolean {
-		if (!this.#rules.systemColumns.has(this.#rules.nameKey(name))) return false;
+		if (!this.#rules.systemColumns.has(this.#rules.columnKey(name))) return false;
 		const table = relation.kind === 'old' || relation.kind === 'new' ? this.#targetRelation(relation.node as Insert | Update | Delete | Merge) : relation;
-		return table.kind === 'table' && table.schemaRelation !== null && table.schemaRelation.kind !== 'view' && table.schemaRelation.hasSystemColumns !== false;
+		return table !== null && table.kind === 'table' && table.schemaRelation !== null && table.schemaRelation.kind !== 'view' && table.schemaRelation.hasSystemColumns !== false;
 	}
 
 	/** True when `name(row)` may be a function of the database, so that `t.name` is no error although `t` has no column `name`. */
@@ -999,14 +1104,14 @@ class Analysis implements NameAnalysis {
 	#columnIn(item: Item, name: string, fields: readonly string[], isQualified: boolean): ColumnResolution | null {
 		const relation = item.relation;
 		const list = this.columnListOf(relation);
-		const matches = list.entries.filter((entry) => this.#isSame(entry.name, name));
+		const matches = list.entries.filter((entry) => this.#isSameColumn(entry.name, name));
 		if (matches.length > 1) return { kind: 'ambiguous', candidates: [relation], targets: [] };
 		if (matches.length === 1 && list.isComplete) {
 			const [entry] = matches;
 			return { kind: 'column', relation: entry.relation, column: entry.column, fields, isSystemColumn: false, mergedWith: entry.mergedWith };
 		}
 		if (this.#isSystemColumnOf(relation, name)) return { kind: 'column', relation, column: name, fields, isSystemColumn: true, mergedWith: [] };
-		if (relation.kind === 'join' && !isQualified && this.#rules.areSystemColumnsVisibleThroughJoins && this.#rules.systemColumns.has(this.#rules.nameKey(name))) {
+		if (relation.kind === 'join' && !isQualified && this.#rules.areSystemColumnsVisibleThroughJoins && this.#rules.systemColumns.has(this.#rules.columnKey(name))) {
 			const tables = this.#namespaceOf(relation.node as Join).filter((inner) => this.#isSystemColumnOf(inner.relation, name));
 			if (tables.length === 1) return { kind: 'column', relation: tables[0].relation, column: name, fields, isSystemColumn: true, mergedWith: [] };
 			if (tables.length > 1) return { kind: 'ambiguous', candidates: tables.map((inner) => inner.relation), targets: [] };
@@ -1023,11 +1128,13 @@ class Analysis implements NameAnalysis {
 	}
 
 	#resolveColumnReference(reference: ColumnReference): ColumnResolution {
-		const parts = reference.name;
-		const fields = this.#fieldsAfter(reference);
-		const chain = this.#chainOf(reference);
+		return this.#resolveParts(reference, reference.name, this.#fieldsAfter(reference), this.#chainOf(reference), true);
+	}
+
+	/** A name of the written parts. `canBeOutput` is false for a name that cannot mean an output column, such as a SET target. */
+	#resolveParts(reference: AstNode, parts: QualifiedName, fields: readonly string[], chain: Chain | null, canBeOutput: boolean): ColumnResolution {
 		if (parts.length === 1) {
-			const output = this.#resolveOutputName(reference, parts[0], chain);
+			const output = canBeOutput ? this.#resolveOutputName(reference, parts[0], chain) : null;
 			if (output !== null) return output;
 			return this.#resolveUnqualified(reference, parts[0], fields, chain, false);
 		}
@@ -1045,6 +1152,8 @@ class Analysis implements NameAnalysis {
 	#resolveUnqualified(reference: AstNode, name: string, fields: readonly string[], chain: Chain | null, isLocal: boolean): ColumnResolution {
 		for (let current = chain; current !== null; current = current.outer) {
 			if (current.level.isOpaque) return { kind: 'unknown', candidates: [] };
+			const output = isLocal ? null : this.#outputNameInExpression(reference, name, current.level.query);
+			if (output?.isFirst === true) return output.resolution;
 			const found: { item: Item; result: ColumnResolution }[] = [];
 			const incomplete: RelationInstance[] = [];
 			for (const item of current.level.items) {
@@ -1063,8 +1172,7 @@ class Analysis implements NameAnalysis {
 				return certain[0].result;
 			}
 			if (isLocal) return { kind: 'unresolved', relation: null };
-			const output = this.#outputNameInExpression(reference, name, current.level.query);
-			if (output !== null) return output;
+			if (output !== null) return output.resolution;
 		}
 		if (!this.#rules.hasWholeRowReferences) return { kind: 'unresolved', relation: null };
 		// A name that is no column can be a whole-row reference to a relation.
@@ -1078,25 +1186,32 @@ class Analysis implements NameAnalysis {
 		return { kind: 'unresolved', relation: null };
 	}
 
-	/** The output column of the select with the name, when the dialect lets the expressions of the select name it and the reference is not in its select list. */
-	#outputNameInExpression(reference: AstNode, name: string, query: QueryNode | null): ColumnResolution | null {
-		if (!this.#rules.isOutputNameVisibleInExpressions || query === null || query.kind !== 'select') return null;
+	/**
+	 * The output column of the select with the name, when the dialect lets the field of the select that holds the reference
+	 * name it. `isFirst` is true when the output column counts before the columns of the relations.
+	 */
+	#outputNameInExpression(reference: AstNode, name: string, query: QueryNode | null): { readonly resolution: ColumnResolution; readonly isFirst: boolean } | null {
+		if (query === null || query.kind !== 'select') return null;
 		let child = reference;
 		let info = this.#parents.get(child);
+		let isInSubquery = false;
 		while (info !== undefined && info.parent !== query) {
+			if (queryKinds.has(info.parent.kind)) isInSubquery = true;
 			child = info.parent;
 			info = this.#parents.get(child);
 		}
-		if (info === undefined || info.field === 'targets') return null;
-		const target = query.targets.find((item) => this.#isSame(item.alias, name));
-		return target === undefined ? null : { kind: 'output', query, column: name, target };
+		if (info === undefined) return null;
+		const visibility = this.#rules.outputNameVisibility(info.field, isInSubquery);
+		if (visibility === 'none') return null;
+		const target = query.targets.find((item) => this.#isSameColumn(item.alias, name));
+		return target === undefined ? null : { resolution: { kind: 'output', query, column: name, target }, isFirst: visibility === 'beforeColumns' };
 	}
 
 	/**
 	 * A bare name as an item of ORDER BY or DISTINCT ON means an output column first, and as an item of GROUP BY an input column first.
 	 * The ORDER BY of a set operation or of VALUES sees only the output columns. Returns null when the name is no output column.
 	 */
-	#resolveOutputName(reference: ColumnReference, name: string, chain: Chain | null): ColumnResolution | null {
+	#resolveOutputName(reference: AstNode, name: string, chain: Chain | null): ColumnResolution | null {
 		const info = this.#parents.get(reference);
 		if (info === undefined) return null;
 		let query: AstNode | undefined;
@@ -1118,10 +1233,10 @@ class Analysis implements NameAnalysis {
 		const queryNode = query as QueryNode;
 		if (clause === 'groupBy') {
 			const local = this.#resolveUnqualified(reference, name, [], chain, true);
-			if (local.kind !== 'unresolved') return local;
+			if (local.kind !== 'unresolved' && !(local.kind === 'ambiguous' && this.#rules.canOutputNameResolveAmbiguousGroupName)) return local;
 		}
 		const outputs = this.#outputsOf(queryNode);
-		const matches = outputs.entries.filter((entry) => this.#isSame(entry.name, name));
+		const matches = outputs.entries.filter((entry) => this.#isSameColumn(entry.name, name));
 		if (matches.length === 0) return null;
 		if (matches.length > 1 && this.#rules.canOutputNameBeAmbiguous && new Set(matches.map((entry) => this.#outputKey(entry))).size > 1) return { kind: 'ambiguous', candidates: [], targets: matches.map((entry) => entry.target).filter((target) => target !== null) };
 		return { kind: 'output', query: queryNode, column: name, target: matches[0].target };
@@ -1164,7 +1279,10 @@ class Analysis implements NameAnalysis {
 			this.#boundTo.set(reference, found.item.relation);
 			return { kind: 'allColumns', relations: [found.item.relation] };
 		}
-		if (found.kind === 'ambiguous') return { kind: 'ambiguous', candidates: found.items.map((item) => item.relation), targets: [] };
+		if (found.kind === 'ambiguous') {
+			if (!this.#rules.canStarQualifierBeAmbiguous) return { kind: 'allColumns', relations: [found.items[0].relation] };
+			return { kind: 'ambiguous', candidates: found.items.map((item) => item.relation), targets: [] };
+		}
 		if (found.kind === 'unknown') return { kind: 'unknown', candidates: found.items.map((item) => item.relation) };
 		return { kind: 'unresolved', relation: null };
 	}
@@ -1173,10 +1291,11 @@ class Analysis implements NameAnalysis {
 		let current = this.#parents.get(reference);
 		while (current !== undefined && !(current.parent.kind === 'insert' || current.parent.kind === 'update' || current.parent.kind === 'merge')) current = this.#parents.get(current.parent);
 		if (current === undefined) return { kind: 'unknown', candidates: [] };
-		const relation = this.#targetRelation(current.parent as Insert | Update | Merge);
-		const list = this.columnListOf(relation);
 		const fields = 'indirection' in reference ? reference.indirection.filter((step) => step.kind === 'fieldSelection').map((step) => step.name) : [];
-		if (list.entries.some((entry) => this.#isSame(entry.name, reference.name)) && list.isComplete) return { kind: 'column', relation, column: reference.name, fields, isSystemColumn: false, mergedWith: [] };
+		const relation = this.#targetRelation(current.parent as Insert | Update | Merge);
+		if (relation === null) return this.#resolveParts(reference, 'qualifier' in reference ? [...reference.qualifier, reference.name] : [reference.name], fields, this.#chainOf(reference), false);
+		const list = this.columnListOf(relation);
+		if (list.entries.some((entry) => this.#isSameColumn(entry.name, reference.name)) && list.isComplete) return { kind: 'column', relation, column: reference.name, fields, isSystemColumn: false, mergedWith: [] };
 		if (this.#isSystemColumnOf(relation, reference.name)) return { kind: 'column', relation, column: reference.name, fields, isSystemColumn: true, mergedWith: [] };
 		return list.isComplete ? { kind: 'unresolved', relation } : { kind: 'unknown', candidates: [relation] };
 	}
@@ -1193,7 +1312,7 @@ class Analysis implements NameAnalysis {
 		if (info === undefined) return { kind: 'unresolved' };
 		const select = info.parent as Select;
 		const windows = info.field === 'windows' ? select.windows.slice(0, info.index ?? 0) : select.windows;
-		const definition = windows.find((window) => this.#isSame(window.name, name));
+		const definition = windows.find((window) => this.#isSameColumn(window.name, name));
 		return definition === undefined ? { kind: 'unresolved' } : { kind: 'window', definition };
 	}
 
@@ -1240,10 +1359,10 @@ class Analysis implements NameAnalysis {
 		if (query.kind === 'select') add(this.#fullNamespace(query));
 		if (query.kind === 'insert' || query.kind === 'update' || query.kind === 'delete' || query.kind === 'merge') {
 			const list = joinedItemsOf(query);
-			add([this.#targetItem(query), ...list.flatMap((item) => this.#namespaceOf(item))]);
+			add([...this.#targetItems(query), ...list.flatMap((item) => this.#namespaceOf(item))]);
 			relations.sort((left, right) => left.node.start - right.node.start);
 			if (query.kind === 'insert' && (('onConflict' in query ? [query.onConflict] : 'upserts' in query ? query.upserts : []).some((clause) => clause?.action === 'update'))) add([this.#rowItem(query, 'excluded', 'excluded')]);
-			if ('returning' in query && query.returning !== null) add(this.#withReturningRows(query, [this.#targetItem(query)]).slice(1));
+			if ('returning' in query && query.returning !== null) add(this.#withReturningRows(query, this.#targetItems(query)).slice(1));
 		}
 		const parentNode = this.#parents.get(query)?.parent;
 		const scope = new QueryScopeInstance(query, relations, () => (parentNode === undefined ? null : this.scopeOf(parentNode)));
@@ -1287,7 +1406,7 @@ class Analysis implements NameAnalysis {
 				if (node.kind !== 'relation' && node.kind !== 'insert') return;
 				const resolution = this.resolve(node);
 				if (resolution.kind !== 'relation') return;
-				const access: RelationAccess = node.kind === 'insert' || this.#isTargetRelation(node) ? 'write' : 'read';
+				const access: RelationAccess = node.kind === 'insert' || this.#isTargetRelation(node) || this.#isListTarget(node) ? 'write' : 'read';
 				const key = `${resolution.status}\u0000${this.#rules.nameKey(resolution.schema ?? '')}\u0000${this.#rules.nameKey(resolution.name)}`;
 				let entry = usages.get(key);
 				if (entry === undefined) {
