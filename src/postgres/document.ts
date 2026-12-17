@@ -1,8 +1,9 @@
 import { grammarOf } from '../core/parser.ts';
 import type { DocumentDialect } from '../shared/dialect.ts';
 import type { SummaryWords } from '../shared/summary.ts';
-import { createSqlDocument, type DocumentOptions, type SqlDocument } from '../shared/sql-document.ts';
+import { createSqlDocument, type DocumentOptions, type SqlDocument as SharedSqlDocument } from '../shared/sql-document.ts';
 import { buildAst } from './ast/index.ts';
+import type { Statement } from './ast/types/statement.ts';
 import { completionRules } from './completion/marks.ts';
 import { readStatementNames, scopeAt } from './completion/scope.ts';
 import { postgresDialect, type PostgresDialect } from './dialect.ts';
@@ -13,7 +14,10 @@ import { tokenValue } from './lexer.ts';
 import { problemRules } from './name-messages.ts';
 import { nameRules } from './name-rules.ts';
 
-export type { DocumentOptions, SqlDocument } from '../shared/sql-document.ts';
+export type { DocumentOptions } from '../shared/sql-document.ts';
+
+/** One Postgres SQL text with all results about it. */
+export interface SqlDocument extends SharedSqlDocument<Statement> {}
 
 /** Keywords that cannot be a table or column name without quotes. */
 const quotedKeywords = new Set(keywords.filter((keyword) => keyword.category === 'reserved' || keyword.category === 'type_function_name').map((keyword) => keyword.name));
@@ -34,7 +38,7 @@ const summaryWords: SummaryWords = {
 };
 
 /** The dialect with the AST builders, the completion data and the name rules of Postgres. These cover the rules of gram.y. */
-export function documentDialectOf(dialect: PostgresDialect): DocumentDialect {
+export function documentDialectOf(dialect: PostgresDialect): DocumentDialect<Statement> {
 	const recovery = dialect.recovery;
 	if (recovery === undefined) throw new TypeError('The dialect has no recovery costs, so a document cannot use it. Create the dialect with createPostgresDialect.');
 	return {
@@ -53,7 +57,7 @@ export function documentDialectOf(dialect: PostgresDialect): DocumentDialect {
 	};
 }
 
-export const postgresDocumentDialect: DocumentDialect = documentDialectOf(postgresDialect);
+export const postgresDocumentDialect: DocumentDialect<Statement> = documentDialectOf(postgresDialect);
 
 /** Creates a document for a Postgres SQL text. */
 export function createDocument(source: string, options: DocumentOptions = {}): SqlDocument {

@@ -120,7 +120,7 @@ test('the SQLite entry point imports no file of the Postgres dialect', () => {
 		for (const match of readFileSync(file, 'utf8').matchAll(importPattern)) pending.push(join(dirname(file), match[1]));
 	}
 	const names = [...reached].map((file) => file.slice(distDir.length + 1)).sort();
-	assert.ok(names.includes('sqlite/generated/tables.js'), names.join(', '));
+	assert.ok(names.includes('sqlite/generated/tables.js') && names.includes('sqlite/ast/index.js'), names.join(', '));
 	assert.deepEqual(
 		names.filter((name) => !name.startsWith('sqlite/') && !name.startsWith('core/') && !name.startsWith('shared/')),
 		[],

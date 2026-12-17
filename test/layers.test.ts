@@ -55,3 +55,15 @@ test('the core imports nothing of the shared parts or of a dialect', () => {
 		[],
 	);
 });
+
+test('a dialect imports the core, the shared parts and itself, and no other dialect', () => {
+	for (const dialect of ['postgres', 'sqlite']) {
+		assert.deepEqual(
+			importsOf(dialect)
+				.filter((item) => !item.target.startsWith(`${dialect}/`) && !item.target.startsWith('shared/') && !item.target.startsWith('core/'))
+				.map((item) => `${item.file}: ${item.target}`),
+			[],
+			dialect,
+		);
+	}
+});

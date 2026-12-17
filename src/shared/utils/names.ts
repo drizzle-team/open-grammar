@@ -19,17 +19,15 @@ import type {
 	SetOperation,
 	Target,
 	Update,
-	Values,
-	WindowDefinition,
 	WindowReference,
 	WindowSpecification,
 } from '../ast/dialects.ts';
 import type { QualifiedName } from '../ast/node.ts';
 import type { SchemaDescription, SchemaNamespace, SchemaRelation } from '../completion/types.ts';
-import { walk, type AstNode } from './ast.ts';
+import { walk, type AstNode, type NodeLike, type NodeOfKind } from './ast.ts';
 
 /** A node that is one level of name lookup in Postgres. */
-export type QueryNode = Select | Values | SetOperation | Insert | Update | Delete | Merge;
+export type QueryNode<N extends NodeLike = AstNode> = NodeOfKind<'select' | 'values' | 'setOperation' | 'insert' | 'update' | 'delete' | 'merge', N>;
 
 /**
  * `table` is a table, view or other relation of the database. `tableFunction` is XMLTABLE or JSON_TABLE.
@@ -42,7 +40,7 @@ export type VisibleRelationKind = 'table' | 'cte' | 'subquery' | 'function' | 't
 export type VisibleRelationRole = 'from' | 'target' | 'mergeSource';
 
 /** A relation that a query level makes visible. */
-export interface VisibleRelation {
+export interface VisibleRelation<N extends NodeLike = AstNode> {
 	readonly kind: VisibleRelationKind;
 	readonly role: VisibleRelationRole;
 	/** The table or CTE name, or the function name. Null for a subquery and a join. */
@@ -57,49 +55,49 @@ export interface VisibleRelation {
 	/** True when `columns` holds all columns. */
 	readonly isComplete: boolean;
 	/** The FROM item, the target relation, or the INSERT, UPDATE, DELETE or MERGE statement for a target without a relation node. */
-	readonly node: AstNode;
+	readonly node: N;
 }
 
 /** One query level: the relations that it brings into the scope, its CTEs, and the level around it. */
-export interface QueryScope {
-	readonly node: QueryNode;
+export interface QueryScope<N extends NodeLike = AstNode> {
+	readonly node: QueryNode<N>;
 	/** The relations in source order, then `excluded`, `old` and `new`. A join without an alias is not in the list. */
-	readonly relations: readonly VisibleRelation[];
-	readonly commonTableExpressions: readonly CommonTableExpression[];
-	readonly parent: QueryScope | null;
+	readonly relations: readonly VisibleRelation<N>[];
+	readonly commonTableExpressions: readonly NodeOfKind<'commonTableExpression', N>[];
+	readonly parent: QueryScope<N> | null;
 }
 
 /**
  * What a column reference means. `unknown` means that the statement and the schema do not give enough information,
  * for example a relation whose columns are not known. `unresolved` means that Postgres rejects the reference.
  */
-export type ColumnResolution =
+export type ColumnResolution<N extends NodeLike = AstNode> =
 	| {
 			readonly kind: 'column';
 			/** The relation that holds the column. Through a join, it is the joined relation. */
-			readonly relation: VisibleRelation;
+			readonly relation: VisibleRelation<N>;
 			readonly column: string;
 			/** The field names after the column, as in `(t.c).f`. */
 			readonly fields: readonly string[];
 			readonly isSystemColumn: boolean;
 			/** The other relations of a column that `JOIN ... USING` merges. */
-			readonly mergedWith: readonly VisibleRelation[];
+			readonly mergedWith: readonly VisibleRelation<N>[];
 	  }
-	| { readonly kind: 'wholeRow'; readonly relation: VisibleRelation }
-	| { readonly kind: 'allColumns'; readonly relations: readonly VisibleRelation[] }
+	| { readonly kind: 'wholeRow'; readonly relation: VisibleRelation<N> }
+	| { readonly kind: 'allColumns'; readonly relations: readonly VisibleRelation<N>[] }
 	/** A name in ORDER BY, GROUP BY or DISTINCT ON that means an output column of the query. */
-	| { readonly kind: 'output'; readonly query: QueryNode; readonly column: string; readonly target: Target | null }
-	| { readonly kind: 'ambiguous'; readonly candidates: readonly VisibleRelation[]; readonly targets: readonly Target[] }
+	| { readonly kind: 'output'; readonly query: QueryNode<N>; readonly column: string; readonly target: NodeOfKind<'target', N> | null }
+	| { readonly kind: 'ambiguous'; readonly candidates: readonly VisibleRelation<N>[]; readonly targets: readonly NodeOfKind<'target', N>[] }
 	/** `relation` is the relation that the name qualifies, when Postgres finds it. */
-	| { readonly kind: 'unresolved'; readonly relation: VisibleRelation | null }
-	| { readonly kind: 'unknown'; readonly candidates: readonly VisibleRelation[] };
+	| { readonly kind: 'unresolved'; readonly relation: VisibleRelation<N> | null }
+	| { readonly kind: 'unknown'; readonly candidates: readonly VisibleRelation<N>[] };
 
 /**
  * What a relation name means. `found` and `missing` come from the schema description.
  * `unknown` means that no schema is given, or that the description does not cover the schemas that Postgres searches.
  */
-export type RelationResolution =
-	| { readonly kind: 'cte'; readonly definition: CommonTableExpression | CreateView }
+export type RelationResolution<N extends NodeLike = AstNode> =
+	| { readonly kind: 'cte'; readonly definition: NodeOfKind<'commonTableExpression' | 'createView', N> }
 	| {
 			readonly kind: 'relation';
 			readonly status: 'found' | 'missing' | 'unknown';
@@ -108,24 +106,24 @@ export type RelationResolution =
 			readonly relation: SchemaRelation | null;
 	  };
 
-export type WindowResolution = { readonly kind: 'window'; readonly definition: WindowDefinition } | { readonly kind: 'unresolved' };
+export type WindowResolution<N extends NodeLike = AstNode> = { readonly kind: 'window'; readonly definition: NodeOfKind<'windowDefinition', N> } | { readonly kind: 'unresolved' };
 
 export type RelationAccess = 'read' | 'write';
 
-export interface RelationReference {
+export interface RelationReference<N extends NodeLike = AstNode> {
 	/** The relation node, or the INSERT statement for its target. */
-	readonly node: Relation | Insert;
+	readonly node: NodeOfKind<'relation' | 'insert', N>;
 	readonly access: RelationAccess;
 }
 
 /** A relation of the database that the statement uses. CTEs are not relations of the database. */
-export interface RelationUsage {
+export interface RelationUsage<N extends NodeLike = AstNode> {
 	readonly schema: string | null;
 	readonly name: string;
 	readonly status: 'found' | 'missing' | 'unknown';
 	readonly relation: SchemaRelation | null;
 	readonly access: readonly RelationAccess[];
-	readonly references: readonly RelationReference[];
+	readonly references: readonly RelationReference<N>[];
 }
 
 export interface AnalyzeOptions {
@@ -133,18 +131,18 @@ export interface AnalyzeOptions {
 	readonly schema?: SchemaDescription;
 }
 
-export interface NameAnalysis {
-	readonly statement: AstNode;
+export interface NameAnalysis<N extends NodeLike = AstNode> {
+	readonly statement: N;
 	/** The innermost query level that holds the node, or null when the node is outside all queries. */
-	scopeOf(node: AstNode): QueryScope | null;
-	resolve(reference: ColumnReference | AllColumns | AssignmentTarget): ColumnResolution;
+	scopeOf(node: N): QueryScope<N> | null;
+	resolve(reference: NodeOfKind<'columnReference' | 'allColumns' | 'assignmentTarget', N>): ColumnResolution<N>;
 	/** A relation in FROM or a target of UPDATE, DELETE and MERGE, or the target of an INSERT. */
-	resolve(reference: Relation | Insert): RelationResolution;
-	resolve(reference: WindowReference | WindowSpecification): WindowResolution;
+	resolve(reference: NodeOfKind<'relation' | 'insert', N>): RelationResolution<N>;
+	resolve(reference: NodeOfKind<'windowReference' | 'windowSpecification', N>): WindowResolution<N>;
 	/** The relations of the database that the statement reads and writes, in the order of their first reference. */
-	relations(): readonly RelationUsage[];
+	relations(): readonly RelationUsage<N>[];
 	/** The nodes that refer to a CTE, to a relation of a scope (by its alias or name), or to a relation of the database. */
-	referencesTo(target: CommonTableExpression | VisibleRelation | RelationUsage | { readonly schema?: string | null; readonly name: string }): AstNode[];
+	referencesTo(target: NodeOfKind<'commonTableExpression', N> | VisibleRelation<N> | RelationUsage<N> | { readonly schema?: string | null; readonly name: string }): N[];
 }
 
 const queryKinds: ReadonlySet<string> = new Set(['select', 'values', 'setOperation', 'insert', 'update', 'delete', 'merge']);
@@ -281,6 +279,11 @@ class QueryScopeInstance implements QueryScope {
 	get parent(): QueryScope | null {
 		return this.#findParent();
 	}
+}
+
+/** The column names of `AS name (columns)`, which only some dialects have. */
+function aliasColumnsOf(alias: NodeOfKind<'alias'> | null): readonly string[] {
+	return alias !== null && 'columns' in alias ? alias.columns : [];
 }
 
 function lastOf(name: QualifiedName): string {
@@ -461,7 +464,7 @@ class Analysis implements NameAnalysis {
 				if (field === 'on') return level([...this.#namespaceOf(parent.left), ...this.#namespaceOf(parent.right)]);
 				return level([]);
 			case 'subquerySource':
-				return level(parent.isLateral ? context.lateral : []);
+				return level('isLateral' in parent && parent.isLateral ? context.lateral : []);
 			case 'relation':
 				return level([]);
 			default:
@@ -480,7 +483,7 @@ class Analysis implements NameAnalysis {
 			const hasAlias = item.alias !== null;
 			items = [...this.#namespaceOf(item.left), ...this.#namespaceOf(item.right)].map((inner) => ({ relation: inner.relation, isNameVisible: inner.isNameVisible && !hasAlias, areColumnsVisible: false }));
 			items.push({ relation: this.#relationOf(item), isNameVisible: hasAlias, areColumnsVisible: true });
-			if (item.usingAlias !== null) items.push({ relation: this.#usingAliasRelation(item), isNameVisible: true, areColumnsVisible: false });
+			if ('usingAlias' in item && item.usingAlias !== null) items.push({ relation: this.#usingAliasRelation(item, item.usingAlias), isNameVisible: true, areColumnsVisible: false });
 		} else {
 			items = [{ relation: this.#relationOf(item), isNameVisible: true, areColumnsVisible: true }];
 		}
@@ -546,11 +549,11 @@ class Analysis implements NameAnalysis {
 		return relation;
 	}
 
-	#usingAliasRelation(join: Join): RelationInstance {
+	#usingAliasRelation(join: Join, usingAlias: string): RelationInstance {
 		const key = `using:${join.start}:${join.end}`;
 		let relation = this.#rowRelations.get(key);
 		if (relation === undefined) {
-			relation = new RelationInstance(this, { kind: 'join', role: this.#roleOf(join), name: null, schema: null, alias: join.usingAlias, referenceName: join.usingAlias, node: join });
+			relation = new RelationInstance(this, { kind: 'join', role: this.#roleOf(join), name: null, schema: null, alias: usingAlias, referenceName: usingAlias, node: join });
 			this.#rowRelations.set(key, relation);
 			this.#usingAliases.add(relation);
 		}
@@ -653,7 +656,7 @@ class Analysis implements NameAnalysis {
 			}
 			case 'subquery': {
 				const item = node as FromItem & { readonly kind: 'subquerySource' };
-				return renameColumns(this.#asColumnsOf(relation, this.#outputsOf(item.query)), item.alias?.columns ?? [], relation);
+				return renameColumns(this.#asColumnsOf(relation, this.#outputsOf(item.query)), aliasColumnsOf(item.alias), relation);
 			}
 			case 'function':
 				return this.#functionColumns(relation, node as FunctionSource | RowsFrom);
@@ -672,15 +675,17 @@ class Analysis implements NameAnalysis {
 	}
 
 	#functionColumns(relation: RelationInstance, item: FunctionSource | RowsFrom): ColumnList {
-		const definitionLists = item.kind === 'functionSource' ? [item.columnDefinitions] : item.functions.map((call) => call.columnDefinitions);
-		const hasAllDefinitions = item.kind === 'functionSource' ? item.columnDefinitions.length > 0 : item.functions.every((call) => call.columnDefinitions.length > 0) || item.columnDefinitions.length > 0;
-		const aliasColumns = item.alias?.columns ?? [];
+		const ownDefinitions = 'columnDefinitions' in item ? item.columnDefinitions : [];
+		const hasOrdinality = 'hasOrdinality' in item && item.hasOrdinality;
+		const definitionLists = item.kind === 'functionSource' ? [ownDefinitions] : item.functions.map((call) => call.columnDefinitions);
+		const hasAllDefinitions = item.kind === 'functionSource' ? ownDefinitions.length > 0 : item.functions.every((call) => call.columnDefinitions.length > 0) || ownDefinitions.length > 0;
+		const aliasColumns = aliasColumnsOf(item.alias);
 		if (!hasAllDefinitions) {
-			const known = aliasColumns.length === 0 && item.hasOrdinality ? [{ name: 'ordinality', relation, column: 'ordinality', mergedWith: [], target: null }] : [];
+			const known = aliasColumns.length === 0 && hasOrdinality ? [{ name: 'ordinality', relation, column: 'ordinality', mergedWith: [], target: null }] : [];
 			return renameColumns({ entries: known, isComplete: false, prefix: 0 }, aliasColumns, relation);
 		}
-		const names = (item.kind === 'rowsFrom' && item.columnDefinitions.length > 0 ? [item.columnDefinitions] : definitionLists).flatMap((list) => list.map((column) => column.name));
-		if (item.hasOrdinality) names.push('ordinality');
+		const names = (item.kind === 'rowsFrom' && ownDefinitions.length > 0 ? [ownDefinitions] : definitionLists).flatMap((list) => list.map((column) => column.name));
+		if (hasOrdinality) names.push('ordinality');
 		return renameColumns(completeList(entriesOf(relation, names)), aliasColumns, relation);
 	}
 
@@ -713,7 +718,7 @@ class Analysis implements NameAnalysis {
 			const isOrdered = isComplete && isLeftOrdered && right.prefix === right.entries.length;
 			list = { entries: [...merged, ...rest], isComplete, prefix: isOrdered ? merged.length + rest.length : merged.length + (isLeftOrdered ? left.entries.length - usable.length : 0) };
 		}
-		return renameColumns(list, join.alias?.columns ?? [], relation);
+		return renameColumns(list, aliasColumnsOf(join.alias), relation);
 	}
 
 	/** The alias of `JOIN ... USING (...) AS name` has only the merged columns. */
@@ -727,8 +732,8 @@ class Analysis implements NameAnalysis {
 		const base = this.#outputsOf(definition.query);
 		const renamed = definition.columns.length === 0 ? base : this.#renameOutputs(base, definition.columns);
 		const extra: string[] = [];
-		if (definition.search !== null) extra.push(definition.search.sequenceColumn);
-		if (definition.cycle !== null) extra.push(definition.cycle.markColumn, definition.cycle.pathColumn);
+		if ('search' in definition && definition.search !== null) extra.push(definition.search.sequenceColumn);
+		if ('cycle' in definition && definition.cycle !== null) extra.push(definition.cycle.markColumn, definition.cycle.pathColumn);
 		if (extra.length === 0) return renamed;
 		const entries = [...renamed.entries, ...extra.map((name) => ({ name, relation: outputRelation, column: name, mergedWith: [], target: null }))];
 		return { entries, isComplete: renamed.isComplete, prefix: renamed.isComplete && renamed.prefix === renamed.entries.length ? entries.length : renamed.prefix };
@@ -835,7 +840,7 @@ class Analysis implements NameAnalysis {
 				return [lastOf(expression.name), 2];
 			case 'cast': {
 				const inner = this.#figureName(expression.expression);
-				return inner[1] <= 1 ? [lastOf(expression.type.name), 1] : inner;
+				return inner[1] <= 1 ? [typeof expression.type.name === 'string' ? expression.type.name : lastOf(expression.type.name), 1] : inner;
 			}
 			case 'treat':
 				return [lastOf(expression.type.name), 2];
@@ -1061,7 +1066,7 @@ class Analysis implements NameAnalysis {
 		if (current === undefined) return { kind: 'unknown', candidates: [] };
 		const relation = this.#targetRelation(current.parent as Insert | Update | Merge);
 		const list = this.columnListOf(relation);
-		const fields = reference.indirection.filter((step) => step.kind === 'fieldSelection').map((step) => step.name);
+		const fields = 'indirection' in reference ? reference.indirection.filter((step) => step.kind === 'fieldSelection').map((step) => step.name) : [];
 		if (list.entries.some((entry) => entry.name === reference.name) && list.isComplete) return { kind: 'column', relation, column: reference.name, fields, isSystemColumn: false, mergedWith: [] };
 		if (this.#isSystemColumnOf(relation, reference.name)) return { kind: 'column', relation, column: reference.name, fields, isSystemColumn: true, mergedWith: [] };
 		return list.isComplete ? { kind: 'unresolved', relation } : { kind: 'unknown', candidates: [relation] };
@@ -1128,7 +1133,7 @@ class Analysis implements NameAnalysis {
 			const list = query.kind === 'update' ? query.from : query.kind === 'delete' ? ('using' in query ? query.using : []) : query.kind === 'merge' ? [query.source] : [];
 			add([this.#targetItem(query), ...list.flatMap((item) => this.#namespaceOf(item))]);
 			relations.sort((left, right) => left.node.start - right.node.start);
-			if (query.kind === 'insert' && query.onConflict !== null && query.onConflict.action === 'update') add([this.#rowItem(query, 'excluded', 'excluded')]);
+			if (query.kind === 'insert' && (('onConflict' in query ? [query.onConflict] : query.upserts).some((clause) => clause?.action === 'update'))) add([this.#rowItem(query, 'excluded', 'excluded')]);
 			if (query.returning !== null) add(this.#withReturningRows(query, [this.#targetItem(query)]).slice(1));
 		}
 		const parentNode = this.#parents.get(query)?.parent;

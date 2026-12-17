@@ -118,7 +118,8 @@ test('the checks of the C code of parse.y reject what SQLite rejects in the pars
 		['with c(a collate nocase) as (select 1) select * from c', 'syntax error after column name "a"'],
 		['create trigger tg after insert on t begin delete from t indexed by i; end', 'the INDEXED BY clause is not allowed on UPDATE or DELETE statements within triggers'],
 		['create trigger tg after insert on t begin update t not indexed set a = 1; end', 'the NOT INDEXED clause is not allowed on UPDATE or DELETE statements within triggers'],
-		['create trigger tg after insert on t begin insert into main.t values (1, 2); end', 'qualified table names are not allowed on INSERT, UPDATE, and DELETE statements within triggers'],
+		['create trigger tg after insert on main.t begin insert into main.t values (1, 2); end', 'qualified table names are not allowed on INSERT, UPDATE, and DELETE statements within triggers'],
+		['create trigger main.tg after insert on t begin delete from aux.t; end', 'qualified table names are not allowed on INSERT, UPDATE, and DELETE statements within triggers'],
 		['select * from t on 1', 'a JOIN clause is required before ON'],
 		['select * from t using (a)', 'a JOIN clause is required before USING'],
 		['create table x (a, b, "A")', 'duplicate column name: A'],
@@ -126,6 +127,10 @@ test('the checks of the C code of parse.y reject what SQLite rejects in the pars
 	];
 	for (const [sql, message] of cases) assert.deepEqual(firstError(sql) === undefined ? undefined : { ...firstError(sql), text: '' }, { message, text: '', kind: 'check' }, sql);
 	assert.deepEqual(parse('select 0x1_F; create temp trigger tg after insert on t begin insert into main.t values (1, 2); end; create table y (a) strict, without rowid').errors, []);
+	// The table of the trigger can be a temporary table, which only the schema can tell, and then the steps can name a schema.
+	assert.deepEqual(parse('create trigger tg after insert on t begin insert into main.t values (1, 2); end').errors, []);
+	assert.deepEqual(parse('create trigger "TEMP".tg after insert on t begin update main.t set a = 1; end').errors, []);
+	assert.deepEqual(parse('create trigger tg after insert on [temp].t begin delete from aux.t; end').errors, []);
 });
 
 test('the recovery repairs a statement and uses a keyword as a name after the repair', () => {

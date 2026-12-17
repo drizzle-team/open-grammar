@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import corpus from './conformance/corpus.json' with { type: 'json' };
-import { AstBuildError } from '../src/postgres/ast/errors.ts';
+import { AstBuildError } from '../src/shared/ast/errors.ts';
 import { buildAst } from '../src/postgres/ast/index.ts';
 import { completeScope, expectedAt, readDocument, suggest } from '../src/postgres/completion/complete.ts';
 import type { ArrangeSuggestions, SchemaDescription, Suggestion, SuggestionContext } from '../src/shared/completion/types.ts';

@@ -421,7 +421,7 @@ function isInPlainSubquery(items: readonly FromItem[], node: AstNode): boolean {
 		const item = pending.pop() as FromItem;
 		if (item.start > node.start || item.end < node.end) continue;
 		if (item.kind === 'join') pending.push(item.left, item.right);
-		else if (item.kind === 'subquerySource') return !item.isLateral;
+		else if (item.kind === 'subquerySource') return !('isLateral' in item && item.isLateral);
 	}
 	return false;
 }

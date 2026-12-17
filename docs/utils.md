@@ -6,6 +6,8 @@
 - `utils.cst`: walk the CST, and read tokens, comments and text.
 - `utils.names`: ask what a name of a statement means, with the rules of Postgres.
 
+`pg-parser/sqlite` exports `utils` with `utils.ast` only, which takes and gives SQLite nodes. The helpers of `utils.ast` are the same code in all entry points, and each entry point gives them the node types of its dialect.
+
 A node has no parent link. A visitor gets the parent through the path.
 
 ## Find all function calls

@@ -4,8 +4,11 @@ export type { AstNode };
 
 export type AstNodeKind = AstNode['kind'];
 
-/** The node type of a kind, for example `ColumnReference` for `'columnReference'`. */
-export type NodeOfKind<K extends string> = Extract<AstNode, { readonly kind: K }>;
+/**
+ * The node type of a kind, for example `ColumnReference` for `'columnReference'`. `N` is the node union to take it from:
+ * the union of all dialects, or the nodes of one dialect.
+ */
+export type NodeOfKind<K extends string, N = AstNode> = Extract<N, { readonly kind: K }>;
 
 /** The fields that the helpers read. A node of a derived dialect has them too. */
 export interface NodeLike {
@@ -14,32 +17,32 @@ export interface NodeLike {
 	readonly end: number;
 }
 
-/** Where a node is in the tree. A path stays valid after the walk. */
-export interface NodePath<T extends NodeLike = AstNode> {
+/** Where a node is in a tree of the nodes `N`. A path stays valid after the walk. */
+export interface NodePath<T extends NodeLike = AstNode, N extends NodeLike = AstNode> {
 	readonly node: T;
-	readonly parent: AstNode | null;
+	readonly parent: N | null;
 	/** The field of the parent that holds the node. */
 	readonly field: string | null;
 	/** The index in the list of the field, or null for a single child. In a list of lists, such as `rows` of `values`, it is the index of the inner list. */
 	readonly index: number | null;
-	readonly parentPath: NodePath | null;
+	readonly parentPath: NodePath<N, N> | null;
 	/** The ancestors, the root first and the parent last. */
-	readonly ancestors: readonly AstNode[];
+	readonly ancestors: readonly N[];
 	/** The nearest ancestor of the kind, or null. */
-	closest<K extends AstNodeKind>(kind: K): NodeOfKind<K> | null;
+	closest<K extends N['kind']>(kind: K): NodeOfKind<K, N> | null;
 }
 
 /** `'skip'` does not visit the children of the node. `'stop'` ends the walk. */
 export type VisitResult = 'skip' | 'stop' | undefined | void;
 
-export type VisitFunction<T extends NodeLike> = (node: T, path: NodePath<T>) => VisitResult;
+export type VisitFunction<T extends NodeLike, N extends NodeLike = AstNode> = (node: T, path: NodePath<T, N>) => VisitResult;
 
-export type KindVisitor<T extends NodeLike> = VisitFunction<T> | { readonly enter?: VisitFunction<T>; readonly exit?: VisitFunction<T> };
+export type KindVisitor<T extends NodeLike, N extends NodeLike = AstNode> = VisitFunction<T, N> | { readonly enter?: VisitFunction<T, N>; readonly exit?: VisitFunction<T, N> };
 
-/** A function per node kind, called on enter, or `{ enter, exit }`. `enter` and `exit` are called for every node. */
-export type Visitor = { readonly [K in AstNodeKind]?: KindVisitor<NodeOfKind<K>> } & {
-	readonly enter?: VisitFunction<AstNode>;
-	readonly exit?: VisitFunction<AstNode>;
+/** A function per node kind of the nodes `N`, called on enter, or `{ enter, exit }`. `enter` and `exit` are called for every node. */
+export type Visitor<N extends NodeLike = AstNode> = { readonly [K in N['kind']]?: KindVisitor<NodeOfKind<K, N>, N> } & {
+	readonly enter?: VisitFunction<N, N>;
+	readonly exit?: VisitFunction<N, N>;
 };
 
 export function isNode(value: unknown): value is AstNode {

@@ -1,5 +1,6 @@
 import type { CheckError, GrammarCheck } from '../core/dialect.ts';
 import type { CstElement, CstNode } from '../core/types.ts';
+import { dequote } from './lexer.ts';
 
 /**
  * SHA-256 hash of parse.y, after `normalizeSource` in generator/upstream-hash.ts. The checks follow the C code of its actions
@@ -152,16 +153,26 @@ function checkCompound(node: CstNode, source: string): CheckError | undefined {
 
 const qualifiedNameMessage = 'qualified table names are not allowed on INSERT, UPDATE, and DELETE statements within triggers';
 
+/** True when a `nm dbnm` or `fullname` node names a schema other than `temp`, the schema of the temporary objects. */
+function hasOtherSchema(node: CstNode, source: string): boolean {
+	const parts = node.children.filter((child): child is CstNode => isNode(child, 'nm'));
+	const schemaPart = childNode(node, 'dbnm');
+	const isQualified = schemaPart === undefined ? parts.length === 2 : !isEmpty(schemaPart);
+	return isQualified && dequote(textOf(source, parts[0])).toLowerCase() !== 'temp';
+}
+
 /**
- * `triggerStepAllocate`: the INSERT, UPDATE and DELETE of a trigger body cannot name a schema, unless the trigger is a TEMP trigger.
- * SQLite also lets a trigger on a temporary table pass, which only the schema can tell, and it reports the error at the step.
+ * `triggerStepAllocate`: the INSERT, UPDATE and DELETE of a trigger body cannot name a schema, unless the trigger is in the
+ * schema `temp`. A TEMP trigger and a trigger named `temp.name` are there. A trigger with a name without a schema goes there when
+ * its table is a temporary table, which only the schema of the database can tell. So the check reports the error only when the
+ * trigger name or the table names another schema.
  */
 function checkTriggerSteps(node: CstNode, source: string): CheckError | undefined {
 	const declaration = childNode(node, 'trigger_decl');
-	if (declaration === undefined) return undefined;
-	const schema = childNode(declaration, 'dbnm');
-	const isTemp = !isEmpty(childNode(declaration, 'temp')) || (!isEmpty(schema) && /^temp$/i.test(textOf(source, childNode(declaration, 'nm')!)));
-	if (isTemp) return undefined;
+	if (declaration === undefined || !isEmpty(childNode(declaration, 'temp'))) return undefined;
+	const isNamedQualified = !isEmpty(childNode(declaration, 'dbnm'));
+	const isOtherSchema = isNamedQualified ? hasOtherSchema(declaration, source) : hasOtherSchema(childNode(declaration, 'fullname')!, source);
+	if (!isOtherSchema) return undefined;
 	const pending: CstElement[] = [...node.children];
 	while (pending.length > 0) {
 		const element = pending.shift()!;
@@ -174,24 +185,6 @@ function checkTriggerSteps(node: CstNode, source: string): CheckError | undefine
 		if (element.kind === 'trigger_cmd_list') pending.unshift(...element.children);
 	}
 	return undefined;
-}
-
-/** `sqlite3Dequote`: the name without its quotes, with a doubled quote as one. */
-function dequote(text: string): string {
-	const quote = text[0] === '[' ? ']' : text[0];
-	if (quote !== '"' && quote !== "'" && quote !== '`' && quote !== ']') return text;
-	let result = '';
-	for (let index = 1; index < text.length; index++) {
-		if (text[index] !== quote) {
-			result += text[index];
-		} else if (quote !== ']' && text[index + 1] === quote) {
-			result += quote;
-			index++;
-		} else {
-			break;
-		}
-	}
-	return result;
 }
 
 /** SQLite compares names without regard to the case of ASCII letters. */

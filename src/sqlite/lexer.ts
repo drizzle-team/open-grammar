@@ -290,3 +290,21 @@ export function createTokenFilter(fallbackTokens: ReadonlySet<string>): (source:
 		return { tokens: result };
 	};
 }
+
+/** `sqlite3Dequote`: the name without its quotes, with a doubled quote as one. */
+export function dequote(text: string): string {
+	const quote = text[0] === '[' ? ']' : text[0];
+	if (quote !== '"' && quote !== "'" && quote !== '`' && quote !== ']') return text;
+	let result = '';
+	for (let index = 1; index < text.length; index++) {
+		if (text[index] !== quote) {
+			result += text[index];
+		} else if (quote !== ']' && text[index + 1] === quote) {
+			result += quote;
+			index++;
+		} else {
+			break;
+		}
+	}
+	return result;
+}

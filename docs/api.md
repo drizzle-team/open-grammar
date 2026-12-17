@@ -171,7 +171,7 @@ Against the regression scripts of Postgres (`node tools/names-corpus.ts`), each 
 
 - `pg-parser/postgres`: `createDocument`, `createDocumentWith`, all public types, `AstBuildError` and `AstNotImplementedError`, `createPostgresDialect` and `postgresDialect`, the stateless token helpers `tokenize` and `tokenValue`, and `highlightFragment`. A consumer needs the helpers for the text of a token.
 - `pg-parser/postgres/query`: `createQueryDocument` for queries and view definitions, the core types, the AST types of these statements, `AstBuildError` and `tokenValue`. See below.
-- `pg-parser/sqlite`: `parse` and `tokenize` for SQLite SQL, with the results of the same shape as for Postgres, the core types, and `sqliteDialect` for `parseWith`. See below.
+- `pg-parser/sqlite`: `createDocument` with the AST of SQLite, `parse`, `tokenize` and `format` for SQLite SQL, with the results of the same shape as for Postgres, the core types, the AST types of SQLite, `utils` with `utils.ast`, `AstBuildError`, `AstNotImplementedError`, and `sqliteDialect` for `parseWith`. See below.
 - `pg-parser/core`: the dialect-neutral parts: the types, `lineColumnAt`, `cstText`, the `Dialect` interface, `parseWith` and the parser runtime for a dialect author.
 
 `createDocumentWith(dialect, source, options)` makes a document for a dialect from `createPostgresDialect`. The parse, the highlighting, the expected set and the keywords of the completion use that dialect. The AST builders and the knowledge cover the rules of `gram.y` only.
@@ -200,8 +200,8 @@ The entry point has no completion, no knowledge, no highlighting, no schema and 
 
 | Entry point | Raw | gzip -9 | brotli -q 11 | Of it, the tables (brotli) |
 | --- | ---: | ---: | ---: | ---: |
-| `pg-parser/postgres` | 1,520,747 | 216,779 | 166,221 | 86,252 |
-| `pg-parser/postgres/query` | 589,746 | 95,071 | 71,568 | 34,617 |
+| `pg-parser/postgres` | 1,554,670 | 228,397 | 175,485 | 86,164 |
+| `pg-parser/postgres/query` | 591,270 | 95,822 | 72,165 | 34,617 |
 
 The view statements cost 1,148 bytes brotli of the query entry point.
 
@@ -210,18 +210,20 @@ The view statements cost 1,148 bytes brotli of the query entry point.
 `pg-parser/sqlite` parses the SQL of SQLite 3.53.3 in its default build. It loads no code of the Postgres dialect.
 
 ```ts
-import { parse, tokenize } from 'pg-parser/sqlite';
+import { createDocument, parse, tokenize } from 'pg-parser/sqlite';
 
 parse('select a from t; select').errors[0].message; // 'incomplete input'
 parse('selec 1').errors[0].message; // 'near "selec": syntax error'
 tokenize('select 1').tokens.length; // 3
+createDocument('select a from t').ast(0); // { kind: 'select', targets: [...], from: [{ kind: 'relation', name: ['t'], ... }], ... }
 ```
 
 - `parse(source)` gives a `ParseResult`: one CST per statement and the errors. The root of a CST is `input`, and its terminator `;` is apart from it, as in Postgres. A syntax error has the message of SQLite and the range of the token that it names. A lexical error says `unrecognized token: "<text>"`. A check error comes from a check of the C code of parse.y, such as `unknown table option: x` or `LIMIT clause should come after UNION not before`. SQLite has no error codes, so the errors have no `code`. The parse repairs a statement after a syntax error, as the Postgres document does.
 - `tokenize(source)` gives the tokens with the kinds of parse.y, such as `SELECT`, `ID`, `STRING` and `LP`, including whitespace and comments.
+- `createDocument(source)` gives a `SqlDocument` with `source`, `update(source)`, `statements`, `errors` and `ast(statement)`, as the query entry point of Postgres does. `update` parses the whole text again. `ast` gives the AST of SELECT, VALUES, INSERT, REPLACE, UPDATE, DELETE, CREATE TABLE and CREATE TABLE AS. It throws `AstBuildError` for a statement with errors, and `AstNotImplementedError` for another statement kind. `ast-design.md` describes the nodes.
 
-A document, the AST and the completion for SQLite do not exist yet. The size of the bundle with esbuild, measured with `node tools/measure-entry.ts`:
+The completion, the highlighting, the name problems and the summary of SQLite do not exist yet, so the document has no members for them. The size of the bundle with esbuild, measured with `node tools/measure-entry.ts`:
 
 | Entry point | Raw | gzip -9 | brotli -q 11 | Of it, the tables (brotli) |
 | --- | ---: | ---: | ---: | ---: |
-| `pg-parser/sqlite` | 71,511 | 23,735 | 19,465 | 10,739 |
+| `pg-parser/sqlite` | 121,291 | 39,340 | 33,471 | 10,716 |

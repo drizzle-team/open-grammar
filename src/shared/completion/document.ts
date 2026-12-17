@@ -39,6 +39,16 @@ export type Operation =
 	/** A null name removes all names of the category. */
 	| { readonly kind: 'removeSessionName'; readonly category: SessionNameKind; readonly name: string | null };
 
+/** The column names of a key, whose items are names or index elements, as a dialect writes them. An expression item has no name. */
+function columnNamesOf(columns: readonly (string | { readonly column: string | null })[]): string[] {
+	const names: string[] = [];
+	for (const item of columns) {
+		const name = typeof item === 'string' ? item : item.column;
+		if (name !== null) names.push(name);
+	}
+	return names;
+}
+
 function referenceOf(name: QualifiedName, defaultSchema?: string): Reference | undefined {
 	if (name.length === 0) return undefined;
 	const last = name[name.length - 1];
@@ -139,7 +149,7 @@ class AstReader {
 				this.createTable(node.name, 'foreign table', node.elements, node.inherits, node.partitionOf, null, defaultSchema);
 				return;
 			case 'createTableAs':
-				this.createFromQuery(node.name, 'table', node.columns, node.query, defaultSchema);
+				this.createFromQuery(node.name, 'table', 'columns' in node ? node.columns : [], node.query, defaultSchema);
 				return;
 			case 'createMaterializedView':
 				this.createFromQuery(node.name, 'materialized view', node.columns, node.query, defaultSchema);
@@ -321,7 +331,7 @@ class AstReader {
 				}
 			}
 			if (columnOwner !== undefined) {
-				const columns = element.kind === 'uniqueConstraint' || element.kind === 'primaryKeyConstraint' || element.kind === 'foreignKeyConstraint' ? element.columns : element.kind === 'notNullConstraint' ? [element.column] : [];
+				const columns = element.kind === 'uniqueConstraint' || element.kind === 'primaryKeyConstraint' || element.kind === 'foreignKeyConstraint' ? columnNamesOf(element.columns) : element.kind === 'notNullConstraint' ? [element.column] : [];
 				if (columns.length > 0) this.use(columnOwner, columns);
 			}
 		}
@@ -559,8 +569,9 @@ class AstReader {
 				const names = new Map<string, Reference | null>([[(value.alias as string | null) ?? name[name.length - 1], target]]);
 				names.set('excluded', null);
 				const inner = [{ names, single: target, outputNames: emptyNames }, ...levels];
-				const conflict = value.onConflict as AnyNode | null;
-				if (conflict !== null) {
+				// Postgres has one ON CONFLICT clause, and SQLite a list of them.
+				const conflicts = ('upserts' in value ? value.upserts : value.onConflict === null ? [] : [value.onConflict]) as readonly AnyNode[];
+				for (const conflict of conflicts) {
 					const conflictTarget = conflict.target as AnyNode | null;
 					if (conflictTarget !== null && conflictTarget.kind === 'conflictTarget') {
 						const elements = conflictTarget.elements as readonly { column: string | null }[];
@@ -579,7 +590,7 @@ class AstReader {
 			case 'merge': {
 				this.walk(value.with, levels);
 				const table = (value.kind === 'merge' ? value.target : value.table) as Relation;
-				const others = (value.kind === 'update' ? value.from : value.kind === 'delete' ? value.using : [value.source]) as FromItem[];
+				const others = (value.kind === 'update' ? value.from : value.kind === 'delete' ? (value.using ?? []) : [value.source]) as FromItem[];
 				const { level, joins } = this.level([table, ...others], levels);
 				const target = level.names.get(table.alias?.name ?? table.name[table.name.length - 1]) ?? null;
 				const inner = [level, ...levels];
@@ -646,7 +657,8 @@ function outputNameOf(expression: AnyNode): string | undefined {
 	// A cast takes the name of its operand, or else the name of its type. The innermost cast with a type name decides.
 	let typeName: string | undefined;
 	while (expression.kind === 'cast') {
-		typeName = (expression.type as TypeName).name.at(-1) ?? typeName;
+		const written = (expression.type as TypeName).name;
+		typeName = (typeof written === 'string' ? written : written.at(-1)) ?? typeName;
 		expression = expression.expression as AnyNode;
 	}
 	if (expression.kind !== 'columnReference' && expression.kind !== 'functionCall') return typeName;

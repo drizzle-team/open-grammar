@@ -25,8 +25,9 @@ export interface DocumentOptions {
  * One SQL text with all results about it. An editor creates it one time, calls `update` when the text changes,
  * and asks it for statements, errors, highlighting, trees and suggestions. All offsets are absolute.
  * The objects that it returns stay valid until the next `update`, which can change their offsets.
+ * `S` is the statement type of the dialect.
  */
-export interface SqlDocument {
+export interface SqlDocument<S extends Statement = Statement> {
 	/** The current text. */
 	readonly source: string;
 	/** Replace the text. The work of every statement whose text did not change is reused. */
@@ -61,7 +62,7 @@ export interface SqlDocument {
 	/** The statement that holds the offset, or the nearest one before it. Undefined before the first statement. */
 	statementAt(offset: number): ParsedStatement | undefined;
 	/** The AST of a statement. Throws AstBuildError for a statement with errors. The result is cached. */
-	ast(statement: ParsedStatement | number): Statement;
+	ast(statement: ParsedStatement | number): S;
 	/** The command of a statement, what it writes, and whether it gives rows. */
 	summary(statement: ParsedStatement | number): StatementSummary;
 	/** The kinds of the source tokens that the grammar accepts at the offset. For a syntax error, pass the start of the error. */
@@ -82,7 +83,7 @@ export interface SqlDocument {
  * or to the end of the text for a last statement without one. The parse of a statement depends only on its key,
  * so a statement with the same key in a new text gets the same results, moved by the difference of the two bases.
  */
-interface StatementRecord {
+interface StatementRecord<S extends Statement> {
 	/** The offset where the key starts. */
 	base: number;
 	readonly keyLength: number;
@@ -92,7 +93,7 @@ interface StatementRecord {
 	readonly textEnd: number;
 	/** The facts for the knowledge. They hold no offsets. */
 	operations?: readonly Operation[];
-	ast?: Statement;
+	ast?: S;
 	/** The base for which the offsets of `ast` are correct. The AST moves on its next use. */
 	astBase: number;
 	highlight?: HighlightToken[];
@@ -170,13 +171,13 @@ function shiftError(error: ParseError, delta: number, statement: number): ParseE
 	return { ...error, start: error.start + delta, end: error.end + delta, statement };
 }
 
-class DocumentInstance implements SqlDocument {
-	readonly #dialect: DocumentDialect;
+class DocumentInstance<S extends Statement> implements SqlDocument<S> {
+	readonly #dialect: DocumentDialect<S>;
 	readonly #parser: DialectParser;
 	readonly #engine: SyntaxEngine;
 	#source = '';
 	#text: TokenizedText = { tokens: [], ranges: [] };
-	#records: StatementRecord[] = [];
+	#records: StatementRecord<S>[] = [];
 	#statements: readonly ParsedStatement[] = [];
 	#errors: readonly ParseError[] = [];
 	#trailing: readonly Trivia[] = [];
@@ -191,7 +192,7 @@ class DocumentInstance implements SqlDocument {
 	#problemContextCount = 0;
 	#nameProblems: readonly NameProblem[] | undefined;
 
-	constructor(dialect: DocumentDialect, grammar: Grammar, source: string, options: DocumentOptions) {
+	constructor(dialect: DocumentDialect<S>, grammar: Grammar, source: string, options: DocumentOptions) {
 		this.#dialect = dialect;
 		this.#parser = new DialectParser(dialect, grammar);
 		this.#engine = new SyntaxEngine(dialect, grammar);
@@ -254,14 +255,14 @@ class DocumentInstance implements SqlDocument {
 		const input: SplitText = { tokens, lexicalErrors: lexed.errors, ranges };
 		// The keys come from the previous text when they are needed, so that no record keeps a slice of an old text alive.
 		const previousSource = this.#source;
-		const previous = new Map<string, StatementRecord[]>();
+		const previous = new Map<string, StatementRecord<S>[]>();
 		for (const record of this.#records) {
 			const key = previousSource.slice(record.base, record.base + record.keyLength);
 			const list = previous.get(key);
 			if (list === undefined) previous.set(key, [record]);
 			else list.push(record);
 		}
-		const records: StatementRecord[] = [];
+		const records: StatementRecord<S>[] = [];
 		const statements: ParsedStatement[] = [];
 		const errors: ParseError[] = [];
 		let lexicalIndex = 0;
@@ -316,7 +317,7 @@ class DocumentInstance implements SqlDocument {
 		this.#nameProblems = undefined;
 	}
 
-	#recordOf(statement: ParsedStatement | number): StatementRecord {
+	#recordOf(statement: ParsedStatement | number): StatementRecord<S> {
 		const index = typeof statement === 'number' ? statement : statement.index;
 		const record = this.#records[index];
 		if (record === undefined || (typeof statement !== 'number' && record.statement !== statement)) {
@@ -325,7 +326,7 @@ class DocumentInstance implements SqlDocument {
 		return record;
 	}
 
-	ast(statement: ParsedStatement | number): Statement {
+	ast(statement: ParsedStatement | number): S {
 		const record = this.#recordOf(statement);
 		if (record.ast === undefined) {
 			const ast = this.#dialect.buildAst(this.#source, record.statement);
@@ -379,7 +380,7 @@ class DocumentInstance implements SqlDocument {
 		return output;
 	}
 
-	#operationsOf(record: StatementRecord): readonly Operation[] {
+	#operationsOf(record: StatementRecord<S>): readonly Operation[] {
 		if (record.operations !== undefined) return record.operations;
 		const statement = record.statement;
 		// A statement without errors parses to the same tree alone, so its own AST gives the same facts as a parse of its text.
@@ -404,7 +405,7 @@ class DocumentInstance implements SqlDocument {
 		return this.#knowledge;
 	}
 
-	#definitionsOf(record: StatementRecord): StatementDefinitions {
+	#definitionsOf(record: StatementRecord<S>): StatementDefinitions {
 		const statement = record.statement;
 		return {
 			operations: this.#operationsOf(record),
@@ -446,7 +447,7 @@ class DocumentInstance implements SqlDocument {
 	}
 
 	/** The problems of one statement, relative to its base. */
-	#findProblems(record: StatementRecord, context: ProblemContext): readonly StatementProblem[] {
+	#findProblems(record: StatementRecord<S>, context: ProblemContext): readonly StatementProblem[] {
 		const statement = record.statement;
 		if (statement.errors.length > 0 || statement.hasRepair) return [];
 		let ast: Statement;
@@ -512,6 +513,6 @@ class DocumentInstance implements SqlDocument {
 }
 
 /** Creates a document for a text of the dialect. `grammar` is the grammar of the tables of the dialect. */
-export function createSqlDocument(dialect: DocumentDialect, grammar: Grammar, source: string, options: DocumentOptions = {}): SqlDocument {
+export function createSqlDocument<S extends Statement>(dialect: DocumentDialect<S>, grammar: Grammar, source: string, options: DocumentOptions = {}): SqlDocument<S> {
 	return new DocumentInstance(dialect, grammar, source, options);
 }

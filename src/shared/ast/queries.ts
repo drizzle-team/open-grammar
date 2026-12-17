@@ -20,9 +20,10 @@ export interface SharedSelect<D extends DialectNodes> extends NodeBase, SharedSe
 	readonly windows: readonly D['windowDefinition'][];
 }
 
-/** `VALUES (...), (...)`. */
-export interface SharedValues<D extends DialectNodes> extends NodeBase, SharedSelectTail<D> {
+/** `VALUES (...), (...)`. ORDER BY and LIMIT are fields of the dialect, because SQLite has none on VALUES. */
+export interface SharedValues<D extends DialectNodes> extends NodeBase {
 	readonly kind: 'values';
+	readonly with: D['withClause'] | null;
 	readonly rows: readonly (readonly D['expression'][])[];
 }
 

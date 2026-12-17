@@ -2,7 +2,7 @@ export type * from '../core/types.ts';
 export type * from './ast/types/index.ts';
 export type { AstNode } from './ast/types/nodes.ts';
 export type * from '../shared/completion/types.ts';
-export { AstBuildError, AstNotImplementedError } from './ast/errors.ts';
+export { AstBuildError, AstNotImplementedError } from '../shared/ast/errors.ts';
 export { createPostgresDialect, postgresDialect, type PostgresDialect, type PostgresDialectOptions } from './dialect.ts';
 export type { Keyword, KeywordCategory } from './generated/keywords.ts';
 export { format, type FormatOptions } from './format/index.ts';

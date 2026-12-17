@@ -137,14 +137,14 @@ export const normalizations: readonly Normalization[] = [
 ];
 
 /** A string or number of the AST, with the range of the node that holds it. */
-interface AstValue {
+export interface AstValue {
 	readonly key: string;
 	readonly start: number;
 	readonly end: number;
 	isTaken: boolean;
 }
 
-function collectAstValues(value: unknown, start: number, end: number, into: Map<string, AstValue[]>): void {
+export function collectAstValues(value: unknown, start: number, end: number, into: Map<string, AstValue[]>): void {
 	if (typeof value === 'string' || typeof value === 'number') {
 		const key = String(value);
 		const list = into.get(key) ?? [];
@@ -163,7 +163,7 @@ function collectAstValues(value: unknown, start: number, end: number, into: Map<
 }
 
 /** Takes the free occurrence of one of the keys in the smallest node that covers the token. */
-function take(values: Map<string, AstValue[]>, keys: readonly string[], token: CstToken): boolean {
+export function take(values: Map<string, AstValue[]>, keys: readonly string[], token: CstToken): boolean {
 	let best: AstValue | undefined;
 	for (const key of keys) {
 		for (const value of values.get(key) ?? []) {
@@ -177,14 +177,14 @@ function take(values: Map<string, AstValue[]>, keys: readonly string[], token: C
 	return true;
 }
 
-function pathOf(ancestors: readonly CstNode[]): string {
+export function pathOf(ancestors: readonly CstNode[]): string {
 	return ancestors
 		.slice(-3)
 		.map((node) => node.kind)
 		.join(' > ');
 }
 
-function checkShape(value: unknown, parent: { start: number; end: number } | null, path: string, into: string[]): void {
+export function checkShape(value: unknown, parent: { start: number; end: number } | null, path: string, into: string[]): void {
 	if (Array.isArray(value)) {
 		value.forEach((item, index) => {
 			if (item === undefined) into.push(`${path}[${index}]: the list item is undefined`);
@@ -366,7 +366,7 @@ export interface AuditReport {
 	readonly keywordGroups: Map<string, AuditExample[]>;
 }
 
-function addExample(groups: Map<string, AuditExample[]>, key: string, example: AuditExample): void {
+export function addExample(groups: Map<string, AuditExample[]>, key: string, example: AuditExample): void {
 	const list = groups.get(key) ?? [];
 	list.push(example);
 	groups.set(key, list);
@@ -409,7 +409,7 @@ function shorten(text: string, length = 160): string {
 	return flat.length > length ? `${flat.slice(0, length)}...` : flat;
 }
 
-function printGroups(groups: Map<string, AuditExample[]>): void {
+export function printGroups(groups: Map<string, AuditExample[]>): void {
 	for (const [key, examples] of [...groups].sort((left, right) => right[1].length - left[1].length)) {
 		console.log(`  ${examples.length}  ${key}`);
 		for (const example of examples.slice(0, 3)) console.log(`      [${shorten(example.detail, 40)}] ${shorten(example.sql)}`);

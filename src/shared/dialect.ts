@@ -27,15 +27,18 @@ export interface StatementNames {
 	readonly created?: { readonly relation: ScopeRelation; readonly columns: readonly { readonly name: string; readonly type?: string }[] };
 }
 
-/** A dialect with all that the document, the completion, the highlighting and the name problems need beyond the parse. */
-export interface DocumentDialect extends Dialect {
+/**
+ * A dialect with all that the document, the completion, the highlighting and the name problems need beyond the parse.
+ * `S` is the statement type of the dialect, which its AST builder gives.
+ */
+export interface DocumentDialect<S extends Statement = Statement> extends Dialect {
 	readonly recovery: RecoveryCosts;
 	/** All keywords of the grammar: the SQL word and the token kind. */
 	readonly keywords: readonly { readonly name: string; readonly token: string }[];
 	/** The value of an identifier or a string token, without quotes and escapes. */
 	tokenValue(source: string, token: LexToken): string;
 	/** The AST of a statement without errors. Throws for a statement kind without an AST builder. */
-	buildAst(source: string, statement: ParsedStatement): Statement;
+	buildAst(source: string, statement: ParsedStatement): S;
 	/** True when a name must be quoted to be read back as the same name. */
 	needsQuotes(name: string): boolean;
 	/** The relations, CTEs and aliases that the statement makes visible at the placeholder token. */

@@ -4,7 +4,7 @@ import type { LexResult, ParseResult } from '../core/types.ts';
 import { sqliteDialect } from './dialect.ts';
 import { tokenize as tokenizeSqlite } from './lexer.ts';
 
-const sqliteGrammar = grammarOf(sqliteDialect.tables);
+export const sqliteGrammar = grammarOf(sqliteDialect.tables);
 
 /** Parses SQLite SQL into one CST per statement, with the errors that SQLite would report. */
 export function parse(source: string): ParseResult {
