@@ -35,14 +35,14 @@ test('each path of the list exists, and the files of a dialect are in its own di
 	}
 });
 
-test('the exports of package.json are the entry points of the list and the shared entry points', () => {
+test('the exports of package.json are the entry points of the published dialects and the shared entry points', () => {
 	const exportsField = (JSON.parse(readFileSync(join(repositoryDir, 'package.json'), 'utf8')) as { exports: Record<string, { types: string; default: string }> }).exports;
 	const expected: Record<string, { types: string; default: string }> = {
 		'./parser': { types: './dist/shared/parser/index.d.ts', default: './dist/shared/parser/index.js' },
 		'./codemirror': { types: './dist/codemirror/index.d.ts', default: './dist/codemirror/index.js' },
 		'./trace': { types: './dist/shared/parser/trace.d.ts', default: './dist/shared/parser/trace.js' },
 	};
-	for (const entry of dialects.flatMap((dialect) => dialect.entryPoints)) {
+	for (const entry of dialects.filter((dialect) => dialect.isPublished).flatMap((dialect) => dialect.entryPoints)) {
 		const path = `./dist/${entry.file.replace(/\.ts$/, '')}`;
 		expected[entry.packagePath] = { types: `${path}.d.ts`, default: `${path}.js` };
 	}

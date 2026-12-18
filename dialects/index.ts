@@ -44,6 +44,8 @@ export interface DialectEntry {
 	 * tests and tools of the editor and the demo skip the dialect.
 	 */
 	readonly hasEditor: boolean;
+	/** True for a dialect that the npm package holds. The exports of package.json name the entry points of these dialects only. */
+	readonly isPublished: boolean;
 }
 
 const postgresExample = `with recent_orders as (
@@ -131,6 +133,7 @@ export const dialects: readonly DialectEntry[] = [
 		example: postgresExample,
 		kit: 'tests/postgres/kit.ts',
 		hasEditor: true,
+		isPublished: true,
 	},
 	{
 		name: 'sqlite',
@@ -141,6 +144,7 @@ export const dialects: readonly DialectEntry[] = [
 		example: sqliteExample,
 		kit: 'tests/sqlite/kit.ts',
 		hasEditor: true,
+		isPublished: true,
 	},
 	{
 		name: 'libsql',
@@ -151,6 +155,7 @@ export const dialects: readonly DialectEntry[] = [
 		example: sqliteExample,
 		kit: 'tests/libsql/kit.ts',
 		hasEditor: true,
+		isPublished: true,
 	},
 	{
 		name: 'mysql',
@@ -161,6 +166,7 @@ export const dialects: readonly DialectEntry[] = [
 		example: mysqlExample,
 		kit: 'tests/mysql/kit.ts',
 		hasEditor: true,
+		isPublished: false,
 	},
 	{
 		name: 'mariadb',
@@ -171,6 +177,7 @@ export const dialects: readonly DialectEntry[] = [
 		example: mariadbExample,
 		kit: null,
 		hasEditor: false,
+		isPublished: false,
 	},
 	{
 		name: 'singlestore',
@@ -181,6 +188,7 @@ export const dialects: readonly DialectEntry[] = [
 		example: singlestoreExample,
 		kit: null,
 		hasEditor: false,
+		isPublished: false,
 	},
 	{
 		name: 'clickhouse',
@@ -191,6 +199,7 @@ export const dialects: readonly DialectEntry[] = [
 		example: clickhouseExample,
 		kit: 'tests/clickhouse/kit.ts',
 		hasEditor: true,
+		isPublished: false,
 	},
 	{
 		name: 'duckdb',
@@ -201,6 +210,7 @@ export const dialects: readonly DialectEntry[] = [
 		example: postgresExample,
 		kit: 'tests/duckdb/kit.ts',
 		hasEditor: false,
+		isPublished: false,
 	},
 	{
 		name: 'mssql',
@@ -211,5 +221,6 @@ export const dialects: readonly DialectEntry[] = [
 		example: mssqlExample,
 		kit: null,
 		hasEditor: false,
+		isPublished: false,
 	},
 ];

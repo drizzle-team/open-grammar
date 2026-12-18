@@ -5,8 +5,6 @@ import * as query from 'open-grammar/postgres/query';
 import * as codemirror from 'open-grammar/codemirror';
 import * as sqlite from 'open-grammar/sqlite';
 import * as libsql from 'open-grammar/libsql';
-import * as mysql from 'open-grammar/mysql';
-import * as duckdb from 'open-grammar/duckdb';
 
 async function isExported(specifier) {
 	try {
@@ -35,13 +33,8 @@ console.log(
 		sqliteError: sqlite.parse('selec 1').errors[0].message,
 		sqliteTokenCount: sqlite.tokenize('select 1').tokens.length,
 		libsqlDropType: libsql.createDocument('drop function f').ast(0).objectType,
-		mysqlError: mysql.parse('selec 1').errors[0].message,
-		mysqlTokenCount: mysql.tokenize('select `a` # note').tokens.length,
-		duckdbError: duckdb.parse('select 1 from').errors[0].message,
-		duckdbTokenCount: duckdb.tokenize('select x -> x').tokens.length,
-		mysqlIsStraight: mysql.createDocument('select 1 from a straight_join b').ast(0).from[0].isStraight,
 		queryError: view.errors[0]?.message,
-		removedEntryPoints: (await Promise.all(['open-grammar/postgres/completion', 'open-grammar/postgres/ast', 'open-grammar/core', 'open-grammar/sqlite/libsql'].map(isExported))).filter(Boolean).length,
+		removedEntryPoints: (await Promise.all(['open-grammar/postgres/completion', 'open-grammar/postgres/ast', 'open-grammar/core', 'open-grammar/sqlite/libsql', 'open-grammar/mysql', 'open-grammar/duckdb'].map(isExported))).filter(Boolean).length,
 		isUtilsShared: postgres.utils.names.analyze === query.utils.names.analyze && postgres.utils.ast.walk === query.utils.ast.walk,
 		viewReads: query.utils.names.analyze(view.ast(0)).relations().map((usage) => usage.name),
 		codemirrorMembers: Object.keys(codemirror.sqlEditor(postgres.postgresEditorDialect)).sort(),

@@ -1,6 +1,6 @@
 {
 	"name": "open-grammar",
-	"version": "0.0.0",
+	"version": "0.1.0",
 	"description": "A SQL lexer and parser for JS/TS runtimes with the dialects Postgres, MySQL, MariaDB, SingleStore, SQLite, libSQL, ClickHouse, DuckDB and SQL Server",
 	"license": "Apache-2.0",
 	"author": "Drizzle Team",
@@ -8,6 +8,20 @@
 		"type": "git",
 		"url": "git+https://github.com/drizzle-team/open-grammar.git"
 	},
+	"homepage": "https://github.com/drizzle-team/open-grammar#readme",
+	"bugs": "https://github.com/drizzle-team/open-grammar/issues",
+	"keywords": [
+		"sql",
+		"parser",
+		"lexer",
+		"ast",
+		"postgres",
+		"postgresql",
+		"sqlite",
+		"libsql",
+		"codemirror",
+		"autocomplete"
+	],
 	"type": "module",
 	"exports": {
 		"./parser": {
@@ -30,30 +44,6 @@
 			"types": "./dist/dialects/libsql/src/index.d.ts",
 			"default": "./dist/dialects/libsql/src/index.js"
 		},
-		"./mysql": {
-			"types": "./dist/dialects/mysql/src/index.d.ts",
-			"default": "./dist/dialects/mysql/src/index.js"
-		},
-		"./mariadb": {
-			"types": "./dist/dialects/mariadb/src/index.d.ts",
-			"default": "./dist/dialects/mariadb/src/index.js"
-		},
-		"./singlestore": {
-			"types": "./dist/dialects/singlestore/src/index.d.ts",
-			"default": "./dist/dialects/singlestore/src/index.js"
-		},
-		"./clickhouse": {
-			"types": "./dist/dialects/clickhouse/src/index.d.ts",
-			"default": "./dist/dialects/clickhouse/src/index.js"
-		},
-		"./duckdb": {
-			"types": "./dist/dialects/duckdb/src/index.d.ts",
-			"default": "./dist/dialects/duckdb/src/index.js"
-		},
-		"./mssql": {
-			"types": "./dist/dialects/mssql/src/index.d.ts",
-			"default": "./dist/dialects/mssql/src/index.js"
-		},
 		"./codemirror": {
 			"types": "./dist/codemirror/index.d.ts",
 			"default": "./dist/codemirror/index.js"
@@ -64,8 +54,14 @@
 		}
 	},
 	"files": [
-		"dist",
-		"NOTICE"
+		"dist/shared",
+		"dist/codemirror",
+		"dist/dialects/postgres",
+		"dist/dialects/sqlite",
+		"dist/dialects/libsql",
+		"dist/dialects/*/src/ast/types/**/*.d.ts",
+		"NOTICE",
+		"CHANGELOG.md"
 	],
 	"sideEffects": false,
 	"scripts": {
@@ -76,8 +72,7 @@
 		"grammar:import:duckdb": "node dialects/duckdb/import/import.ts",
 		"generate:bison": "node dialects/postgres/import/bison.ts",
 		"test": "node --test \"tests/**/*.test.ts\"",
-		"typecheck": "tsc --noEmit",
-		"prepublishOnly": "node -e \"console.error('This package is published only as a preview to pkg.pr.new.'); process.exit(1)\""
+		"typecheck": "tsc --noEmit"
 	},
 	"peerDependencies": {
 		"@codemirror/autocomplete": "^6.18.0",
