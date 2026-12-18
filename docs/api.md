@@ -261,8 +261,8 @@ The entry point has no completion, no knowledge, no highlighting, no schema and 
 
 | Entry point | Raw | gzip -9 | brotli -q 11 | Of it, the tables (brotli) |
 | --- | ---: | ---: | ---: | ---: |
-| `open-grammar/postgres` | 1,576,701 | 230,983 | 181,927 | 83,451 |
-| `open-grammar/postgres/query` | 628,326 | 103,106 | 80,259 | 34,487 |
+| `open-grammar/postgres` | 1,037,250 | 212,576 | 175,513 | 76,675 |
+| `open-grammar/postgres/query` | 366,071 | 93,627 | 79,591 | 33,960 |
 
 The view statements cost 1,148 bytes brotli of the query entry point.
 
@@ -301,7 +301,7 @@ The size of the bundle with esbuild, measured with `node tools/measure-entry.ts`
 
 | Entry point | Raw | gzip -9 | brotli -q 11 | Of it, the tables (brotli) |
 | --- | ---: | ---: | ---: | ---: |
-| `open-grammar/sqlite` | 255,275 | 79,392 | 67,712 | 10,730 |
+| `open-grammar/sqlite` | 249,763 | 82,818 | 70,964 | 9,605 |
 
 The completion and the highlighting take about 15,800 bytes brotli of it, and the name problems about 14,900.
 
@@ -464,7 +464,7 @@ It has the exports of the SQLite entry point with the behavior of SQLite: the do
 
 | Entry point | Raw | gzip -9 | brotli -q 11 | Of it, the tables (brotli) |
 | --- | ---: | ---: | ---: | ---: |
-| `open-grammar/libsql` | 259,021 | 81,011 | 68,550 | 11,044 |
+| `open-grammar/libsql` | 253,573 | 83,691 | 71,399 | 9,597 |
 
 ## The DuckDB entry point
 
@@ -479,4 +479,4 @@ parse('select 1 from').errors[0].message; // 'syntax error at end of input'
 
 | Entry point | Raw | gzip -9 | brotli -q 11 | Of it, the tables (brotli) |
 | --- | ---: | ---: | ---: | ---: |
-| `open-grammar/duckdb` | 1,080,708 | 111,489 | 85,132 | 63,036 |
+| `open-grammar/duckdb` | 716,800 | 132,564 | 109,242 | 58,447 |

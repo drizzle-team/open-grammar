@@ -2,7 +2,7 @@ import { mkdirSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { actionFor, gotoFor, type Tables } from '../shared/parser/tables.ts';
+import { actionFor, gotoFor, packNumbers, type Tables } from '../shared/parser/tables.ts';
 import { compileGrammar, type CompiledGrammar } from './compile.ts';
 import type { Grammar } from './grammar-reader.ts';
 import { renderKeywordsModule } from './keywords.ts';
@@ -61,10 +61,8 @@ export function findLookupMismatches(automaton: Automaton, tables: Tables, limit
 	return mismatches;
 }
 
-function typedArray(values: ArrayLike<number>): string {
-	const list = Array.from(values);
-	const fitsInt16 = list.every((value) => value >= -32768 && value <= 32767);
-	return `new ${fitsInt16 ? 'Int16Array' : 'Int32Array'}([${list.join(',')}])`;
+function typedArray(values: ArrayLike<number>, width?: 2 | 4): string {
+	return `unpackNumbers('${packNumbers(values, width)}')`;
 }
 
 function writeAtomically(path: string, text: string): void {
@@ -77,7 +75,7 @@ function writeAtomically(path: string, text: string): void {
 export function renderTables(tables: Tables, header: string, tablesModule: string): string {
 	return [
 		header,
-		`import { loadTables, type Tables } from '${tablesModule}';`,
+		`import { loadTables, unpackNumbers, type Tables } from '${tablesModule}';`,
 		'',
 		'export const tables: Tables = loadTables({',
 		`\tpact: ${typedArray(tables.pact)},`,
@@ -99,7 +97,7 @@ export function renderTables(tables: Tables, header: string, tablesModule: strin
 		`\tsymbolNames: ${JSON.stringify(tables.symbolNames)},`,
 		`\truleRightSides: ${typedArray(tables.ruleRightSides)},`,
 		`\tgotoNonterminals: ${typedArray(tables.gotoNonterminals)},`,
-		`\tgotoOffsets: new Int32Array([${tables.gotoOffsets.join(',')}]),`,
+		`\tgotoOffsets: ${typedArray(tables.gotoOffsets, 4)} as Int32Array,`,
 		...(tables.fallback === undefined ? [] : [`\tfallback: ${typedArray(tables.fallback)},`]),
 		...(tables.wildcard === undefined ? [] : [`\twildcard: ${tables.wildcard},`]),
 		'});',

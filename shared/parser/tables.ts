@@ -74,6 +74,62 @@ export interface Tables {
 	readonly wildcard?: number;
 }
 
+const packedDigits = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const digitValues = new Uint8Array(128);
+for (let digit = 0; digit < packedDigits.length; digit++) digitValues[packedDigits.charCodeAt(digit)] = digit;
+
+/**
+ * Reads an array of a generated file. The text is much shorter than a list of numbers, and a bundler does not reformat it.
+ * The first character is `d` if each number is stored as the difference to the number before it, else `p`.
+ * The second character is `2` for an Int16Array and `4` for an Int32Array. Each number follows as digits of
+ * 5 bits, lowest first, and bit 6 of a digit says that another digit follows. The sign is the lowest bit of the number.
+ */
+export function unpackNumbers(text: string): TableArray {
+	const isDelta = text.charCodeAt(0) === 100;
+	const values: number[] = [];
+	let previous = 0;
+	for (let position = 2; position < text.length; ) {
+		let packed = 0;
+		let shift = 0;
+		let digit: number;
+		do {
+			digit = digitValues[text.charCodeAt(position++)];
+			packed |= (digit & 31) << shift;
+			shift += 5;
+		} while (digit & 32);
+		const value = (packed >>> 1) ^ -(packed & 1);
+		previous = isDelta ? previous + value : value;
+		values.push(previous);
+	}
+	return text.charCodeAt(1) === 50 ? Int16Array.from(values) : Int32Array.from(values);
+}
+
+/** The text that `unpackNumbers` reads. It stores the differences if that text has more repeats, which compresses better. */
+export function packNumbers(values: ArrayLike<number>, width?: 2 | 4): string {
+	const list = Array.from(values);
+	const fitsInt16 = list.every((value) => value >= -32768 && value <= 32767);
+	const digitsOf = (numbers: readonly number[]): string => {
+		let text = '';
+		for (const value of numbers) {
+			let packed = ((value << 1) ^ (value >> 31)) >>> 0;
+			do {
+				const digit = packed & 31;
+				packed >>>= 5;
+				text += packedDigits[packed > 0 ? digit | 32 : digit];
+			} while (packed > 0);
+		}
+		return text;
+	};
+	const plain = digitsOf(list);
+	const delta = digitsOf(list.map((value, index) => (index === 0 ? value : value - list[index - 1])));
+	const distinct = (text: string): number => new Set(text.match(/.{1,4}/g)).size;
+	const isDelta = delta.length < plain.length && distinct(delta) <= distinct(plain);
+	const text = `${isDelta ? 'd' : 'p'}${width ?? (fitsInt16 ? 2 : 4)}${isDelta ? delta : plain}`;
+	const unpacked = unpackNumbers(text);
+	if (unpacked.length !== list.length || list.some((value, index) => unpacked[index] !== value)) throw new Error('A number does not fit the packed form of the tables.');
+	return text;
+}
+
 /** The tables as a generated file holds them, without the data that the loader computes from the other fields. */
 export type GeneratedTables = Omit<Tables, 'ruleRightSideOffsets'>;
 
