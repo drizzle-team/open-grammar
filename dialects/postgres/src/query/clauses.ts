@@ -2,10 +2,12 @@ import { readProductionTexts } from '../../../../shared/ast/cst.ts';
 import { ParseRunner } from '../../../../shared/parser/dialect-parser.ts';
 import { grammarOf } from '../../../../shared/parser/parser.ts';
 import type { CstNode, ParseError } from '../../../../shared/parser/types.ts';
+import { buildIndexElement } from '../ast/build/dml.ts';
 import { buildExpression } from '../ast/build/expressions.ts';
 import { buildTypeName } from '../ast/build/type-names.ts';
 import { nodeAt, type BuildContext } from '../ast/cst.ts';
 import type { Expression, TypeName } from '../ast/types/expressions.ts';
+import type { IndexElement } from '../ast/types/queries.ts';
 import { queryDialect } from './dialect.ts';
 
 /** The node that each clause gives. A clause has the name of its rule in `gram.y`. */
@@ -14,6 +16,8 @@ export interface ClauseNodes {
 	readonly a_expr: Expression;
 	/** A type name, such as `numeric(10, 2)[]`. */
 	readonly Typename: TypeName;
+	/** A column of an index with its options, such as `lower(email) DESC NULLS LAST`. */
+	readonly index_elem: IndexElement;
 }
 
 export type ClauseName = keyof ClauseNodes;
@@ -30,6 +34,7 @@ export interface ParsedClause<C extends ClauseName = ClauseName> {
 const clauses: { readonly [C in ClauseName]: { readonly mode: string; readonly build: (ctx: BuildContext, node: CstNode) => ClauseNodes[C] } } = {
 	a_expr: { mode: 'MODE_EXPRESSION', build: buildExpression },
 	Typename: { mode: 'MODE_TYPE_NAME', build: buildTypeName },
+	index_elem: { mode: 'MODE_INDEX_ELEMENT', build: buildIndexElement },
 };
 
 const runner = new ParseRunner(queryDialect, grammarOf(queryDialect.tables));
@@ -53,6 +58,16 @@ export interface SameClauseOptions {
 	readonly type?: string;
 	/** The types of the columns that the expression can name, by column name. A cast of a column to its own type makes no difference. */
 	readonly columnTypes?: Readonly<Record<string, string>>;
+	/** The table that owns the expression. A column with this table before its name is the column without it. */
+	readonly table?: string;
+	/** The new names of renamed columns of the table, by old name. Postgres renames a column in the expressions that use it. */
+	readonly renamedColumns?: Readonly<Record<string, string>>;
+}
+
+interface NormalizeContext {
+	readonly columnTypes: Readonly<Record<string, Plain | null>>;
+	readonly table: string | undefined;
+	readonly renamedColumns: Readonly<Record<string, string>>;
 }
 
 type Plain = { readonly kind: string; readonly [field: string]: unknown };
@@ -68,28 +83,38 @@ const plainTypeName = (type: Plain): string | null => {
 	const name = type.name as readonly string[];
 	return name.length === 1 && (type.arrayBounds as readonly unknown[]).length === 0 ? name[0] : null;
 };
+/** Postgres writes the schema of a type only if the search path does not have it, so a type without a schema matches the type of any schema. */
+const withoutSchema = (type: Plain): Plain => ({ ...type, name: (type.name as readonly string[]).slice(-1) });
 const isSameType = (left: Plain, right: Plain): boolean => {
 	const leftName = plainTypeName(left);
 	const rightName = plainTypeName(right);
-	return typeKey(left) === typeKey(right) || (leftName !== null && rightName !== null && stringTypes.has(leftName) && stringTypes.has(rightName));
+	if (leftName !== null && rightName !== null && stringTypes.has(leftName) && stringTypes.has(rightName)) return true;
+	const hasBothSchemas = (left.name as readonly string[]).length > 1 && (right.name as readonly string[]).length > 1;
+	return hasBothSchemas ? typeKey(left) === typeKey(right) : typeKey(withoutSchema(left)) === typeKey(withoutSchema(right));
+};
+
+/** The name that Postgres gives a target without an alias, for the expressions for which it writes this name as the alias. */
+const targetName = (expression: Plain): string | null => {
+	if (expression.kind === 'columnReference' || expression.kind === 'functionCall') return (expression.name as readonly string[]).at(-1) ?? null;
+	return null;
 };
 
 function parseType(text: string | undefined): Plain | null {
 	if (text === undefined) return null;
 	const { ast } = parseClause('Typename', text);
-	return ast === null ? null : (normalize(ast, {}) as Plain);
+	return ast === null ? null : (normalize(ast, { columnTypes: {}, table: undefined, renamedColumns: {} }) as Plain);
 }
 
 /**
  * The tree without positions, in the form that Postgres stores: `IN` as `= ANY (ARRAY[...])`, `BETWEEN` as two
- * comparisons, `LIKE` as its operator, and without the casts that change nothing.
+ * comparisons, `LIKE` as its operator, and without the casts, table names and aliases that Postgres adds or removes.
  */
-function normalize(value: unknown, columnTypes: Readonly<Record<string, Plain | null>>): unknown {
-	if (Array.isArray(value)) return value.map((item) => normalize(item, columnTypes));
+function normalize(value: unknown, context: NormalizeContext): unknown {
+	if (Array.isArray(value)) return value.map((item) => normalize(item, context));
 	if (typeof value !== 'object' || value === null) return value;
 	const node: Record<string, unknown> = {};
 	for (const [field, child] of Object.entries(value)) {
-		if (field !== 'start' && field !== 'end' && field !== 'cst') node[field] = normalize(child, columnTypes);
+		if (field !== 'start' && field !== 'end' && field !== 'cst') node[field] = normalize(child, context);
 	}
 	if (!isPlain(node)) return node;
 	switch (node.kind) {
@@ -117,15 +142,32 @@ function normalize(value: unknown, columnTypes: Readonly<Record<string, Plain | 
 		case 'like':
 			if (node.escape !== null) return node;
 			return binary(`${node.isNegated ? '!' : ''}~~${node.isCaseInsensitive ? '*' : ''}`, node.expression, node.pattern);
+		case 'columnReference': {
+			let name = node.name as readonly string[];
+			if (name.length > 1 && name[name.length - 2] === context.table) name = name.slice(-1);
+			if (name.length === 1 && Object.hasOwn(context.renamedColumns, name[0])) name = [context.renamedColumns[name[0]]];
+			return { ...node, name };
+		}
+		case 'indexElement': {
+			const column = node.column as string | null;
+			const direction = node.direction ?? 'asc';
+			return {
+				...node,
+				column: column !== null && Object.hasOwn(context.renamedColumns, column) ? context.renamedColumns[column] : column,
+				direction,
+				nulls: node.nulls ?? (direction === 'desc' ? 'first' : 'last'),
+			};
+		}
+		case 'target':
+			return node.alias !== null && node.alias === targetName(node.expression as Plain) ? { ...node, alias: null } : node;
 		case 'cast': {
 			const inner = node.expression as Plain;
-			const type = node.type as Plain;
-			const typeName = plainTypeName(type);
-			if (inner.kind === 'stringLiteral' && typeName !== null && stringTypes.has(typeName)) return inner;
+			// Postgres gives a string the type that its place needs and stores the string with a cast to that type.
+			if (inner.kind === 'stringLiteral') return inner;
 			if (inner.kind === 'columnReference') {
 				const name = inner.name as readonly string[];
-				const columnType = columnTypes[name[name.length - 1]];
-				if (columnType != null && isSameType(type, columnType)) return inner;
+				const columnType = context.columnTypes[name[name.length - 1]];
+				if (columnType != null && isSameType(node.type as Plain, columnType)) return inner;
 			}
 			return node;
 		}
@@ -137,7 +179,8 @@ function normalize(value: unknown, columnTypes: Readonly<Record<string, Plain | 
 /**
  * True if the two texts of one clause mean the same, for example the default of a column as the schema has it and as
  * `pg_get_expr` gives it. Parentheses, the case of keywords, the spelling of a type and the casts that Postgres adds
- * make no difference. A text with an error is equal only to the same text.
+ * make no difference. A string with a cast is equal to the string without it, so a change of only the type of a string
+ * is not seen. A text with an error is equal only to the same text.
  *
  * @example
  * isSameClause('a_expr', "email <> 'x' and age in (1, 2)", "(((email)::text <> 'x'::text) AND (age = ANY (ARRAY[1, 2])))", { columnTypes: { email: 'varchar(255)' } }); // true
@@ -147,14 +190,14 @@ export function isSameClause(clause: ClauseName, left: string, right: string, op
 	const type = parseType(options.type);
 	const columnTypes = Object.fromEntries(Object.entries(options.columnTypes ?? {}).map(([name, text]) => [name, parseType(text)]));
 	const keyOf = (source: string): string | null => {
-		let ast: Expression | TypeName | null;
+		let ast: ClauseNodes[ClauseName] | null;
 		try {
 			ast = parseClause(clause, source).ast;
 		} catch {
 			return null;
 		}
 		if (ast === null) return null;
-		let tree = normalize(ast, columnTypes) as Plain;
+		let tree = normalize(ast, { columnTypes, table: options.table, renamedColumns: options.renamedColumns ?? {} }) as Plain;
 		if (type !== null && tree.kind === 'cast' && isSameType(tree.type as Plain, type)) tree = tree.expression as Plain;
 		return JSON.stringify(tree);
 	};

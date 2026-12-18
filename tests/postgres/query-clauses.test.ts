@@ -13,7 +13,7 @@ test('parseClause parses one expression or one type name and nothing else', () =
 	assert.equal(parseClause('a_expr', '').ast, null);
 });
 
-const columnTypes = { a: 'integer', b: 'integer', c: 'boolean', email: 'varchar(255)', Email: 'varchar', status: 'text', name: 'text', d: 'date', v: 'varchar(20)', list: 'integer[]', id: 'bigint' };
+const columnTypes = { mood: 'mood', a: 'integer', b: 'integer', c: 'boolean', email: 'varchar(255)', Email: 'varchar', status: 'text', name: 'text', d: 'date', v: 'varchar(20)', list: 'integer[]', id: 'bigint' };
 
 /** Conditions of a check as a schema has them. */
 const checks = [
@@ -34,7 +34,13 @@ const checks = [
 	'c is not true or d is null',
 	"case when a > 0 then status = 'x' else c end",
 	'coalesce(a, b, 0) >= 0 and char_length(name) < 10',
+	'"t"."a" is null and t.b is null',
+	"d > date '2020-01-01'",
+	"mood = 'happy'",
 ];
+
+/** Conditions of a row level security policy as a schema has them. */
+const policies = ["(select current_setting('x.y', true)) = name", 'exists (select 1 from t as other where other.id = t.id)', 'name = current_user'];
 
 /** Column defaults as a schema has them, by column. */
 const defaults: readonly (readonly [keyof typeof columnTypes, string])[] = [
@@ -50,15 +56,21 @@ const defaults: readonly (readonly [keyof typeof columnTypes, string])[] = [
 	['name', "upper('a') || 'b'"],
 ];
 
-test('isSameClause sees through the form in which Postgres stores a check and a default', async () => {
+test('isSameClause sees through the form in which Postgres stores a check, a policy and a default', async () => {
 	const database = new PGlite();
 	const columns = Object.entries(columnTypes).map(([name, type]) => `"${name}" ${type}`);
-	await database.exec(`create sequence s; create table t (${columns.join(', ')})`);
+	await database.exec(`create type mood as enum ('happy'); create sequence s; create table t (${columns.join(', ')})`);
 	for (const check of checks) {
 		await database.exec(`alter table t add constraint k check (${check})`);
 		const stored = (await database.query<{ text: string }>("select pg_get_expr(conbin, conrelid) as text from pg_constraint where conname = 'k'")).rows[0].text;
-		assert.equal(isSameClause('a_expr', check, stored, { columnTypes }), true, `${check} and ${stored}`);
+		assert.equal(isSameClause('a_expr', check, stored, { columnTypes, table: 't' }), true, `${check} and ${stored}`);
 		await database.exec('alter table t drop constraint k');
+	}
+	for (const policy of policies) {
+		await database.exec(`create policy p on t using (${policy})`);
+		const stored = (await database.query<{ text: string }>('select pg_get_expr(polqual, polrelid) as text from pg_policy')).rows[0].text;
+		assert.equal(isSameClause('a_expr', policy, stored, { columnTypes, table: 't' }), true, `${policy} and ${stored}`);
+		await database.exec('drop policy p on t');
 	}
 	for (const [column, value] of defaults) {
 		await database.exec(`alter table t alter column "${column}" set default ${value}`);
@@ -73,7 +85,9 @@ const differentPairs: readonly (readonly [string, string, SameClauseOptions?])[]
 	['a > 0', '(a >= 0)'],
 	['a and b', '(a OR b)'],
 	['"Email"', 'email'],
-	["'1'::integer", "'1'"],
+	['u.a', 'a', { table: 't' }],
+	['(select f(1) as g)', '(select f(1))'],
+	['a::integer', 'a'],
 	['id::text', 'id', { columnTypes: { id: 'integer' } }],
 	['id::text', 'id'],
 	["'x'::text", "'y'::text"],
@@ -92,6 +106,20 @@ test('isSameClause compares type names by their canonical name', () => {
 	assert.equal(isSameClause('Typename', 'character varying(20)[]', 'varchar(20)[]'), true);
 	assert.equal(isSameClause('Typename', 'varchar(20)', 'varchar(21)'), false);
 	assert.equal(isSameClause('Typename', 'int', 'bigint'), false);
+});
+
+test('isSameClause compares a column of an index with the defaults of its options', () => {
+	assert.equal(isSameClause('index_elem', 'name desc', '"name" DESC NULLS FIRST'), true);
+	assert.equal(isSameClause('index_elem', 'name', '(name) ASC NULLS LAST'), true);
+	assert.equal(isSameClause('index_elem', 'lower(email)', 'lower((email)::text)', { columnTypes: { email: 'varchar' } }), true);
+	assert.equal(isSameClause('index_elem', 'name desc', 'name DESC NULLS LAST'), false);
+	assert.equal(isSameClause('index_elem', 'lower(email)', 'email'), false);
+});
+
+test('isSameClause follows a renamed column', () => {
+	assert.equal(isSameClause('a_expr', 'a is null and b is null', '"t"."a" is null and "t"."c" is null', { table: 't', renamedColumns: { b: 'c' } }), true);
+	assert.equal(isSameClause('index_elem', 'b', 'c', { renamedColumns: { b: 'c' } }), true);
+	assert.equal(isSameClause('a_expr', 'a is null and b is null', 'a is null and c is null'), false);
 });
 
 test('isSameClause compares texts that do not parse as texts', () => {
