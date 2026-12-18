@@ -1,8 +1,9 @@
 // Compares the answers of the parser with the answers of the judges.
 //
-// Usage: node tests/mssql/conformance/compare.ts [corpus.json corpus-oracle.json [differences.json]]
-// The default is the full set that port.ts writes to ~/.cache/pg-parser-mssql-tests, which has the answers of
-// ScriptDOM only. The tool prints the differences by the leading words of the text and writes them to the given file.
+// Usage: node tests/mssql/conformance/compare.ts [corpus.json corpus-oracle.json [differences.json [server-oracle.json]]]
+// The default is the full set that port.ts writes to ~/.cache/pg-parser-mssql-tests, with the answers of ScriptDOM. The
+// answers of the server are optional; server-oracle.ts writes them for the full set, with null for a text not asked.
+// The tool prints the differences by the leading words of the text and writes them to the given file.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -184,7 +185,7 @@ async function main() {
 	const servers = serverPath === undefined ? undefined : readJson<ServerEntry[]>(serverPath);
 	const started = performance.now();
 	const differences: Difference[] = [];
-	for (let index = 0; index < entries.length; index++) differences.push(...compareEntry(entries[index], answers[index], servers?.[index]));
+	for (let index = 0; index < entries.length; index++) differences.push(...compareEntry(entries[index], answers[index], servers?.[index] ?? undefined));
 	const seconds = (performance.now() - started) / 1000;
 	const accepted = answers.filter((answer) => answer.answer.accepted).length;
 	const groups = new Map<string, Difference[]>();

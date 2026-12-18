@@ -378,9 +378,9 @@ export class ParseRunner {
 			} else if (next !== undefined) {
 				failedToken = { kind: next.kind, start: next.start, end: next.end, tokenIndex: statementTokenCount, tokenCount: 1 };
 			}
-			const described = dialect.syntaxError(source, failedToken);
-			const errorStart = failedToken !== null ? failedToken.start : source.length;
-			const errorEnd = failedToken !== null ? failedToken.end : source.length;
+			const described = dialect.syntaxError(source, failedToken, grammarTokens, run.failedIndex);
+			const errorStart = described.start ?? (failedToken !== null ? failedToken.start : source.length);
+			const errorEnd = described.end ?? (failedToken !== null ? failedToken.end : source.length);
 			consider({ kind: 'syntax', message: described.message, code: described.code, start: errorStart, end: errorEnd }, run.failedIndex + syntaxErrorOffset);
 		}
 

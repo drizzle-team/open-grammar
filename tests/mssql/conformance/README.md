@@ -394,8 +394,7 @@ download and for the build of the judge.
   number and its line, because the server decides the syntax of SQL Server.
 - Where both reject a text, the error of the parser must be at the offset of
   the first error of ScriptDOM.
-- A text without an answer of the server, which is every text of the full
-  set, has the answer of ScriptDOM.
+- A text without an answer of the server has the answer of ScriptDOM.
 
 For a text that ScriptDOM accepts, the batches and the statements of the
 parser must have the ranges of ScriptDOM, with the `;` after a statement in
@@ -404,7 +403,14 @@ compared with the setting off too.
 
 `node tests/mssql/conformance/compare.ts` compares the full set, and
 `node tests/mssql/conformance/compare.ts corpus.json corpus-oracle.json
-<output> server-oracle.json` the stored corpus. `run.test.ts` compares the
+<output> server-oracle.json` the stored corpus. The server can also judge
+the full set: `node tests/mssql/conformance/server-oracle.ts
+corpus-full.json corpus-full-oracle.json <answers>` asks it under
+PARSEONLY about the texts that ScriptDOM rejects, because there its verdict
+can change what counts, and writes null for the other texts. The answers
+are the fourth argument of `compare.ts` with the paths of the full set. On
+2026-12-18 the server rejected 3,374 of the 3,489 texts of the full set
+that ScriptDOM rejects and accepted 115 of them. `run.test.ts` compares the
 stored corpus with `differences.json` and the trees of `structure.json`
 with the trees of the parser. The trees are the ones of ScriptDOM, apart
 from the grouping of `<<` and `>>`, where the server decides.

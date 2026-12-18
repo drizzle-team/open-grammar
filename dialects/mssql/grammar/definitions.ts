@@ -15,7 +15,13 @@ import { create_table } from './tables.ts';
 import * as t from './tokens.ts';
 
 /** The kinds of objects that have no rules of their own for CREATE and ALTER. */
-export const object_kind = rule(() =>
+export const object_kind = rule(() => choice(named_object_kind, key_without_name));
+
+/** The keys that have no name, which DROP names by their kind alone. */
+export const key_without_name = rule(() => choice(sequence(k.MASTER, k.KEY), sequence(k.DATABASE, k.ENCRYPTION, k.KEY)));
+
+/** The kinds of objects with a name and without rules of their own for CREATE and ALTER. */
+export const named_object_kind = rule(() =>
 	choice(
 		k.AGGREGATE,
 		k.ASSEMBLY,
@@ -36,10 +42,8 @@ export const object_kind = rule(() =>
 		k.DATABASE,
 		sequence(k.APPLICATION, k.ROLE),
 		sequence(choice(k.ASYMMETRIC, k.SYMMETRIC), k.KEY),
-		sequence(k.MASTER, k.KEY),
 		sequence(k.SERVICE, k.MASTER, k.KEY),
 		sequence(k.COLUMN, choice(k.MASTER, k.ENCRYPTION), k.KEY),
-		sequence(k.DATABASE, k.ENCRYPTION, k.KEY),
 		sequence(k.DATABASE, k.SCOPED, choice(k.CREDENTIAL, k.CONFIGURATION)),
 		sequence(k.DATABASE, k.AUDIT, k.SPECIFICATION),
 		sequence(k.SERVER, k.AUDIT),
@@ -49,7 +53,7 @@ export const object_kind = rule(() =>
 		sequence(k.BROKER, k.PRIORITY),
 		sequence(k.CRYPTOGRAPHIC, k.PROVIDER),
 		sequence(k.EVENT, choice(k.SESSION, k.NOTIFICATION)),
-		sequence(k.EXTERNAL, choice(k.TABLE, k.LIBRARY, k.LANGUAGE, k.MODEL, k.STREAM)),
+		sequence(k.EXTERNAL, choice(k.LIBRARY, k.LANGUAGE, k.MODEL, k.STREAM)),
 		sequence(k.EXTERNAL, k.DATA, k.SOURCE),
 		sequence(k.EXTERNAL, k.FILE, k.FORMAT),
 		sequence(k.EXTERNAL, k.RESOURCE, k.POOL),
@@ -70,7 +74,7 @@ export const object_kind = rule(() =>
 
 /** The kinds of DROP: all kinds of objects. */
 export const drop_object_kind = rule(() =>
-	choice(object_kind, k.TABLE, k.VIEW, k.PROC, k.PROCEDURE, k.FUNCTION, k.TRIGGER, k.INDEX, k.TYPE, k.STATISTICS, k.SCHEMA, k.DEFAULT, k.RULE, sequence(k.FULLTEXT, k.INDEX), sequence(k.MATERIALIZED, k.VIEW)),
+	choice(named_object_kind, sequence(k.EXTERNAL, k.TABLE), k.TABLE, k.VIEW, k.PROC, k.PROCEDURE, k.FUNCTION, k.TRIGGER, k.INDEX, k.TYPE, k.STATISTICS, k.SCHEMA, k.DEFAULT, k.RULE, sequence(k.FULLTEXT, k.INDEX), sequence(k.MATERIALIZED, k.VIEW)),
 );
 
 /**
@@ -82,7 +86,7 @@ export const drop_object_kind = rule(() =>
 export const drop_keyword = rule(() => choice(k.DROP, t.DROP_CLAUSE));
 export const drop_statement = rule(() =>
 	choice(
-		bindsLike(STATEMENT_END, sequence(drop_keyword, drop_object_kind, if_exists)),
+		bindsLike(STATEMENT_END, sequence(drop_keyword, key_without_name)),
 		bindsLike(STATEMENT_END, sequence(drop_keyword, drop_object_kind, if_exists, drop_target_list)),
 		bindsLike(STATEMENT_END, sequence(drop_keyword, drop_object_kind, if_exists, drop_target_list, drop_clauses)),
 		bindsLike(STATEMENT_END, sequence(drop_keyword, drop_object_kind, if_exists, drop_target_list, name)),
@@ -99,7 +103,17 @@ export const drop_clause_word = rule(() => choice(k.ON, k.WITH, k.FROM, k.AUTHOR
 
 /** CREATE of an object without rules of its own: the kind, then the phrase of its clauses, which holds the name. */
 export const create_object = rule(() =>
-	choice(bindsLike(STATEMENT_END, sequence(k.CREATE, object_kind)), bindsLike(STATEMENT_END, sequence(k.CREATE, object_kind, phrase)), sequence(k.CREATE, object_kind, phrase, k.AS, select_statement)),
+	choice(
+		bindsLike(STATEMENT_END, sequence(k.CREATE, key_without_name)),
+		bindsLike(STATEMENT_END, sequence(k.CREATE, key_without_name, phrase)),
+		bindsLike(STATEMENT_END, sequence(k.CREATE, named_object_kind, phrase)),
+		sequence(k.CREATE, named_object_kind, phrase, k.AS, select_statement),
+	),
+);
+
+/** CREATE EXTERNAL TABLE with its columns, or with the query whose rows it writes. */
+export const create_external_table = rule(() =>
+	sequence(k.CREATE, k.EXTERNAL, k.TABLE, qualified_name, optional(sequence('(', option_list, ')')), k.WITH, '(', option_list, ')', optional(sequence(k.AS, select_statement))),
 );
 
 /** CREATE MATERIALIZED VIEW of Azure Synapse, which stands alone in its batch, as a view does. */
@@ -108,7 +122,6 @@ export const create_materialized_view = rule(() => sequence(k.CREATE, k.MATERIAL
 /** ALTER of an object without rules of its own, and of an index and a schema, whose clauses are a phrase too. */
 export const alter_object = rule(() =>
 	choice(
-		bindsLike(STATEMENT_END, sequence(k.ALTER, alter_object_kind)),
 		bindsLike(STATEMENT_END, sequence(k.ALTER, alter_object_kind, phrase)),
 		bindsLike(STATEMENT_END, sequence(k.ALTER, alter_object_kind, k.SET, phrase)),
 		bindsLike(STATEMENT_END, sequence(k.ALTER, alter_object_kind, phrase, k.SET, phrase)),

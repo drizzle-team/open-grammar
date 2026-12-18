@@ -61,7 +61,7 @@ Each role has the same file name in every dialect, so a person who knows one dia
 - `dialect.ts`: the parse dialect (`Dialect` of `shared/parser/dialect.ts`) from the parts below, its grammar, `parse` and `tokenize`. It loads no part of the document, so a consumer of `parse` alone bundles none of it.
 - `document.ts`: the document dialect (`DocumentDialect` of `shared/document/document-dialect.ts`), `createDocument` and the `EditorDialect` of the editor extension.
 - `lexer.ts`: the lexer, the values of the tokens and the key of a name.
-- `token-filter.ts`: the token filter between the lexer and the parser, the costs of the recovery and the message of a syntax error.
+- `token-filter.ts`: the token filter between the lexer and the parser, the costs of the recovery and the message of a syntax error, with another range where the database reports the error at another token.
 - `split.ts`: the splitter.
 - `keywords.ts`: the keyword list. Postgres has it in `generated/keywords.ts`, which the generator writes.
 - `checks/`: the grammar checks. `index.ts` gives all checks of the dialect. `helpers.ts` holds the helpers of the other files, with `checkError`, which makes the error of a check. The other files hold the checks of one topic each, such as `queries.ts` and `statements.ts`. A dialect with few checks has only `index.ts`, with `checkError` in it.

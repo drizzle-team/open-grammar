@@ -53,7 +53,9 @@ function splitBatch(source: string, tokens: readonly LexToken[], indexes: readon
 	const batchTokens = indexes.map((index) => tokens[index]);
 	const grammarTokens = filterTokens(source, batchTokens).tokens;
 	const terminals = grammarTokens.map((token) => terminalOf(mssqlGrammar, token.kind));
-	const states: number[] = [0];
+	let states: number[] = [0];
+	/** The stack that a token runs on, which becomes the stack when the token shifts. */
+	let trial: number[] = [];
 	let depth = 1;
 	/** The grammar token where the current statement starts. */
 	let first = 0;
@@ -69,11 +71,58 @@ function splitBatch(source: string, tokens: readonly LexToken[], indexes: readon
 		depth = 1;
 	};
 	const isTerminator = (position: number) => grammarTokens[position].kind === ';' || grammarTokens[position].kind === 'PROCEDURE_SEMICOLON';
+	const kindAt = (position: number): string | undefined => grammarTokens[position]?.kind;
+	/** A procedure and a trigger take the rest of the batch as their body. */
+	const isModuleWithBody = (start: number): boolean => {
+		let position = start;
+		if (kindAt(position) === 'CREATE' && kindAt(position + 1) === 'OR' && kindAt(position + 2) === 'ALTER') position += 3;
+		else if (kindAt(position) === 'CREATE' || kindAt(position) === 'ALTER') position++;
+		else return false;
+		const kind = kindAt(position);
+		return kind === 'PROC' || kind === 'PROCEDURE' || kind === 'TRIGGER';
+	};
+	/** The change of the count of open blocks at a token: BEGIN of a block and CASE open one, END closes one. */
+	const blockStep = (position: number): number => {
+		const kind = kindAt(position);
+		if (kind === 'CASE') return 1;
+		if (kind === 'END') return -1;
+		if (kind !== 'BEGIN') return 0;
+		const next = kindAt(position + 1);
+		return next === 'TRAN' || next === 'TRANSACTION' || next === 'DISTRIBUTED' || next === 'DIALOG' || next === 'CONVERSATION' ? 0 : 1;
+	};
+	/**
+	 * Where a statement with a syntax error at `position` ends when the error stands inside a block: after the END that
+	 * closes the blocks open there, with END TRY, the CATCH block after it and an ELSE after it. -1 when no block is open
+	 * at the error, or when the batch has no END for it, as while a person types the block.
+	 */
+	const endOfOpenBlocks = (start: number, position: number): number => {
+		let depth = 0;
+		for (let index = start; index < position; index++) depth = Math.max(0, depth + blockStep(index));
+		if (depth === 0) return -1;
+		for (let index = position; index < grammarTokens.length; index++) {
+			depth += blockStep(index);
+			if (depth > 0) continue;
+			let after = index + 1;
+			const isTry = kindAt(after) === 'TRY';
+			if (isTry || kindAt(after) === 'CATCH') after++;
+			const isElse = kindAt(after) === 'ELSE';
+			if (isElse) after++;
+			if (kindAt(after) === 'BEGIN' && blockStep(after) > 0 && (isElse || (isTry && kindAt(after + 1) === 'CATCH'))) {
+				index = after - 1;
+				continue;
+			}
+			return isElse ? after + 1 : after;
+		}
+		return -1;
+	};
 	let position = 0;
 	while (position < grammarTokens.length) {
 		const terminal = terminals[position];
-		if (wouldShift(tables, states, depth, terminal)) {
-			depth = advanceStates(tables, states, depth, terminal);
+		for (let index = 0; index < depth; index++) trial[index] = states[index];
+		const shifted = advanceStates(tables, trial, depth, terminal);
+		if (shifted >= 0) {
+			[states, trial] = [trial, states];
+			depth = shifted;
 			position++;
 			continue;
 		}
@@ -94,12 +143,18 @@ function splitBatch(source: string, tokens: readonly LexToken[], indexes: readon
 			continue;
 		}
 		// A syntax error: the statement runs to the next terminator or to the next word that starts a statement.
-		let next = position === first ? position + 1 : position;
-		if (position > first && restartKinds.has(grammarTokens[position].kind)) {
+		if (isModuleWithBody(first)) {
+			close(grammarTokens.length);
+			first = position = grammarTokens.length;
+			continue;
+		}
+		const blockEnd = endOfOpenBlocks(first, position);
+		if (blockEnd < 0 && position > first && restartKinds.has(grammarTokens[position].kind)) {
 			close(position);
 			first = position;
 			continue;
 		}
+		let next = blockEnd >= 0 ? blockEnd : position === first ? position + 1 : position;
 		while (next < grammarTokens.length && !isTerminator(next) && !restartKinds.has(grammarTokens[next].kind)) next++;
 		if (next < grammarTokens.length && isTerminator(next)) {
 			close(next, next);

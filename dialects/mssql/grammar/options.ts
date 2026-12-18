@@ -11,11 +11,12 @@ const reservedWords = (Object.values(k) as Token[]).filter((token) => token.keyw
 
 /**
  * The reserved words that start a statement, end a block or a branch, or start the SET of an ALTER: they end a phrase.
- * ADD and ROLLBACK start a statement too, but a phrase takes them, as in `ALTER ROLE r ADD MEMBER u` and
- * `WITH ROLLBACK IMMEDIATE`. DROP in a phrase is DROP_CLAUSE of the filter, as in `ALTER ROLE r DROP MEMBER u`.
+ * ADD starts a statement too, but a phrase takes it, as in `ALTER ROLE r ADD MEMBER u`, and a phrase takes ROLLBACK
+ * after WITH, as in `WITH ROLLBACK IMMEDIATE`. DROP in a phrase is DROP_CLAUSE of the filter, as in
+ * `ALTER ROLE r DROP MEMBER u`.
  */
 const phraseEnds: ReadonlySet<string> = new Set([
-	'ALTER', 'BACKUP', 'BEGIN', 'BREAK', 'BULK', 'CHECKPOINT', 'CLOSE', 'COMMIT', 'CONTINUE', 'CREATE', 'DBCC', 'DEALLOCATE', 'DECLARE', 'DELETE', 'DENY',
+	'ALTER', 'BACKUP', 'BEGIN', 'BREAK', 'BULK', 'CHECKPOINT', 'CLOSE', 'COMMIT', 'ROLLBACK', 'CONTINUE', 'CREATE', 'DBCC', 'DEALLOCATE', 'DECLARE', 'DELETE', 'DENY',
 	'DROP', 'ELSE', 'END', 'EXEC', 'EXECUTE', 'FETCH', 'GOTO', 'GRANT', 'IF', 'INSERT', 'KILL', 'LINENO', 'MERGE', 'OPEN', 'PRINT', 'RAISERROR', 'READTEXT',
 	'RECONFIGURE', 'RESTORE', 'RETURN', 'REVERT', 'REVOKE', 'SAVE', 'SELECT', 'SET', 'SETUSER', 'SHUTDOWN', 'TRUNCATE', 'UPDATE', 'UPDATETEXT',
 	'USE', 'WAITFOR', 'WHILE', 'WRITETEXT',
@@ -33,8 +34,10 @@ export const phrase_words = rule(() => list(phrase_word));
 export const phrase_word = rule(() =>
 	choice(
 		name,
-		...phraseWords.filter((token) => token.name !== 'AS'),
+		...phraseWords.filter((token) => token.name !== 'AS' && token.name !== 'WITH'),
 		bindsLike(STATEMENT_END, k.AS),
+		bindsLike(STATEMENT_END, k.WITH),
+		sequence(k.WITH, k.ROLLBACK),
 		t.VARIABLE,
 		t.STRING,
 		t.INTEGER,
@@ -47,11 +50,6 @@ export const phrase_word = rule(() =>
 		'-',
 		'+',
 		'*',
-		'<',
-		'>',
-		'<=',
-		'>=',
-		'<>',
 		t.DOUBLE_COLON,
 		sequence('(', ')'),
 		sequence('(', option_list, ')'),

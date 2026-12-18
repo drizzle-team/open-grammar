@@ -85,6 +85,7 @@ export const statement = rule(() =>
 		tables.create_type,
 		d.drop_statement,
 		d.create_object,
+		d.create_external_table,
 		d.alter_object,
 		d.phrase_statement,
 		d.dbcc_statement,

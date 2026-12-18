@@ -1,6 +1,7 @@
 // The rules of the server for the statements of a batch or a block, which one statement does not show: where a `;`
 // is required, and which statements must stand alone at the start of a batch. A grammar check applies them to the
-// statement list of a block or a module, and `batchErrors` to the statements of the text.
+// statement list of a block or a module, and `withBatchErrors` to the statements of the text, for `parse` and for a document,
+// which parses statements one by one.
 import type { CheckError } from '../../../../shared/parser/dialect.ts';
 import type { CstElement, CstNode, CstToken, ParsedStatement, ParseError } from '../../../../shared/parser/types.ts';
 import { firstToken, tokensOf } from '../../../../shared/ast/cst.ts';
@@ -140,7 +141,7 @@ function checkStatementList(node: CstNode, source: string): CheckError | undefin
  * The rules for the statements of the text, batch by batch. A batch ends at GO. Gives the error of each statement that
  * breaks a rule, by the index of the statement.
  */
-export function batchErrors(source: string, statements: readonly ParsedStatement[]): Map<number, ParseError> {
+function batchErrors(source: string, statements: readonly ParsedStatement[]): Map<number, ParseError> {
 	const errors = new Map<number, ParseError>();
 	let batch: { readonly statement: ParsedStatement; readonly item: Item }[] = [];
 	let hasSemicolon = false;
@@ -174,4 +175,18 @@ export function batchErrors(source: string, statements: readonly ParsedStatement
 	}
 	flush();
 	return errors;
+}
+
+/**
+ * The statements of the text with the errors of the rules of a batch. A statement that breaks a rule gets its error,
+ * unless it has an error of its own before it. Gives the same array when no statement breaks a rule.
+ */
+export function withBatchErrors(source: string, statements: readonly ParsedStatement[]): readonly ParsedStatement[] {
+	const errors = batchErrors(source, statements);
+	if (errors.size === 0) return statements;
+	return statements.map((statement) => {
+		const error = errors.get(statement.index);
+		const own = statement.errors[0];
+		return error === undefined || (own !== undefined && own.start <= error.start) ? statement : { ...statement, errors: [error] };
+	});
 }

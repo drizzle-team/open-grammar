@@ -4,6 +4,7 @@ import { keywords } from './generated/keywords.ts';
 
 const keywordKinds: ReadonlySet<string> = new Set(keywords.map((keyword) => keyword.token));
 const unreservedKinds: ReadonlySet<string> = new Set(keywords.filter((keyword) => keyword.category === 'unreserved').map((keyword) => keyword.token));
+const reservedWords: ReadonlySet<string> = new Set(keywords.filter((keyword) => keyword.category === 'reserved').map((keyword) => keyword.name.toUpperCase()));
 
 /** The table hints that can stand in brackets without WITH directly after a table, as `t (NOLOCK)`. */
 const oldTableHints: ReadonlySet<string> = new Set([
@@ -42,6 +43,8 @@ const phrases: readonly { readonly words: readonly string[]; readonly kind: stri
 	{ words: ['FOR', 'SYSTEM_TIME'], kind: 'FOR_SYSTEM_TIME' },
 	{ words: ['FOR', 'PATH'], kind: 'FOR_PATH' },
 ];
+const phrasesByFirstWord = new Map<string, (typeof phrases)[number][]>();
+for (const phrase of phrases) phrasesByFirstWord.set(phrase.words[0], [...(phrasesByFirstWord.get(phrase.words[0]) ?? []), phrase]);
 
 /** The first words of the kinds of objects of DROP. DROP before another word is a clause of an ALTER, as in `ALTER ROLE r DROP MEMBER u`. */
 const dropKindWords: ReadonlySet<string> = new Set([
@@ -117,15 +120,17 @@ function startsCtes(source: string, tokens: readonly LexToken[], index: number):
  */
 export function filterTokens(source: string, tokens: readonly LexToken[]): FilterResult {
 	const result: GrammarToken[] = [];
+	const words: (string | undefined)[] = new Array(tokens.length);
 	const upper = (index: number): string => {
 		const token = tokens[index];
-		return token === undefined ? '' : source.slice(token.start, token.end).toUpperCase();
+		if (token === undefined) return '';
+		return (words[index] ??= source.slice(token.start, token.end).toUpperCase());
 	};
 	for (let index = 0; index < tokens.length; index++) {
 		const token = tokens[index];
 		let kind = token.kind;
 		let count = 1;
-		const phrase = phrases.find((candidate) => candidate.words.every((word, offset) => upper(index + offset) === word && tokens[index + offset].kind !== 'QUOTED_IDENT'));
+		const phrase = phrasesByFirstWord.get(upper(index))?.find((candidate) => candidate.words.every((word, offset) => upper(index + offset) === word && tokens[index + offset].kind !== 'QUOTED_IDENT'));
 		if (phrase !== undefined) {
 			kind = phrase.kind;
 			count = phrase.words.length;
@@ -195,10 +200,32 @@ export const recoveryCosts: RecoveryCosts = {
 	},
 };
 
-/** The message of the server for a token that the grammar does not allow: error 156 near a keyword and 102 near another token. */
-export function describeSyntaxError(source: string, token: GrammarToken | null): { readonly message: string; readonly code: string } {
+const definitionWords: ReadonlySet<string> = new Set(['CREATE', 'ALTER', 'DROP']);
+
+/**
+ * The message of the server for a token that the grammar does not allow: error 156 near a keyword and 102 near another
+ * token. The range of the error is the one of ScriptDOM. `<` after the reserved word that starts a statement, as in the
+ * template parameter `USE <database, sysname, d>`, has the range of that word, because ScriptDOM reads both tokens
+ * before it chooses the statement. For the same reason, `<` after CREATE, ALTER or DROP and a kind of one word, as in
+ * `CREATE TYPE <name, sysname, t>`, has the range of the kind. The message names `<`, as the server does.
+ */
+export function describeSyntaxError(
+	source: string,
+	token: GrammarToken | null,
+	tokens: readonly GrammarToken[] = [],
+	index = -1,
+): { readonly message: string; readonly code: string; readonly start?: number; readonly end?: number } {
 	if (token === null) return { message: 'Incorrect syntax near the end of the batch.', code: '102' };
+	const first = tokens[0];
+	const firstWord = first === undefined ? '' : source.slice(first.start, first.end).toUpperCase();
+	if (index === 1 && token.kind === '<' && reservedWords.has(firstWord)) return { ...messageAt(source, token), start: first.start, end: first.end };
+	const kind = tokens[1];
+	if (index === 2 && token.kind === '<' && definitionWords.has(firstWord) && unreservedKinds.has(kind.kind)) return { ...messageAt(source, token), start: kind.start, end: kind.end };
+	return messageAt(source, token);
+}
+
+function messageAt(source: string, token: GrammarToken): { readonly message: string; readonly code: string } {
 	const text = source.slice(token.start, token.end);
-	if (keywordKinds.has(token.kind) && !unreservedKinds.has(token.kind)) return { message: `Incorrect syntax near the keyword '${text}'.`, code: '156' };
+	if ((keywordKinds.has(token.kind) && !unreservedKinds.has(token.kind)) || reservedWords.has(text.toUpperCase())) return { message: `Incorrect syntax near the keyword '${text}'.`, code: '156' };
 	return { message: `Incorrect syntax near '${text}'.`, code: '102' };
 }

@@ -25,6 +25,32 @@ test('a statement with a syntax error runs to the next word that starts a statem
 	assert.deepEqual(parse('SELECT a FROM WHERE x SELECT 2').errors.map((error) => error.start), [14]);
 });
 
+test('a block or a procedure with a syntax error in its body stays one statement with one error', () => {
+	const cases: [string, string[]][] = [
+		['BEGIN\n\tSELECT * FROM\nEND\nSELECT 2', ['BEGIN\n\tSELECT * FROM\nEND', 'SELECT 2']],
+		['BEGIN SELECT a FROM t WHERE a = END; SELECT 2', ['BEGIN SELECT a FROM t WHERE a = END;', 'SELECT 2']],
+		['WHILE 1 = 1 BEGIN SET @a = IF @a > 1 BREAK END SELECT 1', ['WHILE 1 = 1 BEGIN SET @a = IF @a > 1 BREAK END', 'SELECT 1']],
+		['BEGIN SELECT CASE WHEN a = 1 THEN 1 END FROM WHERE END SELECT 2', ['BEGIN SELECT CASE WHEN a = 1 THEN 1 END FROM WHERE END', 'SELECT 2']],
+		['IF 1 = 1 BEGIN SELECT FROM END ELSE BEGIN SELECT 2 END SELECT 3', ['IF 1 = 1 BEGIN SELECT FROM END ELSE BEGIN SELECT 2 END', 'SELECT 3']],
+		['BEGIN TRY SELECT * FROM END TRY BEGIN CATCH SELECT 1 END CATCH SELECT 2', ['BEGIN TRY SELECT * FROM END TRY BEGIN CATCH SELECT 1 END CATCH', 'SELECT 2']],
+		['BEGIN BEGIN TRAN UPDATE t SET END COMMIT END SELECT 2', ['BEGIN BEGIN TRAN UPDATE t SET END COMMIT END', 'SELECT 2']],
+		['CREATE PROCEDURE p AS SELECT * FROM t WHERE SELECT 2\nGO\nSELECT 3', ['CREATE PROCEDURE p AS SELECT * FROM t WHERE SELECT 2', 'GO', 'SELECT 3']],
+		['CREATE OR ALTER TRIGGER r ON t AFTER INSERT AS BEGIN UPDATE t SET a = END\nGO\nSELECT 3', ['CREATE OR ALTER TRIGGER r ON t AFTER INSERT AS BEGIN UPDATE t SET a = END', 'GO', 'SELECT 3']],
+	];
+	for (const [sql, statements] of cases) {
+		const result = parse(sql);
+		assert.deepEqual(texts(sql), statements, sql);
+		assert.equal(result.errors.length, 1, sql);
+		assert.equal(result.statements[0].errors.length, 1, sql);
+	}
+});
+
+test('a block without its END in the batch ends at the next statement word after the error', () => {
+	assert.deepEqual(texts('BEGIN SELECT * FROM t WHERE\nSELECT 2'), ['BEGIN SELECT * FROM t WHERE', 'SELECT 2']);
+	assert.deepEqual(texts('BEGIN TRAN SELECT FROM SELECT 2'), ['BEGIN TRAN', 'SELECT FROM', 'SELECT 2']);
+	assert.deepEqual(texts('BEGIN SELECT CASE WHEN a = 1 THEN 1 FROM t END SELECT 2'), ['BEGIN SELECT CASE WHEN a = 1 THEN 1 FROM t END', 'SELECT 2']);
+});
+
 test('each statement parses alone as it parses in its batch', () => {
 	const sql = 'SELECT a FROM t WITH (NOLOCK) WHERE a AT TIME ZONE \'UTC\' > 1 INSERT t (a) SELECT 1 EXEC p 1, @b = @c OUTPUT RETURN';
 	const together = parse(sql).statements.map((statement) => statement.cst);

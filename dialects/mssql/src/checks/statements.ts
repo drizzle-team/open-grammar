@@ -5,6 +5,7 @@
 import type { CheckError, GrammarCheck } from '../../../../shared/parser/dialect.ts';
 import type { CstElement, CstNode, CstToken } from '../../../../shared/parser/types.ts';
 import { firstToken } from '../../../../shared/ast/cst.ts';
+import { checkOptions } from './options.ts';
 
 /** The table hints: the hints of the docs and of ScriptDOM, and the options of a bulk load that INSERT takes as hints. */
 export const tableHints: ReadonlySet<string> = new Set([
@@ -128,8 +129,8 @@ const checkExecuteValue: GrammarCheck = (node, source) => {
 	return { kind: 'check', message: 'Cannot use the OUTPUT option when passing a constant to a stored procedure.', code: '179', start: output.start, end: output.end };
 };
 
-/** The first unknown option of the `WITH (...)` clauses of an index or a constraint below the node. */
-function unknownIndexOption(node: CstNode, source: string): CheckError | undefined {
+/** The first error of the `WITH (...)` clauses of an index or a constraint below the node: an unknown option, or an option of the table that does not match. */
+function unknownIndexOption(node: CstNode, source: string, table: string): CheckError | undefined {
 	for (const child of nodeChildren(node)) {
 		if (child.kind === 'index_clause' && child.children[0]?.type === 'token' && child.children[0].kind === 'WITH' && child.children[2]?.type === 'node') {
 			for (const item of nodeChildren(child.children[2])) {
@@ -138,10 +139,12 @@ function unknownIndexOption(node: CstNode, source: string): CheckError | undefin
 					return { kind: 'check', message: `'${text(source, first)}' is not a recognized CREATE INDEX option.`, code: '155', start: first.start, end: first.end };
 				}
 			}
+			const error = checkOptions(table, child.children[2], source);
+			if (error !== undefined) return error;
 			continue;
 		}
 		if (child.kind === 'option_list' || child.kind === 'condition') continue;
-		const error = unknownIndexOption(child, source);
+		const error = unknownIndexOption(child, source, table);
 		if (error !== undefined) return error;
 	}
 	return undefined;
@@ -152,17 +155,40 @@ const checkCreateIndex: GrammarCheck = (node, source) => {
 	const kinds = nodeChildren(node).find((child) => child.kind === 'create_index_optional_index_kind_list');
 	const words = kinds === undefined ? [] : collectTokens(kinds).map((token) => text(source, token).toUpperCase());
 	if (words.some((word) => otherIndexKinds.has(word))) return undefined;
-	return unknownIndexOption(node, source);
+	return unknownIndexOption(node, source, 'indexOption');
 };
 
 function collectTokens(element: CstElement): CstToken[] {
 	return element.type === 'token' ? [element] : element.children.flatMap(collectTokens);
 }
 
+/** The first query in brackets below the node. */
+function subqueryOf(node: CstNode): CstNode | undefined {
+	for (const child of nodeChildren(node)) {
+		if (child.kind === 'select_with_parens') return child;
+		const found = subqueryOf(child);
+		if (found !== undefined) return found;
+	}
+	return undefined;
+}
+
+/** CHECK and DEFAULT of a constraint take no subquery (error 1046), and an index of a key takes known options. */
+const checkConstraint: GrammarCheck = (node, source) => {
+	const first = firstToken(node);
+	const keyword = first?.kind === 'CONSTRAINT' ? nodeChildren(node).flatMap(collectTokens)[0] : first;
+	const words = collectTokens(node).map((token) => token.kind);
+	const subquery = words.includes('CHECK') || words.includes('DEFAULT') ? subqueryOf(node) : undefined;
+	if (keyword !== undefined && subquery !== undefined) {
+		const select = collectTokens(subquery)[1];
+		return { kind: 'check', message: 'Subqueries are not allowed in this context. Only scalar expressions are allowed.', code: '1046', start: select.start, end: select.end };
+	}
+	return unknownIndexOption(node, source, 'constraintIndexOption');
+};
+
 export const statementChecks: Record<string, GrammarCheck> = {
 	create_index: checkCreateIndex,
-	column_constraint: (node, source) => unknownIndexOption(node, source),
-	table_constraint: (node, source) => unknownIndexOption(node, source),
+	column_constraint: checkConstraint,
+	table_constraint: checkConstraint,
 	table_hint: checkTableHint,
 	option_clause: checkOptionClause,
 	set_statement: checkSetStatement,

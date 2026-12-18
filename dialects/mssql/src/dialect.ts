@@ -2,7 +2,7 @@ import type { Dialect } from '../../../shared/parser/dialect.ts';
 import { DialectParser } from '../../../shared/parser/parse.ts';
 import type { Grammar } from '../../../shared/parser/parser.ts';
 import type { LexResult, ParseResult } from '../../../shared/parser/types.ts';
-import { batchErrors } from './checks/batches.ts';
+import { withBatchErrors } from './checks/batches.ts';
 import { checks } from './checks/index.ts';
 import { tables } from './generated/tables.ts';
 import { tokenize as tokenizeMssql, type LexicalMode } from './lexer.ts';
@@ -48,14 +48,8 @@ const quotedIdentifierOffDialect = createMssqlDialect({ quotedIdentifier: false 
 export function parse(source: string, options: MssqlOptions = {}): ParseResult {
 	const dialect = options.quotedIdentifier === false ? quotedIdentifierOffDialect : mssqlDialect;
 	const result = new DialectParser(dialect, mssqlGrammar).parse(source);
-	const errors = batchErrors(source, result.statements);
-	if (errors.size === 0) return result;
-	const statements = result.statements.map((statement) => {
-		const error = errors.get(statement.index);
-		const own = statement.errors[0];
-		return error === undefined || (own !== undefined && own.start <= error.start) ? statement : { ...statement, errors: [error] };
-	});
-	return { ...result, statements, errors: statements.flatMap((statement) => statement.errors) };
+	const statements = withBatchErrors(source, result.statements);
+	return statements === result.statements ? result : { ...result, statements, errors: statements.flatMap((statement) => statement.errors) };
 }
 
 /** Splits SQL Server text into tokens, including white space and comments. */

@@ -68,8 +68,17 @@ export interface Dialect {
 	filterTokens(source: string, tokens: readonly LexToken[]): FilterResult;
 	/** Grammar checks keyed by rule name. */
 	readonly checks?: Readonly<Record<string, GrammarCheck>>;
-	/** The syntax error for a token that has no action. The token is null at the end of the input. */
-	syntaxError(source: string, token: GrammarToken | null): { readonly message: string; readonly code?: string };
+	/**
+	 * The syntax error for a token that has no action. The token is null at the end of the input. `tokens` are the
+	 * grammar tokens of the statement, and `index` is the index of the token in them. A dialect can give the error
+	 * another range, as a database does that reads more than one token before it decides.
+	 */
+	syntaxError(
+		source: string,
+		token: GrammarToken | null,
+		tokens: readonly GrammarToken[],
+		index: number,
+	): { readonly message: string; readonly code?: string; readonly start?: number; readonly end?: number };
 	/** The parse repairs a statement after a syntax error only when the dialect gives these costs. */
 	readonly recovery?: RecoveryCosts;
 }
