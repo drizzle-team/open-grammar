@@ -13,7 +13,7 @@ test('parseClause parses one expression or one type name and nothing else', () =
 	assert.equal(parseClause('a_expr', '').ast, null);
 });
 
-const columnTypes = { price: 'numeric', data: 'jsonb', mood: 'mood', a: 'integer', b: 'integer', c: 'boolean', email: 'varchar(255)', Email: 'varchar', status: 'text', name: 'text', d: 'date', v: 'varchar(20)', list: 'integer[]', id: 'bigint' };
+const columnTypes = { span: 'interval', spans: 'interval[]', price: 'numeric', data: 'jsonb', mood: 'mood', a: 'integer', b: 'integer', c: 'boolean', email: 'varchar(255)', Email: 'varchar', status: 'text', name: 'text', d: 'date', v: 'varchar(20)', list: 'integer[]', id: 'bigint' };
 
 /** Conditions of a check as a schema has them. */
 const checks = [
@@ -57,6 +57,10 @@ const defaults: readonly (readonly [keyof typeof columnTypes, string])[] = [
 	['name', "upper('a') || 'b'"],
 	['price', '100'],
 	['data', '\'{"some":"test"}\''],
+	['span', "'1 day 3 second'"],
+	['span', "'2 hours 30 min'"],
+	['span', "'1 year 2 mons -3 days'"],
+	['spans', '\'{"1 day 3 second",2 hours}\''],
 ];
 
 test('isSameClause sees through the form in which Postgres stores a check, a policy and a default', async () => {
@@ -96,6 +100,8 @@ const differentPairs: readonly (readonly [string, string, SameClauseOptions?])[]
 	["'x'::text", "'y'::text"],
 	['a + b', '(b + a)'],
 	['now()', 'CURRENT_TIMESTAMP'],
+	["'1 day'", "'2 days'", { type: 'interval' }],
+	["'1 day'", "'24 hours'", { type: 'interval' }],
 ];
 
 test('isSameClause keeps expressions with another meaning apart', () => {
@@ -123,6 +129,14 @@ test('isSameClause follows a renamed column', () => {
 	assert.equal(isSameClause('a_expr', 'a is null and b is null', '"t"."a" is null and "t"."c" is null', { table: 't', renamedColumns: { b: 'c' } }), true);
 	assert.equal(isSameClause('index_elem', 'b', 'c', { renamedColumns: { b: 'c' } }), true);
 	assert.equal(isSameClause('a_expr', 'a is null and b is null', 'a is null and c is null'), false);
+});
+
+test('parseClause parses a constraint as pg_get_constraintdef gives it', () => {
+	const check = parseClause('TableConstraint', "CHECK ((length(name) > 0)) NOT VALID");
+	assert.equal(check.ast?.kind, 'checkConstraint');
+	assert.equal(check.ast?.kind === 'checkConstraint' && check.ast.isValidated, false);
+	assert.equal(parseClause('TableConstraint', 'CHECK (f(a))').ast?.kind, 'checkConstraint');
+	assert.equal(parseClause('TableConstraint', 'FOREIGN KEY (a) REFERENCES t(id) ON DELETE CASCADE').ast?.kind, 'foreignKeyConstraint');
 });
 
 test('isSameClause compares texts that do not parse as texts', () => {

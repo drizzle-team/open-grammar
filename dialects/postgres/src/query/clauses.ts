@@ -2,12 +2,14 @@ import { readProductionTexts } from '../../../../shared/ast/cst.ts';
 import { ParseRunner } from '../../../../shared/parser/dialect-parser.ts';
 import { grammarOf } from '../../../../shared/parser/parser.ts';
 import type { CstNode, ParseError } from '../../../../shared/parser/types.ts';
+import { buildTableConstraint } from '../ast/build/columns.ts';
 import { buildIndexElement } from '../ast/build/dml.ts';
 import { buildExpression } from '../ast/build/expressions.ts';
 import { buildTypeName } from '../ast/build/type-names.ts';
 import { nodeAt, type BuildContext } from '../ast/cst.ts';
 import type { Expression, TypeName } from '../ast/types/expressions.ts';
 import type { IndexElement } from '../ast/types/queries.ts';
+import type { TableConstraint } from '../ast/types/tables.ts';
 import { queryDialect } from './dialect.ts';
 
 /** The node that each clause gives. A clause has the name of its rule in `gram.y`. */
@@ -18,6 +20,8 @@ export interface ClauseNodes {
 	readonly Typename: TypeName;
 	/** A column of an index with its options, such as `lower(email) DESC NULLS LAST`. */
 	readonly index_elem: IndexElement;
+	/** A constraint of a table as `pg_get_constraintdef` gives it, such as `CHECK ((a > 0)) NOT VALID`. */
+	readonly TableConstraint: TableConstraint;
 }
 
 export type ClauseName = keyof ClauseNodes;
@@ -35,6 +39,7 @@ const clauses: { readonly [C in ClauseName]: { readonly mode: string; readonly b
 	a_expr: { mode: 'MODE_EXPRESSION', build: buildExpression },
 	Typename: { mode: 'MODE_TYPE_NAME', build: buildTypeName },
 	index_elem: { mode: 'MODE_INDEX_ELEMENT', build: buildIndexElement },
+	TableConstraint: { mode: 'MODE_TABLE_CONSTRAINT', build: buildTableConstraint },
 };
 
 const runner = new ParseRunner(queryDialect, grammarOf(queryDialect.tables));
@@ -73,6 +78,46 @@ interface NormalizeContext {
 }
 
 const literalKinds = new Set(['stringLiteral', 'integerLiteral', 'numericLiteral', 'booleanLiteral', 'nullLiteral']);
+
+const intervalUnits: Readonly<Record<string, readonly [part: 0 | 1 | 2, factor: number]>> = {
+	year: [0, 12], yr: [0, 12], y: [0, 12], month: [0, 1], mon: [0, 1], week: [1, 7], w: [1, 7], day: [1, 1], d: [1, 1],
+	hour: [2, 3_600_000_000], hr: [2, 3_600_000_000], h: [2, 3_600_000_000], minute: [2, 60_000_000], min: [2, 60_000_000], m: [2, 60_000_000],
+	second: [2, 1_000_000], sec: [2, 1_000_000], s: [2, 1_000_000], millisecond: [2, 1000], ms: [2, 1000], microsecond: [2, 1], us: [2, 1],
+};
+
+/** An interval as months, days and microseconds, or the text if it has another form than `1 day 2 hours 00:00:03`. */
+function canonicalInterval(text: string): string {
+	const parts = [0, 0, 0];
+	const pattern = /\s*(?:([+-]?)(\d+):(\d+)(?::(\d+(?:\.\d+)?))?|([+-]?\d+(?:\.\d+)?)\s*([a-z]+))/giy;
+	let end = 0;
+	for (let match = pattern.exec(text); match !== null; match = pattern.exec(text)) {
+		end = pattern.lastIndex;
+		if (match[6] === undefined) {
+			const sign = match[1] === '-' ? -1 : 1;
+			parts[2] += sign * (Number(match[2]) * 3_600_000_000 + Number(match[3]) * 60_000_000 + Math.round(Number(match[4] ?? 0) * 1_000_000));
+			continue;
+		}
+		const word = match[6].toLowerCase();
+		const unit = intervalUnits[word] ?? intervalUnits[word.replace(/s$/, '')];
+		if (unit === undefined) return text;
+		parts[unit[0]] += Math.round(Number(match[5]) * unit[1]);
+	}
+	return end > 0 && text.slice(end).trim() === '' ? `interval ${parts.join(' ')}` : text;
+}
+
+/** The elements of an array text such as `{"1 day",2 hours}`, each changed by `change`. */
+const mapArrayText = (text: string, change: (element: string) => string): string =>
+	text.replace(/"((?:[^"\\]|\\.)*)"|[^{},"\s][^{},"]*/g, (element, quoted: string | undefined) => (quoted === undefined ? change(element.trim()) : change(quoted)));
+
+/** A string of the type in one spelling, for the types of which Postgres stores the value and not its text. */
+function canonicalLiteral(literal: Plain, type: Plain): Plain {
+	const name = (type.name as readonly string[]).at(-1);
+	const isArray = (type.arrayBounds as readonly unknown[]).length > 0;
+	if (name === 'jsonb' && !isArray) return canonicalJson(literal);
+	if (name !== 'interval') return literal;
+	const value = literal.value as string;
+	return { ...literal, value: isArray ? mapArrayText(value, canonicalInterval) : canonicalInterval(value) };
+}
 
 /** A `jsonb` value in one spelling, because Postgres stores the value and not its text. */
 function canonicalJson(literal: Plain): Plain {
@@ -186,7 +231,7 @@ function normalize(value: unknown, context: NormalizeContext): unknown {
 		case 'cast': {
 			const inner = node.expression as Plain;
 			// Postgres gives a literal the type that its place needs and stores the literal with a cast to that type.
-			if (literalKinds.has(inner.kind)) return inner.kind === 'stringLiteral' && plainTypeName(node.type as Plain) === 'jsonb' ? canonicalJson(inner) : inner;
+			if (literalKinds.has(inner.kind)) return inner.kind === 'stringLiteral' ? canonicalLiteral(inner, node.type as Plain) : inner;
 			if (inner.kind === 'columnReference') {
 				const name = inner.name as readonly string[];
 				const columnType = context.columnTypes[name[name.length - 1]];
@@ -225,7 +270,7 @@ export function isSameClause(clause: ClauseName, left: string, right: string, op
 		// A subquery can use a column before the FROM clause that gives the alias, so the aliases need a second walk.
 		if (context.tablesByAlias.size > 0) tree = normalize(tree, context) as Plain;
 		if (type !== null && tree.kind === 'cast' && isSameType(tree.type as Plain, type)) tree = tree.expression as Plain;
-		if (type !== null && tree.kind === 'stringLiteral' && plainTypeName(type) === 'jsonb') tree = canonicalJson(tree);
+		if (type !== null && tree.kind === 'stringLiteral') tree = canonicalLiteral(tree, type);
 		return JSON.stringify(tree);
 	};
 	const leftKey = keyOf(left);

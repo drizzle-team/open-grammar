@@ -206,7 +206,7 @@ document.errors[0].message; // 'syntax error at end of input'
 
 ### Clauses
 
-`parseClause(clause, source)` parses a text that holds one clause and nothing else. A clause has the name of its rule in `gram.y`: `a_expr` is an expression, `Typename` is a type name and `index_elem` is a column of an index with its options. The result has `ast` (null if the text has an error), `cst` and `errors`.
+`parseClause(clause, source)` parses a text that holds one clause and nothing else. A clause has the name of its rule in `gram.y`: `a_expr` is an expression, `Typename` is a type name, `index_elem` is a column of an index with its options, and `TableConstraint` is a constraint as `pg_get_constraintdef` gives it, such as `CHECK ((a > 0)) NOT VALID`. The result has `ast` (null if the text has an error), `cst` and `errors`.
 
 `isSameClause(clause, left, right, options)` is true if the two texts mean the same. It is for a comparison of a schema with a database, which gives an expression in another form than the schema has it.
 
@@ -226,7 +226,7 @@ These differences do not count:
 
 - Parentheses, whitespace, comments, the case of keywords and of names without quotes, `!=` and `<>`, `CAST(a AS t)` and `a::t`, and the spellings of one type.
 - The forms in which Postgres stores an expression: `IN (list)` as `= ANY (ARRAY[list])`, `BETWEEN` as two comparisons, `LIKE` and `ILIKE` as operators.
-- A cast of a literal, because Postgres stores a literal with a cast to the type that its place needs. A change of only the type of a literal is therefore not seen. The spelling of a `jsonb` value does not count either.
+- A cast of a literal, because Postgres stores a literal with a cast to the type that its place needs. A change of only the type of a literal is therefore not seen. The spelling of a `jsonb` value and of an `interval` value does not count either: `'1 day 3 second'` is `'1 day 00:00:03'`.
 - A cast of the whole expression to `options.type`, the type of the column that owns it. A cast of a column to its own type, when `options.columnTypes` gives that type.
 - The name of `options.table` before a column, the alias that Postgres adds to a column or a function call in a subquery, and the alias `name_1` that it gives a table of a subquery.
 - The old and the new name of a column of `options.renamedColumns`, because Postgres renames a column in the expressions that use it.
@@ -243,7 +243,7 @@ The entry point has no completion, no knowledge, no highlighting, no schema and 
 | Entry point | Raw | gzip -9 | brotli -q 11 | Of it, the tables (brotli) |
 | --- | ---: | ---: | ---: | ---: |
 | `open-grammar/postgres` | 1,568,312 | 232,320 | 179,303 | 86,252 |
-| `open-grammar/postgres/query` | 598,928 | 95,711 | 74,786 | 33,174 |
+| `open-grammar/postgres/query` | 621,799 | 100,889 | 78,440 | 34,496 |
 
 The view statements cost 1,148 bytes brotli of the query entry point.
 

@@ -2,6 +2,7 @@ import type { CheckError } from '../../../../shared/parser/dialect.ts';
 import type { CstElement, CstNode } from '../../../../shared/parser/types.ts';
 import { alternativeOf, childrenOfKind, expressionLocation, hasTokens, integerOf, isNode, nodeAt, wordOf } from '../ast/cst.ts';
 import { firstToken } from '../../../../shared/ast/cst.ts';
+import { constraintChecks } from './constraints.ts';
 import {
 	always,
 	checkError,
@@ -242,6 +243,7 @@ function checkTypeModifierConstant(_source: string, node: CstNode, alternatives:
 
 /** The checks of the rules that the query dialect reaches. */
 export const queryChecks: readonly CheckedProduction[] = [
+	...constraintChecks,
 	{
 		rule: 'ViewStmt',
 		alternative: 2,
