@@ -97,9 +97,9 @@ The cases that prove shared code with the SQL of one dialect are in `tests/share
 | SQLite | `lexer.test.ts`, `token-filter.test.ts`, `split.test.ts`, `checks.test.ts`, `knowledge.test.ts`, `conformance/data.test.ts`. The conformance run covers the lexer, the splitter and the checks. |
 | libSQL | `lexer.test.ts`, `token-filter.test.ts`, `split.test.ts`, `checks.test.ts`, `grammar.test.ts`, `knowledge.test.ts`, `conformance/data.test.ts`, `conformance/names.test.ts`, `conformance/README.md` |
 | MySQL | `token-filter.test.ts`, `grammar.test.ts` |
-| ClickHouse | `token-filter.test.ts`, `checks.test.ts`, `grammar.test.ts`, `ast/`, `names.test.ts`, `knowledge.test.ts`, `completion.test.ts`, `highlight.test.ts`, `format.test.ts`, `summary.test.ts`, `conformance/names.test.ts`. The dialect has the parse only, and `parse.test.ts` and the conformance run cover the token filter and the checks. |
+| ClickHouse | `token-filter.test.ts`, `checks.test.ts`, `grammar.test.ts`, `ast/`, `names.test.ts`, `knowledge.test.ts`, `completion.test.ts`, `highlight.test.ts`, `summary.test.ts`, `conformance/names.test.ts`. The dialect has the parse and the format only, and `parse.test.ts` and the conformance run cover the token filter and the checks. |
 
-ClickHouse and DuckDB have the parse only: their directories have no `document.ts`, no `ast/` and no other roles of the document yet. `tests/package/structure.test.ts` requires `document.ts` of a dialect that has `ast/`.
+ClickHouse has the parse and the format only, and DuckDB the parse only: their directories have no `document.ts`, no `ast/` and no other roles of the document yet. The `highlight.ts` of ClickHouse holds the highlight rules that the format reads. `tests/package/structure.test.ts` requires `document.ts` of a dialect that has `ast/`.
 | DuckDB | `lexer.test.ts`, `token-filter.test.ts`, `split.test.ts`, `conformance/data.test.ts`, `conformance/names.test.ts`. The conformance run covers the lexer, the token filter and the splitter. The dialect has no `document.ts` and no tests of the roles that need it, because it has no AST yet. |
 
 ## The test kit
@@ -110,7 +110,7 @@ The checks that every dialect needs are in `tests/kit/`. A check knows no dialec
 - `parse`, `tokenize`, `createDocument`, `buildAst`, `format` and `formatText` of the dialect, each with the options of the text, and `isNotImplemented`, true for the error of a statement kind without a builder.
 - `tables`, the generated tables, and `audit`, the rules of the AST audit: the statement node and kind of a parsed statement, the tokens that the AST must hold as values, the normalizations, the keywords without effect with their reasons, the rule of a keyword, and the productions where the coverage starts.
 
-Each check is one function, and each test file of the dialect calls the checks of its role:
+Each check is one function, and each test file of the dialect calls the checks of its role. The format checks read only the parts of a kit that `FormatKit` of `format.ts` names, so `tests/clickhouse/kit.ts` gives them without an AST, and they then compare no ASTs:
 
 | Check | Function | Test file |
 | --- | --- | --- |
@@ -143,7 +143,7 @@ What the kit does not run:
 The files of a new dialect are in `dialects/<name>/` and `tests/<name>/`. Outside them, a dialect changes three places: the list in `dialects/index.ts`, the exports of `package.json` and the union of the AST nodes in `shared/ast/dialects.ts`. The docs, `NOTICE` and the README of the package name the dialect too.
 
 1. Take the closest dialect as the pattern: MySQL for a grammar that is written by hand, Postgres or SQLite for an imported one. Make `dialects/<name>/` with the files of [The files of a dialect](#the-files-of-a-dialect): `README.md`, `grammar/index.ts` and the rules, and `src/` with `index.ts`, `dialect.ts`, `document.ts` and `checks/index.ts` at least. The main entry point exports `createDocument`, `format`, `parse`, `tokenize`, `utils`, `<name>Dialect` and `<name>EditorDialect`, as the other dialects do.
-2. Add the dialect to `dialects/index.ts`, with an example query in its SQL. A dialect that imports the code of another dialect names it as its base. A dialect that has the parse only, such as ClickHouse and DuckDB today, gives `kit: null`: the tests and tools of the document, the AST, the editor and the demo skip it, and its main entry point exports `parse`, `tokenize` and `<name>Dialect`.
+2. Add the dialect to `dialects/index.ts`, with an example query in its SQL. A dialect that imports the code of another dialect names it as its base. A dialect without a document, such as ClickHouse and DuckDB today, gives `kit: null`: the tests and tools of the document, the AST, the editor and the demo skip it, and its main entry point exports `parse`, `tokenize` and `<name>Dialect`, and `format` when it has one.
 3. Run `npm run generate -- <name>`, which writes the tables into the output directory of the list.
 4. Add the AST nodes: `src/ast/types/nodes.ts` exports the map of the node types of the dialect (`<Name>Nodes`, see ADR 0006), and `shared/ast/dialects.ts` imports it and adds it to `AllDialectNodes`.
 5. Add the entry point to the exports of `package.json`, with the paths in `dist/` of the entry file of the list.

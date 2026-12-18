@@ -87,6 +87,6 @@ export interface DialectKit<Options extends object = Record<never, never>> {
 }
 
 /** The texts of the corpus that the database accepts and the parser accepts too. */
-export function acceptedTexts<Options extends object>(kit: DialectKit<Options>): KitText<Options>[] {
+export function acceptedTexts<Options extends object>(kit: Pick<DialectKit<Options>, 'corpus' | 'parse'>): KitText<Options>[] {
 	return kit.corpus().filter((text) => text.isAccepted && kit.parse(text.sql, text.options).errors.length === 0);
 }

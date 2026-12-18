@@ -270,6 +270,26 @@ is compared only when the message of the judge gives one.
   judge accepts, 67 that only the parser accepts, and 27 errors at another
   position.
 
+## The format
+
+`tests/clickhouse/conformance/format.ts` checks the format of ClickHouse
+outside of the tests. Without arguments, it runs the format checks of
+`tests/kit` on the full set that `port.ts` writes: each accepted statement
+keeps its tokens, its comments and its tree, a second run changes nothing,
+and the result parses. On the 244,134 statements that the judge and the
+parser both accept, no statement fails.
+
+With `--judge`, it asks the judge for the tree of each accepted statement
+of the stored corpus and of its format, with the default options and with
+narrow lines, upper case keywords and tabs. The trees must be equal. For
+an INSERT with inline data, the server has no tree, so the tool compares
+the trees of the text before the data. The server has no JSON form for
+the tree of 380 other statements of the stored corpus, and the tool
+compares them by the acceptance only. Two
+statements are known to differ, each with its reason in the tool: the
+parser reads a column name as a keyword there, so the keyword case changes
+the name. The tool takes the full set as its arguments, too.
+
 ## Regenerate
 
 ```sh

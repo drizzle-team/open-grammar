@@ -3,6 +3,9 @@ import type { FormatOptions } from '../../shared/format/format.ts';
 import type { LexToken } from '../../shared/parser/types.ts';
 import type { DialectKit, KitText } from './dialect.ts';
 
+/** The parts of a kit that the format checks read. A dialect without an AST has no `buildAst`, and then the checks compare no ASTs. */
+export type FormatKit<Options extends object> = Pick<DialectKit<Options>, 'parse' | 'tokenize' | 'format' | 'formatText'> & Partial<Pick<DialectKit<Options>, 'buildAst'>>;
+
 /** The options of each corpus run of the format: the defaults, and narrow lines with upper case keywords and tabs. */
 export const corpusFormatOptions: readonly FormatOptions[] = [{}, { lineWidth: 40, keywordCase: 'upper', indent: '\t' }];
 
@@ -17,13 +20,15 @@ export interface CorpusFormatCheck<Options> {
 }
 
 /** The AST of each statement of a text as plain data, or null for a statement without an AST. */
-function astsOf<Options extends object>(kit: DialectKit<Options>, sql: string, options: Options): unknown[] {
+function astsOf<Options extends object>(kit: FormatKit<Options>, sql: string, options: Options): unknown[] {
+	const { buildAst } = kit;
+	if (buildAst === undefined) return [];
 	return kit
 		.parse(sql, options)
 		.statements.filter((statement) => statement.end > statement.start)
 		.map((statement) => {
 			try {
-				return JSON.parse(JSON.stringify(kit.buildAst(sql, statement, options), (key, item: unknown) => (key === 'start' || key === 'end' ? undefined : item))) as unknown;
+				return JSON.parse(JSON.stringify(buildAst.call(kit, sql, statement, options), (key, item: unknown) => (key === 'start' || key === 'end' ? undefined : item))) as unknown;
 			} catch {
 				return null;
 			}
@@ -35,7 +40,7 @@ function astsOf<Options extends object>(kit: DialectKit<Options>, sql: string, o
  * result, when the result does not parse, when the result has another AST, or when it changes an invariant. Each text runs
  * with each of `corpusFormatOptions`.
  */
-export function assertFormatKeepsCorpus<Options extends object>(kit: DialectKit<Options>, texts: readonly KitText<Options>[], check: CorpusFormatCheck<Options> = {}): void {
+export function assertFormatKeepsCorpus<Options extends object>(kit: FormatKit<Options>, texts: readonly KitText<Options>[], check: CorpusFormatCheck<Options> = {}): void {
 	const isSameAst = check.isSameAst ?? ((left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right));
 	const failures: Record<string, string[]> = { kept: [], unstable: [], invalid: [], changedAst: [] };
 	for (const name of Object.keys(check.invariants ?? {})) failures[name] = [];
@@ -96,7 +101,7 @@ export const standardComments: readonly string[] = ['-- a\n', '/* b */ ', '\n-- 
  * Puts comments at random between the tokens of every tenth text and fails when the format keeps the text of one of them,
  * which it does when a comment would get lost, or when it changes the invariant. The seed is fixed, so a failure repeats.
  */
-export function assertCommentsKept<Options extends object>(kit: DialectKit<Options>, texts: readonly KitText<Options>[], check: CommentCheck<Options>): void {
+export function assertCommentsKept<Options extends object>(kit: FormatKit<Options>, texts: readonly KitText<Options>[], check: CommentCheck<Options>): void {
 	let seed = 7;
 	const random = (limit: number): number => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % limit;
 	const kept: string[] = [];
@@ -147,7 +152,7 @@ export const longFormatCases: readonly LongFormatCase[] = [
 ];
 
 /** Fails when a statement in 20,000 parentheses does not keep its text, or when a long statement of the list has another number of lines. */
-export function assertLongStatementsFormat<Options extends object>(kit: DialectKit<Options>, options: Options, cases: readonly LongFormatCase[] = longFormatCases): void {
+export function assertLongStatementsFormat<Options extends object>(kit: FormatKit<Options>, options: Options, cases: readonly LongFormatCase[] = longFormatCases): void {
 	const deep = `select ${'('.repeat(20000)}1${')'.repeat(20000)}`;
 	assert.equal(kit.format(deep, options), deep);
 	for (const { sql, lineCount } of cases) assert.equal(kit.format(sql, options).split('\n').length, lineCount, sql.slice(0, 60));

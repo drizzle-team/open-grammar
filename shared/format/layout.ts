@@ -2,7 +2,7 @@
  * The layout tree of the formatter and its printer. A group is printed on one line when it fits into the line width.
  * Otherwise its own lines become line breaks, and each group inside it is tried again.
  */
-export type Layout = string | LineLayout | PartsLayout | CommentLayout;
+export type Layout = string | LineLayout | PartsLayout | CommentLayout | ExactLayout;
 
 interface LineLayout {
 	readonly type: 'line';
@@ -24,6 +24,13 @@ interface CommentLayout {
 	/** `lineEnd`: ends its line, and only a comma or a semicolon goes before it. `ownLine`: stands on a line of its own. */
 	readonly place: 'lineEnd' | 'ownLine';
 	readonly isForced: true;
+}
+
+/** A text that keeps the white space at its end, such as the inline data of a ClickHouse INSERT. */
+interface ExactLayout {
+	readonly type: 'exact';
+	readonly text: string;
+	readonly isForced: false;
 }
 
 export const line: Layout = { type: 'line', flat: ' ', isForced: false };
@@ -50,6 +57,10 @@ export function comment(text: string, place: CommentLayout['place']): Layout {
 	return { type: 'comment', text, place, isForced: true };
 }
 
+export function exactText(text: string): Layout {
+	return { type: 'exact', text, isForced: false };
+}
+
 /** The items with the separator between them. */
 export function join(items: readonly Layout[], ...separator: readonly Layout[]): Layout {
 	return concat(items.flatMap((item, index) => (index === 0 ? [item] : [...separator, item])));
@@ -70,10 +81,11 @@ function fits(layout: Layout, rest: readonly Frame[], width: number): boolean {
 		const next = pending.pop() ?? rest[--restIndex];
 		if (next === undefined) return true;
 		const current = next.layout;
-		if (typeof current === 'string') {
-			const lineBreak = current.indexOf('\n');
+		if (typeof current === 'string' || current.type === 'exact') {
+			const text = typeof current === 'string' ? current : current.text;
+			const lineBreak = text.indexOf('\n');
 			if (lineBreak >= 0) return lineBreak <= remaining;
-			remaining -= current.length;
+			remaining -= text.length;
 		} else if (current.type === 'line') {
 			if (!next.isFlat || current.isForced) return true;
 			remaining -= current.flat.length;
@@ -96,9 +108,11 @@ export function print(root: Layout, width: number, indentText: string): string {
 	/** The comments that wait for the end of the current line. */
 	let lineEnd: string[] = [];
 	let needsLineBreak = false;
+	/** The length of the current line when it ends with an exact text, or -1. */
+	let exactEnd = -1;
 
 	const endLine = (): void => {
-		const text = [current.trimEnd(), ...lineEnd].filter((part) => part !== '').join(' ');
+		const text = [current.length === exactEnd ? current : current.trimEnd(), ...lineEnd].filter((part) => part !== '').join(' ');
 		output += text === '' ? '' : indentText.repeat(depth) + text;
 		current = '';
 		lineEnd = [];
@@ -112,21 +126,24 @@ export function print(root: Layout, width: number, indentText: string): string {
 		depth = nextDepth;
 		current = '';
 		needsLineBreak = false;
+		exactEnd = -1;
 	};
 
 	const pending: Frame[] = [{ layout: root, depth: 0, isFlat: false }];
 	while (pending.length > 0) {
 		const { layout, depth: frameDepth, isFlat } = pending.pop() as Frame;
-		if (typeof layout === 'string') {
+		if (typeof layout === 'string' || layout.type === 'exact') {
+			const text = typeof layout === 'string' ? layout : layout.text;
 			if (needsLineBreak) {
-				if (layout.trim() === '') continue;
-				if (lineEnd.length > 0 && (layout === ',' || layout === ';')) {
-					current = current.trimEnd() + layout;
+				if (text.trim() === '') continue;
+				if (lineEnd.length > 0 && (text === ',' || text === ';')) {
+					current = current.trimEnd() + text;
 					continue;
 				}
 				breakLine(frameDepth);
 			}
-			current += current === '' ? layout.trimStart() : layout;
+			current += current === '' ? text.trimStart() : text;
+			if (text !== '') exactEnd = typeof layout === 'string' ? -1 : current.length;
 		} else if (layout.type === 'line') {
 			if (isFlat && !layout.isForced) {
 				if (!needsLineBreak) current += layout.flat;
@@ -138,6 +155,7 @@ export function print(root: Layout, width: number, indentText: string): string {
 			if (layout.place === 'ownLine' || needsLineBreak) {
 				breakLine(frameDepth);
 				current = layout.text;
+				exactEnd = current.length;
 			} else {
 				lineEnd.push(layout.text);
 			}

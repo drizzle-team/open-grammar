@@ -60,6 +60,12 @@ export interface FormatRules {
 	readonly expression: { readonly prefix: string; readonly listRule: string };
 	/** True for a comment that stays on the line of the token after it, such as the start `/*!80000` of a MySQL version comment. */
 	readonly isLeadingComment?: (text: string) => boolean;
+	/** The text of a comment without the white space at its end that it does not need. The default removes all of it. */
+	readonly commentText?: (text: string) => string;
+}
+
+function commentText(rules: FormatRules, text: string): string {
+	return rules.commentText?.(text) ?? text.trimEnd();
 }
 
 function isEmpty(element: CstElement): boolean {
@@ -223,13 +229,13 @@ export abstract class LayoutBuilder {
 	}
 
 	/** The text from the token `first` to the token `last`, with the comments before `first` and after `last`. */
-	withComments(first: CstToken, text: string, last: CstToken): Layout {
+	withComments(first: CstToken, text: Layout, last: CstToken): Layout {
 		const before = this.comments.before.get(first) ?? [];
 		const after = this.comments.after.get(last) ?? [];
 		if (before.length === 0 && after.length === 0) return text;
 		return concat([
 			...before.flatMap((trivia, index): Layout[] => {
-				const content = this.textOf(trivia).trimEnd();
+				const content = commentText(this.rules, this.textOf(trivia));
 				const next = before[index + 1] ?? first;
 				const isOnLineOfNext = trivia.kind === 'block_comment' && !this.source.slice(trivia.end, next.start).includes('\n');
 				return isOnLineOfNext ? [content, ' '] : [comment(content, 'ownLine')];
@@ -240,7 +246,7 @@ export abstract class LayoutBuilder {
 	}
 
 	commentsAfter(token: CstToken): Layout[] {
-		return (this.comments.after.get(token) ?? []).map((trivia) => comment(this.textOf(trivia).trimEnd(), 'lineEnd'));
+		return (this.comments.after.get(token) ?? []).map((trivia) => comment(commentText(this.rules, this.textOf(trivia)), 'lineEnd'));
 	}
 
 	/** The space between two neighbors, or nothing. `parent` is the node that holds both. */
@@ -544,7 +550,7 @@ function formatStatement(dialect: FormatDialect, result: ParseResult, statement:
 	const tokens = tokensIn(statement.cst).filter((token) => !token.isMissing);
 	const all = statement.terminator !== undefined ? [...tokens, statement.terminator] : tokens;
 	const last = all[all.length - 1];
-	const lineEnd = (comments.after.get(last) ?? []).map((trivia) => ` ${source.slice(trivia.start, trivia.end).trimEnd()}`).join('');
+	const lineEnd = (comments.after.get(last) ?? []).map((trivia) => ` ${commentText(dialect.rules, source.slice(trivia.start, trivia.end))}`).join('');
 	const original = source.slice(all[0].start, last.end) + lineEnd;
 	if (tokens.length === 0 || statement.errors.length > 0 || statement.hasRepair) return original;
 	const first = tokens[0];
@@ -587,7 +593,7 @@ function formatExpression(dialect: FormatDialect, source: string, options: Requi
 	const tokens = tokensIn(list);
 	const comments = attachComments(result.source, tokensIn(statement.cst), result.trailing);
 	const builder = new dialect.builder(rules, result.source, options, comments, statement, tokens);
-	const layouts = [group(builder.content(list)), ...comments.trailing.map((trivia) => comment(builder.textOf(trivia).trimEnd(), 'ownLine'))];
+	const layouts = [group(builder.content(list)), ...comments.trailing.map((trivia) => comment(commentText(rules, builder.textOf(trivia)), 'ownLine'))];
 	const text = print(concat(layouts), options.lineWidth, options.indent);
 	return isSameSql(builder, source, rules.expression.prefix.length, text) ? text : undefined;
 }
@@ -624,12 +630,12 @@ export function formatText(dialect: FormatDialect, source: string, options: Form
 		const before = comments.before.get(first) ?? [];
 		const leading = before[before.length - 1];
 		const isLeading = leading !== undefined && dialect.rules.isLeadingComment?.(source.slice(leading.start, leading.end)) === true && !source.slice(leading.end, first.start).includes('\n');
-		for (const trivia of isLeading ? before.slice(0, -1) : before) add(source.slice(trivia.start, trivia.end).trimEnd(), trivia.start, trivia.end, false);
+		for (const trivia of isLeading ? before.slice(0, -1) : before) add(commentText(dialect.rules, source.slice(trivia.start, trivia.end)), trivia.start, trivia.end, false);
 		const last = statement.terminator ?? { end: statement.end };
 		const after = statement.terminator !== undefined ? comments.after.get(statement.terminator) : undefined;
 		const text = formatStatement(dialect, result, statement, comments, resolved, onKept);
 		add(isLeading ? `${source.slice(leading.start, leading.end)} ${text}` : text, isLeading ? leading.start : first.start, after !== undefined ? after[after.length - 1].end : last.end, true);
 	}
-	for (const trivia of comments.trailing) add(source.slice(trivia.start, trivia.end).trimEnd(), trivia.start, trivia.end, false);
+	for (const trivia of comments.trailing) add(commentText(dialect.rules, source.slice(trivia.start, trivia.end)), trivia.start, trivia.end, false);
 	return output;
 }
