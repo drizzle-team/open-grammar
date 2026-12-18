@@ -3,7 +3,7 @@
 The library gives one object per SQL text, a `SqlDocument`. An editor creates it one time, calls `update` when the text changes, and asks it for statements, errors, highlighting, trees and suggestions.
 
 ```ts
-import { createDocument } from 'pg-parser/postgres';
+import { createDocument } from 'open-grammar/postgres';
 
 const document = createDocument('select id from users;', { schema });
 document.update('select id, e from users;');
@@ -75,7 +75,7 @@ Each `HighlightToken` has a `class`: a lexer class (`keyword`, `identifier`, `qu
 `highlightFragment(source, kind?)` highlights a piece of SQL that need not be a statement, for example the expression of a select item in a tooltip. It needs no document and keeps nothing between calls.
 
 ```ts
-import { highlightFragment } from 'pg-parser/postgres';
+import { highlightFragment } from 'open-grammar/postgres';
 
 highlightFragment("a::text || 'x'"); // { kind: 'expression', tokens: [...], errors: [] }
 highlightFragment('numeric(12, 2)').kind; // 'type'
@@ -172,26 +172,26 @@ Against the regression scripts of Postgres (`node dialects/postgres/tools/names.
 
 ## Entry points
 
-- `pg-parser/postgres`: `createDocument`, `createDocumentWith`, `postgresEditorDialect` for the editor extension (see [codemirror.md](codemirror.md#the-dialect)), all public types, `AstBuildError` and `AstNotImplementedError`, `createPostgresDialect` and `postgresDialect`, `parse` and `tokenize` for Postgres SQL, the token helper `tokenValue`, and `highlightFragment`. A consumer needs `tokenize` and `tokenValue` for the text of a token.
-- `pg-parser/postgres/query`: `createQueryDocument` for queries and view definitions, `parseClause` and `isSameClause` for one expression or one type name, the core types, the AST types of these statements, `AstBuildError` and `tokenValue`. See below.
-- `pg-parser/sqlite`: `createDocument` for SQLite SQL, all public types of the document, `parse`, `tokenize` and `format` for SQLite SQL, with the results of the same shape as for Postgres, the core types, the AST types of SQLite, `utils` with `utils.ast`, `AstBuildError`, `AstNotImplementedError`, `sqliteEditorDialect` for the editor extension, and `sqliteDialect` for `parseWith`. See below.
-- `pg-parser/mysql`: `createDocument` for MySQL SQL, all public types of the document, `parse`, `tokenize` and `format` for MySQL SQL, the core types, the AST types of MySQL, `utils` with `utils.ast`, `AstBuildError`, `AstNotImplementedError`, `mysqlEditorDialect` and `createMysqlEditorDialect` for the editor extension, and `mysqlDialect` and `createMysqlDialect` for `parseWith`. See below.
-- `pg-parser/libsql`: the same as `pg-parser/sqlite` for libSQL SQL, with the AST types of libSQL, `libsqlEditorDialect` and `libsqlDialect`. See below.
-- `pg-parser/clickhouse`: `createDocument` for ClickHouse SQL, all public types of the document, `parse`, `tokenize` and `format` for ClickHouse SQL, the core types, the AST types of ClickHouse, `utils` with `utils.ast`, `AstBuildError`, `AstNotImplementedError`, `clickhouseEditorDialect` for the editor extension, and `clickhouseDialect` and `createClickhouseDialect` for `parseWith`. See below.
-- `pg-parser/duckdb`: `parse`, `tokenize` and `format` for DuckDB SQL, the core types, and `duckdbDialect` and `duckdbGrammar` for `parseWith`. See below.
-- `pg-parser/singlestore`: `parse` and `tokenize` for SingleStore SQL, the core types, and `singlestoreDialect` for `parseWith`. See below.
-- `pg-parser/mssql`: `parse` and `tokenize` for SQL Server T-SQL, the core types, and `mssqlDialect` and `createMssqlDialect` for `parseWith`. See below.
-- `pg-parser/parser`: the dialect-neutral parts: the types, `lineColumnAt`, `cstText`, the `Dialect` interface, `parseWith` and the parser runtime for a dialect author.
-- `pg-parser/trace`: the trace of a parse for any dialect (see [debugging.md](debugging.md#the-trace)).
+- `open-grammar/postgres`: `createDocument`, `createDocumentWith`, `postgresEditorDialect` for the editor extension (see [codemirror.md](codemirror.md#the-dialect)), all public types, `AstBuildError` and `AstNotImplementedError`, `createPostgresDialect` and `postgresDialect`, `parse` and `tokenize` for Postgres SQL, the token helper `tokenValue`, and `highlightFragment`. A consumer needs `tokenize` and `tokenValue` for the text of a token.
+- `open-grammar/postgres/query`: `createQueryDocument` for queries and view definitions, `parseClause` and `isSameClause` for one expression or one type name, the core types, the AST types of these statements, `AstBuildError` and `tokenValue`. See below.
+- `open-grammar/sqlite`: `createDocument` for SQLite SQL, all public types of the document, `parse`, `tokenize` and `format` for SQLite SQL, with the results of the same shape as for Postgres, the core types, the AST types of SQLite, `utils` with `utils.ast`, `AstBuildError`, `AstNotImplementedError`, `sqliteEditorDialect` for the editor extension, and `sqliteDialect` for `parseWith`. See below.
+- `open-grammar/mysql`: `createDocument` for MySQL SQL, all public types of the document, `parse`, `tokenize` and `format` for MySQL SQL, the core types, the AST types of MySQL, `utils` with `utils.ast`, `AstBuildError`, `AstNotImplementedError`, `mysqlEditorDialect` and `createMysqlEditorDialect` for the editor extension, and `mysqlDialect` and `createMysqlDialect` for `parseWith`. See below.
+- `open-grammar/libsql`: the same as `open-grammar/sqlite` for libSQL SQL, with the AST types of libSQL, `libsqlEditorDialect` and `libsqlDialect`. See below.
+- `open-grammar/clickhouse`: `createDocument` for ClickHouse SQL, all public types of the document, `parse`, `tokenize` and `format` for ClickHouse SQL, the core types, the AST types of ClickHouse, `utils` with `utils.ast`, `AstBuildError`, `AstNotImplementedError`, `clickhouseEditorDialect` for the editor extension, and `clickhouseDialect` and `createClickhouseDialect` for `parseWith`. See below.
+- `open-grammar/duckdb`: `parse`, `tokenize` and `format` for DuckDB SQL, the core types, and `duckdbDialect` and `duckdbGrammar` for `parseWith`. See below.
+- `open-grammar/singlestore`: `parse` and `tokenize` for SingleStore SQL, the core types, and `singlestoreDialect` for `parseWith`. See below.
+- `open-grammar/mssql`: `parse` and `tokenize` for SQL Server T-SQL, the core types, and `mssqlDialect` and `createMssqlDialect` for `parseWith`. See below.
+- `open-grammar/parser`: the dialect-neutral parts: the types, `lineColumnAt`, `cstText`, the `Dialect` interface, `parseWith` and the parser runtime for a dialect author.
+- `open-grammar/trace`: the trace of a parse for any dialect (see [debugging.md](debugging.md#the-trace)).
 
 `createDocumentWith(dialect, source, options)` makes a document for a dialect from `createPostgresDialect`. The parse, the highlighting, the expected set and the keywords of the completion use that dialect. The AST builders and the knowledge cover the rules of `gram.y` only.
 
 ## The query entry point
 
-`pg-parser/postgres/query` is for a consumer that only reads view definitions, such as drizzle-kit. It parses three statement kinds: a query (`SelectStmt`: `SELECT`, `VALUES`, `TABLE`, set operations and `WITH`, also with `INSERT`, `UPDATE`, `DELETE` and `MERGE` inside `WITH`), `CREATE VIEW` and `CREATE MATERIALIZED VIEW`.
+`open-grammar/postgres/query` is for a consumer that only reads view definitions, such as drizzle-kit. It parses three statement kinds: a query (`SelectStmt`: `SELECT`, `VALUES`, `TABLE`, set operations and `WITH`, also with `INSERT`, `UPDATE`, `DELETE` and `MERGE` inside `WITH`), `CREATE VIEW` and `CREATE MATERIALIZED VIEW`.
 
 ```ts
-import { createQueryDocument } from 'pg-parser/postgres/query';
+import { createQueryDocument } from 'open-grammar/postgres/query';
 
 const document = createQueryDocument('create view v as select id from users');
 document.errors; // []
@@ -211,7 +211,7 @@ document.errors[0].message; // 'syntax error at end of input'
 `isSameClause(clause, left, right, options)` is true if the two texts mean the same. It is for a comparison of a schema with a database, which gives an expression in another form than the schema has it.
 
 ```ts
-import { isSameClause, parseClause } from 'pg-parser/postgres/query';
+import { isSameClause, parseClause } from 'open-grammar/postgres/query';
 
 parseClause('a_expr', "lower(email) <> 'x'").ast; // { kind: 'binaryExpression', operator: ['<>'], ... }
 parseClause('Typename', 'timestamp(3) with time zone').ast; // { kind: 'typeName', name: ['timestamptz'], ... }
@@ -242,17 +242,17 @@ The entry point has no completion, no knowledge, no highlighting, no schema and 
 
 | Entry point | Raw | gzip -9 | brotli -q 11 | Of it, the tables (brotli) |
 | --- | ---: | ---: | ---: | ---: |
-| `pg-parser/postgres` | 1,568,312 | 232,320 | 179,303 | 86,252 |
-| `pg-parser/postgres/query` | 598,268 | 95,504 | 74,557 | 33,236 |
+| `open-grammar/postgres` | 1,568,312 | 232,320 | 179,303 | 86,252 |
+| `open-grammar/postgres/query` | 598,268 | 95,504 | 74,557 | 33,107 |
 
 The view statements cost 1,148 bytes brotli of the query entry point.
 
 ## The SQLite entry point
 
-`pg-parser/sqlite` parses the SQL of SQLite 3.55.0 in its default build. It loads no code of the Postgres dialect.
+`open-grammar/sqlite` parses the SQL of SQLite 3.55.0 in its default build. It loads no code of the Postgres dialect.
 
 ```ts
-import { createDocument, parse, tokenize } from 'pg-parser/sqlite';
+import { createDocument, parse, tokenize } from 'open-grammar/sqlite';
 
 parse('select a from t; select').errors[0].message; // 'incomplete input'
 parse('selec 1').errors[0].message; // 'near "selec": syntax error'
@@ -282,7 +282,7 @@ The size of the bundle with esbuild, measured with `node tools/measure-entry.ts`
 
 | Entry point | Raw | gzip -9 | brotli -q 11 | Of it, the tables (brotli) |
 | --- | ---: | ---: | ---: | ---: |
-| `pg-parser/sqlite` | 255,275 | 79,392 | 67,712 | 10,730 |
+| `open-grammar/sqlite` | 255,275 | 79,392 | 67,712 | 10,730 |
 
 The completion and the highlighting take about 15,800 bytes brotli of it, and the name problems about 14,900.
 
@@ -322,10 +322,10 @@ The rules of SQLite that differ from Postgres:
 
 ## The ClickHouse entry point
 
-`pg-parser/clickhouse` parses and formats the SQL of ClickHouse 26.11. It loads no code of another dialect.
+`open-grammar/clickhouse` parses and formats the SQL of ClickHouse 26.11. It loads no code of another dialect.
 
 ```ts
-import { createDocument, parse, tokenize } from 'pg-parser/clickhouse';
+import { createDocument, parse, tokenize } from 'open-grammar/clickhouse';
 
 parse("INSERT INTO t FORMAT CSV\n1,2\n\nSELECT 1").statements.length; // 2: the CSV data is one token of the INSERT
 createDocument("SELECT * FROM url('http://example.com', CSV)").summary(0).writes; // one write: url sends a request
@@ -339,10 +339,10 @@ createDocument("SELECT * FROM url('http://example.com', CSV)").summary(0).writes
 
 ## The SingleStore entry point
 
-`pg-parser/singlestore` parses the SQL of SingleStore: MySQL with the syntax that SingleStore adds, written from the SingleStore documentation. No rule is checked against a SingleStore server yet (see `dialects/singlestore/README.md`). It loads the code of the MySQL dialect without its tables, and a consumer of `pg-parser/mysql` loads no code of SingleStore. It has no document, AST or format yet.
+`open-grammar/singlestore` parses the SQL of SingleStore: MySQL with the syntax that SingleStore adds, written from the SingleStore documentation. No rule is checked against a SingleStore server yet (see `dialects/singlestore/README.md`). It loads the code of the MySQL dialect without its tables, and a consumer of `open-grammar/mysql` loads no code of SingleStore. It has no document, AST or format yet.
 
 ```ts
-import { parse } from 'pg-parser/singlestore';
+import { parse } from 'open-grammar/singlestore';
 
 parse('SELECT data::address::$city, price :> INT FROM orders').errors; // []
 ```
@@ -353,10 +353,10 @@ parse('SELECT data::address::$city, price :> INT FROM orders').errors; // []
 
 ## The SQL Server entry point
 
-`pg-parser/mssql` parses the T-SQL of SQL Server 2016 to 2025 and Azure SQL. It loads no code of another dialect, and it has no document, AST or format yet.
+`open-grammar/mssql` parses the T-SQL of SQL Server 2016 to 2025 and Azure SQL. It loads no code of another dialect, and it has no document, AST or format yet.
 
 ```ts
-import { parse } from 'pg-parser/mssql';
+import { parse } from 'open-grammar/mssql';
 
 parse('SELECT 1 SELECT 2\nGO\nPRINT 3').statements.length; // 4: two statements, GO, and PRINT in the next batch
 ```
@@ -367,10 +367,10 @@ parse('SELECT 1 SELECT 2\nGO\nPRINT 3').statements.length; // 4: two statements,
 
 ## The MySQL entry point
 
-`pg-parser/mysql` parses the SQL of MySQL 8.0, 8.4 and 9.7. It loads no code of another dialect.
+`open-grammar/mysql` parses the SQL of MySQL 8.0, 8.4 and 9.7. It loads no code of another dialect.
 
 ```ts
-import { createDocument, parse, tokenize } from 'pg-parser/mysql';
+import { createDocument, parse, tokenize } from 'open-grammar/mysql';
 
 const document = createDocument('SELECT a FROM t1 JOIN t2 JOIN t3 ON t1.id = t3.id', { sqlMode: 'ANSI_QUOTES' });
 document.ast(0); // a select whose join tree is (t1 JOIN t2) JOIN t3 ON ...
@@ -433,10 +433,10 @@ A view whose definition is not in the text can call a function that writes. The 
 
 ## The libSQL entry point
 
-`pg-parser/libsql` parses the SQL of libSQL: SQLite 3.55.0 with the syntax that libSQL adds. libSQL itself is on SQLite 3.47.0, so the entry point also accepts the syntax that SQLite added after that version, such as `ALTER TABLE t ALTER COLUMN a DROP NOT NULL`. It loads no code of the Postgres dialect, and no tables of SQLite. `pg-parser/sqlite` loads no code of libSQL.
+`open-grammar/libsql` parses the SQL of libSQL: SQLite 3.55.0 with the syntax that libSQL adds. libSQL itself is on SQLite 3.47.0, so the entry point also accepts the syntax that SQLite added after that version, such as `ALTER TABLE t ALTER COLUMN a DROP NOT NULL`. It loads no code of the Postgres dialect, and no tables of SQLite. `open-grammar/sqlite` loads no code of libSQL.
 
 ```ts
-import { createDocument, format, parse } from 'pg-parser/libsql';
+import { createDocument, format, parse } from 'open-grammar/libsql';
 
 createDocument('create function f language wasm as x\'0061736d\'').ast(0).kind; // 'createUserFunction'
 ```
@@ -445,14 +445,14 @@ It has the exports of the SQLite entry point with the behavior of SQLite: the do
 
 | Entry point | Raw | gzip -9 | brotli -q 11 | Of it, the tables (brotli) |
 | --- | ---: | ---: | ---: | ---: |
-| `pg-parser/libsql` | 259,021 | 81,011 | 68,550 | 11,044 |
+| `open-grammar/libsql` | 259,021 | 81,011 | 68,550 | 11,044 |
 
 ## The DuckDB entry point
 
-`pg-parser/duckdb` parses the SQL of the legacy parser of DuckDB, the grammar of DuckDB 1.5 that DuckDB 2.0 keeps in the extension `legacy_parser`. A statement gets the first error as that parser reports it. The entry point has no AST, document, completion or highlighting yet. It loads no code of another dialect. `format(source, options)` takes the options of [format.md](format.md).
+`open-grammar/duckdb` parses the SQL of the legacy parser of DuckDB, the grammar of DuckDB 1.5 that DuckDB 2.0 keeps in the extension `legacy_parser`. A statement gets the first error as that parser reports it. The entry point has no AST, document, completion or highlighting yet. It loads no code of another dialect. `format(source, options)` takes the options of [format.md](format.md).
 
 ```ts
-import { parse } from 'pg-parser/duckdb';
+import { parse } from 'open-grammar/duckdb';
 
 parse('select x -> x + 1 from t').errors.length; // 0
 parse('select 1 from').errors[0].message; // 'syntax error at end of input'
@@ -460,4 +460,4 @@ parse('select 1 from').errors[0].message; // 'syntax error at end of input'
 
 | Entry point | Raw | gzip -9 | brotli -q 11 | Of it, the tables (brotli) |
 | --- | ---: | ---: | ---: | ---: |
-| `pg-parser/duckdb` | 1,080,708 | 111,489 | 85,132 | 63,036 |
+| `open-grammar/duckdb` | 1,080,708 | 111,489 | 85,132 | 63,036 |

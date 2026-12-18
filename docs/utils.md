@@ -1,19 +1,19 @@
 # Helpers for the trees
 
-`utils` holds helpers for rule authors, such as the checks of a migration linter. Both `pg-parser/postgres` and `pg-parser/postgres/query` export it, with the same code. It has three groups:
+`utils` holds helpers for rule authors, such as the checks of a migration linter. Both `open-grammar/postgres` and `open-grammar/postgres/query` export it, with the same code. It has three groups:
 
 - `utils.ast`: walk the AST and find nodes.
 - `utils.cst`: walk the CST, and read tokens, comments and text.
 - `utils.names`: ask what a name of a statement means, with the rules of Postgres.
 
-`pg-parser/sqlite` exports `utils` with `utils.ast` only, which takes and gives SQLite nodes. `pg-parser/libsql` exports the same with libSQL nodes. `pg-parser/mysql` exports `utils` with `utils.ast`, which takes and gives MySQL nodes and whose `writesOf` follows the rules of the summary of MySQL (see `api.md`), and `utils.names` with the rules of MySQL (see [MySQL](#mysql) below). `pg-parser/clickhouse` exports `utils` with `utils.ast`, which takes and gives ClickHouse nodes and whose `writesOf` follows the rules of the summary of ClickHouse. The helpers of `utils.ast` are the same code in all entry points, and each entry point gives them the node types of its dialect.
+`open-grammar/sqlite` exports `utils` with `utils.ast` only, which takes and gives SQLite nodes. `open-grammar/libsql` exports the same with libSQL nodes. `open-grammar/mysql` exports `utils` with `utils.ast`, which takes and gives MySQL nodes and whose `writesOf` follows the rules of the summary of MySQL (see `api.md`), and `utils.names` with the rules of MySQL (see [MySQL](#mysql) below). `open-grammar/clickhouse` exports `utils` with `utils.ast`, which takes and gives ClickHouse nodes and whose `writesOf` follows the rules of the summary of ClickHouse. The helpers of `utils.ast` are the same code in all entry points, and each entry point gives them the node types of its dialect.
 
 A node has no parent link. A visitor gets the parent through the path.
 
 ## Find all function calls
 
 ```ts
-import { createQueryDocument, utils } from 'pg-parser/postgres/query';
+import { createQueryDocument, utils } from 'open-grammar/postgres/query';
 
 const document = createQueryDocument('select lower(name), count(*) from users');
 const calls = utils.ast.findAll(document.ast(0), 'functionCall');
@@ -49,7 +49,7 @@ utils.ast.writesOf(document.ast(0)).map((node) => node.kind);
 
 A function that a query calls can still write. Only a read-only transaction stops that.
 
-In `pg-parser/sqlite` and `pg-parser/libsql`, `writesOf` follows the rules of the summary (see `api.md`): a PRAGMA that only reads, such as `pragma table_info(t)`, gives an empty list, a PRAGMA that sets a value is its own node, also inside EXPLAIN, and a query that reads the table `pragma_optimize` gives the node of that table.
+In `open-grammar/sqlite` and `open-grammar/libsql`, `writesOf` follows the rules of the summary (see `api.md`): a PRAGMA that only reads, such as `pragma table_info(t)`, gives an empty list, a PRAGMA that sets a value is its own node, also inside EXPLAIN, and a query that reads the table `pragma_optimize` gives the node of that table.
 
 ## The CST
 
@@ -57,7 +57,7 @@ In `pg-parser/sqlite` and `pg-parser/libsql`, `writesOf` follows the rules of th
 
 - `tokensOf(element)`: the tokens, without the zero-width tokens of the recovery.
 - `commentsOf(source, element)`: the comments inside the element and directly before it.
-- `textOf(source, element)`: the text from the first token to the last. `cstText` of `pg-parser/parser` also gives the trivia before the first token.
+- `textOf(source, element)`: the text from the first token to the last. `cstText` of `open-grammar/parser` also gives the trivia before the first token.
 - `cstOf(node)`: the CST element of an AST node.
 
 ## List the tables that a view reads
@@ -113,10 +113,10 @@ The search path comes from `SchemaDescription.searchPath`, and the default is `p
 
 ## MySQL
 
-`utils.names` of `pg-parser/mysql` has `analyze(statement, options)` and `findRelation(name, schema, lowerCaseTableNames)` with the rules of MySQL. The options of `analyze` take `lowerCaseTableNames` besides `schema`, with the default 1 (see [Name problems of MySQL](api.md#name-problems-of-mysql)). A schema of the description is a database, and the first item of `searchPath` is the current database. An UPDATE or DELETE of MySQL has no single target: `resolve` of a SET column gives the table of the list that has the column, and `relations()` gives `write` for the tables that a SET item changes, for the tables that a DELETE names, and for the one table of a DELETE without names.
+`utils.names` of `open-grammar/mysql` has `analyze(statement, options)` and `findRelation(name, schema, lowerCaseTableNames)` with the rules of MySQL. The options of `analyze` take `lowerCaseTableNames` besides `schema`, with the default 1 (see [Name problems of MySQL](api.md#name-problems-of-mysql)). A schema of the description is a database, and the first item of `searchPath` is the current database. An UPDATE or DELETE of MySQL has no single target: `resolve` of a SET column gives the table of the list that has the column, and `relations()` gives `write` for the tables that a SET item changes, for the tables that a DELETE names, and for the one table of a DELETE without names.
 
 ```ts
-import { createDocument, utils } from 'pg-parser/mysql';
+import { createDocument, utils } from 'open-grammar/mysql';
 
 const ast = createDocument('update t as v join u on v.a = u.a set v.b = d').ast(0);
 const analysis = utils.names.analyze(ast, { schema });
@@ -125,4 +125,4 @@ analysis.relations().map((usage) => `${usage.name} ${usage.access}`); // ['t wri
 
 ## Bundle size
 
-The groups are namespace re-exports, so Rollup and Rolldown keep only the helpers that a consumer uses. esbuild keeps all of `utils` (about 8 kB brotli) when a consumer uses any part of it. A consumer of `pg-parser/postgres/query` that does not use `utils` gets none of it from any bundler. `pg-parser/postgres` always holds `utils.names`, because `nameProblems()` of the document uses it.
+The groups are namespace re-exports, so Rollup and Rolldown keep only the helpers that a consumer uses. esbuild keeps all of `utils` (about 8 kB brotli) when a consumer uses any part of it. A consumer of `open-grammar/postgres/query` that does not use `utils` gets none of it from any bundler. `open-grammar/postgres` always holds `utils.names`, because `nameProblems()` of the document uses it.

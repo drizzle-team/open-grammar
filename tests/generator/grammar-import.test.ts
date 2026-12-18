@@ -59,7 +59,7 @@ test('the imported file keeps every comment of the token part, the precedence pa
 });
 
 test('the build reads only the TypeScript rules: it works in a copy without the upstream snapshots and writes the committed files', () => {
-	const dir = mkdtempSync(join(tmpdir(), 'pg-parser-no-upstream-'));
+	const dir = mkdtempSync(join(tmpdir(), 'open-grammar-no-upstream-'));
 	try {
 		const grammars = ['postgres', 'sqlite', 'libsql', 'mysql', 'duckdb'].map((dialect) => `dialects/${dialect}/grammar`);
 		for (const path of ['package.json', 'generator', 'shared/parser', ...grammars]) cpSync(join(repositoryDir, path), join(dir, path), { recursive: true });

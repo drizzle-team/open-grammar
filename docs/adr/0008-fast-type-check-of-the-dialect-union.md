@@ -39,6 +39,6 @@ The shared code alone (`shared/`) costs 0.59 s of check time with the Postgres n
 
 ## Consequences
 
-- A consumer of `pg-parser/postgres` (26,188 types, 88,918 instantiations) still loads the declaration files of the node types of all dialects, because the declaration of `shared/ast/dialects.ts` imports them. It sees only the Postgres nodes.
+- A consumer of `open-grammar/postgres` (26,188 types, 88,918 instantiations) still loads the declaration files of the node types of all dialects, because the declaration of `shared/ast/dialects.ts` imports them. It sees only the Postgres nodes.
 - The union of all dialects stays above the limit of TS2590. In the shared code, an expression that builds a union from a node of this union fails: `c ? null : node`, `node ?? other`, `[node, other]`. Such code uses `NodeLike` or a smaller union, such as `Statement` with 398 members.
 - `tests/package/dialect-types.test.ts` checks for each dialect with an AST that its entry point gives only its own nodes, that the walker gives them without a check of the dialect, and that the fields of other dialects are not in its types.

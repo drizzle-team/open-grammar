@@ -318,7 +318,7 @@ no answer and no example. `tests/mysql/conformance/mysql-test.ts` downloads the
 extracts the statements of the `.test` files, runs the oracle and writes the
 answers next to the download. The directory must be outside of the
 repository, and the tool refuses one inside it. The default is
-`~/.cache/pg-parser-mysql-test`.
+`~/.cache/open-grammar-mysql-test`.
 
 The extraction reads the mysqltest language: `#` lines are comments, `--`
 lines are commands, and everything else ends at the current delimiter. A

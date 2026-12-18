@@ -1,4 +1,4 @@
-# pg-parser
+# open-grammar
 
 ## Agent skills
 

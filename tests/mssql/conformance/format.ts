@@ -2,7 +2,7 @@
 //
 // Usage: node tests/mssql/conformance/format.ts [--judge] [corpus.json oracle.json [server answers]]
 // Without --judge, the tool runs the format checks of tests/kit on the corpus, by default the full set that port.ts
-// writes to ~/.cache/pg-parser-mssql-tests. With --judge, it asks ScriptDOM for the tree of each accepted text and of
+// writes to ~/.cache/open-grammar-mssql-tests. With --judge, it asks ScriptDOM for the tree of each accepted text and of
 // its format, with each option set of the format checks and with the keywords in lower case, with the setting of
 // QUOTED_IDENTIFIER of the text, and fails when a tree differs. The default corpus of --judge is the stored corpus.
 
@@ -16,7 +16,7 @@ import { isTree, withJudge, type Answer } from './servers.ts';
 
 const isJudge = process.argv.includes('--judge');
 const paths = process.argv.slice(2).filter((argument) => argument !== '--judge');
-const directory = isJudge ? import.meta.dirname : join(homedir(), '.cache', 'pg-parser-mssql-tests');
+const directory = isJudge ? import.meta.dirname : join(homedir(), '.cache', 'open-grammar-mssql-tests');
 // The answers of the server are optional. The stored corpus has them in server-oracle.json.
 const [corpusPath = join(directory, isJudge ? 'corpus.json' : 'corpus-full.json'), oraclePath = join(directory, isJudge ? 'corpus-oracle.json' : 'corpus-full-oracle.json')] = paths;
 const serverPath = paths[2] ?? (paths.length === 0 && isJudge ? join(directory, 'server-oracle.json') : undefined);

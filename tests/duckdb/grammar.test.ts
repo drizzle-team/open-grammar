@@ -30,7 +30,7 @@ let assembledReport: string | undefined;
 /** The Bison report of the assembled upstream grammar. Bison stops with an error on a conflict, because the grammar declares %expect 0. */
 function bisonReport(): string {
 	if (assembledReport !== undefined) return assembledReport;
-	const dir = mkdtempSync(join(tmpdir(), 'pg-parser-duckdb-bison-'));
+	const dir = mkdtempSync(join(tmpdir(), 'open-grammar-duckdb-bison-'));
 	try {
 		const path = join(dir, 'grammar.y');
 		writeFileSync(path, assembleGrammar(readGrammarFiles()).text);
@@ -56,7 +56,7 @@ test('every rule that no change touches has the productions that Bison reads fro
 });
 
 test('the tables equal the parser that Bison builds from the rules of the dialect, changes included', { skip }, () => {
-	const dir = mkdtempSync(join(tmpdir(), 'pg-parser-duckdb-dialect-bison-'));
+	const dir = mkdtempSync(join(tmpdir(), 'open-grammar-duckdb-dialect-bison-'));
 	try {
 		const path = join(dir, 'grammar.y');
 		writeFileSync(path, renderBisonGrammar(compiled.grammar));

@@ -1,12 +1,12 @@
 {
-	"name": "pg-parser",
+	"name": "open-grammar",
 	"version": "0.0.0",
 	"description": "A SQL lexer and parser for JS/TS runtimes with the dialects Postgres, MySQL, MariaDB, SingleStore, SQLite, libSQL, ClickHouse, DuckDB and SQL Server",
 	"license": "Apache-2.0",
 	"author": "Drizzle Team",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/drizzle-team/pg-parser.git"
+		"url": "git+https://github.com/drizzle-team/open-grammar.git"
 	},
 	"type": "module",
 	"exports": {

@@ -12,7 +12,7 @@ export interface BisonOutput {
 }
 
 export function runBison(grammarPath: string): BisonOutput {
-	const dir = mkdtempSync(join(tmpdir(), 'pg-parser-bison-'));
+	const dir = mkdtempSync(join(tmpdir(), 'open-grammar-bison-'));
 	try {
 		execFileSync(bisonPath, ['-Wnone', `--xml=${join(dir, 'gram.xml')}`, '-o', join(dir, 'gram.c'), grammarPath], {
 			stdio: ['ignore', 'ignore', 'inherit'],

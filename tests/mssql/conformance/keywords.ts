@@ -41,7 +41,7 @@ async function asName(judge: Judge, word: string) {
 	return { scriptDom, server };
 }
 
-const checkout = resolve(process.argv[2] ?? join(homedir(), '.cache', 'pg-parser-mssql-tests'));
+const checkout = resolve(process.argv[2] ?? join(homedir(), '.cache', 'open-grammar-mssql-tests'));
 download(checkout);
 const lists = readReservedWords(readFileSync(join(checkout, 'sql-docs', 'docs', 't-sql', 'language-elements', 'reserved-keywords-transact-sql.md'), 'utf8'));
 const tokens = readTokenWords(readFileSync(join(checkout, 'scriptdom', 'SqlScriptDom', 'Parser', 'TSql', 'TSqlTokenTypes.g'), 'utf8'));

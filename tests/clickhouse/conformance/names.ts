@@ -257,7 +257,7 @@ export function differenceKey(item: NameDifference): string {
 
 if (import.meta.main) {
 	if (process.argv[2] === '--oracle') {
-		await writeOracle(join(resolve(process.argv[3] ?? join(homedir(), '.cache', 'pg-parser-clickhouse-tests')), 'ClickHouse'));
+		await writeOracle(join(resolve(process.argv[3] ?? join(homedir(), '.cache', 'open-grammar-clickhouse-tests')), 'ClickHouse'));
 	} else {
 		const result = compareNames(readNameOracle());
 		const percent = (count: number, total: number): string => `${count} of ${total} (${((count / total) * 100).toFixed(2)}%)`;

@@ -77,7 +77,7 @@ function astOrUndefined(document: SqlDocument, statement: ParsedStatement): Stat
 	}
 }
 
-/** What the editor extension of `pg-parser/codemirror` needs of ClickHouse with the default parse settings. */
+/** What the editor extension of `open-grammar/codemirror` needs of ClickHouse with the default parse settings. */
 export const clickhouseEditorDialect: EditorDialect = {
 	createDocument: (source, options) => createDocument(source, options),
 	nameQuotes: completionRules.nameQuotes,

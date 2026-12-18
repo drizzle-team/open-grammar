@@ -1,13 +1,13 @@
 # CodeMirror 6
 
-`pg-parser/codemirror` connects the `SqlDocument` of a dialect to a CodeMirror 6 editor: highlighting, parse errors, name warnings, completion and inline suggestions. It needs `@codemirror/state`, `@codemirror/view`, `@codemirror/language`, `@codemirror/autocomplete`, `@codemirror/lint` and `@lezer/highlight`. They are optional peer dependencies, so the other entry points need none of them. Two copies of `@codemirror/state` in one page break the editor, so a bundler must resolve each package once (in Vite: `resolve.dedupe`).
+`open-grammar/codemirror` connects the `SqlDocument` of a dialect to a CodeMirror 6 editor: highlighting, parse errors, name warnings, completion and inline suggestions. It needs `@codemirror/state`, `@codemirror/view`, `@codemirror/language`, `@codemirror/autocomplete`, `@codemirror/lint` and `@lezer/highlight`. They are optional peer dependencies, so the other entry points need none of them. Two copies of `@codemirror/state` in one page break the editor, so a bundler must resolve each package once (in Vite: `resolve.dedupe`).
 
 ## Minimal setup
 
 ```ts
 import { EditorView, basicSetup } from 'codemirror';
-import { sqlEditor } from 'pg-parser/codemirror';
-import { postgresEditorDialect } from 'pg-parser/postgres';
+import { sqlEditor } from 'open-grammar/codemirror';
+import { postgresEditorDialect } from 'open-grammar/postgres';
 
 const view = new EditorView({
 	parent: document.body,
@@ -18,14 +18,14 @@ const view = new EditorView({
 
 ## The dialect
 
-`pg-parser/codemirror` imports no dialect. `sqlEditor(dialect, options)` takes the dialect as its first argument, and each dialect entry point exports one value for it:
+`open-grammar/codemirror` imports no dialect. `sqlEditor(dialect, options)` takes the dialect as its first argument, and each dialect entry point exports one value for it:
 
 ```ts
-import { postgresEditorDialect } from 'pg-parser/postgres';
-import { sqliteEditorDialect } from 'pg-parser/sqlite';
-import { libsqlEditorDialect } from 'pg-parser/libsql';
-import { mysqlEditorDialect } from 'pg-parser/mysql';
-import { clickhouseEditorDialect } from 'pg-parser/clickhouse';
+import { postgresEditorDialect } from 'open-grammar/postgres';
+import { sqliteEditorDialect } from 'open-grammar/sqlite';
+import { libsqlEditorDialect } from 'open-grammar/libsql';
+import { mysqlEditorDialect } from 'open-grammar/mysql';
+import { clickhouseEditorDialect } from 'open-grammar/clickhouse';
 
 const sql = sqlEditor(sqliteEditorDialect, { schema });
 ```

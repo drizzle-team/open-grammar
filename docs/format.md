@@ -1,7 +1,7 @@
 # Format SQL
 
 ```ts
-import { format } from 'pg-parser/postgres';
+import { format } from 'open-grammar/postgres';
 
 format("select u.name, t.total from users u join order_totals t on t.user_id = u.id where t.total > 20 and u.name like 'A%'");
 ```
@@ -13,7 +13,7 @@ join order_totals t on t.user_id = u.id
 where t.total > 20 and u.name like 'A%'
 ```
 
-`format` of `pg-parser/sqlite` formats SQLite SQL, `format` of `pg-parser/mysql` formats MySQL SQL, `format` of `pg-parser/clickhouse` formats ClickHouse SQL, `format` of `pg-parser/duckdb` formats DuckDB SQL, and `format` of `pg-parser/mssql` formats SQL Server SQL, with the same options and the same rules. The parts below hold for all dialects.
+`format` of `open-grammar/sqlite` formats SQLite SQL, `format` of `open-grammar/mysql` formats MySQL SQL, `format` of `open-grammar/clickhouse` formats ClickHouse SQL, `format` of `open-grammar/duckdb` formats DuckDB SQL, and `format` of `open-grammar/mssql` formats SQL Server SQL, with the same options and the same rules. The parts below hold for all dialects.
 
 ## Options
 

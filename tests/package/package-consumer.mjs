@@ -1,12 +1,12 @@
 // Imports the built package by its name, as a consumer does, and prints what the entry points give.
-import * as core from 'pg-parser/parser';
-import * as postgres from 'pg-parser/postgres';
-import * as query from 'pg-parser/postgres/query';
-import * as codemirror from 'pg-parser/codemirror';
-import * as sqlite from 'pg-parser/sqlite';
-import * as libsql from 'pg-parser/libsql';
-import * as mysql from 'pg-parser/mysql';
-import * as duckdb from 'pg-parser/duckdb';
+import * as core from 'open-grammar/parser';
+import * as postgres from 'open-grammar/postgres';
+import * as query from 'open-grammar/postgres/query';
+import * as codemirror from 'open-grammar/codemirror';
+import * as sqlite from 'open-grammar/sqlite';
+import * as libsql from 'open-grammar/libsql';
+import * as mysql from 'open-grammar/mysql';
+import * as duckdb from 'open-grammar/duckdb';
 
 async function isExported(specifier) {
 	try {
@@ -41,7 +41,7 @@ console.log(
 		duckdbTokenCount: duckdb.tokenize('select x -> x').tokens.length,
 		mysqlIsStraight: mysql.createDocument('select 1 from a straight_join b').ast(0).from[0].isStraight,
 		queryError: view.errors[0]?.message,
-		removedEntryPoints: (await Promise.all(['pg-parser/postgres/completion', 'pg-parser/postgres/ast', 'pg-parser/core', 'pg-parser/sqlite/libsql'].map(isExported))).filter(Boolean).length,
+		removedEntryPoints: (await Promise.all(['open-grammar/postgres/completion', 'open-grammar/postgres/ast', 'open-grammar/core', 'open-grammar/sqlite/libsql'].map(isExported))).filter(Boolean).length,
 		isUtilsShared: postgres.utils.names.analyze === query.utils.names.analyze && postgres.utils.ast.walk === query.utils.ast.walk,
 		viewReads: query.utils.names.analyze(view.ast(0)).relations().map((usage) => usage.name),
 		codemirrorMembers: Object.keys(codemirror.sqlEditor(postgres.postgresEditorDialect)).sort(),

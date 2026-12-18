@@ -818,7 +818,7 @@ async function switchDialect(name: DialectName): Promise<void> {
 }
 
 /** The storage key of the chosen dialect. The page writes its choices, so the browser does not restore them after a reload. */
-const dialectKey = 'pg-parser-demo-dialect';
+const dialectKey = 'open-grammar-demo-dialect';
 
 /** One choice for each dialect of the list. The dialect of the last visit is checked, or the first one. */
 function renderDialectChoices(): void {

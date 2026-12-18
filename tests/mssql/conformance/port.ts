@@ -5,7 +5,7 @@
 // tests/mssql/conformance/README.md states the rules.
 //
 // Usage: node tests/mssql/conformance/port.ts [download directory]
-// The default download directory is ~/.cache/pg-parser-mssql-tests.
+// The default download directory is ~/.cache/open-grammar-mssql-tests.
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -404,7 +404,7 @@ interface Summary {
 }
 
 async function main() {
-	const downloadDirectory = resolve(process.argv[2] ?? join(homedir(), '.cache', 'pg-parser-mssql-tests'));
+	const downloadDirectory = resolve(process.argv[2] ?? join(homedir(), '.cache', 'open-grammar-mssql-tests'));
 	const commits = download(downloadDirectory);
 	const checkouts = new Map(repositories.map((repository) => [repository.name, join(downloadDirectory, repository.name)]));
 	checkouts.set('own', import.meta.dirname);

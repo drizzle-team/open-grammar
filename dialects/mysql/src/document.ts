@@ -138,7 +138,7 @@ export function createDocument(source: string, options: DocumentOptions = {}): S
 const editorDialects = new Map<string, EditorDialect>();
 
 /**
- * What the editor extension of `pg-parser/codemirror` needs of MySQL with the options of a server: its documents get
+ * What the editor extension of `open-grammar/codemirror` needs of MySQL with the options of a server: its documents get
  * the options, and with ANSI_QUOTES `"` quotes a name. The same options give the same object, because the editor reads
  * the whole text again for another dialect object.
  */
@@ -160,5 +160,5 @@ export function createMysqlEditorDialect(options: Pick<DocumentOptions, 'sqlMode
 	return remember(editorDialects, key, dialect);
 }
 
-/** What the editor extension of `pg-parser/codemirror` needs of MySQL with the default sql_mode. */
+/** What the editor extension of `open-grammar/codemirror` needs of MySQL with the default sql_mode. */
 export const mysqlEditorDialect: EditorDialect = createMysqlEditorDialect({});

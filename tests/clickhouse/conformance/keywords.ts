@@ -13,7 +13,7 @@ import { join, resolve } from 'node:path';
 import { download, readKeywords } from './port.ts';
 import { startServer } from './servers.ts';
 
-const checkout = download(resolve(process.argv[2] ?? join(homedir(), '.cache', 'pg-parser-clickhouse-tests')));
+const checkout = download(resolve(process.argv[2] ?? join(homedir(), '.cache', 'open-grammar-clickhouse-tests')));
 const keywords = readKeywords(checkout);
 const running = await startServer();
 try {

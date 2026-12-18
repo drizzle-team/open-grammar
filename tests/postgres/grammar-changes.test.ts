@@ -23,7 +23,7 @@ import { tokenValue } from '../../dialects/postgres/src/lexer.ts';
 
 const repositoryDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const dialectsFile = join(repositoryDir, 'tests', 'postgres', 'fixtures', 'changes', 'dialects.ts');
-const outputDir = mkdtempSync(join(tmpdir(), 'pg-parser-changes-'));
+const outputDir = mkdtempSync(join(tmpdir(), 'open-grammar-changes-'));
 const skipBison = existsSync(bisonPath) ? false : `Bison is not installed at ${bisonPath}. Set BISON to the path of Bison 3.8.2.`;
 
 interface GeneratorRun {
@@ -202,7 +202,7 @@ test('with one change set, every rule that no change touches still has the produ
 
 test('with one change set, the tables equal the parser that Bison builds from the changed rules', { skip: skipBison }, () => {
 	const compiled = compileGrammar(purgeOnly);
-	const dir = mkdtempSync(join(tmpdir(), 'pg-parser-change-bison-'));
+	const dir = mkdtempSync(join(tmpdir(), 'open-grammar-change-bison-'));
 	try {
 		const path = join(dir, 'grammar.y');
 		writeFileSync(path, renderBisonGrammar(compiled.grammar));
@@ -319,7 +319,7 @@ test('a change set that removes a rule, adds a token with a precedence level and
 	assert.deepEqual(compiled.removedRules, ['CheckPointStmt']);
 	assert.equal(compiled.grammar.terminals.at(-1), 'REPEAT_OPERATOR');
 	assert.equal(compiled.grammar.precedences.get('REPEAT_OPERATOR')?.level, Math.max(...[...compiled.grammar.precedences.values()].map((item) => item.level)));
-	const dir = mkdtempSync(join(tmpdir(), 'pg-parser-change-bison-'));
+	const dir = mkdtempSync(join(tmpdir(), 'open-grammar-change-bison-'));
 	try {
 		const path = join(dir, 'grammar.y');
 		writeFileSync(path, renderBisonGrammar(compiled.grammar));

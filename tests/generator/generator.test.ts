@@ -219,7 +219,7 @@ int helper(void) { return 0; }
 
 for (const [name, source] of Object.entries(smallGrammars)) {
 	test(`the tables of a small grammar equal Bison's: ${name}`, { skip }, () => {
-		const dir = mkdtempSync(join(tmpdir(), 'pg-parser-generator-'));
+		const dir = mkdtempSync(join(tmpdir(), 'open-grammar-generator-'));
 		try {
 			const path = join(dir, 'grammar.y');
 			writeFileSync(path, source);

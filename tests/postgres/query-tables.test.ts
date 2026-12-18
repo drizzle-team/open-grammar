@@ -122,7 +122,7 @@ test('the committed query tables equal a fresh build of the query definition', (
 });
 
 test('the query statements give the same actions and gotos as Bison on the restricted gram.y', { skip }, () => {
-	const dir = mkdtempSync(join(tmpdir(), 'pg-parser-query-bison-'));
+	const dir = mkdtempSync(join(tmpdir(), 'open-grammar-query-bison-'));
 	let xml: string;
 	try {
 		const path = join(dir, 'gram.y');

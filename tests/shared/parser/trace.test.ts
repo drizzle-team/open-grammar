@@ -270,7 +270,7 @@ test('the package exports the trace from its own entry point', async () => {
 });
 
 test('an esbuild bundle of the Postgres entry point holds no trace code', (context) => {
-	const dir = mkdtempSync(join(tmpdir(), 'pg-parser-trace-'));
+	const dir = mkdtempSync(join(tmpdir(), 'open-grammar-trace-'));
 	try {
 		const inputsOf = (entry: string): string[] => {
 			const metafile = join(dir, 'meta.json');

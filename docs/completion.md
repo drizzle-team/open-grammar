@@ -166,7 +166,7 @@ A statement with errors still gives its relations, its qualified columns, the un
 
 ## SQLite
 
-The document of `pg-parser/sqlite` gives the same completion with the rules of SQLite. All of this page holds, with these differences.
+The document of `open-grammar/sqlite` gives the same completion with the rules of SQLite. All of this page holds, with these differences.
 
 Names compare without regard to the case of ASCII letters, as SQLite compares them, in the scope, the knowledge and the schema description: `U.` after `from Users u` gives the columns of `users`. A name gets quotes only when SQLite needs them: when it is not a plain word, or when it is a keyword, such as `"order"`. A name with capitals needs none. After an opening quote, `"`, `[` and `` ` `` all start a quoted name, and the names are inserted with the same quotes, such as `[Order Items]`. SQLite also reads a string in `'` as a name where no value can stand, as after FROM, so `'` starts a quoted name there too. Where a value can stand, `'` starts a string, which gets no suggestion.
 
@@ -192,7 +192,7 @@ The parts of SQLite:
 
 ## MySQL
 
-The document of `pg-parser/mysql` gives the same completion with the rules of MySQL. All of this page holds, with these differences.
+The document of `open-grammar/mysql` gives the same completion with the rules of MySQL. All of this page holds, with these differences.
 
 A schema of the description is a database. Table, database and alias names compare by the option `lowerCaseTableNames`, and column names always compare without regard to case. A name gets backticks only when a supported version needs them: when one of 8.0, 8.4 and 9.7 reserves the word, when the name has other characters than letters, digits, `_` and `$`, or when the lexer reads it as a number, such as `123` or `1e5`. `1a` and a name with capitals need none. After a backtick, the names are inserted in backticks. With ANSI_QUOTES, `"` opens a name too. Without it, `"` opens a string, which gets no suggestion.
 
@@ -224,7 +224,7 @@ The parts of MySQL:
 
 ## ClickHouse
 
-The document of `pg-parser/clickhouse` gives the same completion with the rules of ClickHouse. All of this page holds, with these differences.
+The document of `open-grammar/clickhouse` gives the same completion with the rules of ClickHouse. All of this page holds, with these differences.
 
 Names compare with their case. The clauses of a query see all its FROM items, ON sees the items up to its own join, and a subquery in FROM sees none of the items around it. An alias of the select list is a column in every clause outside FROM. INSERT, DELETE, ALTER TABLE and the other statements without a query see their table.
 

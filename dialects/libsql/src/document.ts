@@ -42,5 +42,5 @@ export function createDocument(source: string, options: DocumentOptions = {}): S
 	return createSqlDocument(libsqlDocumentDialect, libsqlGrammar, source, options);
 }
 
-/** What the editor extension of `pg-parser/codemirror` needs of libSQL. */
+/** What the editor extension of `open-grammar/codemirror` needs of libSQL. */
 export const libsqlEditorDialect: EditorDialect = { createDocument, nameQuotes: completionRules.nameQuotes, lineComment: '--', defaultSearchPath: nameRules.defaultSearchPath, relationHint: problemRules.messages.relationHint };

@@ -1,4 +1,4 @@
-# pg-parser
+# open-grammar
 
 A SQL lexer and parser for JS/TS runtimes with the dialects Postgres, MySQL, MariaDB, SingleStore, SQLite, libSQL, ClickHouse, DuckDB and SQL Server.
 

@@ -61,5 +61,5 @@ export function createDocumentWith(dialect: PostgresDialect, source: string, opt
 	return createSqlDocument(documentDialectOf(dialect), grammarOf(dialect.tables), source, options) as SqlDocument;
 }
 
-/** What the editor extension of `pg-parser/codemirror` needs of Postgres. */
+/** What the editor extension of `open-grammar/codemirror` needs of Postgres. */
 export const postgresEditorDialect: EditorDialect = { createDocument, nameQuotes: completionRules.nameQuotes, lineComment: '--', defaultSearchPath: nameRules.defaultSearchPath, relationHint: problemRules.messages.relationHint };

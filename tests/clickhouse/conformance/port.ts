@@ -5,7 +5,7 @@
 // tests/clickhouse/conformance/README.md.
 //
 // Usage: node tests/clickhouse/conformance/port.ts [download directory]
-// The default directory is ~/.cache/pg-parser-clickhouse-tests. It must be
+// The default directory is ~/.cache/open-grammar-clickhouse-tests. It must be
 // outside of the repository.
 
 import { execFileSync } from 'node:child_process';
@@ -452,7 +452,7 @@ export function readKeywords(checkout: string): string[] {
 type Entry = SplitStatement & { file: string };
 
 async function main() {
-	const directory = resolve(process.argv[2] ?? join(homedir(), '.cache', 'pg-parser-clickhouse-tests'));
+	const directory = resolve(process.argv[2] ?? join(homedir(), '.cache', 'open-grammar-clickhouse-tests'));
 	const checkout = download(directory);
 	for (const [path, hash] of Object.entries(upstreamFiles)) {
 		const actual = upstreamHash(readFileSync(join(checkout, path), 'utf8'));

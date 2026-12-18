@@ -21,7 +21,7 @@ The parser does two actions. It reads a token and puts it on a stack, or it take
 
 The text form writes a keyword as a person writes it: `ABORT` for the terminal `ABORT_P`. The step data keeps the terminal names of the tables.
 
-In code, `trace(dialect, source)` from `pg-parser/trace` returns the steps of any dialect as plain data, for example `trace(postgresDialect, source)`. A step is `shift`, `reduce`, `error`, `repair`, `stop` or `accept`. Each step points at the top of the stack after it.
+In code, `trace(dialect, source)` from `open-grammar/trace` returns the steps of any dialect as plain data, for example `trace(postgresDialect, source)`. A step is `shift`, `reduce`, `error`, `repair`, `stop` or `accept`. Each step points at the top of the stack after it.
 
 - `stackSymbols(step.stack)` gives the stack, and `stackDepth(step.stack)` its height.
 - `itemsInProgress(tables, step.stack)` gives the rules in progress as data: a production and the position of the dot. `rulesInProgress(tables, step.stack)` gives them as text.

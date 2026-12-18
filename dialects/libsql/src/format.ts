@@ -18,7 +18,7 @@ export function formatText(source: string, options: FormatOptions, onKept: (text
 	return formatWith(libsqlFormat, source, options, onKept);
 }
 
-/** Formats a libSQL SQL text with the rules of SQLite. See `format` of `pg-parser/sqlite`. */
+/** Formats a libSQL SQL text with the rules of SQLite. See `format` of `open-grammar/sqlite`. */
 export function format(source: string, options: FormatOptions = {}): string {
 	return formatText(source, options, () => {});
 }

@@ -2,7 +2,7 @@
 //
 // Usage: node tests/clickhouse/conformance/format.ts [--judge] [corpus.json oracle.json]
 // Without --judge, the tool runs the format checks of tests/kit on the corpus, by default the full set that port.ts
-// writes to ~/.cache/pg-parser-clickhouse-tests. With --judge, it asks the judge for the tree of each accepted
+// writes to ~/.cache/open-grammar-clickhouse-tests. With --judge, it asks the judge for the tree of each accepted
 // statement and of its format, with each option set of the format checks, and fails when a tree differs. For an
 // INSERT with inline data, it compares the text before the data. The default corpus of --judge is the stored corpus.
 
@@ -19,7 +19,7 @@ import { withJudge } from './oracle.ts';
 
 const isJudge = process.argv.includes('--judge');
 const paths = process.argv.slice(2).filter((argument) => argument !== '--judge');
-const directory = isJudge ? import.meta.dirname : join(homedir(), '.cache', 'pg-parser-clickhouse-tests');
+const directory = isJudge ? import.meta.dirname : join(homedir(), '.cache', 'open-grammar-clickhouse-tests');
 const [corpusPath = join(directory, isJudge ? 'corpus.json' : 'corpus-full.json'), oraclePath = join(directory, isJudge ? 'corpus-oracle.json' : 'corpus-full-oracle.json')] = paths;
 const entries = readJson<Entry[]>(corpusPath);
 const texts = corpusTexts(corpusPath, oraclePath);

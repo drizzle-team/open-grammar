@@ -112,7 +112,7 @@ test('every rule that no change touches has the productions that Bison reads fro
 });
 
 test('the tables equal the parser that Bison builds from the rules of the dialect, changes included', { skip }, () => {
-	const dir = mkdtempSync(join(tmpdir(), 'pg-parser-dialect-bison-'));
+	const dir = mkdtempSync(join(tmpdir(), 'open-grammar-dialect-bison-'));
 	try {
 		const path = join(dir, 'grammar.y');
 		writeFileSync(path, renderBisonGrammar(compiled.grammar));

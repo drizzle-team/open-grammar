@@ -164,7 +164,7 @@ function row(name: string, sizes: Sizes): string {
 }
 
 if (import.meta.main) {
-	const dir = mkdtempSync(join(tmpdir(), 'pg-parser-entry-'));
+	const dir = mkdtempSync(join(tmpdir(), 'open-grammar-entry-'));
 	try {
 		for (const entry of entries) {
 			const result = bundle(entry.file, dir);

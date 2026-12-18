@@ -1,4 +1,4 @@
-# pg-parser
+# open-grammar
 
 A SQL lexer and parser library for JS/TS runtimes with the dialects Postgres, SQLite, libSQL and MySQL, used by drizzle-kit and drizzle-studio.
 

@@ -3,7 +3,7 @@
 // and the answers stay outside of the repository.
 //
 // Usage: node tests/mariadb/conformance/mysql-test.ts [directory]
-// The default directory is ~/.cache/pg-parser-mariadb-test.
+// The default directory is ~/.cache/open-grammar-mariadb-test.
 
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -13,4 +13,4 @@ import { mariadbTarget } from './oracle.ts';
 
 export const mariadbTestSource: MysqlTestSource = { repository: 'https://github.com/MariaDB/server.git', tag: 'mariadb-13.1.2' };
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await runMysqlTest(mariadbTestSource, mariadbTarget, process.argv[2] ?? join(homedir(), '.cache', 'pg-parser-mariadb-test'));
+if (process.argv[1] === fileURLToPath(import.meta.url)) await runMysqlTest(mariadbTestSource, mariadbTarget, process.argv[2] ?? join(homedir(), '.cache', 'open-grammar-mariadb-test'));

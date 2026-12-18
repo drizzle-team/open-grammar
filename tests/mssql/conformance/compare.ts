@@ -1,7 +1,7 @@
 // Compares the answers of the parser with the answers of the judges.
 //
 // Usage: node tests/mssql/conformance/compare.ts [corpus.json corpus-oracle.json [differences.json [server-oracle.json]]]
-// The default is the full set that port.ts writes to ~/.cache/pg-parser-mssql-tests, with the answers of ScriptDOM. The
+// The default is the full set that port.ts writes to ~/.cache/open-grammar-mssql-tests, with the answers of ScriptDOM. The
 // answers of the server are optional; server-oracle.ts writes them for the full set, with null for a text not asked.
 // The tool prints the differences by the leading words of the text and writes them to the given file.
 
@@ -178,7 +178,7 @@ function leadingWords(sql: string): string {
 }
 
 async function main() {
-	const directory = join(homedir(), '.cache', 'pg-parser-mssql-tests');
+	const directory = join(homedir(), '.cache', 'open-grammar-mssql-tests');
 	const [corpusPath = join(directory, 'corpus-full.json'), oraclePath = join(directory, 'corpus-full-oracle.json'), outputPath, serverPath] = process.argv.slice(2);
 	const entries = readJson<Entry[]>(corpusPath);
 	const answers = readJson<OracleEntry[]>(oraclePath);

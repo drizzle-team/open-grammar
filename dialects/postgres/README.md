@@ -2,7 +2,7 @@
 
 The Postgres dialect parses the SQL of PostgreSQL 19.0. Its grammar is imported from the source of Postgres, and the lexer, the token filter, the splitter and the grammar checks are hand ports.
 
-- `src/`: the dialect, and in `src/query/` the query entry point `pg-parser/postgres/query`.
+- `src/`: the dialect, and in `src/query/` the query entry point `open-grammar/postgres/query`.
 - `grammar/`: the imported rules, the grammar changes and the grammar definitions of the dialect and of the query entry point.
 - `import/`: `npm run grammar:import` (`import.ts` with the keyword reader `keywords.ts`), the production hashes and the report of the grammar checks that it writes, and `bison.ts`, which builds tables with Bison for a comparison.
 - `upstream/REL_19_0/`: the upstream snapshot of the tag `REL_19_0`: `gram.y`, `kwlist.h`, `scan.l`, `scansup.c`, `parser.c`, the regression scripts in `regress/sql/` and `COPYRIGHT`.
@@ -50,8 +50,8 @@ export const grammar = defineGrammar({ base: postgres, statements: [SelectStmt, 
 ## The dialect object
 
 ```ts
-import { createDocumentWith, createPostgresDialect } from 'pg-parser/postgres';
-import { parseWith } from 'pg-parser/parser';
+import { createDocumentWith, createPostgresDialect } from 'open-grammar/postgres';
+import { parseWith } from 'open-grammar/parser';
 import { tables } from './my-dialect/tables.ts';
 import { keywords } from './my-dialect/keywords.ts';
 

@@ -4,7 +4,7 @@ No rule of this dialect is checked against a SingleStore server. SingleStore has
 
 The SingleStore dialect is MySQL with the syntax that SingleStore adds. It imports the MySQL dialect: the grammar is the grammar of the MySQL dialect with change sets, and the code reuses the lexer, the token filter, the splitter and the checks of MySQL with its own tables and keywords. It has the parse only: no document, no AST and no format yet.
 
-- `src/`: the dialect. `index.ts` is the entry point `pg-parser/singlestore` with `parse`, `tokenize` and `singlestoreDialect`.
+- `src/`: the dialect. `index.ts` is the entry point `open-grammar/singlestore` with `parse`, `tokenize` and `singlestoreDialect`.
 - `grammar/`: the change sets in `changes/` and the grammar definition `index.ts`.
 - `sources.md`: the pages of the SingleStore documentation that the rules come from.
 

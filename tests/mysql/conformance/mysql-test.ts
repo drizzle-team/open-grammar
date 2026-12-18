@@ -3,7 +3,7 @@
 // download, the statements and the answers stay outside of the repository.
 //
 // Usage: node tests/mysql/conformance/mysql-test.ts [directory]
-// The default directory is ~/.cache/pg-parser-mysql-test.
+// The default directory is ~/.cache/open-grammar-mysql-test.
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -265,4 +265,4 @@ export async function runMysqlTest(from: MysqlTestSource, target: OracleTarget, 
 	console.log(`The answers are in ${outputPath}.`);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await runMysqlTest(mysqlTestSource, mysqlTarget, process.argv[2] ?? join(homedir(), '.cache', 'pg-parser-mysql-test'));
+if (process.argv[1] === fileURLToPath(import.meta.url)) await runMysqlTest(mysqlTestSource, mysqlTarget, process.argv[2] ?? join(homedir(), '.cache', 'open-grammar-mysql-test'));

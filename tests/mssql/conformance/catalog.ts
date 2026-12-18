@@ -49,7 +49,7 @@ export function readSyntaxAlternatives(page: string, rule: string): string[] {
 	return [...alternatives].sort();
 }
 
-const checkout = resolve(process.argv[2] ?? join(homedir(), '.cache', 'pg-parser-mssql-tests'));
+const checkout = resolve(process.argv[2] ?? join(homedir(), '.cache', 'open-grammar-mssql-tests'));
 download(checkout);
 const docs = join(checkout, 'sql-docs', 'docs', 't-sql');
 // COALESCE and NULLIF have their pages among the language elements.

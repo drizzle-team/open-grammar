@@ -5,7 +5,7 @@
 //
 // Usage: node tests/mysql/conformance/port.ts [directory]
 // The directory holds the downloads, outside of the repository. The default
-// is ~/.cache/pg-parser-mysql-test.
+// is ~/.cache/open-grammar-mysql-test.
 
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -220,7 +220,7 @@ async function download(upstream: Upstream, directory: string): Promise<string> 
 }
 
 async function main() {
-	const directory = outsideRepository(process.argv[2] ?? join(homedir(), '.cache', 'pg-parser-mysql-test'));
+	const directory = outsideRepository(process.argv[2] ?? join(homedir(), '.cache', 'open-grammar-mysql-test'));
 	const mysqlTest = new Set(readMysqlTestStatements(downloadMysqlTest(directory), ['.test', '.inc']).map((statement) => normalizeStatement(statement.sql)));
 	const output = import.meta.dirname;
 	const sources: unknown[] = [];

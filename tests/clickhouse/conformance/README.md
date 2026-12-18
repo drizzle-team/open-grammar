@@ -362,7 +362,7 @@ node tests/clickhouse/conformance/completion.ts --oracle
 ```
 
 The download directory must be outside of the repository. The default is
-`~/.cache/pg-parser-clickhouse-tests`. `port.ts` downloads the `.sql` files
+`~/.cache/open-grammar-clickhouse-tests`. `port.ts` downloads the `.sql` files
 of the tests and the ported upstream files with a sparse Git checkout, and
 it writes the full set, `hint-mismatches.json` and
 `unconfirmed-inline-data.json` there.

@@ -1,7 +1,7 @@
 // Compares the answers of the parser with the answers of the judge.
 //
 // Usage: node tests/clickhouse/conformance/compare.ts [corpus.json oracle.json [differences.json]]
-// The default is the full set that port.ts writes to ~/.cache/pg-parser-clickhouse-tests. The tool prints the
+// The default is the full set that port.ts writes to ~/.cache/open-grammar-clickhouse-tests. The tool prints the
 // differences by the leading words of the statement and writes them to the given file.
 
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -71,7 +71,7 @@ function leadingWords(sql: string): string {
 }
 
 async function main() {
-	const directory = join(homedir(), '.cache', 'pg-parser-clickhouse-tests');
+	const directory = join(homedir(), '.cache', 'open-grammar-clickhouse-tests');
 	const [corpusPath = join(directory, 'corpus-full.json'), oraclePath = join(directory, 'corpus-full-oracle.json'), outputPath] = process.argv.slice(2);
 	const entries = readJson<Entry[]>(corpusPath);
 	const answers = readJson<Answer[]>(oraclePath);

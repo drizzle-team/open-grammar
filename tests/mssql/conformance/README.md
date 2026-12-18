@@ -375,7 +375,7 @@ node tests/mssql/conformance/catalog.ts [download directory]
 ```
 
 The download directory must be outside of the repository. The default is
-`~/.cache/pg-parser-mssql-tests`. `port.ts` checks out the sources there
+`~/.cache/open-grammar-mssql-tests`. `port.ts` checks out the sources there
 with a sparse Git checkout and writes the full set and `summary.json`, which
 lists the differences of the check of the judge and the statement types of
 ScriptDOM without a text. The tools need Docker and a network for the
