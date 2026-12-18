@@ -1,9 +1,13 @@
 import { defineGrammar } from '../../../generator/rules.ts';
+import * as clauses from './changes/clauses.ts';
 import { CreateMatViewStmt, MODE_TYPE_NAME, SelectStmt, ViewStmt } from './postgres.ts';
 import { grammar as postgres } from './index.ts';
 
 /**
- * The grammar of the query entry point: only the statements that hold a query.
+ * The statements of the query entry point as `gram.y` has them: only the statements that hold a query.
  * The type name mode stays, because `Typename` is in every query grammar and the mode costs two states.
  */
-export const grammar = defineGrammar({ base: postgres, statements: [SelectStmt, ViewStmt, CreateMatViewStmt], modes: [MODE_TYPE_NAME] });
+export const queryStatements = defineGrammar({ base: postgres, statements: [SelectStmt, ViewStmt, CreateMatViewStmt], modes: [MODE_TYPE_NAME] });
+
+/** The grammar of the query entry point: the query statements and the clauses that `parseClause` can start at. */
+export const grammar = defineGrammar({ base: postgres, changes: [clauses], statements: [SelectStmt, ViewStmt, CreateMatViewStmt], modes: [MODE_TYPE_NAME] });

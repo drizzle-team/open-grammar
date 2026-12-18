@@ -173,7 +173,7 @@ Against the regression scripts of Postgres (`node dialects/postgres/tools/names.
 ## Entry points
 
 - `pg-parser/postgres`: `createDocument`, `createDocumentWith`, `postgresEditorDialect` for the editor extension (see [codemirror.md](codemirror.md#the-dialect)), all public types, `AstBuildError` and `AstNotImplementedError`, `createPostgresDialect` and `postgresDialect`, `parse` and `tokenize` for Postgres SQL, the token helper `tokenValue`, and `highlightFragment`. A consumer needs `tokenize` and `tokenValue` for the text of a token.
-- `pg-parser/postgres/query`: `createQueryDocument` for queries and view definitions, the core types, the AST types of these statements, `AstBuildError` and `tokenValue`. See below.
+- `pg-parser/postgres/query`: `createQueryDocument` for queries and view definitions, `parseClause` and `isSameClause` for one expression or one type name, the core types, the AST types of these statements, `AstBuildError` and `tokenValue`. See below.
 - `pg-parser/sqlite`: `createDocument` for SQLite SQL, all public types of the document, `parse`, `tokenize` and `format` for SQLite SQL, with the results of the same shape as for Postgres, the core types, the AST types of SQLite, `utils` with `utils.ast`, `AstBuildError`, `AstNotImplementedError`, `sqliteEditorDialect` for the editor extension, and `sqliteDialect` for `parseWith`. See below.
 - `pg-parser/mysql`: `createDocument` for MySQL SQL, all public types of the document, `parse`, `tokenize` and `format` for MySQL SQL, the core types, the AST types of MySQL, `utils` with `utils.ast`, `AstBuildError`, `AstNotImplementedError`, `mysqlEditorDialect` and `createMysqlEditorDialect` for the editor extension, and `mysqlDialect` and `createMysqlDialect` for `parseWith`. See below.
 - `pg-parser/libsql`: the same as `pg-parser/sqlite` for libSQL SQL, with the AST types of libSQL, `libsqlEditorDialect` and `libsqlDialect`. See below.
@@ -204,14 +204,42 @@ document.errors[0].message; // 'syntax error at end of input'
 - `statements`, `errors`: the parse result, with absolute offsets.
 - `ast(statement)`: the AST of a statement, by object or by index. The result is a `QueryStatement`: `Select`, `Values`, `SetOperation`, `CreateView` or `CreateMaterializedView`. It throws `AstBuildError` for a statement with errors. The result is cached until the next `update`.
 
-The tables of this entry point hold only these statement kinds, and `npm run generate -- postgres` builds them (see `dialects.md`). The parse runs the grammar checks of the rules that these statements reach, so the entry point rejects what Postgres rejects. A statement with an error has the first error as Postgres reports it, and its CST has an `error` root, because this entry point has no error recovery. A statement of another kind is a syntax error, `syntax error at or near "<word>"`. The word is the first token of the statement, but a `CREATE` or `WITH` statement fails at the first token that no view or query allows, for example `table` in `create table t (a int)`.
+### Clauses
+
+`parseClause(clause, source)` parses a text that holds one clause and nothing else. A clause has the name of its rule in `gram.y`: `a_expr` is an expression and `Typename` is a type name. The result has `ast` (null if the text has an error), `cst` and `errors`.
+
+`isSameClause(clause, left, right, options)` is true if the two texts mean the same. It is for a comparison of a schema with a database, which gives an expression in another form than the schema has it.
+
+```ts
+import { isSameClause, parseClause } from 'pg-parser/postgres/query';
+
+parseClause('a_expr', "lower(email) <> 'x'").ast; // { kind: 'binaryExpression', operator: ['<>'], ... }
+parseClause('Typename', 'timestamp(3) with time zone').ast; // { kind: 'typeName', name: ['timestamptz'], ... }
+
+isSameClause('a_expr', "status in ('a', 'b')", "(status = ANY (ARRAY['a'::text, 'b'::text]))"); // true
+isSameClause('a_expr', "'2026-01-01'", "'2026-01-01'::date", { type: 'date' }); // true
+isSameClause('a_expr', "email <> 'x'", "((email)::text <> 'x'::text)", { columnTypes: { email: 'varchar(255)' } }); // true
+isSameClause('Typename', 'int', 'integer'); // true
+```
+
+These differences do not count:
+
+- Parentheses, whitespace, comments, the case of keywords and of names without quotes, `!=` and `<>`, `CAST(a AS t)` and `a::t`, and the spellings of one type.
+- The forms in which Postgres stores an expression: `IN (list)` as `= ANY (ARRAY[list])`, `BETWEEN` as two comparisons, `LIKE` and `ILIKE` as operators.
+- A cast of a string to `text`, `varchar` or `char`. A cast of the whole expression to `options.type`, the type of the column that owns it. A cast of a column to its own type, when `options.columnTypes` gives that type.
+
+The comparison does not evaluate anything: `1 + 2` and `3` are different, and so are `a + b` and `b + a`. A text with an error is equal only to the same text.
+
+A new clause is one alternative of the start rule in `dialects/postgres/grammar/changes/clauses.ts` and one entry in `src/query/clauses.ts`. Each costs two states of the tables.
+
+The tables of this entry point hold only these statement kinds and the clauses, and `npm run generate -- postgres` builds them (see `dialects.md`). The parse runs the grammar checks of the rules that these statements reach, so the entry point rejects what Postgres rejects. A statement with an error has the first error as Postgres reports it, and its CST has an `error` root, because this entry point has no error recovery. A statement of another kind is a syntax error, `syntax error at or near "<word>"`. The word is the first token of the statement, but a `CREATE` or `WITH` statement fails at the first token that no view or query allows, for example `table` in `create table t (a int)`.
 
 The entry point has no completion, no knowledge, no highlighting, no schema and no expected set. Its bundle holds no code of these, no recovery and no other statement family. The sizes with esbuild (`--bundle --minify --format=esm --target=es2022`), measured with `node tools/measure-entry.ts`:
 
 | Entry point | Raw | gzip -9 | brotli -q 11 | Of it, the tables (brotli) |
 | --- | ---: | ---: | ---: | ---: |
 | `pg-parser/postgres` | 1,568,312 | 232,320 | 179,303 | 86,252 |
-| `pg-parser/postgres/query` | 594,002 | 96,585 | 72,781 | 34,619 |
+| `pg-parser/postgres/query` | 597,454 | 95,181 | 74,290 | 33,144 |
 
 The view statements cost 1,148 bytes brotli of the query entry point.
 

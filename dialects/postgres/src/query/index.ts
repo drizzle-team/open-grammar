@@ -17,6 +17,7 @@ export type * from '../ast/types/options.ts';
 export type * from '../ast/types/queries.ts';
 export type { CreateMaterializedView, CreateView, RelationPersistence } from '../ast/types/tables.ts';
 export { AstBuildError } from '../../../../shared/ast/errors.ts';
+export { isSameClause, parseClause, type ClauseName, type ClauseNodes, type ParsedClause, type SameClauseOptions } from './clauses.ts';
 export { tokenValue } from '../lexer.ts';
 export * as utils from '../utils/index.ts';
 

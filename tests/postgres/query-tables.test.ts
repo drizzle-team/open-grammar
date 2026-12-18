@@ -8,7 +8,7 @@ import { compareWithBisonReport } from '../../generator/bison/compare.ts';
 import { grammarPath } from '../../dialects/postgres/import/bison.ts';
 import { compileGrammar } from '../../generator/compile.ts';
 import { buildTables } from '../../generator/main.ts';
-import { grammar as queryGrammar } from '../../dialects/postgres/grammar/query.ts';
+import { grammar as queryGrammar, queryStatements } from '../../dialects/postgres/grammar/query.ts';
 import { grammarOf } from '../../shared/parser/parser.ts';
 import { rightSideOfRule, type Tables } from '../../shared/parser/tables.ts';
 import { queryChecks } from '../../dialects/postgres/src/checks/queries.ts';
@@ -121,7 +121,7 @@ test('the committed query tables equal a fresh build of the query definition', (
 	}
 });
 
-test('the query tables give the same actions and gotos as Bison on the restricted gram.y', { skip }, () => {
+test('the query statements give the same actions and gotos as Bison on the restricted gram.y', { skip }, () => {
 	const dir = mkdtempSync(join(tmpdir(), 'pg-parser-query-bison-'));
 	let xml: string;
 	try {
@@ -131,6 +131,7 @@ test('the query tables give the same actions and gotos as Bison on the restricte
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
-	const { automaton } = buildQuery();
-	assert.deepEqual(compareWithBisonReport(automaton, queryTables, xml), []);
+	// gram.y has no start token for the clauses of parseClause, so the comparison takes the grammar without them.
+	const { automaton, tables } = buildTables(compileGrammar(queryStatements).grammar);
+	assert.deepEqual(compareWithBisonReport(automaton, tables, xml), []);
 });

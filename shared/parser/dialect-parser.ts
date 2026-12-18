@@ -255,12 +255,22 @@ export class ParseRunner {
 	}
 
 	/**
+	 * Parses the whole source as one clause, not as statements. `mode` is the token that starts the alternative of the
+	 * start rule for the clause, such as `MODE_TYPE_NAME` of Postgres for one type name.
+	 */
+	parseClause(source: string, mode: string): ParsedStatement {
+		const lexed = this.dialect.tokenize(source);
+		const input: SplitText = { tokens: lexed.tokens, lexicalErrors: lexed.errors, ranges: [{ start: 0, end: lexed.tokens.length }] };
+		return this.parseStatement(source, input, 0, 0, 0, mode).statement;
+	}
+
+	/**
 	 * Parses the statement of one range. `cursor` is the index of the first token after the previous statement,
 	 * and `lexicalIndex` is the index of the first lexical error after it.
 	 * The result depends only on the text from the end of the previous terminator to the end of this terminator,
 	 * or to the end of the source for a last statement without a terminator. Its offsets are absolute.
 	 */
-	parseStatement(source: string, input: SplitText, statementIndex: number, cursor: number, lexicalIndex: number): StatementOutcome {
+	parseStatement(source: string, input: SplitText, statementIndex: number, cursor: number, lexicalIndex: number, mode?: string): StatementOutcome {
 		const ranges = input.ranges;
 		const range: StatementRange = ranges[statementIndex];
 		const isLast = statementIndex === ranges.length - 1;
@@ -296,6 +306,13 @@ export class ParseRunner {
 				leading,
 				isMissing: false,
 			};
+		}
+
+		// The mode token has no text. It stands before the first token, so the two token lists keep equal indexes.
+		if (mode !== undefined) {
+			const offset = grammarTokens.length > 0 ? grammarTokens[0].start : source.length;
+			grammarTokens = [{ kind: mode, start: offset, end: offset, tokenIndex: 0, tokenCount: 0 }, ...grammarTokens];
+			cstTokens.unshift({ type: 'token', kind: mode, tokenClass: 'keyword', start: offset, end: offset, leading: noTrivia, isMissing: false });
 		}
 
 		let terminator: CstToken | undefined;
