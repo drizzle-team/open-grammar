@@ -56,15 +56,16 @@ export function findNodes(node: CstNode, kind: string, isBoundary: (node: CstNod
 /** The tokens of the node that are not inside a nested node of one of the kinds. */
 export function ownTokens(node: CstNode, nestedKinds: ReadonlySet<string>): CstToken[] {
 	const result: CstToken[] = [];
-	const visit = (element: CstElement): void => {
+	const pending: CstElement[] = [node];
+	while (pending.length > 0) {
+		const element = pending.pop() as CstElement;
 		if (element.type === 'token') {
 			if (!element.isMissing) result.push(element);
-			return;
+			continue;
 		}
-		if (element !== node && nestedKinds.has(element.kind)) return;
-		for (const child of element.children) visit(child);
-	};
-	visit(node);
+		if (element !== node && nestedKinds.has(element.kind)) continue;
+		for (let index = element.children.length - 1; index >= 0; index--) pending.push(element.children[index]);
+	}
 	return result;
 }
 

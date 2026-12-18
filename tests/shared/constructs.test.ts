@@ -7,10 +7,13 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import ts from 'typescript';
 import { dialects } from '../../dialects/index.ts';
-import type { DialectKit } from '../kit/dialect.ts';
+import type { AstKit, DialectKit } from '../kit/dialect.ts';
 
-const kits: Readonly<Record<string, DialectKit<object>>> = Object.fromEntries(
-	await Promise.all(dialects.flatMap((dialect) => (dialect.kit === null ? [] : [dialect.kit])).map(async (path) => [path.split('/')[1], ((await import(new URL(`../../${path}`, import.meta.url).href)) as { kit: DialectKit<object> }).kit] as const)),
+/** The kits of the dialects with an AST. A kit without an editor has the format too. */
+type ConstructKit = AstKit<object> & Pick<DialectKit<object>, 'format'>;
+
+const kits: Readonly<Record<string, ConstructKit>> = Object.fromEntries(
+	await Promise.all(dialects.flatMap((dialect) => (dialect.kit === null ? [] : [dialect.kit])).map(async (path) => [path.split('/')[1], ((await import(new URL(`../../${path}`, import.meta.url).href)) as { kit: ConstructKit }).kit] as const)),
 );
 const reference = 'postgres';
 
@@ -108,7 +111,7 @@ function dialectsOf(construct: Construct): string[] {
 	return Object.keys(kits).filter((name) => construct.dialects.includes(name) || kits[name].parse(construct.sql, {}).errors.length === 0);
 }
 
-function astsOf(kit: DialectKit<object>, sql: string): unknown[] {
+function astsOf(kit: ConstructKit, sql: string): unknown[] {
 	const document = kit.createDocument(sql, {});
 	assert.deepEqual(document.errors, [], `${kit.name}: ${sql}`);
 	return document.statements.filter((statement) => statement.end > statement.start).map((statement) => document.ast(statement));
@@ -119,12 +122,24 @@ test('the shared nodes have the fields of their interfaces', () => {
 	assert.ok(shared.size > 50, `${shared.size} shared node kinds`);
 });
 
-test('each dialect that has a shared construct formats it with the layout of Postgres', () => {
+test('each dialect that has a shared construct formats it with the layout of Postgres, apart from the format differences of its kit', () => {
+	const found: string[] = [];
+	const used = new Set<string>();
 	for (const construct of constructs) {
 		for (const name of dialectsOf(construct)) {
-			for (const lineWidth of [80, 30]) assert.equal(kits[name].format(construct.sql, { lineWidth }), kits[reference].format(construct.sql, { lineWidth }), `${name}: ${construct.sql}`);
+			const isSame = [80, 30].every((lineWidth) => kits[name].format(construct.sql, { lineWidth }) === kits[reference].format(construct.sql, { lineWidth }));
+			if (kits[name].formatDifferences?.[construct.sql] === undefined) {
+				if (!isSame) found.push(`${name}: ${construct.sql}`);
+			} else if (!isSame) used.add(`${name}: ${construct.sql}`);
 		}
 	}
+	assert.deepEqual(found, []);
+	const listed = Object.values(kits).flatMap((kit) => Object.keys(kit.formatDifferences ?? {}).map((sql) => `${kit.name}: ${sql}`));
+	assert.deepEqual(
+		listed.filter((item) => !used.has(item)),
+		[],
+		'These format differences of the kits are gone. Remove them from formatDifferences.',
+	);
 });
 
 test('each dialect that has a shared construct builds the shared nodes of Postgres, apart from the differences of its kit', () => {

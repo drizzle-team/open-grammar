@@ -239,7 +239,6 @@ export const pipe_step = rule(() =>
 			sequence(k.AGGREGATE, select_list, optional(sequence(k.GROUP, k.BY, element_list))),
 			sequence(k.ORDER, k.BY, order_by_list, optional(interpolate_clause)),
 			sequence(k.LIMIT, expression, optional(sequence(k.OFFSET, expression))),
-			sequence(k.SETTINGS, setting_list),
 			sequence(',', list(table_expression, { separator: ',' })),
 			sequence(k.OFFSET, expression),
 			sequence(choice(k.UNION, k.INTERSECT, k.EXCEPT), set_quantifier, select_operand),

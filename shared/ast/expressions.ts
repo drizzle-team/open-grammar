@@ -180,8 +180,6 @@ export interface SharedFunctionCall<D extends DialectNodes> extends NodeBase {
 	/** True for `count(*)`. The argument list is then empty. */
 	readonly hasStar: boolean;
 	readonly isDistinct: boolean;
-	/** The `ORDER BY` inside the argument list. */
-	readonly orderBy: readonly D['sortItem'][];
 	readonly over: D['windowSpecification'] | WindowReference | null;
 }
 
@@ -212,9 +210,10 @@ export interface SharedWindowFrame<D extends DialectNodes> extends NodeBase {
 	readonly kind: 'windowFrame';
 	readonly startBound: D['frameBound'];
 	readonly endBound: D['frameBound'];
-	/** Null for a missing clause and for `EXCLUDE NO OTHERS`. */
-	readonly exclusion: 'currentRow' | 'group' | 'ties' | null;
 }
+
+/** The `EXCLUDE` clause of a frame, which is null when missing and for `EXCLUDE NO OTHERS`. */
+export type FrameExclusion = 'currentRow' | 'group' | 'ties' | null;
 
 export interface SharedFrameBound<D extends DialectNodes> extends NodeBase {
 	readonly kind: 'frameBound';

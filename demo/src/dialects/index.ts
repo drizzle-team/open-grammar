@@ -6,7 +6,7 @@ import type { ArrangeSuggestions, Dialect, EditorDialect, SchemaDescription, Ter
 export type DialectName = string;
 
 /** The dialects in the order of the list, with the names in the texts of the page. */
-export const dialectChoices: readonly { readonly name: DialectName; readonly title: string }[] = dialects.filter((dialect) => dialect.kit !== null).map((dialect) => ({ name: dialect.name, title: dialect.title }));
+export const dialectChoices: readonly { readonly name: DialectName; readonly title: string }[] = dialects.filter((dialect) => dialect.hasEditor).map((dialect) => ({ name: dialect.name, title: dialect.title }));
 
 /** The database of a dialect that the demo can run statements in. */
 export interface DemoDatabase {

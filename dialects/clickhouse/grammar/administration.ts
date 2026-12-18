@@ -19,7 +19,7 @@ export const explain_statement = rule(() =>
 	choice(sequence(k.EXPLAIN, k.CURRENT, k.TRANSACTION), sequence(k.EXPLAIN, optional(explain_kind), optional(setting_list), choice(query_body, non_query_statement, sequence('(', non_query_statement, ')')))),
 );
 export const explain_kind = rule(() =>
-	choice(k.AST, k.SYNTAX, sequence(k.QUERY, k.TREE), k.PIPELINE, k.PLAN, k.ESTIMATE, sequence(k.TABLE, k.OVERRIDE), sequence(k.CURRENT, k.TRANSACTION), k.ANALYZE, k.WHATIF),
+	choice(k.AST, k.SYNTAX, sequence(k.QUERY, k.TREE), k.PIPELINE, k.PLAN, k.ESTIMATE, k.ANALYZE, k.WHATIF),
 );
 
 /** `DESCRIBE [TABLE] table`, where the table can be a table function or a query, and `DESCRIBE FILESYSTEM CACHE`. */
@@ -48,7 +48,7 @@ export const optimize_statement = rule(() =>
 );
 /** FINAL, FORCE, DEDUPLICATE [BY ...], CLEANUP and DRY RUN [PARTS ...], in any order. A grammar check decides that each stands once. */
 export const optimize_option = rule(() =>
-	choice(k.FINAL, k.FORCE, sequence(k.DEDUPLICATE, optional(sequence(k.BY, element_list))), k.CLEANUP, sequence(k.DRY, k.RUN, optional(sequence(k.PARTS, list(t.STRING, { separator: ',' }))))),
+	choice(k.FINAL, k.FORCE, sequence(k.DEDUPLICATE, optional(sequence(k.BY, element_list))), k.CLEANUP, sequence(k.DRY, k.RUN, k.PARTS, list(t.STRING, { separator: ',' }))),
 );
 
 /** `KILL QUERY | MUTATION | TRANSACTION [ON CLUSTER c] WHERE expr [SYNC | ASYNC | TEST]`. */

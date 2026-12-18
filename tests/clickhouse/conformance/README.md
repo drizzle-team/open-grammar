@@ -102,6 +102,8 @@ of the server. A difference stops the run.
   each, as `{ expression, tree }`.
 - `keywords.json` holds the keyword texts of the parser.
 - `catalog.json` holds the names that the server knows.
+- `trees.json` holds the tree of the judge for each accepted statement of
+  the stored corpus and of `extra.json`, in the compact text of `trees.ts`.
 - `NOTICE` holds the notice of the statements.
 
 ## The split
@@ -266,9 +268,22 @@ is compared only when the message of the judge gives one.
 - `node tests/clickhouse/conformance/compare.ts` compares the full set
   that `port.ts` writes and prints the differences by the leading words of
   the statement. On the full set of 244,646 statements, of which the judge
-  accepts 244,204, the parser differs on 164: 70 statements that only the
-  judge accepts, 67 that only the parser accepts, and 27 errors at another
+  accepts 244,204, the parser differs on 147: 70 statements that only the
+  judge accepts, 50 that only the parser accepts, and 27 errors at another
   position.
+
+## The trees
+
+`tests/clickhouse/conformance/trees.ts` writes a tree of the AST and a tree
+of `parseQueryToJSON` in one compact text: the node types of the judge with
+their fields, as `SELECT c1 FROM [t] WHERE isNotNull(c1)`. Without
+arguments, it asks the judge for the trees of the accepted statements of the
+stored corpus and of `extra.json` and writes `trees.json`. `trees.test.ts`
+maps the AST of each statement to the same text and compares it with the
+stored tree. `tree-differences.json` holds each known difference with its
+reason, mostly the forms that the judge rewrites into other queries, such
+as the pipe syntax and a comparison with ANY of a subquery. A new difference or a
+difference that is gone fails the test.
 
 ## The format
 
@@ -285,10 +300,8 @@ narrow lines, upper case keywords and tabs. The trees must be equal. For
 an INSERT with inline data, the server has no tree, so the tool compares
 the trees of the text before the data. The server has no JSON form for
 the tree of 380 other statements of the stored corpus, and the tool
-compares them by the acceptance only. Two
-statements are known to differ, each with its reason in the tool: the
-parser reads a column name as a keyword there, so the keyword case changes
-the name. The tool takes the full set as its arguments, too.
+compares them by the acceptance only. No statement differs. The tool takes
+the full set as its arguments, too.
 
 ## Regenerate
 

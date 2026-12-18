@@ -129,6 +129,9 @@ export function filterTokens(source: string, tokens: readonly LexToken[], option
 				break;
 			case 'CODEC':
 				if (next?.kind !== '(' && !(isName(next) && (tokens[index + 2]?.kind === '(' || tokens[index + 2]?.kind === '.'))) kind = nameKind(kind);
+				// `CODEC name (codecs)` declares the codecs of a column only when each item in the brackets is a codec or the name
+				// has a dot, as `codec Nullable(String)` is a column named codec.
+				else if (next?.kind !== '(' && !isCodecList(source, tokens, index + 2)) kind = nameKind(kind);
 				break;
 			case 'COLUMNS':
 			case 'LATERAL':
@@ -166,6 +169,7 @@ export function filterTokens(source: string, tokens: readonly LexToken[], option
 		else if (kind === 'ALL' && next?.kind === ',') kind = nameKind(kind);
 		else if (kind === 'FORMAT' && next?.kind === '(') kind = nameKind(kind);
 		else if (kind === 'FROM' && previous?.kind === '(' && operatorKinds.has(next?.kind ?? '')) kind = nameKind(kind);
+		else if (kind === 'FROM' && previous?.kind === ',' && next?.kind === 'FROM') kind = nameKind(kind);
 		else if (kind === 'COMMENT' && next?.kind !== 'STRING' && next?.kind !== 'HEREDOC' && next?.kind !== 'COLUMN' && previous?.kind !== 'MODIFY') kind = nameKind(kind);
 		else if (kind === 'FORMAT' && next?.kind === 'IDENT' && /^schema$/i.test(text(next))) kind = nameKind(kind);
 		else if ((kind === 'AFTER' || kind === 'UNTIL') && previous?.kind === 'LIMIT' && (next === undefined || countFollowers.has(next.kind))) kind = nameKind(kind);
@@ -191,6 +195,34 @@ export function filterTokens(source: string, tokens: readonly LexToken[], option
 		result.unshift({ kind: 'IMPLICIT_SELECT', start: first.start, end: first.start, tokenIndex: 0, tokenCount: 0 });
 	}
 	return { tokens: result };
+}
+
+/** The codecs of system.codecs of the pinned server, in upper case. */
+const codecs: ReadonlySet<string> = new Set(['PCO', 'GDEFLATE', 'SZ3', 'ALP', 'GCD', 'ZXC', 'AES_128_GCM_SIV', 'FPC', 'LZ4', 'AES_256_GCM_SIV', 'DOUBLEDELTA', 'GORILLA', 'NONE', 'MULTIPLE', 'LZ4HC', 'T64', 'QUANTIZED', 'DELTA', 'ZSTD']);
+
+/**
+ * True when the brackets after the name at the index hold codecs only, or when the name is `name.sub`, which no type can
+ * be, so that the declaration is no column.
+ */
+function isCodecList(source: string, tokens: readonly LexToken[], index: number): boolean {
+	if (tokens[index]?.kind === '.') return true;
+	let open = index;
+	while (tokens[open]?.kind === '.' && tokens[open + 1] !== undefined) open += 2;
+	if (tokens[open]?.kind !== '(') return false;
+	let depth = 0;
+	let isItemStart = true;
+	for (let position = open; position < tokens.length; position++) {
+		const token = tokens[position];
+		if (token.kind === '(') depth++;
+		else if (token.kind === ')' && --depth === 0) return true;
+		else if (depth === 1 && token.kind === ',') isItemStart = true;
+		else if (depth === 1 && isItemStart) {
+			if (!codecs.has(source.slice(token.start, token.end).toUpperCase())) return false;
+			isItemStart = false;
+		}
+		if (token.kind === '(' && depth === 1) isItemStart = true;
+	}
+	return false;
 }
 
 /** The first words of the statements. With implicit_select, a statement that starts with another token is an expression. */

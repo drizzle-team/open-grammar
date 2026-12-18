@@ -27,7 +27,7 @@ const knownNames: Readonly<Record<string, readonly string[]>> = {
 };
 
 /** The test files of a conformance directory. Its other files are data and the programs that write the data. */
-const conformanceTests = ['run.test.ts', 'data.test.ts', 'names.test.ts', 'completion.test.ts', 'mutation.test.ts'];
+const conformanceTests = ['run.test.ts', 'data.test.ts', 'names.test.ts', 'completion.test.ts', 'mutation.test.ts', 'trees.test.ts'];
 
 test('each directory of a dialect holds only the known names of the roles', () => {
 	const unknown: string[] = [];

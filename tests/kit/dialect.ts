@@ -85,6 +85,8 @@ export interface AstKit<Options extends object = Record<never, never>> {
 	readonly audit: AstAuditRules;
 	/** The statements of tests/shared/constructs.test.ts whose shared nodes differ from those of Postgres, each with the reason. */
 	readonly sharedNodeDifferences?: Readonly<Record<string, string>>;
+	/** The statements of tests/shared/constructs.test.ts whose format differs from the layout of Postgres, each with the reason. */
+	readonly formatDifferences?: Readonly<Record<string, string>>;
 }
 
 /** What a dialect gives the test kit. The checks of the kit take it and know no dialect. */

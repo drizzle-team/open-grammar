@@ -6,7 +6,7 @@
 - `utils.cst`: walk the CST, and read tokens, comments and text.
 - `utils.names`: ask what a name of a statement means, with the rules of Postgres.
 
-`pg-parser/sqlite` exports `utils` with `utils.ast` only, which takes and gives SQLite nodes. `pg-parser/libsql` exports the same with libSQL nodes. `pg-parser/mysql` exports `utils` with `utils.ast`, which takes and gives MySQL nodes and whose `writesOf` follows the rules of the summary of MySQL (see `api.md`), and `utils.names` with the rules of MySQL (see [MySQL](#mysql) below). The helpers of `utils.ast` are the same code in all entry points, and each entry point gives them the node types of its dialect.
+`pg-parser/sqlite` exports `utils` with `utils.ast` only, which takes and gives SQLite nodes. `pg-parser/libsql` exports the same with libSQL nodes. `pg-parser/mysql` exports `utils` with `utils.ast`, which takes and gives MySQL nodes and whose `writesOf` follows the rules of the summary of MySQL (see `api.md`), and `utils.names` with the rules of MySQL (see [MySQL](#mysql) below). `pg-parser/clickhouse` exports `utils` with `utils.ast`, which takes and gives ClickHouse nodes and whose `writesOf` follows the rules of the summary of ClickHouse. The helpers of `utils.ast` are the same code in all entry points, and each entry point gives them the node types of its dialect.
 
 A node has no parent link. A visitor gets the parent through the path.
 

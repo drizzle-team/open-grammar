@@ -241,7 +241,7 @@ test('the main entry point of each dialect of the list exports the same names, a
 			assert.deepEqual((library.parse as (source: string) => { errors: readonly unknown[] })(dialect.example).errors, [], dialect.name);
 			continue;
 		}
-		const names = ['createDocument', 'format', 'parse', 'tokenize', 'utils', `${dialect.name}Dialect`, `${dialect.name}EditorDialect`, 'AstBuildError', 'AstNotImplementedError'];
+		const names = ['createDocument', 'format', 'parse', 'tokenize', 'utils', `${dialect.name}Dialect`, ...(dialect.hasEditor ? [`${dialect.name}EditorDialect`] : []), 'AstBuildError', 'AstNotImplementedError'];
 		assert.deepEqual(
 			names.filter((name) => library[name] === undefined),
 			[],

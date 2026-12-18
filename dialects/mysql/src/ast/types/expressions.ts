@@ -31,6 +31,7 @@ import type {
 	SharedWindowSpecification,
 	StringLiteral as SharedStringLiteral,
 	WindowReference,
+	FrameExclusion,
 } from '../../../../../shared/ast/expressions.ts';
 import type { NodeBase } from '../../../../../shared/ast/node.ts';
 import type { MysqlNodes } from './nodes.ts';
@@ -216,6 +217,8 @@ export interface ConvertUsing extends NodeBase {
  * `SUBSTRING(a FROM b FOR c)` is `SUBSTRING(a, b, c)`, and `POSITION(a IN b)` is `POSITION(a, b)`.
  */
 export interface FunctionCall extends SharedFunctionCall<MysqlNodes> {
+	/** The `ORDER BY` inside the argument list. */
+	readonly orderBy: readonly SortItem[];
 	/** The SEPARATOR of GROUP_CONCAT, or null. */
 	readonly separator: StringLiteral | null;
 	/** The character set of `CHAR(... USING charset)`, or null. */
@@ -352,6 +355,7 @@ export interface WindowSpecification extends SharedWindowSpecification<MysqlNode
 
 /** `ROWS` or `RANGE`. The servers parse EXCLUDE, and reject it later as not supported. */
 export interface WindowFrame extends SharedWindowFrame<MysqlNodes> {
+	readonly exclusion: FrameExclusion;
 	readonly unit: 'range' | 'rows';
 }
 

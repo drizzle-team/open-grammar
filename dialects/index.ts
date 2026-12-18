@@ -23,17 +23,27 @@ export interface DialectEntry {
 	readonly title: string;
 	/** The dialect whose code this dialect imports, or null. */
 	readonly base: string | null;
-	/** The entry points. The first is the main one, which exports `createDocument`, `format`, `<name>Dialect` and `<name>EditorDialect`, or only `parse`, `tokenize` and `<name>Dialect` for a dialect without a kit. */
+	/**
+	 * The entry points. The first is the main one, which exports `createDocument`, `format`, `parse`, `tokenize`, `utils` and
+	 * `<name>Dialect`, and `<name>EditorDialect` when `hasEditor` is true. A dialect without a kit exports only `parse`,
+	 * `tokenize` and `<name>Dialect`.
+	 */
 	readonly entryPoints: readonly EntryPoint[];
 	readonly grammars: readonly GrammarOutput[];
 	/** A query of about 30 lines in the SQL of the dialect, for the measurements and for the demo. */
 	readonly example: string;
 	/**
-	 * The module of the test kit, relative to the repository. It exports `kit`, a `DialectKit` of tests/kit/dialect.ts. Null for a
+	 * The module of the test kit, relative to the repository. It exports `kit` of tests/kit/dialect.ts. Null for a
 	 * dialect that has the parse only, without a document, an AST and an editor dialect: its main entry point exports `parse`,
 	 * `tokenize` and `<name>Dialect`.
 	 */
 	readonly kit: string | null;
+	/**
+	 * True for a dialect whose document has the completion, the highlighting and the name problems, and whose main entry point
+	 * exports `<name>EditorDialect`. Its kit is then a `DialectKit`. Without them the kit is an `AstKit` with the format, and the
+	 * tests and tools of the editor and the demo skip the dialect.
+	 */
+	readonly hasEditor: boolean;
 }
 
 const postgresExample = `with recent_orders as (
@@ -120,6 +130,7 @@ export const dialects: readonly DialectEntry[] = [
 		],
 		example: postgresExample,
 		kit: 'tests/postgres/kit.ts',
+		hasEditor: true,
 	},
 	{
 		name: 'sqlite',
@@ -129,6 +140,7 @@ export const dialects: readonly DialectEntry[] = [
 		grammars: [{ definition: 'dialects/sqlite/grammar/index.ts', output: 'dialects/sqlite/src/generated' }],
 		example: sqliteExample,
 		kit: 'tests/sqlite/kit.ts',
+		hasEditor: true,
 	},
 	{
 		name: 'libsql',
@@ -138,6 +150,7 @@ export const dialects: readonly DialectEntry[] = [
 		grammars: [{ definition: 'dialects/libsql/grammar/index.ts', output: 'dialects/libsql/src/generated' }],
 		example: sqliteExample,
 		kit: 'tests/libsql/kit.ts',
+		hasEditor: true,
 	},
 	{
 		name: 'mysql',
@@ -147,6 +160,7 @@ export const dialects: readonly DialectEntry[] = [
 		grammars: [{ definition: 'dialects/mysql/grammar/index.ts', output: 'dialects/mysql/src/generated' }],
 		example: mysqlExample,
 		kit: 'tests/mysql/kit.ts',
+		hasEditor: true,
 	},
 	{
 		name: 'mariadb',
@@ -156,6 +170,7 @@ export const dialects: readonly DialectEntry[] = [
 		grammars: [{ definition: 'dialects/mariadb/grammar/index.ts', output: 'dialects/mariadb/src/generated' }],
 		example: mariadbExample,
 		kit: null,
+		hasEditor: false,
 	},
 	{
 		name: 'singlestore',
@@ -165,6 +180,7 @@ export const dialects: readonly DialectEntry[] = [
 		grammars: [{ definition: 'dialects/singlestore/grammar/index.ts', output: 'dialects/singlestore/src/generated' }],
 		example: singlestoreExample,
 		kit: null,
+		hasEditor: false,
 	},
 	{
 		name: 'clickhouse',
@@ -173,7 +189,8 @@ export const dialects: readonly DialectEntry[] = [
 		entryPoints: [{ packagePath: './clickhouse', file: 'dialects/clickhouse/src/index.ts' }],
 		grammars: [{ definition: 'dialects/clickhouse/grammar/index.ts', output: 'dialects/clickhouse/src/generated' }],
 		example: clickhouseExample,
-		kit: null,
+		kit: 'tests/clickhouse/kit.ts',
+		hasEditor: true,
 	},
 	{
 		name: 'duckdb',
@@ -183,6 +200,7 @@ export const dialects: readonly DialectEntry[] = [
 		grammars: [{ definition: 'dialects/duckdb/grammar/index.ts', output: 'dialects/duckdb/src/generated' }],
 		example: postgresExample,
 		kit: 'tests/duckdb/kit.ts',
+		hasEditor: false,
 	},
 	{
 		name: 'mssql',
@@ -192,5 +210,6 @@ export const dialects: readonly DialectEntry[] = [
 		grammars: [{ definition: 'dialects/mssql/grammar/index.ts', output: 'dialects/mssql/src/generated' }],
 		example: mssqlExample,
 		kit: null,
+		hasEditor: false,
 	},
 ];

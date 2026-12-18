@@ -1,3 +1,15 @@
 export type * from '../../../shared/parser/types.ts';
+export type * from './ast/types/index.ts';
+export { AstBuildError, AstNotImplementedError } from '../../../shared/ast/errors.ts';
+export type * from '../../../shared/completion/types.ts';
+export type { TextRange } from '../../../shared/ast/node.ts';
+export type { DocumentKnowledge, KnowledgeOrigin, KnownColumn, KnownFunction, KnownRelation, KnownSchema, KnownSessionName, KnownType, SessionNameKind } from '../../../shared/knowledge/index.ts';
+export type { JoinSides, LocalName, SchemaColumn, SchemaDescription, SchemaForeignKey, SchemaFunction, SchemaNamespace, SchemaRelation, ScopeRelation, ScopeRelationKind, SelectAlias, UsingJoin } from '../../../shared/names/index.ts';
+export type { NameProblem, NameProblemKind, NameReplacement } from '../../../shared/problems/name-problems.ts';
 export { clickhouseDialect, createClickhouseDialect, parse, tokenize, type ClickhouseOptions } from './dialect.ts';
+export { clickhouseEditorDialect, createDocument, type DocumentOptions, type SqlDocument } from './document.ts';
+export type { EditorDialect } from '../../../shared/document/sql-document.ts';
+export type { StatementSummary, StatementWrite } from '../../../shared/summary.ts';
+export type { HighlightClass, HighlightToken } from '../../../shared/highlight.ts';
 export { format, type FormatOptions } from './format.ts';
+export * as utils from './utils/index.ts';

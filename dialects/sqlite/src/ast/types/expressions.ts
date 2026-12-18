@@ -32,6 +32,7 @@ import type {
 	SharedWindowSpecification,
 	StringLiteral,
 	WindowReference,
+	FrameExclusion,
 } from '../../../../../shared/ast/expressions.ts';
 import type { NodeBase, QualifiedName } from '../../../../../shared/ast/node.ts';
 import type { SqliteNodes } from './nodes.ts';
@@ -139,6 +140,8 @@ export interface CollateExpression extends SharedCollateExpression<SqliteNodes> 
 
 /** `f(x)` and aggregate and window calls. */
 export interface FunctionCall extends SharedFunctionCall<SqliteNodes> {
+	/** The `ORDER BY` inside the argument list. */
+	readonly orderBy: readonly SortItem[];
 	readonly filter: Expression | null;
 }
 
@@ -160,6 +163,7 @@ export interface SortItem extends SharedSortItem<SqliteNodes> {
 export interface WindowSpecification extends SharedWindowSpecification<SqliteNodes> {}
 
 export interface WindowFrame extends SharedWindowFrame<SqliteNodes> {
+	readonly exclusion: FrameExclusion;
 	readonly unit: 'range' | 'rows' | 'groups';
 }
 

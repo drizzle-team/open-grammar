@@ -32,6 +32,7 @@ import type {
 	SharedWindowSpecification,
 	StringLiteral,
 	WindowReference,
+	FrameExclusion,
 } from '../../../../../shared/ast/expressions.ts';
 import type { NodeBase, QualifiedName } from './node.ts';
 import type { PostgresNodes } from './nodes.ts';
@@ -284,6 +285,8 @@ export interface DefaultValue extends NodeBase {
 
 /** `f(x)` and aggregate and window calls. */
 export interface FunctionCall extends SharedFunctionCall<PostgresNodes> {
+	/** The `ORDER BY` inside the argument list. */
+	readonly orderBy: readonly SortItem[];
 	readonly filter: Expression | null;
 	/** True when the last argument has `VARIADIC`. */
 	readonly isVariadic: boolean;
@@ -634,6 +637,7 @@ export interface WindowSpecification extends SharedWindowSpecification<PostgresN
 
 /** A frame such as `ROWS BETWEEN 1 PRECEDING AND CURRENT ROW`. A frame with one bound has the implied end `CURRENT ROW`. */
 export interface WindowFrame extends SharedWindowFrame<PostgresNodes> {
+	readonly exclusion: FrameExclusion;
 	readonly unit: 'range' | 'rows' | 'groups';
 }
 

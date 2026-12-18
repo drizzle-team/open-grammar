@@ -67,7 +67,7 @@ export const table_elements = rule(() => sequence(list(table_element, { separato
 export const foreign_key_action = rule(() => sequence(k.ON, choice(k.DELETE, k.UPDATE), choice(k.RESTRICT, k.CASCADE, sequence(k.SET, k.NULL), sequence(k.NO, k.ACTION), sequence(k.SET, k.DEFAULT))));
 
 /** `name expr TYPE type(args) [GRANULARITY n]`. */
-export const index_declaration = rule(() => sequence(name, expression, optional(sequence(k.TYPE, data_type)), optional(sequence(k.GRANULARITY, t.NUMBER))));
+export const index_declaration = rule(() => sequence(name, expression, k.TYPE, data_type, optional(sequence(k.GRANULARITY, t.NUMBER))));
 /** `name CHECK expr` or `name ASSUME expr`. */
 export const constraint_declaration = rule(() => sequence(name, choice(k.CHECK, k.ASSUME), expression));
 /** `name (SELECT ...)` or `name INDEX expr TYPE type`, with `WITH SETTINGS (...)`. */
@@ -100,7 +100,6 @@ export const storage_clause = rule(() =>
 		sequence(k.PRIMARY, k.KEY, expression),
 		sequence(k.ORDER, k.BY, expression, optional(sort_direction)),
 		sequence(view_target_kind, optional(k.INNER), optional(sequence(k.UUID, t.STRING)), optional(sequence(k.COLUMNS, '(', table_elements, ')')), optional(engine_clause)),
-		sequence(view_target_kind, k.TO, qualified_name),
 		sequence(view_target_kind, qualified_name),
 		sequence(k.SAMPLE, k.BY, expression),
 		sequence(k.UNIQUE, k.KEY, expression),
@@ -173,7 +172,7 @@ export const alter_command = rule(() =>
 		bindsLike(PART_END, sequence(k.MODIFY, k.STATISTICS, name_list, k.TYPE, element_list)),
 		sequence(choice(k.DROP, k.CLEAR, k.MATERIALIZE), alter_object, optional(if_exists), column_name, optional(in_partition)),
 		bindsLike(PART_END, sequence(choice(k.DROP, k.CLEAR, k.MATERIALIZE), k.STATISTICS, optional(if_exists), name_list)),
-		sequence(choice(k.DROP, k.CLEAR, k.MATERIALIZE), k.STATISTICS, optional(if_exists), name_list, in_partition),
+		sequence(choice(k.CLEAR, k.MATERIALIZE), k.STATISTICS, optional(if_exists), name_list, in_partition),
 		sequence(k.MODIFY, k.COLUMN, optional(if_exists), column_declaration, optional(column_position)),
 		sequence(k.MODIFY, k.COLUMN, optional(if_exists), column_name, k.REMOVE, name),
 		bindsLike(PART_END, sequence(k.MODIFY, k.COLUMN, optional(if_exists), name, k.MODIFY, k.SETTING, setting_list)),
@@ -197,7 +196,8 @@ export const alter_command = rule(() =>
 		sequence(choice(k.ATTACH, k.DETACH), choice(k.PARTITION, k.PART), partition, optional(sequence(k.FROM, qualified_name))),
 		sequence(k.REPLACE, k.PARTITION, partition, k.FROM, qualified_name),
 		sequence(k.FETCH, choice(k.PARTITION, k.PART), partition, k.FROM, t.STRING),
-		sequence(k.MOVE, choice(k.PARTITION, k.PART), partition, k.TO, choice(sequence(k.DISK, t.STRING), sequence(k.VOLUME, t.STRING), sequence(k.TABLE, qualified_name), sequence(k.SHARD, t.STRING))),
+		sequence(k.MOVE, k.PARTITION, partition, k.TO, choice(sequence(k.DISK, t.STRING), sequence(k.VOLUME, t.STRING), sequence(k.TABLE, qualified_name))),
+		sequence(k.MOVE, k.PART, partition, k.TO, choice(sequence(k.DISK, t.STRING), sequence(k.VOLUME, t.STRING), sequence(k.SHARD, t.STRING))),
 		sequence(choice(k.FREEZE, k.UNFREEZE), optional(sequence(k.PARTITION, partition)), optional(sequence(k.WITH, k.NAME, t.STRING))),
 		sequence(k.APPLY, k.DELETED, k.MASK, optional(in_partition)),
 		sequence(k.APPLY, k.PATCHES, optional(in_partition)),

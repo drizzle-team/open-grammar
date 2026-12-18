@@ -289,6 +289,7 @@ export interface Insert extends SharedInsert<DuckdbNodes> {
 }
 
 export interface Update extends SharedUpdate<DuckdbNodes> {
+	readonly with: WithClause | null;
 	readonly table: Relation;
 	readonly from: readonly FromItem[];
 	readonly where: Expression | null;
@@ -296,6 +297,7 @@ export interface Update extends SharedUpdate<DuckdbNodes> {
 }
 
 export interface Delete extends SharedDelete<DuckdbNodes> {
+	readonly with: WithClause | null;
 	readonly table: Relation;
 	readonly using: readonly FromItem[];
 	readonly where: Expression | null;

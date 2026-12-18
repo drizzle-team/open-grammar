@@ -339,3 +339,25 @@ The builders are in `dialects/duckdb/src/ast/`, with the layout of `dialects/mys
 - The chains that the parser nests on one side are loops: operators, casts, AND and OR, parentheses, set operations, joins and the rows of VALUES.
 
 `tests/duckdb/ast/judge.test.ts` compares the AST with the trees of DuckDB, and `node tests/kit/ast-audit.ts duckdb` runs the audit with the normalizations of `tests/duckdb/kit.ts`.
+
+## ClickHouse
+
+The builders are in `dialects/clickhouse/src/ast/`, with the layout of MySQL: `types/` holds the nodes and `ClickhouseNodes`, `build/` the builders of the clauses, and `statements/` the builders of the statement kinds. The parser gives a list that the grammar writes with left recursion in one of two shapes, flat or nested on the left, and `chainOf` of `cst.ts` reads both. A builder that reads a part of the text again, such as the rows after VALUES, parses it with the options of the statement.
+
+ClickHouse has none of some fields of the shared nodes, so these fields are in the nodes of the other dialects: ORDER BY of a call, the exclusion of a window frame, WITH of VALUES, UPDATE and DELETE, and the clauses after a set operation. ORDER BY, LIMIT and SETTINGS after the last query of UNION belong to that query, as the server reads them.
+
+The AST takes the forms that the server rewrites when it parses, as `parseQueryToJSON` shows them:
+
+- `DATE_ADD(DAY, 1, d)` is `d + INTERVAL 1 DAY`, and `position(a IN b)` is `position(b, a)`.
+- SEMI and ANTI without a kind are LEFT SEMI and LEFT ANTI, and ANY JOIN without a kind is ANY INNER JOIN.
+- `inf`, `infinity` and `nan` are numbers, in lower case. `ARRAY[1, 2]` is `[1, 2]`.
+- Names before a lambda without brackets are its parameters: `arrayMap(x, y -> x + y, a, b)` is `arrayMap((x, y) -> x + y, a, b)`.
+- `a = SOME (array)` and `a = ALL (array)` are an `arrayComparison`, and SOME and ALL of a subquery a `subqueryComparison`.
+- `(EXPLAIN ...)` in FROM or as a subquery is `SELECT * FROM viewExplain('EXPLAIN kind', 'settings', (query))`.
+- In GRANT and REVOKE, `db *` is the prefix `db*`, with the space or without it.
+
+Names keep the spelling of the source without their quotes, and a string keeps its bytes: an unknown escape keeps its backslash, and the bytes decode as UTF-8 with a byte order mark kept. A name with a query parameter, such as `{db:Identifier}.t`, keeps the parameter as its text. TOP, DISTINCT ON and `* LIKE 'x'` stay as they are written, and the mapping of the trees below gives the forms of the server.
+
+SHOW, SYSTEM, BACKUP, RESTORE, the statements of access management and the named objects have a grammar of words. Their builders read the words into fields, such as the form and the LIKE of SHOW, the command of SYSTEM, the elements and the destination of BACKUP and the privileges of GRANT. The words that have no field stay in `clauses`, a list of `wordClause` nodes. The rows after VALUES of an INSERT are the inline data that the input format reads, and the builder reads them again as rows of expressions. The data of another format stays text.
+
+`tests/clickhouse/conformance/trees.ts` writes the AST and the tree of `parseQueryToJSON` as one compact text for each accepted statement of the stored corpus, and `trees.json` holds the trees of the judge. `trees.test.ts` compares them, apart from the known differences with their reasons in `tree-differences.json`. `node tests/kit/ast-audit.ts clickhouse` runs the audit, and `tests/clickhouse/ast/audit.test.ts` adds the statements that reach the productions that no corpus statement reaches.

@@ -112,10 +112,12 @@ export interface Select extends SharedSelect<MysqlNodes>, QueryTail {
 }
 
 /** `VALUES ROW(...), ROW(...)` and the rows of INSERT. MySQL has ORDER BY and LIMIT on VALUES. */
-export interface Values extends SharedValues<MysqlNodes>, SharedSortAndLimit<MysqlNodes>, QueryTail {}
+export interface Values extends SharedValues<MysqlNodes>, SharedSortAndLimit<MysqlNodes>, QueryTail {
+	readonly with: WithClause | null;
+}
 
 /** `UNION`, `INTERSECT` and `EXCEPT`. `DISTINCTROW` is `DISTINCT`. */
-export interface SetOperation extends SharedSetOperation<MysqlNodes>, QueryTail {}
+export interface SetOperation extends SharedSetOperation<MysqlNodes>, SharedSelectTail<MysqlNodes>, QueryTail {}
 
 /**
  * A query in parentheses with clauses of its own after it, such as `(SELECT ... LIMIT 2) ORDER BY a LIMIT 1`. The clauses
@@ -280,6 +282,7 @@ export interface Insert extends SharedInsert<MysqlNodes> {
  * or a join. MySQL has no FROM and no RETURNING in UPDATE.
  */
 export interface Update extends SharedUpdate<MysqlNodes> {
+	readonly with: WithClause | null;
 	readonly hint: string | null;
 	readonly modifiers: readonly WriteModifier[];
 	readonly tables: readonly FromItem[];
@@ -300,6 +303,7 @@ export interface DeleteTarget extends NodeBase {
  * `DELETE t1, t2 FROM tables` and `DELETE FROM t1, t2 USING tables` are one form, with the targets and the tables.
  */
 export interface Delete extends SharedDelete<MysqlNodes> {
+	readonly with: WithClause | null;
 	readonly hint: string | null;
 	readonly modifiers: readonly WriteModifier[];
 	readonly targets: readonly DeleteTarget[];

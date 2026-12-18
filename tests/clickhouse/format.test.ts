@@ -180,7 +180,7 @@ test('clickhouse format: the keyword case changes only keywords, and names, func
 
 test('clickhouse format: heredocs, parameters, settings, comments, tuple access, casts and numbers keep their meaning', () => {
 	formatsTo(
-		"select $doc$ a  b $doc$, {id:UInt64}, {t:Identifier}.x, a.1, a.b.c, t.1.2, x::Array(UInt8), [1,2]::Array(UInt8), (1,2)::Tuple(UInt8, UInt8), [3,4,5]::Array(Int64)[2]::Int8, CAST([1,2] AS Array(Int128)), 1e3, 0x1F, 1., .5 + 1, -1, - -1, @@version from t settings m = {'a': 1}",
+		"select $doc$ a  b $doc$, {id:UInt64}, {t:Identifier}.x, a.1, a.b.c, t.1.2, x::Array(UInt8), [1,2]::Array(UInt8), (1,2)::Tuple(UInt8, UInt8), [3,4,5]::Array(Int64)[2]::Int8, CAST([1,2] AS Array(Int128)), 1e3, 0x1F, 1., .5 + 1, -1, - -1, @@version from t settings m = {'a': 'b'}",
 		`
 		select
 		  $doc$ a  b $doc$,
@@ -202,7 +202,7 @@ test('clickhouse format: heredocs, parameters, settings, comments, tuple access,
 		  - -1,
 		  @@version
 		from t
-		settings m = {'a': 1}
+		settings m = {'a': 'b'}
 		`,
 	);
 	formatsTo('select 1 -- one\n# two\n#! three\n, 2', 'select\n  1 -- one\n  # two\n  #! three\n  ,\n  2');

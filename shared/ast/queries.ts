@@ -24,15 +24,17 @@ export interface SharedSelect<D extends DialectNodes> extends NodeBase, SharedSe
 	readonly windows: readonly D['windowDefinition'][];
 }
 
-/** `VALUES (...), (...)`. ORDER BY and LIMIT are fields of the dialect, because SQLite has none on VALUES. */
+/** `VALUES (...), (...)`. WITH, ORDER BY and LIMIT are fields of the dialect, because SQLite has no ORDER BY on VALUES and ClickHouse no WITH. */
 export interface SharedValues<D extends DialectNodes> extends NodeBase {
 	readonly kind: 'values';
-	readonly with: D['withClause'] | null;
 	readonly rows: readonly (readonly D['expression'][])[];
 }
 
-/** `UNION`, `INTERSECT` and `EXCEPT`. A missing quantifier and `DISTINCT` give `isAll: false`. */
-export interface SharedSetOperation<D extends DialectNodes> extends NodeBase, SharedSelectTail<D> {
+/**
+ * `UNION`, `INTERSECT` and `EXCEPT`. A missing quantifier and `DISTINCT` give `isAll: false`. WITH, ORDER BY and LIMIT of
+ * the set operation are fields of the dialect, because ClickHouse gives them to the queries.
+ */
+export interface SharedSetOperation<D extends DialectNodes> extends NodeBase {
 	readonly kind: 'setOperation';
 	readonly operator: 'union' | 'intersect' | 'except';
 	readonly isAll: boolean;
@@ -164,15 +166,13 @@ export interface SharedInsert<D extends DialectNodes> extends NodeBase {
 	readonly query: D['selectStatement'] | null;
 }
 
-/** UPDATE. The tables and RETURNING are fields of the dialect. */
+/** UPDATE. WITH, the tables and RETURNING are fields of the dialect. */
 export interface SharedUpdate<D extends DialectNodes> extends NodeBase {
 	readonly kind: 'update';
-	readonly with: D['withClause'] | null;
 	readonly assignments: readonly D['setItem'][];
 }
 
-/** DELETE. The tables and RETURNING are fields of the dialect. */
+/** DELETE. WITH, the tables and RETURNING are fields of the dialect. */
 export interface SharedDelete<D extends DialectNodes> extends NodeBase {
 	readonly kind: 'delete';
-	readonly with: D['withClause'] | null;
 }

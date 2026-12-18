@@ -37,6 +37,10 @@ const system_statement: GrammarCheck = (node, source, context) => {
 		const on = all.findIndex((token) => token.kind === 'ON');
 		if (on > 0) return syntaxErrorAt(source, all[on].start, all[on].end);
 	}
+	if (words[1] === 'ALL' && words[2] === 'BACKGROUND') {
+		const on = tokensOf(node).find((token) => token.kind === 'ON');
+		if (on !== undefined) return syntaxErrorAt(source, on.start, on.end);
+	}
 	return systemArguments(node, source, context);
 };
 
@@ -115,27 +119,39 @@ const create_view_statement: GrammarCheck = (node, source) => {
 	if (findNodes(node, 'refresh_clause').length > 0) return syntaxErrorAtElement(source, findNodes(node, 'refresh_clause')[0]);
 	return undefined;
 };
-const create_view_statement_with_refresh: GrammarCheck = (node, source, context) => create_view_statement(node, source, context) ?? refreshWithPopulate(node, source);
+const create_view_statement_with_refresh: GrammarCheck = (node, source, context) => create_view_statement(node, source, context) ?? refreshWithPopulate(node, source) ?? viewComments(node);
+
+/** A view takes a comment before AS or after the query, and not both. */
+function viewComments(node: CstNode): CheckError | undefined {
+	const comments = findNodes(node, 'comment_clause', (child) => child.kind === 'select_statement' || child.kind === 'comment_clause');
+	return comments.length > 1 ? checkError('Comment for a view cannot be specified both before and after AS SELECT; please use only one', '62', node) : undefined;
+}
 
 function syntaxErrorAtElement(source: string, element: CstElement): CheckError {
 	return syntaxErrorAt(source, element.start, tokensOf(element)[0]?.end ?? element.end);
 }
 
-/** MOVE PART goes to a disk, a volume or a shard. Only MOVE PARTITION goes to a table. */
+/** A command takes only the objects of its verb, and MODIFY COLUMN takes more than the name of the column. */
 const alter_command: GrammarCheck = (node, source) => {
 	const tokens = ownTokens(node, new Set(['partition', 'qualified_name']));
 	const words = upperWords(source, tokens);
 	const objects = alterObjects[words[0]];
 	if (objects !== undefined && words[1] !== undefined && !objects.has(words[1]) && words[1] !== 'TTL') return syntaxErrorAt(source, tokens[1].start, tokens[1].end);
-	if (words[0] === 'MOVE' && words[1] === 'PART' && words.at(-1) === 'TABLE') return syntaxErrorAt(source, tokens.at(-1)!.start, tokens.at(-1)!.end);
+	const declaration = node.children.find((child) => isNode(child, 'column_declaration'));
+	if (words[0] === 'MODIFY' && isNode(declaration) && tokensOf(declaration).length === tokensOf(declaration.children[0]).length && tokens.at(-1)!.end === declaration.end) {
+		return syntaxErrorAt(source, node.end);
+	}
 	return undefined;
 };
 
 /** The words that ParserDataType does not take as the name of a type, because they are attributes of a column or literals. */
 const reservedTypeNames = new Set(['NOT', 'NULL', 'DEFAULT', 'MATERIALIZED', 'EPHEMERAL', 'ALIAS', 'AUTO', 'PRIMARY', 'TTL', 'COMMENT', 'CODEC', 'SETTINGS', 'STATISTICS', 'TRUE', 'FALSE', 'INF', 'INFINITY', 'NAN']);
 
-/** The name of a type is a word of letters, digits, `_` and `$` that starts with no digit, also in quotes. */
-const data_type: GrammarCheck = (node, source) => {
+/**
+ * The name of a type is a word of letters, digits, `_` and `$` that starts with no digit, also in quotes. A dotted name is an
+ * argument of JSON only, and a cast is an argument only in the function of an aggregate type.
+ */
+const data_type: GrammarCheck = (node, source, context) => {
 	const nameNode = node.children[0];
 	if (!isNode(nameNode, 'name')) return undefined;
 	const suffix = node.children.find((child) => isNode(child, 'type_name_suffix') || isToken(child, 'CHAR') || isToken(child, 'CHARACTER'));
@@ -143,6 +159,21 @@ const data_type: GrammarCheck = (node, source) => {
 		const allowed = typeSuffixes[source.slice(nameNode.start, nameNode.end).toUpperCase()];
 		const first = tokensOf(suffix)[0];
 		if (allowed === undefined || !allowed.has(source.slice(first.start, first.end).toUpperCase())) return syntaxErrorAt(source, first.start, first.end);
+	}
+	const typeName = source.slice(nameNode.start, nameNode.end).toUpperCase();
+	if (typeName !== 'JSON') {
+		for (const argument of findNodes(node, 'type_argument', (child) => child.kind === 'data_type')) {
+			if (isNode(argument.children[0], 'dotted_path')) {
+				const dot = tokensOf(argument.children[0])[1];
+				return syntaxErrorAt(source, dot.start, dot.end);
+			}
+		}
+	}
+	const cast = findNodes(node, 'type_argument', (child) => child.kind === 'data_type').find((argument) => isToken(argument.children[1], 'DOUBLE_COLON'));
+	if (cast !== undefined) {
+		const stack = Array.from({ length: context.length }, (_, index) => context.at(index));
+		const isInAggregate = stack.some((element) => isNode(element, 'name') && ['AGGREGATEFUNCTION', 'SIMPLEAGGREGATEFUNCTION'].includes(source.slice(element.start, element.end).toUpperCase()));
+		if (!isInAggregate) return syntaxErrorAt(source, cast.children[1].start, cast.children[1].end);
 	}
 	const token = tokensOf(nameNode)[0];
 	if (!isToken(token, 'QUOTED_IDENT')) return undefined;
@@ -170,7 +201,10 @@ const create_table_statement: GrammarCheck = (node, source) => {
 	for (const clause of findNodes(node, 'storage_clause', (child) => child.kind === 'select_statement')) if (isToken(clause.children[0], 'PRIMARY')) count++;
 	if (count > 1) return checkError('Multiple primary keys are not allowed', badArguments, node);
 	const uuid = node.children.findIndex((child) => isNode(child) && isToken(child.children[0], 'UUID'));
-	if (isToken(node.children[0], 'ATTACH') || (isNode(node.children[0]) && isToken(node.children[0].children[0], 'ATTACH'))) {
+	const isAttach = isToken(node.children[0], 'ATTACH') || (isNode(node.children[0]) && isToken(node.children[0].children[0], 'ATTACH'));
+	const definition = node.children.find((child) => isNode(child, 'table_definition'));
+	if (!isAttach && isNode(definition) && isToken(definition.children[0], 'FROM')) return syntaxErrorAt(source, definition.children[0].start, definition.children[0].end);
+	if (isAttach) {
 		const value = uuid >= 0 ? (node.children[uuid] as CstNode).children[1] : undefined;
 		if (isToken(value, 'STRING') && /^0{8}-0{4}-0{4}-0{4}-0{12}$/.test(stringValue(source, value))) return checkError('ATTACH queries cannot use a Nil UUID', badArguments, node);
 	}
@@ -511,7 +545,147 @@ const aliased_expression: GrammarCheck = (node, source) => {
 	return undefined;
 };
 
+/** The items of a word list at its top level. */
+function wordItems(node: CstNode): CstNode[] {
+	const list = findNodes(node, 'word_list', (child) => child.kind === 'word_item')[0];
+	return list === undefined ? [] : findNodes(list, 'word_item', (child) => child.kind === 'word_item');
+}
+
+/** The upper case word of an item that is a bare word, or null. */
+function wordOf(source: string, item: CstNode | undefined): string | null {
+	if (item === undefined) return null;
+	const name = item.children[0];
+	if (!isNode(name, 'name')) return null;
+	const token = name.children[0];
+	return isToken(token) && token.kind !== 'QUOTED_IDENT' ? source.slice(token.start, token.end).toUpperCase() : null;
+}
+
+function isStringItem(item: CstNode | undefined): boolean {
+	return item !== undefined && tokensOf(item).length === 1 && tokensOf(item)[0].kind === 'STRING';
+}
+
+function isBracketItem(item: CstNode | undefined): boolean {
+	return item !== undefined && isToken(item.children[0], '(');
+}
+
+/** The clauses of CREATE FUNCTION with LANGUAGE WASM, as ParserCreateFunctionQuery reads them. */
+const wasmClauses: ReadonlySet<string> = new Set(['ABI', 'FROM', 'ARGUMENTS', 'RETURNS', 'SHA256_HASH', 'DETERMINISTIC', 'NOT', 'SETTINGS']);
+
+/**
+ * LANGUAGE WASM takes each clause once: ABI with a name, FROM with a string, ARGUMENTS with a list in brackets, and RETURNS
+ * with one type, which it needs. Another language takes no clause.
+ */
+const create_function_statement: GrammarCheck = (node, source) => {
+	const items = wordItems(node);
+	if (items.length === 0) return undefined;
+	const at = (item: CstNode) => syntaxErrorAt(source, tokensOf(item)[0].start, tokensOf(item)[0].end);
+	if (wordOf(source, items[0]) !== 'WASM') return items[1] === undefined ? undefined : at(items[1]);
+	const seen = new Set<string>();
+	for (let index = 1; index < items.length; index++) {
+		const word = wordOf(source, items[index]);
+		if (word === null || !wasmClauses.has(word)) continue;
+		if (seen.has(word)) return at(items[index]);
+		seen.add(word);
+		const value = items[index + 1];
+		if (word === 'ABI' && value !== undefined && wordOf(source, value) === null) return at(value);
+		if (word === 'FROM' && value !== undefined && !isStringItem(value)) return at(value);
+		if (word === 'ARGUMENTS' && value !== undefined && !isBracketItem(value)) return at(value);
+		if (word === 'RETURNS' && value !== undefined && isBracketItem(value)) return at(value);
+	}
+	if (!seen.has('RETURNS')) return syntaxErrorAt(source, node.end);
+	return undefined;
+};
+
+/**
+ * An element of BACKUP and RESTORE starts with TABLE, DICTIONARY, VIEW, TEMPORARY TABLE, DATABASE, ALL or FROM SNAPSHOT.
+ * ON CLUSTER stands before TO or FROM.
+ */
+const backup_statement: GrammarCheck = (node, source) => {
+	const items = wordItems(node);
+	const [first] = items;
+	if (first === undefined) return undefined;
+	const word = wordOf(source, first);
+	if (word === null || !['TABLE', 'DICTIONARY', 'VIEW', 'TEMPORARY', 'DATABASE', 'ALL', 'FROM'].includes(word)) return syntaxErrorAt(source, tokensOf(first)[0].start, tokensOf(first)[0].end);
+	const direction = isToken(node.children[0], 'RESTORE') ? 'FROM' : 'TO';
+	const destination = items.findIndex((item, index) => index > 0 && wordOf(source, item) === direction);
+	if (destination < 0) return undefined;
+	const after = destination + (isBracketItem(items[destination + 2]) ? 3 : 2);
+	const on = items.slice(after).find((item) => wordOf(source, item) === 'ON');
+	return on === undefined ? undefined : syntaxErrorAt(source, tokensOf(on)[0].start, tokensOf(on)[0].end);
+};
+
+/** DESCRIBE TEMPORARY TABLE takes the name of a table, and no table function or query. */
+const describe_statement: GrammarCheck = (node, source) => {
+	if (!node.children.some((child) => isToken(child, 'TEMPORARY') || (isNode(child) && tokensOf(child).some((token) => token.kind === 'TEMPORARY') && child.kind.includes('TEMPORARY')))) return undefined;
+	const table = findNodes(node, 'table_source', (child) => child.kind === 'table_source')[0];
+	const isName = table !== undefined && table.children.length === 1 && isNode(table.children[0], 'qualified_name');
+	return isName ? undefined : syntaxErrorAt(source, node.end);
+};
+
+/** A dictionary attribute takes each of its options once, in any order. */
+const dictionary_attribute: GrammarCheck = (node, source) => {
+	const seen = new Set<string>();
+	for (const token of ownTokens(node, new Set(['name', 'data_type', 'expression']))) {
+		const word = source.slice(token.start, token.end).toUpperCase();
+		if (seen.has(word)) return syntaxErrorAt(source, token.start, token.end);
+		seen.add(word);
+	}
+	return undefined;
+};
+
+/** The commands of ALTER stand all in brackets or all without them. */
+const alter_commands: GrammarCheck = (node, source) => {
+	const isNested = (child: CstNode) => child.kind === 'alter_command' || child.kind === 'modify_query';
+	const commands = findNodes(node, 'alter_command', isNested);
+	const query = findNodes(node, 'modify_query', isNested)[0];
+	const isQueryInBrackets = ownTokens(node, new Set(['alter_command', 'modify_query'])).some((token) => token.kind === '(');
+	const items = [...(query === undefined ? [] : [{ node: query, isInBrackets: isQueryInBrackets }]), ...commands.map((command) => ({ node: command, isInBrackets: isToken(command.children[0], '(') }))];
+	items.sort((left, right) => left.node.start - right.node.start);
+	const mismatch = items.find((item) => item.isInBrackets !== items[0].isInBrackets);
+	return mismatch === undefined ? undefined : syntaxErrorAtElement(source, mismatch.node);
+};
+
+/** Tables in brackets join two tables at least. */
+const table_source: GrammarCheck = (node, source) => {
+	const [first, inner, last] = node.children;
+	if (!isToken(first, '(') || !isNode(inner, 'tables') || last === undefined) return undefined;
+	return ownTokens(inner, new Set(['table_expression'])).length === 0 ? syntaxErrorAt(source, last.start, last.end) : undefined;
+};
+
+/** `()` is no statement. */
+const non_query_statement: GrammarCheck = (node, source) => {
+	const [first, second] = node.children;
+	return isToken(first, '(') && second !== undefined ? syntaxErrorAt(source, second.start, second.end) : undefined;
+};
+
+/** A query in brackets after the table of an INSERT is the source of the rows, and only FORMAT follows it. */
+const insert_statement: GrammarCheck = (node, source) => {
+	const columns = node.children.find((child) => isNode(child, 'insert_columns'));
+	if (!isNode(columns) || !columns.children.some((child) => isNode(child, 'select_no_parens') || isNode(child, 'select_with_parens'))) return undefined;
+	const sourceNode = node.children.find((child) => isNode(child, 'insert_source'));
+	const first = isNode(sourceNode) ? tokensOf(sourceNode)[0] : undefined;
+	return first === undefined || first.kind === 'FORMAT' ? undefined : syntaxErrorAt(source, first.start, first.end);
+};
+
+/** A map is the value of a setting only with string keys and string values, unless the setting is a query parameter. */
+const setting: GrammarCheck = (node, source) => {
+	const map = node.children[2];
+	if (!isNode(map, 'map_literal') || source.slice(node.start, node.children[0].end).startsWith('param_')) return undefined;
+	const tokens = tokensOf(map).slice(1, -1);
+	for (const [index, token] of tokens.entries()) {
+		const expected = index % 2 === 0 ? 'STRING' : index % 4 === 1 ? ':' : ',';
+		if (token.kind !== expected) return syntaxErrorAt(source, token.start, token.end);
+	}
+	return undefined;
+};
+
 export const statementChecks: Record<string, GrammarCheck> = {
+	non_query_statement,
+	insert_statement,
+	table_source,
+	alter_commands,
+	dictionary_attribute,
+	setting,
 	aliased_expression,
 	drop_statement,
 	optimize_statement,
@@ -539,4 +713,7 @@ export const statementChecks: Record<string, GrammarCheck> = {
 	window_frame,
 	select_with_parens,
 	select_core,
+	create_function_statement,
+	backup_statement,
+	describe_statement,
 };

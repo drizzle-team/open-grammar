@@ -356,6 +356,7 @@ export interface CurrentOf extends NodeBase {
 }
 
 export interface Update extends SharedUpdate<PostgresNodes> {
+	readonly with: WithClause | null;
 	readonly table: Relation;
 	readonly from: readonly FromItem[];
 	readonly returning: ReturningClause | null;
@@ -363,6 +364,7 @@ export interface Update extends SharedUpdate<PostgresNodes> {
 }
 
 export interface Delete extends SharedDelete<PostgresNodes> {
+	readonly with: WithClause | null;
 	readonly table: Relation;
 	readonly returning: ReturningClause | null;
 	readonly using: readonly FromItem[];

@@ -148,7 +148,7 @@ export const dictionary_clause = rule(() =>
 	),
 );
 /** `name(key value ...)`, the source and the layout of a dictionary. */
-export const key_value_function = rule(() => choice(name, sequence(name, '(', optional(list(choice(key_value_pair, sequence(key_value_pair, ',')))), ')')));
+export const key_value_function = rule(() => choice(name, sequence(name, '(', optional(list(key_value_pair)), ')')));
 export const key_value_pair = rule(() =>
 	sequence(name, choice(constant, name, sequence('-', t.NUMBER), sequence(name, '(', optional(element_list), ')'), sequence('(', optional(list(key_value_pair)), ')'), sequence('[', optional(element_list), ']'))),
 );
@@ -192,9 +192,9 @@ export const rename_statement = rule(() =>
 /** `CREATE [HYPOTHETICAL] INDEX [IF NOT EXISTS] name ON table (expr) TYPE type [GRANULARITY n]` and DROP INDEX. */
 export const index_statement = rule(() =>
 	choice(
-		sequence(create_head, optional(choice(k.HYPOTHETICAL, k.UNIQUE)), k.INDEX, optional(if_not_exists), name, k.ON, qualified_name, index_expression, optional(sequence(k.TYPE, data_type)), optional(sequence(k.GRANULARITY, t.NUMBER))),
+		sequence(k.CREATE, optional(choice(k.HYPOTHETICAL, k.UNIQUE)), k.INDEX, optional(if_not_exists), name, k.ON, qualified_name, index_expression, optional(sequence(k.TYPE, data_type)), optional(sequence(k.GRANULARITY, t.NUMBER))),
 		sequence(k.DROP, optional(k.HYPOTHETICAL), choice(k.INDEX, k.PROJECTION), optional(if_exists), name, k.ON, qualified_name),
-		sequence(create_head, k.HYPOTHETICAL, k.PROJECTION, optional(if_not_exists), name, k.ON, qualified_name, '(', projection_select, ')', optional(sequence(k.WITH, t.SETTINGS_BRACKET, '(', setting_list, ')'))),
+		sequence(k.CREATE, k.HYPOTHETICAL, k.PROJECTION, optional(if_not_exists), name, k.ON, qualified_name, '(', projection_select, ')', optional(sequence(k.WITH, t.SETTINGS_BRACKET, '(', setting_list, ')'))),
 	),
 );
 

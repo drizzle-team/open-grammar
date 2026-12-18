@@ -32,7 +32,7 @@ export const insert_statement = rule(() =>
  * the upstream parser reads it when the columns fail, so this rule holds it too.
  */
 export const insert_columns = rule(() =>
-	choice(bindsLike(PART_END, nothing), sequence('(', optional(sequence(list(element, { separator: ',' }), optional(','))), ')'), sequence('(', select_no_parens, ')'), sequence('(', select_with_parens, ')')),
+	choice(bindsLike(PART_END, nothing), sequence('(', list(element, { separator: ',' }), optional(','), ')'), sequence('(', select_no_parens, ')'), sequence('(', select_with_parens, ')')),
 );
 export const insert_target = rule(() => choice(qualified_name, sequence(k.FUNCTION, name, '(', function_arguments, ')', optional(sequence(k.PARTITION, k.BY, expression)))));
 export const insert_source = rule(() =>

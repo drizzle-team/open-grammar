@@ -1,0 +1,296 @@
+[
+	{
+		"sql": "select 1 < any (select 1 from numbers(10))",
+		"ast": "SelectWithUnionQuery\nSELECT 1 FROM [numbers(10)]\nSELECT less(1, (subquery))",
+		"judge": "SelectWithUnionQuery\nSELECT 1 FROM [numbers(10)]\nSELECT less(1, (subquery))\nSELECT max(*) FROM [(subquery)]",
+		"reason": "A comparison other than = and <> with ANY, SOME or ALL of a subquery: the judge compares with a new query `SELECT min(*)` or `SELECT max(*)` of the subquery, and the AST keeps the quantifier."
+	},
+	{
+		"sql": "select 1 > any (select number from numbers(10))",
+		"ast": "SelectWithUnionQuery\nSELECT greater(1, (subquery))\nSELECT number FROM [numbers(10)]",
+		"judge": "SelectWithUnionQuery\nSELECT greater(1, (subquery))\nSELECT min(*) FROM [(subquery)]\nSELECT number FROM [numbers(10)]",
+		"reason": "A comparison other than = and <> with ANY, SOME or ALL of a subquery: the judge compares with a new query `SELECT min(*)` or `SELECT max(*)` of the subquery, and the AST keeps the quantifier."
+	},
+	{
+		"sql": "select 11 < all (select 11 from numbers(10))",
+		"ast": "SelectWithUnionQuery\nSELECT 11 FROM [numbers(10)]\nSELECT less(11, (subquery))",
+		"judge": "SelectWithUnionQuery\nSELECT 11 FROM [numbers(10)]\nSELECT less(11, (subquery))\nSELECT min(*) FROM [(subquery)]",
+		"reason": "A comparison other than = and <> with ANY, SOME or ALL of a subquery: the judge compares with a new query `SELECT min(*)` or `SELECT max(*)` of the subquery, and the AST keeps the quantifier."
+	},
+	{
+		"sql": "SELECT CAST(('hello', 1) AS Tuple(name String, count UInt32)).*",
+		"ast": "SelectWithUnionQuery\nSELECT <tupleExpansion>",
+		"judge": "SelectWithUnionQuery\nSELECT *",
+		"reason": "The elements of a tuple as columns, `(expr).*`: the judge gives the asterisk of the expression, and the AST the node tupleExpansion."
+	},
+	{
+		"sql": "WITH y AS\n    (\n        SELECT *\n        FROM numbers(10)\n    )\nINSERT INTO x\nSELECT *\nFROM y\nINTERSECT\nSELECT *\nFROM numbers(5)",
+		"ast": "InsertQuery\nSELECT * FROM [numbers(10)]\nSELECT * FROM [numbers(5)]\nSELECT * FROM [y]",
+		"judge": "InsertQuery\nSELECT * FROM [numbers(10)]\nSELECT * FROM [numbers(10)]\nWITH y AS (subquery) SELECT * FROM [numbers(5)]\nWITH y AS (subquery) SELECT * FROM [y]",
+		"reason": "WITH before INSERT: the judge gives the WITH to each SELECT of the query of the INSERT, and the AST to the INSERT."
+	},
+	{
+		"sql": "SELECT json.a1[].inner[].leaf AS typed, json.a2[].inner[].leaf AS dynamic FROM test_typed_json",
+		"ast": "SelectWithUnionQuery\nSELECT (tupleElement(arrayElement(tupleElement(arrayElement(json.a1), 'inner')), 'leaf') AS typed), (tupleElement(arrayElement(tupleElement(arrayElement(json.a2), 'inner')), 'leaf') AS dynamic) FROM [test_typed_json]",
+		"judge": "SelectWithUnionQuery\nSELECT (json.a1.`:`Array(JSON)``.inner.`:`Array(JSON)``.leaf AS typed), (json.a2.`:`Array(JSON)``.inner.`:`Array(JSON)``.leaf AS dynamic) FROM [test_typed_json]",
+		"reason": "A path of JSON with `[]`: the judge reads the path as the parts of one name, and the AST as subscripts."
+	},
+	{
+		"sql": "select 1 > some (select number from numbers(10))",
+		"ast": "SelectWithUnionQuery\nSELECT greater(1, (subquery))\nSELECT number FROM [numbers(10)]",
+		"judge": "SelectWithUnionQuery\nSELECT greater(1, (subquery))\nSELECT min(*) FROM [(subquery)]\nSELECT number FROM [numbers(10)]",
+		"reason": "A comparison other than = and <> with ANY, SOME or ALL of a subquery: the judge compares with a new query `SELECT min(*)` or `SELECT max(*)` of the subquery, and the AST keeps the quantifier."
+	},
+	{
+		"sql": "SELECT EXTRACT(EPOCH FROM toDate('2024-01-15'))",
+		"ast": "SelectWithUnionQuery\nSELECT extractEPOCH(toDate('2024-01-15'))",
+		"judge": "SelectWithUnionQuery\nSELECT toUnixTimestamp(toDate('2024-01-15'))",
+		"reason": "EXTRACT of a unit that is no part of a date of the mapping, such as EPOCH or DOW: the judge makes other functions of it."
+	},
+	{
+		"sql": "SELECT EXTRACT(DOW FROM toDate('2024-01-14'))",
+		"ast": "SelectWithUnionQuery\nSELECT extractDOW(toDate('2024-01-14'))",
+		"judge": "SelectWithUnionQuery\nSELECT toDayOfWeek(toDate('2024-01-14'), 2)",
+		"reason": "EXTRACT of a unit that is no part of a date of the mapping, such as EPOCH or DOW: the judge makes other functions of it."
+	},
+	{
+		"sql": "SELECT EXTRACT(DOY FROM toDate('2024-12-31'))",
+		"ast": "SelectWithUnionQuery\nSELECT extractDOY(toDate('2024-12-31'))",
+		"judge": "SelectWithUnionQuery\nSELECT toDayOfYear(toDate('2024-12-31'))",
+		"reason": "EXTRACT of a unit that is no part of a date of the mapping, such as EPOCH or DOW: the judge makes other functions of it."
+	},
+	{
+		"sql": "SELECT EXTRACT(ISODOW FROM toDate('2024-01-14'))",
+		"ast": "SelectWithUnionQuery\nSELECT extractISODOW(toDate('2024-01-14'))",
+		"judge": "SelectWithUnionQuery\nSELECT toDayOfWeek(toDate('2024-01-14'))",
+		"reason": "EXTRACT of a unit that is no part of a date of the mapping, such as EPOCH or DOW: the judge makes other functions of it."
+	},
+	{
+		"sql": "SELECT EXTRACT(ISOYEAR FROM toDate('2020-12-31'))",
+		"ast": "SelectWithUnionQuery\nSELECT extractISOYEAR(toDate('2020-12-31'))",
+		"judge": "SelectWithUnionQuery\nSELECT toISOYear(toDate('2020-12-31'))",
+		"reason": "EXTRACT of a unit that is no part of a date of the mapping, such as EPOCH or DOW: the judge makes other functions of it."
+	},
+	{
+		"sql": "SELECT EXTRACT(CENTURY FROM toDate('2000-06-15'))",
+		"ast": "SelectWithUnionQuery\nSELECT extractCENTURY(toDate('2000-06-15'))",
+		"judge": "SelectWithUnionQuery\nSELECT plus(intDiv(minus(__toYearCalendarOnly(toDate('2000-06-15')), 1), 100), 1)",
+		"reason": "EXTRACT of a unit that is no part of a date of the mapping, such as EPOCH or DOW: the judge makes other functions of it."
+	},
+	{
+		"sql": "-- UTC.\nSELECT EXTRACT(TIMEZONE_HOUR   FROM toDateTime('2024-01-15 12:00:00', 'UTC'))",
+		"ast": "SelectWithUnionQuery\nSELECT extractTIMEZONE_HOUR(toDateTime('2024-01-15 12:00:00', 'UTC'))",
+		"judge": "SelectWithUnionQuery\nSELECT intDiv(timezoneOffset(toDateTime('2024-01-15 12:00:00', 'UTC')), toInt64(3600))",
+		"reason": "EXTRACT of a unit that is no part of a date of the mapping, such as EPOCH or DOW: the judge makes other functions of it."
+	},
+	{
+		"sql": "SELECT EXTRACT(TIMEZONE_MINUTE FROM toDateTime('2024-01-15 12:00:00', 'UTC'))",
+		"ast": "SelectWithUnionQuery\nSELECT extractTIMEZONE_MINUTE(toDateTime('2024-01-15 12:00:00', 'UTC'))",
+		"judge": "SelectWithUnionQuery\nSELECT intDiv(modulo(timezoneOffset(toDateTime('2024-01-15 12:00:00', 'UTC')), toInt64(3600)), toInt64(60))",
+		"reason": "EXTRACT of a unit that is no part of a date of the mapping, such as EPOCH or DOW: the judge makes other functions of it."
+	},
+	{
+		"sql": "SELECT EXTRACT(MILLISECOND FROM INTERVAL 500 MILLISECOND)",
+		"ast": "SelectWithUnionQuery\nSELECT extractMILLISECOND(toIntervalMillisecond(500))",
+		"judge": "SelectWithUnionQuery\nSELECT toMillisecond(toIntervalMillisecond(500))",
+		"reason": "EXTRACT of a unit that is no part of a date of the mapping, such as EPOCH or DOW: the judge makes other functions of it."
+	},
+	{
+		"sql": "SELECT EXTRACT(MICROSECOND FROM INTERVAL 750 MICROSECOND)",
+		"ast": "SelectWithUnionQuery\nSELECT extractMICROSECOND(toIntervalMicrosecond(750))",
+		"judge": "SelectWithUnionQuery\nSELECT toMicrosecond(toIntervalMicrosecond(750))",
+		"reason": "EXTRACT of a unit that is no part of a date of the mapping, such as EPOCH or DOW: the judge makes other functions of it."
+	},
+	{
+		"sql": "SELECT EXTRACT(NANOSECOND  FROM INTERVAL 900 NANOSECOND)",
+		"ast": "SelectWithUnionQuery\nSELECT extractNANOSECOND(toIntervalNanosecond(900))",
+		"judge": "SelectWithUnionQuery\nSELECT toNanosecond(toIntervalNanosecond(900))",
+		"reason": "EXTRACT of a unit that is no part of a date of the mapping, such as EPOCH or DOW: the judge makes other functions of it."
+	},
+	{
+		"sql": "SELECT EXTRACT(DECADE     FROM INTERVAL 5 YEAR)",
+		"ast": "SelectWithUnionQuery\nSELECT extractDECADE(toIntervalYear(5))",
+		"judge": "SelectWithUnionQuery\nSELECT intDiv(__toYearCalendarOnly(toIntervalYear(5)), 10)",
+		"reason": "EXTRACT of a unit that is no part of a date of the mapping, such as EPOCH or DOW: the judge makes other functions of it."
+	},
+	{
+		"sql": "SELECT EXTRACT(MILLENNIUM FROM INTERVAL 5 YEAR)",
+		"ast": "SelectWithUnionQuery\nSELECT extractMILLENNIUM(toIntervalYear(5))",
+		"judge": "SelectWithUnionQuery\nSELECT plus(intDiv(minus(__toYearCalendarOnly(toIntervalYear(5)), 1), 1000), 1)",
+		"reason": "EXTRACT of a unit that is no part of a date of the mapping, such as EPOCH or DOW: the judge makes other functions of it."
+	},
+	{
+		"sql": "SELECT 1 FROM VALUES (CASE WHEN * THEN a0.x[][] WHEN a0 THEN 1 END)",
+		"ast": "SelectWithUnionQuery\nSELECT 1 FROM [VALUES(multiIf(*, arrayElement(arrayElement(a0.x)), a0, 1, NULL))]",
+		"judge": "SelectWithUnionQuery\nSELECT 1 FROM [VALUES(multiIf(*, a0.x.`:`Array(Array(JSON))``, a0, 1, NULL))]",
+		"reason": "A path of JSON with `[]`: the judge reads the path as the parts of one name, and the AST as subscripts."
+	},
+	{
+		"sql": "SELECT * FROM (ta LOCAL INNER JOIN tb ON ta.a = tb.b) ORDER BY ALL",
+		"ast": "SelectWithUnionQuery\nSELECT * FROM [ta] [LOCAL INNER JOIN tb ON equals(ta.a, tb.b)] ORDER BY all",
+		"judge": "SelectWithUnionQuery\nSELECT * FROM [(subquery)] ORDER BY all\nSELECT * FROM [ta] [LOCAL INNER JOIN tb ON equals(ta.a, tb.b)]",
+		"reason": "A join in brackets: the parser of ClickHouse makes the subquery `SELECT * FROM` of the join, and the AST keeps the join."
+	},
+	{
+		"sql": "SELECT * FROM (ta LOCAL PASTE JOIN tb) ORDER BY ALL",
+		"ast": "SelectWithUnionQuery\nSELECT * FROM [ta] [LOCAL PASTE JOIN tb] ORDER BY all",
+		"judge": "SelectWithUnionQuery\nSELECT * FROM [(subquery)] ORDER BY all\nSELECT * FROM [ta] [LOCAL PASTE JOIN tb]",
+		"reason": "A join in brackets: the parser of ClickHouse makes the subquery `SELECT * FROM` of the join, and the AST keeps the join."
+	},
+	{
+		"sql": "-- The pipe form wraps the left table into an aliasless subquery, which `joined_subquery_requires_alias`\n-- rejects for every locality including `GLOBAL` and for no locality at all.\nFROM ta |> LOCAL CROSS JOIN tb |> ORDER BY ALL SETTINGS joined_subquery_requires_alias = 0",
+		"ast": "SelectWithUnionQuery\nSELECT * FROM [ta]",
+		"judge": "SelectWithUnionQuery\nSELECT * FROM [(subquery)] ORDER BY all\nSELECT * FROM [(subquery)] [LOCAL CROSS JOIN tb]\nSELECT * FROM [ta]",
+		"reason": "The pipe syntax: the judge makes a subquery of each step, and the AST keeps the steps of the query."
+	},
+	{
+		"sql": "FROM ta |> GLOBAL CROSS JOIN tb |> ORDER BY ALL SETTINGS joined_subquery_requires_alias = 0",
+		"ast": "SelectWithUnionQuery\nSELECT * FROM [ta]",
+		"judge": "SelectWithUnionQuery\nSELECT * FROM [(subquery)] ORDER BY all\nSELECT * FROM [(subquery)] [GLOBAL CROSS JOIN tb]\nSELECT * FROM [ta]",
+		"reason": "The pipe syntax: the judge makes a subquery of each step, and the AST keeps the steps of the query."
+	},
+	{
+		"sql": "FROM select s |> WHERE id = 2 |> ORDER BY id",
+		"ast": "SelectWithUnionQuery\nSELECT * FROM [(select AS s)]",
+		"judge": "SelectWithUnionQuery\nSELECT * FROM [(select AS s)]\nSELECT * FROM [(subquery)] ORDER BY id\nSELECT * FROM [(subquery)] WHERE equals(id, 2)",
+		"reason": "The pipe syntax: the judge makes a subquery of each step, and the AST keeps the steps of the query."
+	},
+	{
+		"sql": "FROM orders |> WHERE customer = 'bob' |> SET amount = amount + 1000 |> ORDER BY amount",
+		"ast": "SelectWithUnionQuery\nSELECT * FROM [orders]",
+		"judge": "SelectWithUnionQuery\nSELECT * <ColumnsReplaceTransformer> FROM [(subquery)]\nSELECT * FROM [(subquery)] ORDER BY amount\nSELECT * FROM [(subquery)] WHERE equals(customer, 'bob')\nSELECT * FROM [orders]",
+		"reason": "The pipe syntax: the judge makes a subquery of each step, and the AST keeps the steps of the query."
+	},
+	{
+		"sql": "FROM orders |> WHERE customer = 'charlie' |> DROP cancelled",
+		"ast": "SelectWithUnionQuery\nSELECT * FROM [orders]",
+		"judge": "SelectWithUnionQuery\nSELECT * <ColumnsExceptTransformer> FROM [(subquery)]\nSELECT * FROM [(subquery)] WHERE equals(customer, 'charlie')\nSELECT * FROM [orders]",
+		"reason": "The pipe syntax: the judge makes a subquery of each step, and the AST keeps the steps of the query."
+	},
+	{
+		"sql": "FROM orders |> AGGREGATE count() AS c, max(amount) AS m",
+		"ast": "SelectWithUnionQuery\nSELECT * FROM [orders]",
+		"judge": "SelectWithUnionQuery\nSELECT (count() AS c), (max(amount) AS m) FROM [(subquery)]\nSELECT * FROM [orders]",
+		"reason": "The pipe syntax: the judge makes a subquery of each step, and the AST keeps the steps of the query."
+	},
+	{
+		"sql": "FROM orders |> ORDER BY amount DESC |> LIMIT 2",
+		"ast": "SelectWithUnionQuery\nSELECT * FROM [orders]",
+		"judge": "SelectWithUnionQuery\nSELECT * FROM [(subquery)] LIMIT 2\nSELECT * FROM [(subquery)] ORDER BY amount DESC\nSELECT * FROM [orders]",
+		"reason": "The pipe syntax: the judge makes a subquery of each step, and the AST keeps the steps of the query."
+	},
+	{
+		"sql": "FROM orders |> ORDER BY amount DESC |> LIMIT 100 |> OFFSET 3",
+		"ast": "SelectWithUnionQuery\nSELECT * FROM [orders]",
+		"judge": "SelectWithUnionQuery\nSELECT * FROM [(subquery)] LIMIT 100\nSELECT * FROM [(subquery)] OFFSET 3\nSELECT * FROM [(subquery)] ORDER BY amount DESC\nSELECT * FROM [orders]",
+		"reason": "The pipe syntax: the judge makes a subquery of each step, and the AST keeps the steps of the query."
+	},
+	{
+		"sql": "WITH src AS (SELECT 'alice' AS customer) FROM orders |> AS o |> JOIN src AS s USING (customer) |> AGGREGATE count() AS c",
+		"ast": "SelectWithUnionQuery\nSELECT ('alice' AS customer)\nWITH src AS (subquery) SELECT * FROM [orders]",
+		"judge": "SelectWithUnionQuery\nSELECT ('alice' AS customer)\nSELECT ('alice' AS customer)\nSELECT ('alice' AS customer)\nWITH src AS (subquery) SELECT (count() AS c) FROM [(subquery)]\nWITH src AS (subquery) SELECT * FROM [((subquery) AS o)] [INNER JOIN (src AS s) USING (customer)]\nWITH src AS (subquery) SELECT * FROM [orders]",
+		"reason": "The pipe syntax: the judge makes a subquery of each step, and the AST keeps the steps of the query."
+	},
+	{
+		"sql": "FROM orders |> WHERE customer = 'alice' |> EXTEND [1, 2] AS arr |> ARRAY JOIN arr |> SELECT customer, amount, arr |> ORDER BY amount, arr",
+		"ast": "SelectWithUnionQuery\nSELECT * FROM [orders]",
+		"judge": "SelectWithUnionQuery\nSELECT * FROM [(subquery)] ORDER BY amount, arr\nSELECT * FROM [(subquery)] WHERE equals(customer, 'alice')\nSELECT * FROM [(subquery)] [INNER ARRAY JOIN arr]\nSELECT * FROM [orders]\nSELECT *, ([1, 2] AS arr) FROM [(subquery)]\nSELECT customer, amount, arr FROM [(subquery)]",
+		"reason": "The pipe syntax: the judge makes a subquery of each step, and the AST keeps the steps of the query."
+	},
+	{
+		"sql": "FROM orders |> WHERE customer = 'charlie' |> AS o |> , (SELECT 1 AS one) AS x, (SELECT 2 AS two) AS y |> AGGREGATE count()",
+		"ast": "SelectWithUnionQuery\nSELECT (1 AS one)\nSELECT (2 AS two)\nSELECT * FROM [orders]",
+		"judge": "SelectWithUnionQuery\nSELECT (1 AS one)\nSELECT (2 AS two)\nSELECT * FROM [((subquery) AS o)] [COMMA JOIN ((subquery) AS x)] [COMMA JOIN ((subquery) AS y)]\nSELECT * FROM [(subquery)] WHERE equals(customer, 'charlie')\nSELECT * FROM [orders]\nSELECT count() FROM [(subquery)]",
+		"reason": "The pipe syntax: the judge makes a subquery of each step, and the AST keeps the steps of the query."
+	},
+	{
+		"sql": "FROM orders |> SELECT customer |> INTERSECT DISTINCT (SELECT 'bob') |> ORDER BY customer",
+		"ast": "SelectWithUnionQuery\nSELECT 'bob'\nSELECT * FROM [orders]",
+		"judge": "SelectWithUnionQuery\nSELECT 'bob'\nSELECT * FROM [(subquery)] ORDER BY customer\nSELECT * FROM [orders]\nSELECT customer FROM [(subquery)]",
+		"reason": "The pipe syntax: the judge makes a subquery of each step, and the AST keeps the steps of the query."
+	},
+	{
+		"sql": "FROM orders |> SELECT DISTINCT customer |> EXCEPT (SELECT 'bob') |> ORDER BY customer",
+		"ast": "SelectWithUnionQuery\nSELECT 'bob'\nSELECT * FROM [orders]",
+		"judge": "SelectWithUnionQuery\nSELECT 'bob'\nSELECT * FROM [(subquery)] ORDER BY customer\nSELECT * FROM [orders]\nSELECT customer FROM [(subquery)]",
+		"reason": "The pipe syntax: the judge makes a subquery of each step, and the AST keeps the steps of the query."
+	},
+	{
+		"sql": "FROM orders |> SELECT customer |> DISTINCT |> ORDER BY ALL DESC",
+		"ast": "SelectWithUnionQuery\nSELECT * FROM [orders]",
+		"judge": "SelectWithUnionQuery\nSELECT * FROM [(subquery)]\nSELECT * FROM [(subquery)] ORDER BY all DESC\nSELECT * FROM [orders]\nSELECT customer FROM [(subquery)]",
+		"reason": "The pipe syntax: the judge makes a subquery of each step, and the AST keeps the steps of the query."
+	},
+	{
+		"sql": "FROM sampled SAMPLE 1 OFFSET 0 JOIN sampled AS dim USING (id) |> ORDER BY id |> LIMIT 1",
+		"ast": "SelectWithUnionQuery\nSELECT * FROM [sampled] [INNER JOIN (sampled AS dim) USING (id)]",
+		"judge": "SelectWithUnionQuery\nSELECT * FROM [(subquery)] LIMIT 1\nSELECT * FROM [(subquery)] ORDER BY id\nSELECT * FROM [sampled] [INNER JOIN (sampled AS dim) USING (id)]",
+		"reason": "The pipe syntax: the judge makes a subquery of each step, and the AST keeps the steps of the query."
+	},
+	{
+		"sql": "FROM orders |> WHERE amount >= 250 |> EXTEND amount * 2, |> ORDER BY customer",
+		"ast": "SelectWithUnionQuery\nSELECT * FROM [orders]",
+		"judge": "SelectWithUnionQuery\nSELECT * FROM [(subquery)] ORDER BY customer\nSELECT * FROM [(subquery)] WHERE greaterOrEquals(amount, 250)\nSELECT * FROM [orders]\nSELECT *, multiply(amount, 2) FROM [(subquery)]",
+		"reason": "The pipe syntax: the judge makes a subquery of each step, and the AST keeps the steps of the query."
+	},
+	{
+		"sql": "FROM orders |> AGGREGATE count(), sum(amount), |> LIMIT 1",
+		"ast": "SelectWithUnionQuery\nSELECT * FROM [orders]",
+		"judge": "SelectWithUnionQuery\nSELECT * FROM [(subquery)] LIMIT 1\nSELECT * FROM [orders]\nSELECT count(), sum(amount) FROM [(subquery)]",
+		"reason": "The pipe syntax: the judge makes a subquery of each step, and the AST keeps the steps of the query."
+	},
+	{
+		"sql": "EXPLAIN SYNTAX oneline = 1 FROM orders |> SET amount = amount + 1 |> DROP cancelled |> AS t |> LEFT JOIN big_orders AS b USING (customer)",
+		"ast": "ExplainQuery\nSELECT * FROM [orders]",
+		"judge": "ExplainQuery\nSELECT * <ColumnsExceptTransformer> FROM [(subquery)]\nSELECT * <ColumnsReplaceTransformer> FROM [(subquery)]\nSELECT * FROM [((subquery) AS t)] [LEFT JOIN (big_orders AS b) USING (customer)]\nSELECT * FROM [orders]",
+		"reason": "The pipe syntax: the judge makes a subquery of each step, and the AST keeps the steps of the query."
+	},
+	{
+		"sql": "WITH RECURSIVE r AS (SELECT 1 AS n UNION ALL SELECT n + 1 FROM r WHERE n < 3) FROM r |> AGGREGATE sum(n) AS s",
+		"ast": "SelectWithUnionQuery\nSELECT (1 AS n)\nSELECT plus(n, 1) FROM [r] WHERE less(n, 3)\nWITH r AS (subquery) SELECT * FROM [r]",
+		"judge": "SelectWithUnionQuery\nSELECT (1 AS n)\nSELECT (1 AS n)\nSELECT plus(n, 1) FROM [r] WHERE less(n, 3)\nSELECT plus(n, 1) FROM [r] WHERE less(n, 3)\nWITH r AS (subquery) SELECT (sum(n) AS s) FROM [(subquery)]\nWITH r AS (subquery) SELECT * FROM [r]",
+		"reason": "The pipe syntax: the judge makes a subquery of each step, and the AST keeps the steps of the query."
+	},
+	{
+		"sql": "FROM (SELECT customer, amount FROM orders) AS o (name, total) |> WHERE total >= 250 |> SELECT name |> ORDER BY name",
+		"ast": "SelectWithUnionQuery\nSELECT * FROM [((subquery) AS o)]\nSELECT customer, amount FROM [orders]",
+		"judge": "SelectWithUnionQuery\nSELECT * FROM [((subquery) AS o)]\nSELECT * FROM [(subquery)] ORDER BY name\nSELECT * FROM [(subquery)] WHERE greaterOrEquals(total, 250)\nSELECT customer, amount FROM [orders]\nSELECT name FROM [(subquery)]",
+		"reason": "The pipe syntax: the judge makes a subquery of each step, and the AST keeps the steps of the query."
+	},
+	{
+		"sql": "WITH 2 AS after FROM numbers(6) |> ORDER BY number |> LIMIT after",
+		"ast": "SelectWithUnionQuery\nWITH (2 AS after) SELECT * FROM [numbers(6)]",
+		"judge": "SelectWithUnionQuery\nWITH (2 AS after) SELECT * FROM [(subquery)] LIMIT after\nWITH (2 AS after) SELECT * FROM [(subquery)] ORDER BY number\nWITH (2 AS after) SELECT * FROM [numbers(6)]",
+		"reason": "The pipe syntax: the judge makes a subquery of each step, and the AST keeps the steps of the query."
+	},
+	{
+		"sql": "SELECT (FROM system.one |> SELECT 1)",
+		"ast": "SelectWithUnionQuery\nSELECT (subquery)\nSELECT * FROM [system.one]",
+		"judge": "SelectWithUnionQuery\nSELECT (subquery)\nSELECT * FROM [system.one]\nSELECT 1 FROM [(subquery)]",
+		"reason": "The pipe syntax: the judge makes a subquery of each step, and the AST keeps the steps of the query."
+	},
+	{
+		"sql": "SELECT count() FROM (FROM numbers(3) |> AS x)",
+		"ast": "SelectWithUnionQuery\nSELECT * FROM [numbers(3)]\nSELECT count() FROM [(subquery)]",
+		"judge": "SelectWithUnionQuery\nSELECT * FROM [((subquery) AS x)]\nSELECT * FROM [numbers(3)]\nSELECT count() FROM [(subquery)]",
+		"reason": "The pipe syntax: the judge makes a subquery of each step, and the AST keeps the steps of the query."
+	},
+	{
+		"sql": "SELECT count() FROM (FROM numbers(1) |> AS x |> UNION ALL (FROM numbers(2)))",
+		"ast": "SelectWithUnionQuery\nSELECT * FROM [numbers(1)]\nSELECT * FROM [numbers(2)]\nSELECT count() FROM [(subquery)]",
+		"judge": "SelectWithUnionQuery\nSELECT * FROM [((subquery) AS x)]\nSELECT * FROM [numbers(1)]\nSELECT * FROM [numbers(2)]\nSELECT count() FROM [(subquery)]",
+		"reason": "The pipe syntax: the judge makes a subquery of each step, and the AST keeps the steps of the query."
+	},
+	{
+		"sql": "SELECT arrayFirst((e, n) -> n = 9, CAST([('y', 1)], 'Array(Tuple(e Enum8(\\'x\\' = 1, \\'y\\' = 2), n UInt8))')), arrayMin(CAST([], 'Array(Tuple(e Enum8(\\'x\\' = 1, \\'y\\' = 2), n UInt8))'))",
+		"ast": "SelectWithUnionQuery\nSELECT arrayFirst(lambda(tuple(e, n), equals(n, 9)), cast('[(\\'y\\',1)]', 'Array(Tuple(e Enum8(\\'x\\' = 1, \\'y\\' = 2), n UInt8))')), arrayMin(cast('[]', 'Array(Tuple(e Enum8(\\'x\\' = 1, \\'y\\' = 2), n UInt8))'))",
+		"judge": "SelectWithUnionQuery\nSELECT arrayFirst(lambda(tuple(e, n), equals(n, 9)), cast(array(('y', 1)), 'Array(Tuple(e Enum8(\\'x\\' = 1, \\'y\\' = 2), n UInt8))')), arrayMin(cast('[]', 'Array(Tuple(e Enum8(\\'x\\' = 1, \\'y\\' = 2), n UInt8))'))",
+		"reason": "A path of JSON with `[]`: the judge reads the path as the parts of one name, and the AST as subscripts."
+	},
+	{
+		"sql": "SELECT columns(1)",
+		"ast": "SelectWithUnionQuery\nSELECT <ColumnsListMatcher>",
+		"judge": "SelectWithUnionQuery\nSELECT columns(1)",
+		"reason": "COLUMNS with a number is the function columns for the judge, and the AST reads COLUMNS with a list as the matcher of columns."
+	}
+]

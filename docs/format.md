@@ -77,7 +77,7 @@ where t.total > 20 and u.name like 'A%'
 - The keyword case changes only the words that the CST reads as keywords. Function names and types keep their case, because most of them are case sensitive in ClickHouse, such as `toDate`, `UInt8` and `Nullable`. A keyword that the parser reads as a name keeps its case, such as `select` in `select select from t`. The words of SHOW, SYSTEM, BACKUP, RESTORE, GRANT and the other statements of access management keep their case, because the grammar reads them as a list of words. The words in the arguments of CODEC and STATISTICS keep their case, because the server keeps the case of a function name there, also of NOT: `CODEC(NOT(1))` names the function `NOT`.
 - `--`, `#` and `#!` comments end their line. A comment `# ` keeps its space, because `#` alone is no comment.
 - A heredoc `$tag$ ... $tag$` is a string, so it keeps its text. `.1` of a tuple, `::`, `@@` and the parts of a subcolumn such as `a.:Int64` stay without spaces.
-- `node tests/clickhouse/conformance/format.ts --judge` asks the real parser of ClickHouse for the tree of each accepted statement of the stored corpus and of its format, and for an INSERT with inline data the tree of the text before the data. The trees are equal, apart from two statements where the parser of the package reads a column name as a keyword, so the keyword case changes the name. `tests/clickhouse/conformance/README.md` describes the tool.
+- `node tests/clickhouse/conformance/format.ts --judge` asks the real parser of ClickHouse for the tree of each accepted statement of the stored corpus and of its format, and for an INSERT with inline data the tree of the text before the data. The trees are equal. `tests/clickhouse/conformance/README.md` describes the tool.
 
 ## DuckDB
 

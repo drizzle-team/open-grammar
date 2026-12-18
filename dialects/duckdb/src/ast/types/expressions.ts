@@ -29,6 +29,7 @@ import type {
 	SharedWhenClause,
 	SharedWindowDefinition,
 	SharedWindowFrame,
+	FrameExclusion,
 	SharedWindowSpecification,
 	StringLiteral,
 	WindowReference,
@@ -383,6 +384,8 @@ export type FunctionArgument = Expression | NamedArgument;
  * `f(*)` with a plain star has `hasStar` and no arguments.
  */
 export interface FunctionCall extends SharedFunctionCall<DuckdbNodes> {
+	/** The `ORDER BY` inside the argument list. */
+	readonly orderBy: readonly SortItem[];
 	readonly filter: Expression | null;
 	/** The `ORDER BY` of `WITHIN GROUP (...)`. */
 	readonly withinGroup: readonly SortItem[];
@@ -405,6 +408,7 @@ export interface WindowSpecification extends SharedWindowSpecification<DuckdbNod
 
 /** A frame with one bound has the implied end `CURRENT ROW`. */
 export interface WindowFrame extends SharedWindowFrame<DuckdbNodes> {
+	readonly exclusion: FrameExclusion;
 	readonly unit: 'rows' | 'range' | 'groups';
 }
 

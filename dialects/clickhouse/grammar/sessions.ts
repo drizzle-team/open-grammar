@@ -17,7 +17,7 @@ export const use_statement = rule(() => sequence(k.USE, name_or_parameter));
 
 /** BEGIN, START TRANSACTION, COMMIT, ROLLBACK and SET TRANSACTION SNAPSHOT. */
 export const transaction_statement = rule(() =>
-	choice(sequence(k.BEGIN, optional(k.TRANSACTION)), sequence(k.START, k.TRANSACTION), k.COMMIT, k.ROLLBACK, sequence(k.SET, k.TRANSACTION, k.SNAPSHOT, NUMBER)),
+	choice(sequence(k.BEGIN, k.TRANSACTION), sequence(k.START, k.TRANSACTION), k.COMMIT, k.ROLLBACK, sequence(k.SET, k.TRANSACTION, k.SNAPSHOT, NUMBER)),
 );
 
 export const sessionStatements = continueRule(non_query_statement, () => choice(set_statement, use_statement, transaction_statement));

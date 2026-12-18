@@ -457,6 +457,11 @@ class AstReader {
 				pending.push(item.right, item.left);
 				continue;
 			}
+			// ARRAY JOIN of ClickHouse adds the columns of its targets to the tables on its left.
+			if (item.kind === 'arrayJoin') {
+				pending.push(item.left);
+				continue;
+			}
 			const reference = item.kind === 'relation' && !this.isCommonTableExpression(item.name) ? (referenceOf(item.name) ?? null) : null;
 			const label = ('alias' in item ? item.alias?.name : undefined) ?? (item.kind === 'relation' ? item.name[item.name.length - 1] : undefined);
 			if (label !== undefined) fromNames.set(this.key(label), reference);
@@ -575,6 +580,10 @@ class AstReader {
 				case 'subquerySource':
 					this.walk(item.query, outer);
 					if (item.alias !== null) names.set(this.key(item.alias.name), null);
+					break;
+				case 'arrayJoin':
+					pending.push({ item: item.left, isDone: false });
+					this.walk(item.targets, outer);
 					break;
 				default:
 					this.walk(item, outer);

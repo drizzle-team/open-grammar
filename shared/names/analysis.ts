@@ -250,7 +250,7 @@ function aliasColumnsOf(alias: NodeOfKind<'alias'> | null): readonly string[] {
  * UPDATE has the list `tables` and a MySQL DELETE the list `from`, which hold the target too.
  */
 function joinedItemsOf(query: QueryNode): readonly FromItem[] {
-	if (query.kind === 'update') return 'from' in query ? query.from : query.tables;
+	if (query.kind === 'update') return 'from' in query ? query.from : 'tables' in query ? query.tables : [];
 	if (query.kind === 'delete') return 'using' in query ? query.using : 'from' in query ? query.from : [];
 	return query.kind === 'merge' ? [query.source] : [];
 }
@@ -557,6 +557,8 @@ class Analysis implements NameAnalysis {
 				break;
 			}
 			case 'join':
+			case 'nestedTables':
+			case 'arrayJoin':
 				relation = new RelationInstance(this, { kind: 'join', role, name: null, schema: null, alias, referenceName: alias, node: item });
 				break;
 		}

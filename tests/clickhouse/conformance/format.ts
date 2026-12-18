@@ -16,16 +16,6 @@ import { corpusTexts, kit, treeOf } from '../kit.ts';
 import { readJson, type Entry } from './compare.ts';
 import { withJudge } from './oracle.ts';
 
-/**
- * The statements whose tree changes with the keyword case, because the parser reads a column name as a keyword there,
- * where the judge reads a name. The format keeps their text with the default options.
- */
-const knownDifferences: ReadonlySet<string> = new Set([
-	// The judge reads `from` as the second item of the select list, and the parser as the start of FROM.
-	'SELECT c1, from FROM t_column_named_from WHERE (from IS NOT NULL) ORDER BY c1',
-	// The judge reads `codec Nullable(String)` as a column named codec, and the parser as the codec of a column.
-	'CREATE TABLE t_subcolumn_codecs_column (id UInt64, s String, codec Nullable(String), codec_params Array(UInt8) DEFAULT [], CODEC id (ZSTD(3)), CODEC s (LZ4HC(4))) ENGINE = MergeTree ORDER BY id',
-]);
 
 const isJudge = process.argv.includes('--judge');
 const paths = process.argv.slice(2).filter((argument) => argument !== '--judge');
@@ -57,7 +47,7 @@ if (!isJudge) {
 						const formatted = format(sql, { ...options, ...formatOptions });
 						if (formatted === sql) continue;
 						const after = await judge.parse(head(formatted, options), settings);
-						if (JSON.stringify(after) !== JSON.stringify(before) && !knownDifferences.has(sql)) found.push(`${sql}\n=>\n${formatted}`);
+						if (JSON.stringify(after) !== JSON.stringify(before)) found.push(`${sql}\n=>\n${formatted}`);
 					}
 				}
 			}),

@@ -20,6 +20,7 @@ import type {
 	SharedTarget,
 	SharedUpdate,
 	SharedValues,
+	SharedSelectTail,
 	SharedWithClause,
 } from '../../../../../shared/ast/queries.ts';
 import type { QualifiedName } from '../../../../../shared/ast/node.ts';
@@ -35,10 +36,12 @@ export interface Select extends SharedSelect<SqliteNodes> {
 }
 
 /** `VALUES (...), (...)`. SQLite has no ORDER BY or LIMIT on VALUES: in a compound select they belong to the `setOperation`. */
-export interface Values extends SharedValues<SqliteNodes> {}
+export interface Values extends SharedValues<SqliteNodes> {
+	readonly with: WithClause | null;
+}
 
 /** `UNION`, `UNION ALL`, `INTERSECT` and `EXCEPT`. */
-export interface SetOperation extends SharedSetOperation<SqliteNodes> {}
+export interface SetOperation extends SharedSetOperation<SqliteNodes>, SharedSelectTail<SqliteNodes> {}
 
 export type SelectStatement = Select | Values | SetOperation;
 
@@ -125,6 +128,7 @@ export interface Insert extends SharedInsert<SqliteNodes> {
 }
 
 export interface Update extends SharedUpdate<SqliteNodes> {
+	readonly with: WithClause | null;
 	readonly table: Relation;
 	readonly from: readonly FromItem[];
 	readonly returning: ReturningClause | null;
@@ -133,6 +137,7 @@ export interface Update extends SharedUpdate<SqliteNodes> {
 }
 
 export interface Delete extends SharedDelete<SqliteNodes> {
+	readonly with: WithClause | null;
 	readonly table: Relation;
 	readonly returning: ReturningClause | null;
 	readonly where: Expression | null;
