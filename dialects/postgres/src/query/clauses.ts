@@ -69,7 +69,7 @@ export interface SameClauseOptions {
 	readonly renamedColumns?: Readonly<Record<string, string>>;
 }
 
-interface NormalizeContext {
+export interface NormalizeContext {
 	readonly columnTypes: Readonly<Record<string, Plain | null>>;
 	readonly table: string | undefined;
 	readonly renamedColumns: Readonly<Record<string, string>>;
@@ -167,7 +167,7 @@ function parseType(text: string | undefined): Plain | null {
  * The tree without positions, in the form that Postgres stores: `IN` as `= ANY (ARRAY[...])`, `BETWEEN` as two
  * comparisons, `LIKE` as its operator, and without the casts, table names and aliases that Postgres adds or removes.
  */
-function normalize(value: unknown, context: NormalizeContext): unknown {
+export function normalize(value: unknown, context: NormalizeContext): unknown {
 	if (Array.isArray(value)) return value.map((item) => normalize(item, context));
 	if (typeof value !== 'object' || value === null) return value;
 	const node: Record<string, unknown> = {};
@@ -184,7 +184,16 @@ function normalize(value: unknown, context: NormalizeContext): unknown {
 		case 'and':
 		case 'or':
 			return { ...node, operands: (node.operands as Plain[]).flatMap((operand) => (operand.kind === node.kind ? (operand.operands as Plain[]) : [operand])) };
+		case 'binaryExpression': {
+			// Postgres stores a comparison of two rows as a comparison of each pair of items.
+			const [operator] = node.operator as readonly string[];
+			const [left, right] = [node.left, node.right] as Plain[];
+			const isRowPair = isPlain(left) && isPlain(right) && left.kind === 'row' && right.kind === 'row' && (left.items as unknown[]).length === (right.items as unknown[]).length;
+			if (!isRowPair || (node.operator as readonly string[]).length !== 1 || (operator !== '=' && operator !== '<>')) return node;
+			return { kind: operator === '=' ? 'and' : 'or', operands: (left.items as unknown[]).map((item, index) => binary(operator, item, (right.items as unknown[])[index])) };
+		}
 		case 'inList':
+			if ((node.values as unknown[]).length === 1) return binary(node.isNegated ? '<>' : '=', node.expression, (node.values as unknown[])[0]);
 			return {
 				kind: 'arrayComparison',
 				expression: node.expression,
@@ -226,6 +235,9 @@ function normalize(value: unknown, context: NormalizeContext): unknown {
 			context.tablesByAlias.set(alias.name as string, name as string);
 			return { ...node, alias: null };
 		}
+		case 'case':
+			// Postgres stores a CASE without ELSE with `ELSE NULL`.
+			return isPlain(node.defaultResult) && node.defaultResult.kind === 'nullLiteral' ? { ...node, defaultResult: null } : node;
 		case 'target':
 			return node.alias !== null && node.alias === targetName(node.expression as Plain) ? { ...node, alias: null } : node;
 		case 'cast': {

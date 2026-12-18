@@ -238,12 +238,31 @@ A new clause is one alternative of the start rule in `dialects/postgres/grammar/
 
 The tables of this entry point hold only these statement kinds and the clauses, and `npm run generate -- postgres` builds them (see `dialects.md`). The parse runs the grammar checks of the rules that these statements reach, so the entry point rejects what Postgres rejects. A statement with an error has the first error as Postgres reports it, and its CST has an `error` root, because this entry point has no error recovery. A statement of another kind is a syntax error, `syntax error at or near "<word>"`. The word is the first token of the statement, but a `CREATE` or `WITH` statement fails at the first token that no view or query allows, for example `table` in `create table t (a int)`.
 
+### Queries of views
+
+`compareQueries(left, right, options)` compares two queries by meaning. It is for the query of a view as the schema has it and as `pg_get_viewdef` gives it. The result is `'same'`, `'different'` or `'unknown'`.
+
+```ts
+import { compareQueries, type SchemaDescription } from 'open-grammar/postgres/query';
+
+const schema: SchemaDescription = { schemas: [{ name: 'public', relations: [{ name: 'users', kind: 'table', columns: [{ name: 'id' }, { name: 'name' }] }] }] };
+compareQueries('select * from users', 'SELECT id, name FROM users', { schema }); // 'same'
+compareQueries('select * from users', 'SELECT id FROM users', { schema }); // 'different'
+compareQueries('select * from users', 'SELECT id FROM users'); // 'unknown'
+```
+
+- `options.schema` gives the tables with their columns in order. The comparison needs it for `*` and for a column without a qualifier in a query with more than one relation.
+- These rewrites of Postgres make no difference: `*` as the list of columns, the relation before the name of a column, the name of every output column as its alias, the expression in place of a number or an output name in `GROUP BY` and `ORDER BY`, the casts that Postgres adds, a schema of the search path, and the rewrites of `isSameClause`.
+- A cast that only one side has makes no difference, unless it is the whole expression of an output column. So `where age::text = '5'` is equal to `where age = '5'`.
+- Two texts of one date or time are equal. A text without a time zone is equal to a text with the same date and time in any time zone, because Postgres stores the time zone of the session.
+- The result is `'unknown'` if a text has a syntax error or is no single query, if a name cannot be resolved, and for the forms that Postgres stores in a way that the comparison does not build: `NATURAL JOIN`, `*` over `JOIN ... USING`, a column alias list of a table, `SIMILAR TO` and a locking clause. A consumer must treat `'unknown'` as no answer.
+
 The entry point has no completion, no knowledge, no highlighting, no schema and no expected set. Its bundle holds no code of these, no recovery and no other statement family. The sizes with esbuild (`--bundle --minify --format=esm --target=es2022`), measured with `node tools/measure-entry.ts`:
 
 | Entry point | Raw | gzip -9 | brotli -q 11 | Of it, the tables (brotli) |
 | --- | ---: | ---: | ---: | ---: |
-| `open-grammar/postgres` | 1,568,312 | 232,320 | 179,303 | 86,252 |
-| `open-grammar/postgres/query` | 621,799 | 100,889 | 78,440 | 34,496 |
+| `open-grammar/postgres` | 1,576,701 | 230,983 | 181,927 | 83,451 |
+| `open-grammar/postgres/query` | 628,326 | 103,106 | 80,259 | 34,487 |
 
 The view statements cost 1,148 bytes brotli of the query entry point.
 

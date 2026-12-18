@@ -7,7 +7,10 @@ import { buildSelectStatement } from '../ast/build/queries.ts';
 import { buildCreateMaterializedView, buildCreateView } from '../ast/build/views.ts';
 import type { SelectStatement } from '../ast/types/queries.ts';
 import type { CreateMaterializedView, CreateView } from '../ast/types/tables.ts';
+import type { SchemaDescription } from '../../../../shared/names/index.ts';
+import { normalize, type NormalizeContext } from './clauses.ts';
 import { queryDialect } from './dialect.ts';
+import { isSameTree, resolvedQuery } from './resolve.ts';
 
 export type * from '../../../../shared/parser/types.ts';
 export type * from '../ast/types/expressions.ts';
@@ -39,4 +42,40 @@ const buildQueryAst = (source: string, statement: ParsedStatement): QueryStateme
 /** Parses SQL that holds queries and view definitions, for example the definition of a view. */
 export function createQueryDocument(source: string): QueryDocument {
 	return createParseDocument(new ParseRunner(queryDialect, grammar), buildQueryAst, source);
+}
+
+export type { SchemaColumn, SchemaDescription, SchemaNamespace, SchemaRelation } from '../../../../shared/names/index.ts';
+
+export interface CompareQueriesOptions {
+	/** The tables of the database with their columns in order. It gives the columns of `*` and the table of a column without a qualifier. */
+	readonly schema?: SchemaDescription;
+}
+
+/**
+ * Compares two queries by meaning, for example the query of a view as the schema has it and as `pg_get_viewdef` gives it.
+ * Postgres stores `*` as the list of columns, puts the relation before the name of a column, gives every output column
+ * its name and adds casts. These rewrites make no difference. The result is `unknown` if a text has a syntax error or
+ * is no single query, or if the schema description does not say what a name means.
+ *
+ * @example
+ * compareQueries('select * from users', 'SELECT id, name FROM users', { schema }); // 'same'
+ * compareQueries('select id from users where id > 1', 'SELECT id FROM users WHERE id > 2'); // 'different'
+ */
+export function compareQueries(left: string, right: string, options: CompareQueriesOptions = {}): 'same' | 'different' | 'unknown' {
+	const treeOf = (source: string): unknown | null => {
+		const document = createQueryDocument(source);
+		if (document.errors.length > 0 || document.statements.length !== 1) return null;
+		const statement = document.ast(0);
+		if (statement.kind === 'createView' || statement.kind === 'createMaterializedView') return null;
+		const resolved = resolvedQuery(statement, options.schema);
+		if (resolved === null) return null;
+		const context: NormalizeContext = { columnTypes: {}, table: undefined, renamedColumns: {}, tablesByAlias: new Map() };
+		const tree = normalize(resolved, context);
+		// A subquery can use a column before the FROM clause that gives the alias, so the aliases need a second walk.
+		return context.tablesByAlias.size > 0 ? normalize(tree, context) : tree;
+	};
+	const leftTree = treeOf(left);
+	const rightTree = treeOf(right);
+	if (leftTree === null || rightTree === null) return 'unknown';
+	return isSameTree(leftTree, rightTree) ? 'same' : 'different';
 }
