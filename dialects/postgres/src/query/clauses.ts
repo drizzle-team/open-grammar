@@ -68,6 +68,19 @@ interface NormalizeContext {
 	readonly columnTypes: Readonly<Record<string, Plain | null>>;
 	readonly table: string | undefined;
 	readonly renamedColumns: Readonly<Record<string, string>>;
+	/** The tables by the aliases that Postgres made for them, filled during the walk. */
+	readonly tablesByAlias: Map<string, string>;
+}
+
+const literalKinds = new Set(['stringLiteral', 'integerLiteral', 'numericLiteral', 'booleanLiteral', 'nullLiteral']);
+
+/** A `jsonb` value in one spelling, because Postgres stores the value and not its text. */
+function canonicalJson(literal: Plain): Plain {
+	try {
+		return { ...literal, value: JSON.stringify(JSON.parse(literal.value as string)) };
+	} catch {
+		return literal;
+	}
 }
 
 type Plain = { readonly kind: string; readonly [field: string]: unknown };
@@ -102,7 +115,7 @@ const targetName = (expression: Plain): string | null => {
 function parseType(text: string | undefined): Plain | null {
 	if (text === undefined) return null;
 	const { ast } = parseClause('Typename', text);
-	return ast === null ? null : (normalize(ast, { columnTypes: {}, table: undefined, renamedColumns: {} }) as Plain);
+	return ast === null ? null : (normalize(ast, { columnTypes: {}, table: undefined, renamedColumns: {}, tablesByAlias: new Map() }) as Plain);
 }
 
 /**
@@ -144,6 +157,8 @@ function normalize(value: unknown, context: NormalizeContext): unknown {
 			return binary(`${node.isNegated ? '!' : ''}~~${node.isCaseInsensitive ? '*' : ''}`, node.expression, node.pattern);
 		case 'columnReference': {
 			let name = node.name as readonly string[];
+			const table = name.length > 1 ? context.tablesByAlias.get(name[name.length - 2]) : undefined;
+			if (table !== undefined) name = [...name.slice(0, -2), table, name[name.length - 1]];
 			if (name.length > 1 && name[name.length - 2] === context.table) name = name.slice(-1);
 			if (name.length === 1 && Object.hasOwn(context.renamedColumns, name[0])) name = [context.renamedColumns[name[0]]];
 			return { ...node, name };
@@ -158,12 +173,20 @@ function normalize(value: unknown, context: NormalizeContext): unknown {
 				nulls: node.nulls ?? (direction === 'desc' ? 'first' : 'last'),
 			};
 		}
+		case 'relation': {
+			// Postgres gives a table of a subquery the alias `name_1` if the name is already in use.
+			const alias = node.alias as Plain | null;
+			const name = (node.name as readonly string[]).at(-1);
+			if (alias === null || !new RegExp(`^${name}_\\d+$`).test(alias.name as string) || (alias.columns as readonly unknown[]).length > 0) return node;
+			context.tablesByAlias.set(alias.name as string, name as string);
+			return { ...node, alias: null };
+		}
 		case 'target':
 			return node.alias !== null && node.alias === targetName(node.expression as Plain) ? { ...node, alias: null } : node;
 		case 'cast': {
 			const inner = node.expression as Plain;
-			// Postgres gives a string the type that its place needs and stores the string with a cast to that type.
-			if (inner.kind === 'stringLiteral') return inner;
+			// Postgres gives a literal the type that its place needs and stores the literal with a cast to that type.
+			if (literalKinds.has(inner.kind)) return inner.kind === 'stringLiteral' && plainTypeName(node.type as Plain) === 'jsonb' ? canonicalJson(inner) : inner;
 			if (inner.kind === 'columnReference') {
 				const name = inner.name as readonly string[];
 				const columnType = context.columnTypes[name[name.length - 1]];
@@ -179,8 +202,8 @@ function normalize(value: unknown, context: NormalizeContext): unknown {
 /**
  * True if the two texts of one clause mean the same, for example the default of a column as the schema has it and as
  * `pg_get_expr` gives it. Parentheses, the case of keywords, the spelling of a type and the casts that Postgres adds
- * make no difference. A string with a cast is equal to the string without it, so a change of only the type of a string
- * is not seen. A text with an error is equal only to the same text.
+ * make no difference. A literal with a cast is equal to the literal without it, so a change of only the type of a
+ * literal is not seen. A text with an error is equal only to the same text.
  *
  * @example
  * isSameClause('a_expr', "email <> 'x' and age in (1, 2)", "(((email)::text <> 'x'::text) AND (age = ANY (ARRAY[1, 2])))", { columnTypes: { email: 'varchar(255)' } }); // true
@@ -197,8 +220,12 @@ export function isSameClause(clause: ClauseName, left: string, right: string, op
 			return null;
 		}
 		if (ast === null) return null;
-		let tree = normalize(ast, { columnTypes, table: options.table, renamedColumns: options.renamedColumns ?? {} }) as Plain;
+		const context: NormalizeContext = { columnTypes, table: options.table, renamedColumns: options.renamedColumns ?? {}, tablesByAlias: new Map() };
+		let tree = normalize(ast, context) as Plain;
+		// A subquery can use a column before the FROM clause that gives the alias, so the aliases need a second walk.
+		if (context.tablesByAlias.size > 0) tree = normalize(tree, context) as Plain;
 		if (type !== null && tree.kind === 'cast' && isSameType(tree.type as Plain, type)) tree = tree.expression as Plain;
+		if (type !== null && tree.kind === 'stringLiteral' && plainTypeName(type) === 'jsonb') tree = canonicalJson(tree);
 		return JSON.stringify(tree);
 	};
 	const leftKey = keyOf(left);

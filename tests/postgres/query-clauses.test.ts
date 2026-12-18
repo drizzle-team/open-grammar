@@ -13,7 +13,7 @@ test('parseClause parses one expression or one type name and nothing else', () =
 	assert.equal(parseClause('a_expr', '').ast, null);
 });
 
-const columnTypes = { mood: 'mood', a: 'integer', b: 'integer', c: 'boolean', email: 'varchar(255)', Email: 'varchar', status: 'text', name: 'text', d: 'date', v: 'varchar(20)', list: 'integer[]', id: 'bigint' };
+const columnTypes = { price: 'numeric', data: 'jsonb', mood: 'mood', a: 'integer', b: 'integer', c: 'boolean', email: 'varchar(255)', Email: 'varchar', status: 'text', name: 'text', d: 'date', v: 'varchar(20)', list: 'integer[]', id: 'bigint' };
 
 /** Conditions of a check as a schema has them. */
 const checks = [
@@ -30,6 +30,7 @@ const checks = [
 	'a != 1',
 	'cast(a as bigint) > id',
 	'A + B > 0',
+	'price * 100 > 5',
 	'a::pg_catalog.int8 > id',
 	'c is not true or d is null',
 	"case when a > 0 then status = 'x' else c end",
@@ -40,7 +41,7 @@ const checks = [
 ];
 
 /** Conditions of a row level security policy as a schema has them. */
-const policies = ["(select current_setting('x.y', true)) = name", 'exists (select 1 from t as other where other.id = t.id)', 'name = current_user'];
+const policies = ['exists (select 1 from t) and a > 0', 'exists (select 1 from t where t.id > 0 and a > 0)', "(select current_setting('x.y', true)) = name", 'exists (select 1 from t as other where other.id = t.id)', 'name = current_user'];
 
 /** Column defaults as a schema has them, by column. */
 const defaults: readonly (readonly [keyof typeof columnTypes, string])[] = [
@@ -54,6 +55,8 @@ const defaults: readonly (readonly [keyof typeof columnTypes, string])[] = [
 	['id', "nextval('s'::regclass)"],
 	['c', 'TRUE'],
 	['name', "upper('a') || 'b'"],
+	['price', '100'],
+	['data', '\'{"some":"test"}\''],
 ];
 
 test('isSameClause sees through the form in which Postgres stores a check, a policy and a default', async () => {

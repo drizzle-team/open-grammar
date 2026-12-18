@@ -226,9 +226,9 @@ These differences do not count:
 
 - Parentheses, whitespace, comments, the case of keywords and of names without quotes, `!=` and `<>`, `CAST(a AS t)` and `a::t`, and the spellings of one type.
 - The forms in which Postgres stores an expression: `IN (list)` as `= ANY (ARRAY[list])`, `BETWEEN` as two comparisons, `LIKE` and `ILIKE` as operators.
-- A cast of a string, because Postgres stores a string with a cast to the type that its place needs. A change of only the type of a string is therefore not seen.
+- A cast of a literal, because Postgres stores a literal with a cast to the type that its place needs. A change of only the type of a literal is therefore not seen. The spelling of a `jsonb` value does not count either.
 - A cast of the whole expression to `options.type`, the type of the column that owns it. A cast of a column to its own type, when `options.columnTypes` gives that type.
-- The name of `options.table` before a column, and the alias that Postgres adds to a column or a function call in a subquery.
+- The name of `options.table` before a column, the alias that Postgres adds to a column or a function call in a subquery, and the alias `name_1` that it gives a table of a subquery.
 - The old and the new name of a column of `options.renamedColumns`, because Postgres renames a column in the expressions that use it.
 - For `index_elem`, an option and its default: `name` is `name ASC NULLS LAST`, and `name DESC` is `name DESC NULLS FIRST`.
 
@@ -243,7 +243,7 @@ The entry point has no completion, no knowledge, no highlighting, no schema and 
 | Entry point | Raw | gzip -9 | brotli -q 11 | Of it, the tables (brotli) |
 | --- | ---: | ---: | ---: | ---: |
 | `open-grammar/postgres` | 1,568,312 | 232,320 | 179,303 | 86,252 |
-| `open-grammar/postgres/query` | 598,268 | 95,504 | 74,557 | 33,107 |
+| `open-grammar/postgres/query` | 598,928 | 95,711 | 74,786 | 33,174 |
 
 The view statements cost 1,148 bytes brotli of the query entry point.
 
