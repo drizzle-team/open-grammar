@@ -37,6 +37,8 @@ export interface Lexicon {
 	readonly characterSets: ReadonlySet<string>;
 	/** The first version that reads `$$ ... $$` as a string. Before it, `$` is a character of a name. */
 	readonly dollarQuotesSince: number;
+	/** The operators and punctuation marks. A longer text comes before its prefixes. */
+	readonly operators: readonly Operator[];
 	/** The version comment that starts at `position`, at a `/*`, for the version, or null for another comment. */
 	versionComment(source: string, position: number, version: number): VersionComment | null;
 }
@@ -87,16 +89,6 @@ function mysqlVersionComment(source: string, position: number, version: number):
 	return { length: 3 + length, isRead: commentVersion <= version };
 }
 
-export const mysqlLexicon: Lexicon = {
-	keywords,
-	functionKeywords,
-	spacedFunctionKeywords,
-	keywordSynonyms,
-	characterSets,
-	// The first supported version that reads `$$ ... $$` as the body of a JavaScript program.
-	dollarQuotesSince: 80400,
-	versionComment: mysqlVersionComment,
-};
 
 /** The keywords after which `/*+` starts an optimizer hint. */
 const hintKeywords = new Set(['SELECT', 'INSERT', 'REPLACE', 'UPDATE', 'DELETE']);
@@ -123,7 +115,10 @@ function startsDashComment(code: number): boolean {
 	return Number.isNaN(code) || code <= 32;
 }
 
-const operators: readonly (readonly [string, string, TokenClass])[] = [
+/** An operator or a punctuation mark: its text, its token kind and its class. */
+export type Operator = readonly [string, string, TokenClass];
+
+const operators: readonly Operator[] = [
 	['<=>', 'NULL_SAFE_EQUAL', 'operator'],
 	['->>', 'JSON_UNQUOTE_OPERATOR', 'operator'],
 	['<=', 'LESS_OR_EQUAL', 'operator'],
@@ -159,6 +154,18 @@ const operators: readonly (readonly [string, string, TokenClass])[] = [
 	[';', ';', 'punctuation'],
 	[':', ':', 'punctuation'],
 ];
+
+export const mysqlLexicon: Lexicon = {
+	keywords,
+	functionKeywords,
+	spacedFunctionKeywords,
+	keywordSynonyms,
+	characterSets,
+	// The first supported version that reads `$$ ... $$` as the body of a JavaScript program.
+	dollarQuotesSince: 80400,
+	operators,
+	versionComment: mysqlVersionComment,
+};
 
 class Scanner {
 	readonly source: string;
@@ -281,7 +288,7 @@ class Scanner {
 			this.push(this.mode.hasPipesAsConcat ? 'CONCAT_OPERATOR' : 'OR_OPERATOR', position + 2, 'operator');
 			return;
 		}
-		for (const [text, kind, tokenClass] of operators) {
+		for (const [text, kind, tokenClass] of this.mode.lexicon.operators) {
 			if (source.startsWith(text, position)) {
 				this.push(kind, position + text.length, tokenClass);
 				return;

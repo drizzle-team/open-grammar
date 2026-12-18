@@ -1,0 +1,972 @@
+[
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/data-definition-language-ddl/create-table/",
+		"statements": [
+			"CREATE ROWSTORE REFERENCE TABLE dim_city (id INT PRIMARY KEY, name VARCHAR(64) NOT NULL)",
+			"CREATE GLOBAL TEMPORARY TABLE staging (id INT, payload JSON, SHARD KEY (id))",
+			"CREATE ROWSTORE TEMPORARY TABLE scratch (id INT)",
+			"CREATE TABLE events (id BIGINT AUTO_INCREMENT AS SEQUENCE, ts DATETIME(6) SERIES TIMESTAMP, note TEXT SPARSE, total AS price * qty PERSISTED DECIMAL(12, 2), price DECIMAL(10, 2), qty INT, SHARD KEY (id), SORT KEY (ts DESC), KEY (note) USING HASH)",
+			"CREATE TABLE computed (a INT, b AS a * 2 PERSISTED AUTO)",
+			"CREATE TABLE legacy (a INT, b INT, KEY () USING CLUSTERED COLUMNSTORE, SHARD KEY ())",
+			"CREATE TABLE docs (id INT, body TEXT, emb VECTOR(4, F32), COLUMN GROUP cg_all (*), FULLTEXT USING VERSION 2 ft_body (body), VECTOR INDEX ivf (emb) INDEX_OPTIONS '{\"index_type\":\"IVF_FLAT\"}', SORT KEY ())",
+			"CREATE TABLE tags (id INT, data JSON, MULTI VALUE INDEX (data) INDEX_OPTIONS = '{\"path\":\"tags\"}')",
+			"CREATE TABLE shard_meta (id INT, CONSTRAINT pk_shard SHARD KEY USING BTREE (id) METADATA_ONLY)",
+			"CREATE TABLE places (id INT, pos GEOGRAPHYPOINT, area GEOGRAPHY, INDEX (area) WITH (RESOLUTION = 8))",
+			"CREATE TABLE stats (a INT) AUTOSTATS_ENABLED = TRUE AUTOSTATS_CARDINALITY_MODE = INCREMENTAL AUTOSTATS_HISTOGRAM_MODE = CREATE AUTOSTATS_SAMPLING = ON COMPRESSION = SPARSE",
+			"CREATE TABLE copy_a LIKE events WITH DEEP COPY",
+			"CREATE TEMPORARY TABLE copy_b LIKE events WITH SHALLOW COPY",
+			"CREATE TABLE totals AS SELECT id, SUM(qty) AS q FROM events GROUP BY id",
+			"CREATE TABLE u (a INT, UNIQUE KEY (a) UNENFORCED RELY, KEY (a) BUCKET_COUNT = 10)"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/data-types/bson-type/",
+		"statements": [
+			"CREATE TABLE raw_docs (id INT, raw BSON)"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/data-definition-language-ddl/alter-table/",
+		"statements": [
+			"ALTER TABLE events ADD COLUMN GROUP cg2 (*)",
+			"ALTER TABLE events DROP COLUMN GROUP cg2",
+			"ALTER TABLE events ADD COLUMN discount AS price / 10 PERSISTED DECIMAL(10, 2)",
+			"ALTER TABLE events ADD FULLTEXT USING VERSION 2 ft2 (note)",
+			"ALTER TABLE events MODIFY INDEX k1 SET (COLUMNSTORE_SEGMENT_ROWS = 100000)",
+			"ALTER TABLE events AUTOSTATS_ENABLED = OFF, BACKGROUND_MERGER = ON",
+			"ALTER ONLINE TABLE events ADD COLUMN extra INT TIMEOUT 30",
+			"ALTER TABLE events UNDO POPULATION",
+			"ALTER TABLE events CHANGE note remark",
+			"ALTER TABLE events COMPRESSION = NONE",
+			"ALTER TABLE events ADD MULTI VALUE INDEX (data) INDEX_OPTIONS = '{}'"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/data-definition-language-ddl/create-projection/",
+		"statements": [
+			"CREATE PROJECTION IF NOT EXISTS p_ts (SHARD KEY (ts), SORT KEY (ts)) AS SELECT id, ts FROM events"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/data-definition-language-ddl/drop-projection/",
+		"statements": [
+			"DROP PROJECTION IF EXISTS p_ts ON events"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/data-definition-language-ddl/optimize-table/",
+		"statements": [
+			"OPTIMIZE TABLE events FULL",
+			"OPTIMIZE TABLE events FLUSH",
+			"OPTIMIZE TABLE events VECTOR_INDEX ivf",
+			"OPTIMIZE TABLE events WARM BLOB CACHE FOR COLUMN note, ts"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/data-definition-language-ddl/create-database/",
+		"statements": [
+			"CREATE DATABASE analytics WITH SYNC DURABILITY PARTITIONS 8",
+			"CREATE DATABASE lake PARTITIONS 4 ON S3 'bucket/path' CONFIG '{\"region\":\"us-east-1\"}' CREDENTIALS '{}'"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/data-definition-language-ddl/alter-database/",
+		"statements": [
+			"ALTER DATABASE analytics SET ASYNC REPLICATION"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/data-definition-language-ddl/drop-database/",
+		"statements": [
+			"DROP DATABASE analytics FORCE"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/data-definition-language-ddl/drop-table/",
+		"statements": [
+			"DROP TEMPORARY TABLE IF EXISTS staging FORCE"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/data-definition-language-ddl/create-view/",
+		"statements": [
+			"CREATE SCHEMA_BINDING = ON VIEW v_events AS SELECT id FROM events",
+			"CREATE DEFINER = CURRENT_USER SCHEMA_BINDING = OFF VIEW v2 AS SELECT 1"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/create-a-database/using-json/",
+		"statements": [
+			"SELECT data::address::city, data::$name, data::%age, data::details::`0` FROM people",
+			"SELECT id FROM accounts WHERE JSON_MATCH_ANY(profile::?tags.name, MATCH_PARAM_STRING_STRICT() = 'gold')"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/conditional-functions/cast-or-convert/",
+		"statements": [
+			"SELECT price :> INT, '12' !:> DECIMAL(10, 2), ts :> DATE FROM events"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/data-types/vector-type/",
+		"statements": [
+			"SELECT emb <*> '[1, 2, 3, 4]' :> VECTOR(4) AS score FROM docs ORDER BY emb <-> @query_vec LIMIT 5"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/full-text-search-functions/match-against/",
+		"statements": [
+			"SELECT MATCH (TABLE docs) AGAINST ('body:fast') AS score FROM docs WHERE MATCH (TABLE docs) AGAINST ('body:fast')",
+			"SELECT MATCH (body) AGAINST ('fast') FROM docs"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/full-text-search-functions/highlight/",
+		"statements": [
+			"SELECT HIGHLIGHT (body) AGAINST ('fast', 3) FROM docs"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/full-text-search-functions/bm-25/",
+		"statements": [
+			"SELECT BM25(docs, 'body:fast') AS score FROM docs"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/data-manipulation-language-dml/insert/",
+		"statements": [
+			"INSERT INTO totals (id, q) VALUES (1, 5) ON DUPLICATE KEY DELETE WHEN q = 0 ELSE UPDATE q = q + VALUES(q)"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/data-manipulation-language-dml/delete/",
+		"statements": [
+			"DELETE readings FROM readings JOIN sensors ON sensors.id = readings.sensor_id WHERE sensors.active = 0 LIMIT 1000"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/data-manipulation-language-dml/except-and-minus/",
+		"statements": [
+			"SELECT id FROM a MINUS SELECT id FROM b",
+			"SELECT id FROM a EXCEPT SELECT id FROM b"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/data-manipulation-language-dml/pivot/",
+		"statements": [
+			"SELECT * FROM (SELECT shop, month, revenue FROM monthly) AS m PIVOT (SUM(revenue) AS total, COUNT(revenue) FOR month IN ('jan', 'feb')) AS p"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/data-manipulation-language-dml/select/",
+		"statements": [
+			"SELECT WITH (NO_MERGE_THIS_SELECT = 1) id FROM events",
+			"SELECT shop, SUM(revenue) FROM monthly GROUP BY ALL ORDER BY ALL",
+			"SELECT id FROM readings ORDER BY score DESC NULLS LAST, id NULLS FIRST",
+			"SELECT score FROM readings WITH (SAMPLE_RATIO = 0.25)",
+			"SELECT r.id FROM readings r WITH (SAMPLE_RATIO = 0.5) JOIN sensors s ON s.id = r.sensor_id",
+			"SELECT tags.table_col FROM TABLE(JSON_TO_ARRAY(@tag_list)) AS tags",
+			"SELECT o.id, i.table_col FROM orders o, LATERAL TABLE(JSON_TO_ARRAY(o.items)) AS i",
+			"SELECT * FROM events INTO S3 'bucket/out' CONFIG '{\"region\":\"us-east-1\"}' CREDENTIALS '{}' FIELDS TERMINATED BY ',' WITH COMPRESSION",
+			"SELECT * FROM events INTO FS '/tmp/out.parquet' FORMAT PARQUET",
+			"SELECT id FROM events INTO KAFKA 'host:9092/topic' CONFIG '{}' KAFKA KEY id",
+			"SELECT * FROM events INTO AZURE 'container/prefix' CREDENTIALS '{}'",
+			"SELECT * FROM events INTO GCS 'bucket/path' CONFIG '{}' CREDENTIALS '{}'",
+			"SELECT * FROM events INTO HDFS 'hdfs://nn:8020/dir' CONFIG '{}'",
+			"SELECT * FROM events INTO LINK db1.mylink 'backups/events'"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/query-data/advanced-query-topics/with-common-table-expressions/",
+		"statements": [
+			"WITH c AS (SELECT 1 AS a) SELECT * FROM c OPTION (materialize_ctes = 'OFF')"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/procedural-sql-reference/create-function-tvf/",
+		"statements": [
+			"CREATE FUNCTION tvf_by_id(a INT) RETURNS TABLE AS RETURN SELECT * FROM t WHERE id = a",
+			"SELECT * FROM tvf_by_id(1) AS r"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/window-functions/rank/",
+		"statements": [
+			"SELECT shop, RANK() OVER (PARTITION BY month ORDER BY revenue DESC) AS place FROM monthly"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/procedural-sql-reference/create-procedure/",
+		"statements": [
+			"CREATE OR REPLACE PROCEDURE add_one(x INT) RETURNS INT AS\nDECLARE\n  y INT = x;\nBEGIN\n  y += 1;\n  RETURN y;\nEND",
+			"CREATE PROCEDURE secured() AUTHORIZE AS CURRENT_USER DEFINER = 'root'@'%' AS\nBEGIN\n  SELECT 1;\nEND"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/procedural-sql-reference/create-function-udf/",
+		"statements": [
+			"CREATE FUNCTION sign_of(v DOUBLE) RETURNS INT AS\nBEGIN\n  IF v > 0 THEN\n    RETURN 1;\n  ELSIF v < 0 THEN\n    RETURN -1;\n  ELSE\n    RETURN 0;\n  END IF;\nEND"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/procedural-sql-reference/control-flow-statements/",
+		"statements": [
+			"CREATE OR REPLACE FUNCTION clamp(v INT, low INT, high INT) RETURNS INT AS\nDECLARE result INT = v;\nDECLARE over_high BOOL; under_low BOOL;\nBEGIN\n  over_high = v > high;\n  DECLARE margin INT = high - low;\n  BEGIN\n    IF over_high THEN result = high; END IF;\n  END;\n  RETURN result;\nEND",
+			"CREATE PROCEDURE loops(n INT) AS\nDECLARE\n  arr ARRAY(INT) = [1, 2, 3];\n  total INT = 0;\nBEGIN\n  FOR i IN arr LOOP\n    total += i;\n  END LOOP;\n  FOR i IN REVERSE 1 .. n BY 2 LOOP\n    total = total + i;\n  END LOOP;\n  <<outer_loop>>\n  WHILE total < 100 LOOP\n    total += 1;\n    CONTINUE outer_loop WHEN total % 2 = 0;\n    EXIT WHEN total > 50;\n  END LOOP outer_loop;\n  LOOP\n    EXIT;\n  END LOOP;\n  arr[0] = 5;\nEND"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/procedural-sql-reference/exceptions-and-exception-handling/",
+		"statements": [
+			"CREATE OR REPLACE PROCEDURE save_reading(sensor INT, reading DOUBLE) AS\nBEGIN\n  INSERT INTO readings (sensor_id, value) VALUES (sensor, reading);\nEXCEPTION\n  WHEN ER_LOCK_WAIT_TIMEOUT THEN\n    RAISE user_exception(CONCAT('busy: ', sensor));\n  WHEN OTHERS THEN\n    RAISE;\nEND"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/procedural-sql-reference/query/",
+		"statements": [
+			"CREATE OR REPLACE PROCEDURE p() AS\nDECLARE\n  sensors_q QUERY(sensor_id INT, label VARCHAR(40)) = SELECT id, label FROM sensors;\nBEGIN\n  ECHO SELECT sensor_id, label FROM sensors_q;\nEND"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/procedural-sql-reference/rowtype-and-type/",
+		"statements": [
+			"CREATE OR REPLACE PROCEDURE r() AS\nDECLARE\n  rec sensors%ROWTYPE;\n  n sensors.label%TYPE;\nBEGIN\n  SELECT 1;\nEND"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/procedural-sql-reference/record/",
+		"statements": [
+			"CREATE OR REPLACE PROCEDURE rec() AS\nDECLARE\n  arr ARRAY(RECORD(sensor_id INT, label VARCHAR(40)));\nBEGIN\n  SELECT 1;\nEND"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/procedural-sql-reference/collect/",
+		"statements": [
+			"CREATE OR REPLACE PROCEDURE c() AS\nDECLARE\n  sensors_q QUERY(sensor_id INT, label VARCHAR(40)) = SELECT id, label FROM sensors;\n  arr ARRAY(RECORD(sensor_id INT, label VARCHAR(40)));\nBEGIN\n  arr = COLLECT(sensors_q);\n  arr = COLLECT(SELECT id, label FROM sensors WHERE active, QUERY(sensor_id INT, label VARCHAR(40)));\nEND"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/procedural-sql-reference/scalar/",
+		"statements": [
+			"CREATE OR REPLACE PROCEDURE s() AS\nDECLARE\n  n TEXT;\nBEGIN\n  n = SCALAR(SELECT label FROM sensors ORDER BY id LIMIT 1, QUERY(label VARCHAR(40)));\nEND"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/procedural-sql-reference/echo/",
+		"statements": [
+			"CREATE OR REPLACE PROCEDURE e() AS\nBEGIN\n  ECHO other_proc(1, b => 2);\nEND"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/procedural-sql-reference/call/",
+		"statements": [
+			"CALL other_proc(a => 1, b => 2)",
+			"CALL db1.other_proc(1, b => 2)"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/procedural-sql-reference/execute-immediate/",
+		"statements": [
+			"CREATE OR REPLACE PROCEDURE ei() AS\nDECLARE\n  n INT;\nBEGIN\n  EXECUTE IMMEDIATE CONCAT('SELECT ', 'COUNT(*) FROM t') INTO n;\nEND"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/procedural-sql-reference/to-query/",
+		"statements": [
+			"CREATE OR REPLACE PROCEDURE tq() AS\nDECLARE\n  qry QUERY(sensor_id INT);\nBEGIN\n  qry = TO_QUERY(CONCAT('SELECT id FROM ', 'sensors'));\nEND"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/procedural-sql-reference/insert-all/",
+		"statements": [
+			"CREATE OR REPLACE PROCEDURE ia() AS\nDECLARE\n  arr ARRAY(RECORD(sensor_id INT));\nBEGIN\n  INSERT_ALL('sensors_copy', arr);\nEND"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/procedural-sql-reference/create-or-replace-temporary-procedure/",
+		"statements": [
+			"CREATE TEMPORARY PROCEDURE report_now() AS\nBEGIN\n  ECHO SELECT NOW() AS started;\nEND"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/procedural-sql-reference/anonymous-code-blocks/",
+		"statements": [
+			"DO DECLARE x INT = 1; BEGIN ECHO SELECT x; END",
+			"DO BEGIN SELECT 1; END"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/procedural-sql-reference/create-aggregate/",
+		"statements": [
+			"CREATE AGGREGATE top_two(DOUBLE NOT NULL) RETURNS DOUBLE WITH STATE RECORD(first DOUBLE, second DOUBLE) INITIALIZE WITH top_two_start ITERATE WITH top_two_add MERGE WITH top_two_join TERMINATE WITH top_two_end"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/procedural-sql-reference/create-or-replace-external-function/",
+		"statements": [
+			"CREATE OR REPLACE EXTERNAL FUNCTION ext_fn(a TEXT) RETURNS TEXT AS REMOTE SERVICE 'https://example.com/fn' FORMAT JSON"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/code-engine-powered-by-wasm/create-wasm-udfs/",
+		"statements": [
+			"CREATE FUNCTION wasm_add(a INT, b INT) RETURNS INT AS WASM FROM BASE64 'AGFzbQEAAAA=' USING EXPORT 'add'",
+			"CREATE FUNCTION wasm_split AS WASM ABI CANONICAL GROW TO 1048576 FROM HTTP 'https://example.com/m.wasm' WITH WIT FROM HTTP 'https://example.com/m.wit'"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/procedural-sql-reference/drop-function/",
+		"statements": [
+			"DROP FUNCTION IF EXISTS f WITH ID 2 FORCE"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/procedural-sql-reference/drop-aggregate/",
+		"statements": [
+			"DROP AGGREGATE IF EXISTS top_two"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/pipelines-commands/create-pipeline/",
+		"statements": [
+			"CREATE PIPELINE events_pipeline AS LOAD DATA KAFKA 'host:9092/events' BATCH_INTERVAL 2500 INTO TABLE events FORMAT JSON (id <- id, ts <- details::ts, payload <- %)",
+			"CREATE OR REPLACE AGGREGATOR PIPELINE IF NOT EXISTS s3_pipe AS LOAD DATA S3 'bucket/path/*.csv' CONFIG '{\"region\":\"us-east-1\"}' CREDENTIALS '{}' MAX_PARTITIONS_PER_BATCH 4 SKIP DUPLICATE KEY ERRORS INTO TABLE t FIELDS TERMINATED BY ',' ENCLOSED BY '\"' LINES TERMINATED BY '\\n' IGNORE 1 LINES (a, b, @c) SET c = UPPER(@c) WHERE a > 0 ON DUPLICATE KEY UPDATE b = 1",
+			"CREATE PIPELINE p_avro AS LOAD DATA KAFKA 'h/t' INTO PROCEDURE handle_batch FORMAT AVRO SCHEMA REGISTRY 'http://registry' (a <- %::a, b <- b::c DEFAULT 0)",
+			"CREATE PIPELINE p_link AS LOAD DATA LINK my_link 'path/*' INTO TABLE t FORMAT PARQUET (a <- a) TIMEZONE 'UTC'"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/pipelines-commands/alter-pipeline/",
+		"statements": [
+			"ALTER PIPELINE events_pipeline SET OFFSETS EARLIEST BATCH_INTERVAL 1000 CONFIG ::kafka.max = '5'",
+			"ALTER PIPELINE events_pipeline STOP_ON_ERROR ON DROP ORPHAN FILES RELOAD TRANSFORM"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/pipelines-commands/start-pipeline/",
+		"statements": [
+			"START PIPELINE IF NOT RUNNING events_pipeline FOREGROUND LIMIT 2 BATCHES",
+			"START ALL PIPELINES"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/pipelines-commands/stop-pipeline/",
+		"statements": [
+			"STOP PIPELINE IF RUNNING events_pipeline DETACH",
+			"STOP ALL PIPELINES"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/pipelines-commands/test-pipeline/",
+		"statements": [
+			"TEST PIPELINE events_pipeline LIMIT 1"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/pipelines-commands/profile-pipeline/",
+		"statements": [
+			"PROFILE PIPELINE events_pipeline"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/pipelines-commands/detach-pipeline/",
+		"statements": [
+			"DETACH PIPELINE IF EXISTS events_pipeline"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/pipelines-commands/drop-pipeline/",
+		"statements": [
+			"DROP PIPELINE IF EXISTS events_pipeline"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/show-commands/show-pipelines/",
+		"statements": [
+			"SHOW PIPELINES"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/show-commands/show-create-pipeline/",
+		"statements": [
+			"SHOW CREATE PIPELINE events_pipeline EXTENDED"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/data-manipulation-language-dml/load-data/",
+		"statements": [
+			"LOAD DATA LOCAL INFILE '/tmp/p.csv' SKIP CONSTRAINT ERRORS INTO TABLE products FIELDS TERMINATED BY ',' TRAILING NULLCOLS NULL DEFINED BY '' IGNORE 1 LINES (@id, @name) SET product_id = @id WHERE @id > 0 MAX_ERRORS 10 ERRORS HANDLE 'h1'",
+			"LOAD DATA INFILE '/data/readings.jsonl' INTO TABLE readings FORMAT JSON (sensor_id <- sensor::id, value <- reading::value DEFAULT 0)",
+			"LOAD DATA INFILE '/data/t.csv' INTO TABLE t FIELDS TERMINATED BY ',' LINES TERMINATED BY '\\n' (a, b)"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/cluster-management-commands/add-aggregator/",
+		"statements": [
+			"ADD AGGREGATOR root:'secret'@'10.0.0.5':3306"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/cluster-management-commands/add-leaf/",
+		"statements": [
+			"ADD LEAF root@'10.0.0.6':3307 INTO GROUP 2"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/cluster-management-commands/aggregator-set-as-master/",
+		"statements": [
+			"AGGREGATOR SET AS MASTER"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/data-manipulation-language-dml/aggregator-sync-auto-increment/",
+		"statements": [
+			"AGGREGATOR SYNC AUTO_INCREMENT ON db1.t1 ALL"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/cluster-management-commands/attach-leaf/",
+		"statements": [
+			"ATTACH LEAF '10.0.0.6':3307 NO REBALANCE"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/cluster-management-commands/attach-leaf-all/",
+		"statements": [
+			"ATTACH LEAF ALL FORCE"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/cluster-management-commands/bootstrap-aggregator/",
+		"statements": [
+			"BOOTSTRAP AGGREGATOR '10.0.0.1'"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/cluster-management-commands/detach-leaf/",
+		"statements": [
+			"DETACH LEAF '10.0.0.6':3307 KILL ENSURE_PARTITION_SAFETY"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/cluster-management-commands/explain-rebalance-all-databases/",
+		"statements": [
+			"EXPLAIN REBALANCE ALL DATABASES"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/cluster-management-commands/explain-rebalance-partitions/",
+		"statements": [
+			"EXPLAIN REBALANCE PARTITIONS ON db1"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/cluster-management-commands/explain-restore-redundancy/",
+		"statements": [
+			"EXPLAIN RESTORE REDUNDANCY ON db1"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/cluster-management-commands/fill-and-flush-connection-pools/",
+		"statements": [
+			"FILL CONNECTION POOLS",
+			"FLUSH CONNECTION POOLS"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/cluster-management-commands/promote-aggregator-to-master/",
+		"statements": [
+			"PROMOTE AGGREGATOR '10.0.0.2':3306 TO MASTER"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/cluster-management-commands/rebalance-all-databases/",
+		"statements": [
+			"REBALANCE ALL DATABASES KILL ENSURE_ONLINE_NODES"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/cluster-management-commands/rebalance-partitions/",
+		"statements": [
+			"REBALANCE PARTITIONS ON db1 FULL FORCE"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/cluster-management-commands/remove-aggregator/",
+		"statements": [
+			"REMOVE AGGREGATOR '10.0.0.2':3306"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/cluster-management-commands/remove-leaf/",
+		"statements": [
+			"REMOVE LEAF '10.0.0.6':3307 FORCE"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/cluster-management-commands/restore-redundancy/",
+		"statements": [
+			"RESTORE REDUNDANCY ON db1"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/cluster-management-commands/show-aggregators/",
+		"statements": [
+			"SHOW AGGREGATORS EXTENDED"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/cluster-management-commands/show-cluster-status/",
+		"statements": [
+			"SHOW CLUSTER STATUS"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/cluster-management-commands/show-leaves/",
+		"statements": [
+			"SHOW LEAVES"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/cluster-management-commands/show-rebalance-all-databases-status/",
+		"statements": [
+			"SHOW REBALANCE ALL DATABASES STATUS"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/cluster-management-commands/show-rebalance-status/",
+		"statements": [
+			"SHOW REBALANCE STATUS ON db1"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/cluster-management-commands/trigger-gc/",
+		"statements": [
+			"TRIGGER GC FLUSH"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/operational-commands/alter-node/",
+		"statements": [
+			"ALTER NODE '10.0.0.6':3307 SET EXTERNAL_HOST = 'public.example', EXTERNAL_PORT = 3306"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/operational-commands/attach-database/",
+		"statements": [
+			"ATTACH DATABASE remote_db ON S3 'bucket/db' CONFIG '{}' CREDENTIALS '{}' AT MILESTONE 'm1'"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/cloud/reference/sql-reference/operational-commands/attach-database/",
+		"statements": [
+			"ATTACH DATABASE parent_db AS branch_db STORAGEID 'abc' READ ONLY"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/operational-commands/detach-database/",
+		"statements": [
+			"DETACH DATABASE remote_db AT MILESTONE 'm2'"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/data-definition-language-ddl/create-milestone/",
+		"statements": [
+			"CREATE MILESTONE 'm1' FOR bottomless_db"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/data-definition-language-ddl/drop-milestone/",
+		"statements": [
+			"DROP MILESTONE 'm1'"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/operational-commands/backup-database/",
+		"statements": [
+			"BACKUP DATABASE db1 WITH SPLIT PARTITIONS BY 2 TO S3 'bucket/backups' TIMEOUT 600 CONFIG '{\"region\":\"us-east-1\"}' CREDENTIALS '{}' TAGS ('nightly')",
+			"BACKUP db1 TO '/backups/'",
+			"BACKUP DATABASE db1 TO LINK db2.mylink 'backups/db1'"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/operational-commands/restore-database/",
+		"statements": [
+			"RESTORE DATABASE db1 AS db1_copy FROM S3 'bucket/backups' CONFIG '{}' CREDENTIALS '{}'",
+			"RESTORE db1 FROM './'"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/operational-commands/snapshot-database/",
+		"statements": [
+			"SNAPSHOT DATABASE db1",
+			"SNAPSHOT db1"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/operational-commands/sync-bottomless-database/",
+		"statements": [
+			"SYNC BOTTOMLESS DATABASE db1"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/operational-commands/pause-replicating/",
+		"statements": [
+			"PAUSE REPLICATING db1"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/operational-commands/continue-replicating/",
+		"statements": [
+			"CONTINUE REPLICATING db1"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/operational-commands/stop-replicating/",
+		"statements": [
+			"STOP REPLICATING db1"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/operational-commands/replicate-database/",
+		"statements": [
+			"REPLICATE DATABASE db1 WITH FORCE DIFFERENTIAL FROM root:'pw'@'10.0.0.9':3306"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/operational-commands/check-blob-checksum/",
+		"statements": [
+			"CHECK BLOB CHECKSUM ON db1 WITH REPAIR FORCE"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/operational-commands/check-bottomless/",
+		"statements": [
+			"CHECK BOTTOMLESS CHECKSUM ON db1"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/data-manipulation-language-dml/clear-load-errors/",
+		"statements": [
+			"CLEAR LOAD ERRORS HANDLE 'h1'"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/operational-commands/clear-orphan-databases/",
+		"statements": [
+			"CLEAR ORPHAN DATABASES"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/operational-commands/export-telemetry/",
+		"statements": [
+			"EXPORT TELEMETRY TO 'telemetry.json' FOR DEV"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/operational-commands/fulltext-service-stop/",
+		"statements": [
+			"FULLTEXT SERVICE STOP"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/operational-commands/kill-connection-and-kill-query/",
+		"statements": [
+			"KILL CONNECTION 12 2",
+			"KILL QUERY COMPILE 33 1",
+			"KILL QUERY 12"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/operational-commands/killall-queries/",
+		"statements": [
+			"KILLALL QUERIES LIKE '%report%'"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/data-definition-language-ddl/unlock-tables/",
+		"statements": [
+			"UNLOCK TABLES ON db1"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/data-definition-language-ddl/drop-from-plancache/",
+		"statements": [
+			"DROP ALL FROM PLANCACHE",
+			"DROP 42 FROM PLANCACHE ON NODE 3",
+			"DROP PLAN FROM PLANCACHE ON AGGREGATORS FOR QUERY 'SELECT 1'"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/data-definition-language-ddl/drop-from-cross-query-stats-cache/",
+		"statements": [
+			"DROP ALL FROM cross_query_stats_cache"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/data-definition-language-ddl/drop-result-table/",
+		"statements": [
+			"DROP RESULT TABLE r1"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/data-manipulation-language-dml/reoptimize/",
+		"statements": [
+			"REOPTIMIZE EXPLAIN 2"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/data-manipulation-language-dml/profile/",
+		"statements": [
+			"PROFILE SELECT * FROM events"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/operational-commands/analyze/",
+		"statements": [
+			"ANALYZE TABLE events COLUMNS ts, note ENABLE",
+			"ANALYZE TABLE events DROP"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/full-text-search-functions/analyze-fulltext/",
+		"statements": [
+			"ANALYZE FULLTEXT 'some text' OPTIONS '{\"analyzer\":\"standard\"}'"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/operational-commands/set-aggregator/",
+		"statements": [
+			"SET AGGREGATOR max_connection_threads = 256"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/operational-commands/set-cluster/",
+		"statements": [
+			"SET CLUSTER redundancy_level = 2"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/operational-commands/set-leaf/",
+		"statements": [
+			"SET LEAF snapshot_trigger_size = 100"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/resource-pool-commands/create-resource-pool/",
+		"statements": [
+			"CREATE RESOURCE POOL IF NOT EXISTS rp1 WITH MEMORY_PERCENTAGE = 50, QUERY_TIMEOUT = 20"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/resource-pool-commands/alter-resource-pool/",
+		"statements": [
+			"ALTER RESOURCE POOL rp1 SET (MAX_CONCURRENCY = 10, MAX_QUEUE_DEPTH = 5)"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/resource-pool-commands/drop-resource-pool/",
+		"statements": [
+			"DROP RESOURCE POOL rp1"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/resource-pool-commands/show-resource-pools/",
+		"statements": [
+			"SHOW RESOURCE POOLS"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/security-management-commands/create-link/",
+		"statements": [
+			"CREATE OR REPLACE LINK IF NOT EXISTS db1.s3link AS S3 CREDENTIALS '{}' CONFIG '{\"region\":\"us-east-1\"}' DESCRIPTION 'backups'"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/security-management-commands/alter-link/",
+		"statements": [
+			"ALTER LINK db1.s3link SET CONFIG '{}' SET CREDENTIALS ::aws_access_key_id = 'x'"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/security-management-commands/drop-link/",
+		"statements": [
+			"DROP LINK db1.s3link"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/security-management-commands/show-links/",
+		"statements": [
+			"SHOW LINKS ON db1"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/show-commands/show-create-link/",
+		"statements": [
+			"SHOW CREATE LINK s3link"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/security-management-commands/create-group/",
+		"statements": [
+			"CREATE GROUP 'analysts'"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/security-management-commands/drop-group/",
+		"statements": [
+			"DROP GROUP IF EXISTS 'analysts'"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/security-management-commands/grant-group/",
+		"statements": [
+			"GRANT GROUP 'analysts' TO 'alice'@'%'"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/security-management-commands/revoke-group/",
+		"statements": [
+			"REVOKE GROUP 'analysts' FROM 'alice'@'%'"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/security-management-commands/grant-role/",
+		"statements": [
+			"GRANT ROLE 'reader' TO 'analysts'"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/security-management-commands/revoke-role/",
+		"statements": [
+			"REVOKE ROLE 'reader' FROM 'analysts'"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/security-management-commands/show-groups-for-role/",
+		"statements": [
+			"SHOW GROUPS FOR ROLE 'reader'"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/security-management-commands/show-roles-for-user/",
+		"statements": [
+			"SHOW ROLES FOR USER 'alice'@'%'"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/security-management-commands/show-users-for-group/",
+		"statements": [
+			"SHOW USERS FOR GROUP 'analysts'"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/security-management-commands/grant/",
+		"statements": [
+			"GRANT SELECT, SHOW METADATA, CREATE PIPELINE ON db1.* TO 'alice'@'%' WITH GRANT OPTION"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/show-commands/show-partitions/",
+		"statements": [
+			"SHOW PARTITIONS EXTENDED ON db1"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/show-commands/show-plancache/",
+		"statements": [
+			"SHOW PLANCACHE"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/show-commands/show-projections/",
+		"statements": [
+			"SHOW PROJECTIONS ON TABLE events"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/show-commands/show-fulltext-index-status/",
+		"statements": [
+			"SHOW FULLTEXT INDEX STATUS FOR events"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/show-commands/show-fulltext-service-metrics/",
+		"statements": [
+			"SHOW FULLTEXT SERVICE METRICS FOR NODE 2"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/show-commands/show-plan/",
+		"statements": [
+			"SHOW PLAN JSON 7"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/procedural-sql-reference/show-aggregates/",
+		"statements": [
+			"SHOW AGGREGATES EXTENDED FROM db1 LIKE 'sec%'"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/procedural-sql-reference/show-functions/",
+		"statements": [
+			"SHOW FUNCTIONS IN db1"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/procedural-sql-reference/show-procedures/",
+		"statements": [
+			"SHOW PROCEDURES LIKE 'p%'"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/show-commands/show-databases/",
+		"statements": [
+			"SHOW DATABASES EXTENDED LIKE 'db%'"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/show-commands/show-tables/",
+		"statements": [
+			"SHOW TABLES EXTENDED LIKE 'e%'"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/procedural-sql-reference/show-create-aggregate/",
+		"statements": [
+			"SHOW CREATE AGGREGATE top_two"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/show-commands/show-create-projection/",
+		"statements": [
+			"SHOW CREATE PROJECTION p_ts FOR TABLE events"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/show-commands/show-reproduction/",
+		"statements": [
+			"SHOW REPRODUCTION INTO OUTFILE '/tmp/repro.json'"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/show-commands/show-cdc-extractor-pool/",
+		"statements": [
+			"SHOW CDC EXTRACTOR POOL"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/db/v10/reference/sql-reference/data-manipulation-language-dml/explain/",
+		"statements": [
+			"EXPLAIN JSON SELECT * FROM events",
+			"EXPLAIN EXTENDED SELECT 1"
+		]
+	},
+	{
+		"page": "https://docs.singlestore.com/cloud/developer-resources/unsupported-mysql-features/",
+		"statements": [
+			"SELECT a FROM current_rows UNION ALL SELECT a FROM old_rows ORDER BY old_rows.a"
+		]
+	}
+]

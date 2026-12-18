@@ -178,6 +178,7 @@ Against the regression scripts of Postgres (`node dialects/postgres/tools/names.
 - `pg-parser/libsql`: the same as `pg-parser/sqlite` for libSQL SQL, with the AST types of libSQL, `libsqlEditorDialect` and `libsqlDialect`. See below.
 - `pg-parser/clickhouse`: `parse`, `tokenize` and `format` for ClickHouse SQL, the core types, and `clickhouseDialect` and `createClickhouseDialect` for `parseWith`. See below.
 - `pg-parser/duckdb`: `parse`, `tokenize` and `format` for DuckDB SQL, the core types, and `duckdbDialect` and `duckdbGrammar` for `parseWith`. See below.
+- `pg-parser/singlestore`: `parse` and `tokenize` for SingleStore SQL, the core types, and `singlestoreDialect` for `parseWith`. See below.
 - `pg-parser/mssql`: `parse` and `tokenize` for SQL Server T-SQL, the core types, and `mssqlDialect` and `createMssqlDialect` for `parseWith`. See below.
 - `pg-parser/parser`: the dialect-neutral parts: the types, `lineColumnAt`, `cstText`, the `Dialect` interface, `parseWith` and the parser runtime for a dialect author.
 - `pg-parser/trace`: the trace of a parse for any dialect (see [debugging.md](debugging.md#the-trace)).
@@ -299,6 +300,20 @@ parse("INSERT INTO t FORMAT CSV\n1,2\n\nSELECT 1").statements.length; // 2: the 
 - `parse(source, options)` and `tokenize(source, options)` take `{ settingsAfterFormatInInsert, implicitSelect }`, the parse settings `allow_settings_after_format_in_insert` and `implicit_select` of the server. Both are false by default, as on the server.
 - The inline data of an INSERT, after VALUES or after the name of the format, is one token `INSERT_DATA`, which the CST holds as text. `dialects/clickhouse/README.md` describes where it starts and ends.
 - `format(source, options)` takes the options of [format.md](format.md) and the two parse settings. It keeps the inline data of an INSERT.
+
+## The SingleStore entry point
+
+`pg-parser/singlestore` parses the SQL of SingleStore: MySQL with the syntax that SingleStore adds, written from the SingleStore documentation. No rule is checked against a SingleStore server yet (see `dialects/singlestore/README.md`). It loads the code of the MySQL dialect without its tables, and a consumer of `pg-parser/mysql` loads no code of SingleStore. It has no document, AST or format yet.
+
+```ts
+import { parse } from 'pg-parser/singlestore';
+
+parse('SELECT data::address::$city, price :> INT FROM orders').errors; // []
+```
+
+- `parse(source)` and `tokenize(source)` take no options. The lexer reads the text as MySQL 5.7.32 with the default sql_mode, the version that SingleStore reports.
+- A body of the procedural language, `AS [DECLARE ...] BEGIN ... END`, holds its semicolons without a DELIMITER line, as a body of MySQL does.
+- An error has the message and the code `42000` of the MySQL dialect.
 
 ## The SQL Server entry point
 

@@ -163,8 +163,11 @@ function terminalsOf(input: SplitInput, known: Grammar): number[] {
 function statementEnd(input: SplitInput, first: number): { last: number; terminator: number } {
 	const { tokens } = input;
 	const isProgram = input.rules.startsProgram(tokens, first);
-	/** The open blocks. A CASE expression is `expression`, so that THEN and ELSE in it do not start a statement. */
-	const blocks: ('block' | 'expression')[] = [];
+	/**
+	 * The open blocks. A CASE expression is `expression`, so that THEN and ELSE in it do not start a statement. A body
+	 * that starts with `AS DECLARE` or `DO DECLARE`, as in SingleStore, is `declarations` up to its BEGIN.
+	 */
+	const blocks: ('block' | 'expression' | 'declarations')[] = [];
 	let last = first;
 	let previous = ';';
 	for (let index = first; index < tokens.length; index++) {
@@ -186,7 +189,10 @@ function statementEnd(input: SplitInput, first: number): { last: number; termina
 					previous = tokens[next].kind;
 					continue;
 				}
+			} else if (kind === 'DECLARE' && (previous === 'AS' || previous === 'DO') && blocks[blocks.length - 1] !== 'declarations') {
+				blocks.push('declarations');
 			} else if (kind === 'BEGIN' && previous !== 'XA') {
+				if (blocks[blocks.length - 1] === 'declarations') blocks.pop();
 				blocks.push('block');
 			} else if (kind === 'CASE') {
 				blocks.push(startsStatement(previous, blocks) ? 'block' : 'expression');

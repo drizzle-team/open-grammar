@@ -127,7 +127,11 @@ class Expander {
 	}
 
 	symbolOf(element: Rule | Token | Punctuation): string {
-		if (isPunctuation(element)) return this.names.literalName(element);
+		if (isPunctuation(element)) {
+			const name = this.names.literalName(element);
+			this.usedTokens.add(name);
+			return name;
+		}
 		if (element.kind === 'token') {
 			this.usedTokens.add(element.name);
 			this.names.addToken(element);
@@ -617,8 +621,8 @@ function applyChanges(baseResult: BaseResult, changeModules: readonly GrammarMod
 		}
 	}
 	for (const name of usedTokens) {
-		const used = names.tokensByName.get(name)!;
-		if (used.keyword !== undefined && !baseTokens.has(name) && !newKeywords.some((item) => item.token === used)) {
+		const used = names.tokensByName.get(name);
+		if (used?.keyword !== undefined && !baseTokens.has(name) && !newKeywords.some((item) => item.token === used)) {
 			throw new Error(`The keyword ${used.keyword.text} of ${where(used.location)} is used by a change, but no change set exports it. Export it, so that it becomes a keyword.`);
 		}
 	}

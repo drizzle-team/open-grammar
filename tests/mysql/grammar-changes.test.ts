@@ -6,6 +6,7 @@ import { addAlternatives, choice, defineGrammar, list, optional, removeAlternati
 import { grammar as mysql } from '../../dialects/mysql/grammar/index.ts';
 import { parseKinds } from '../kit/parse-kinds.ts';
 import * as archive from './fixtures/archive.ts';
+import * as brackets from './fixtures/brackets.ts';
 import * as k from '../../dialects/mysql/grammar/keywords.ts';
 import { alias_clause, name_list_in_parentheses, qualified_name } from '../../dialects/mysql/grammar/names.ts';
 import { index_hint, limit_value, select_limit, table_ref, tablesample_clause } from '../../dialects/mysql/grammar/queries.ts';
@@ -38,4 +39,10 @@ test('a change quotes the inline parts of the base, and the inline parts of a re
 	assert.notEqual(parseKinds(tables, ['SELECT', 'NUM', 'FROM', 'IDENT', 'IDENT', 'LIMIT', 'NUM', ',', 'NUM']), null);
 	assert.equal(parseKinds(tables, ['SELECT', 'NUM', 'FROM', 'IDENT', 'LIMIT', 'NUM', 'OFFSET', 'NUM']), null);
 	assert.equal(parseKinds(tables, ['SELECT', 'NUM', 'FROM', 'IDENT', 'PARTITION', '(', 'IDENT', ')']), null);
+});
+
+test('a change set can use punctuation that the base does not use', () => {
+	const { tables } = buildTables(compileGrammar(defineGrammar({ base: mysql, changes: [brackets] })).grammar);
+	assert.match(parseKinds(tables, ['TRUNCATE', 'TABLE', 'IDENT', '[', 'IDENT', ']']) ?? '', /truncate_statement\(TRUNCATE truncate_statement_optional_TABLE\(TABLE\)/);
+	assert.notEqual(parseKinds(tables, ['TRUNCATE', 'IDENT']), null);
 });

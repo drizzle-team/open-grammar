@@ -1,7 +1,7 @@
 {
 	"name": "pg-parser",
 	"version": "0.0.0",
-	"description": "A SQL lexer and parser for JS/TS runtimes with the dialects Postgres, MySQL, MariaDB, SQLite, libSQL, ClickHouse, DuckDB and SQL Server",
+	"description": "A SQL lexer and parser for JS/TS runtimes with the dialects Postgres, MySQL, MariaDB, SingleStore, SQLite, libSQL, ClickHouse, DuckDB and SQL Server",
 	"license": "Apache-2.0",
 	"author": "Drizzle Team",
 	"repository": {
@@ -37,6 +37,10 @@
 		"./mariadb": {
 			"types": "./dist/dialects/mariadb/src/index.d.ts",
 			"default": "./dist/dialects/mariadb/src/index.js"
+		},
+		"./singlestore": {
+			"types": "./dist/dialects/singlestore/src/index.d.ts",
+			"default": "./dist/dialects/singlestore/src/index.js"
 		},
 		"./clickhouse": {
 			"types": "./dist/dialects/clickhouse/src/index.d.ts",
