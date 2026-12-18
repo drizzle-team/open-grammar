@@ -483,6 +483,10 @@ class Analysis implements NameAnalysis {
 				return level('isLateral' in parent && parent.isLateral ? context.lateral : []);
 			case 'relation':
 				return level([]);
+			case 'arrayJoin':
+				return field === 'left' ? context : level([...context.lateral, ...this.#namespaceOf(parent.left)]);
+			case 'nestedTables':
+				return field === 'tables' ? context : level([]);
 			default:
 				// Functions, ROWS FROM, XMLTABLE and JSON_TABLE in FROM are lateral without the keyword.
 				return level(context.lateral);
@@ -500,6 +504,12 @@ class Analysis implements NameAnalysis {
 			items = [...this.#namespaceOf(item.left), ...this.#namespaceOf(item.right)].map((inner) => ({ relation: inner.relation, isNameVisible: inner.isNameVisible && !hasAlias, areColumnsVisible: false }));
 			items.push({ relation: this.#relationOf(item), isNameVisible: hasAlias, areColumnsVisible: true });
 			if ('usingAlias' in item && item.usingAlias !== null) items.push({ relation: this.#usingAliasRelation(item, item.usingAlias), isNameVisible: true, areColumnsVisible: false });
+		} else if (item.kind === 'arrayJoin') {
+			// ARRAY JOIN keeps the items on its left. The names of its own expressions are defined names of the query.
+			items = [...this.#namespaceOf(item.left)];
+		} else if (item.kind === 'nestedTables') {
+			const inner = this.#namespaceOf(item.tables);
+			items = item.alias === null ? [...inner] : [...inner.map((entry) => ({ ...entry, isNameVisible: false })), { relation: this.#relationOf(item), isNameVisible: true, areColumnsVisible: false }];
 		} else {
 			items = [{ relation: this.#relationOf(item), isNameVisible: true, areColumnsVisible: true }];
 		}
@@ -742,6 +752,7 @@ class Analysis implements NameAnalysis {
 				return renameColumns(completeList(entriesOf(relation, names)), item.alias?.columns ?? [], relation);
 			}
 			case 'join':
+				if (node.kind !== 'join') return unknownList;
 				return this.#usingAliases.has(relation) ? this.#usingColumns(node as Join) : this.#joinColumns(relation, node as Join);
 		}
 	}
@@ -941,12 +952,15 @@ class Analysis implements NameAnalysis {
 				const relation = item.relation;
 				if (schema === null) {
 					if (this.#isSame(relation.referenceName, name)) matches.push(item);
+					else if (this.#rules.isTableNameVisibleWithAlias === true && relation.kind === 'table' && this.#isSame(relation.name, name)) possible.push(item);
 				} else if (relation.kind === 'table' && relation.alias === null && this.#isSame(relation.name, name)) {
 					if (this.#isSame(relation.schema, schema)) matches.push(item);
 					else if (relation.schema === null) possible.push(item);
 				}
 			}
 			if (matches.length > 1) return { kind: 'ambiguous', items: matches };
+			if (schema === null && matches.length === 0 && possible.length === 1) return { kind: 'item', item: possible[0] };
+			if (schema === null && matches.length === 1) return { kind: 'item', item: matches[0] };
 			if (possible.length > 0) return { kind: 'unknown', items: [...matches, ...possible] };
 			if (matches.length === 1) return qualifier.length === 3 ? { kind: 'unknown', items: matches } : { kind: 'item', item: matches[0] };
 		}
@@ -963,6 +977,8 @@ class Analysis implements NameAnalysis {
 			return { kind: 'column', relation: entry.relation, column: entry.column, fields, isSystemColumn: false, mergedWith: entry.mergedWith };
 		}
 		if (this.#isSystemColumnOf(relation, name)) return { kind: 'column', relation, column: name, fields, isSystemColumn: true, mergedWith: [] };
+		// A nested column `n` has the columns `n.a` and `n.b`.
+		if (this.#rules.hasColumnPaths === true && list.entries.some((entry) => this.#rules.columnKey(entry.name).startsWith(`${this.#rules.columnKey(name)}.`))) return { kind: 'unknown', candidates: [relation] };
 		if (relation.kind === 'join' && !isQualified && this.#rules.areSystemColumnsVisibleThroughJoins && this.#rules.systemColumns.has(this.#rules.columnKey(name))) {
 			const tables = this.#namespaceOf(relation.node as Join).filter((inner) => this.#isSystemColumnOf(inner.relation, name));
 			if (tables.length === 1) return { kind: 'column', relation: tables[0].relation, column: name, fields, isSystemColumn: true, mergedWith: [] };
@@ -985,6 +1001,8 @@ class Analysis implements NameAnalysis {
 
 	/** A name of the written parts. `canBeOutput` is false for a name that cannot mean an output column, such as a SET target. */
 	#resolveParts(reference: AstNode, parts: QualifiedName, fields: readonly string[], chain: Chain | null, canBeOutput: boolean): ColumnResolution {
+		if (this.#isDefinedName(reference, parts[0])) return { kind: 'unknown', candidates: [] };
+		if (this.#rules.hasColumnPaths === true && parts.length > 1) return this.#resolveColumnPath(reference, parts, fields, chain);
 		if (parts.length === 1) {
 			const output = canBeOutput ? this.#resolveOutputName(reference, parts[0], chain) : null;
 			if (output !== null) return output;
@@ -999,6 +1017,44 @@ class Analysis implements NameAnalysis {
 		this.#boundTo.set(reference, found.item.relation);
 		const result = this.#columnIn(found.item, lastOf(parts), fields, true) as ColumnResolution;
 		return parts.length === 4 && result.kind === 'column' ? { kind: 'unknown', candidates: [found.item.relation] } : result;
+	}
+
+	/**
+	 * A name with dots where a column can have a path: `t.c` of a relation `t`, or the column `a` with the path `b` for `a.b`,
+	 * or a column named `a.b`. Only a qualifier that is no relation and no column, and a column that the relation lacks,
+	 * are errors.
+	 */
+	#resolveColumnPath(reference: AstNode, parts: QualifiedName, fields: readonly string[], chain: Chain | null): ColumnResolution {
+		if (parts.length > 2) return { kind: 'unknown', candidates: [] };
+		const [qualifier, name] = parts;
+		const whole = `${qualifier}.${name}`;
+		const asColumn = this.#resolveUnqualified(reference, qualifier, [], chain, false);
+		const dotted = this.#resolveUnqualified(reference, whole, [], chain, false);
+		if (asColumn.kind !== 'unresolved' || dotted.kind !== 'unresolved') return { kind: 'unknown', candidates: [] };
+		const found = this.#lookupQualifier(chain, [qualifier]);
+		if (found.kind === 'none') return { kind: 'unresolved', relation: null };
+		if (found.kind === 'ambiguous') return { kind: 'ambiguous', candidates: found.items.map((item) => item.relation), targets: [] };
+		if (found.kind === 'unknown') return { kind: 'unknown', candidates: found.items.map((item) => item.relation) };
+		this.#boundTo.set(reference, found.item.relation);
+		return this.#columnIn(found.item, name, fields, true) as ColumnResolution;
+	}
+
+	#definedNames = new Map<NodeLike, ReadonlySet<string>>();
+
+	/** True when a node around the reference defines the name, such as a lambda parameter or an alias inside an expression. */
+	#isDefinedName(reference: AstNode, name: string): boolean {
+		const definedNames = this.#rules.definedNames;
+		if (definedNames === undefined) return false;
+		const key = this.#rules.columnKey(name);
+		for (let info = this.#parents.get(reference); info !== undefined; info = this.#parents.get(info.parent)) {
+			let names = this.#definedNames.get(info.parent);
+			if (names === undefined) {
+				names = new Set(definedNames(info.parent).map((item) => this.#rules.columnKey(item)));
+				this.#definedNames.set(info.parent, names);
+			}
+			if (names.has(key)) return true;
+		}
+		return false;
 	}
 
 	#resolveUnqualified(reference: AstNode, name: string, fields: readonly string[], chain: Chain | null, isLocal: boolean): ColumnResolution {
@@ -1016,9 +1072,11 @@ class Analysis implements NameAnalysis {
 			}
 			const certain = found.filter((match) => match.result.kind === 'column' || match.result.kind === 'ambiguous');
 			if (certain.length > 1 || certain.some((match) => match.result.kind === 'ambiguous')) {
+				if (this.#rules.canJoinChooseSharedColumn === true) return { kind: 'unknown', candidates: [...new Set(certain.map((match) => match.item.relation))] };
 				return { kind: 'ambiguous', candidates: [...new Set(certain.map((match) => match.item.relation))], targets: [] };
 			}
-			if (incomplete.length > 0) return { kind: 'unknown', candidates: [...new Set([...certain.map((match) => match.item.relation), ...incomplete])] };
+			const uncertain = found.filter((match) => match.result.kind === 'unknown').map((match) => match.item.relation);
+			if (incomplete.length > 0 || uncertain.length > 0) return { kind: 'unknown', candidates: [...new Set([...certain.map((match) => match.item.relation), ...incomplete, ...uncertain])] };
 			if (certain.length === 1) {
 				this.#boundTo.set(reference, certain[0].item.relation);
 				return certain[0].result;
@@ -1125,11 +1183,14 @@ class Analysis implements NameAnalysis {
 			}
 			return { kind: 'allColumns', relations: [] };
 		}
+		if (this.#isDefinedName(reference, reference.qualifier[0])) return { kind: 'unknown', candidates: [] };
 		const found = this.#lookupQualifier(chain, reference.qualifier);
 		if (found.kind === 'item') {
 			this.#boundTo.set(reference, found.item.relation);
 			return { kind: 'allColumns', relations: [found.item.relation] };
 		}
+		// `x.*` of a column of a tuple type gives its elements.
+		if (found.kind === 'none' && this.#rules.hasColumnPaths === true && reference.qualifier.length === 1 && this.#resolveUnqualified(reference, reference.qualifier[0], [], chain, false).kind !== 'unresolved') return { kind: 'unknown', candidates: [] };
 		if (found.kind === 'ambiguous') {
 			if (!this.#rules.canStarQualifierBeAmbiguous) return { kind: 'allColumns', relations: [found.items[0].relation] };
 			return { kind: 'ambiguous', candidates: found.items.map((item) => item.relation), targets: [] };

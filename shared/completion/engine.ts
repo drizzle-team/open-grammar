@@ -41,6 +41,8 @@ export interface CompletionRules {
 	readonly dotKind: string;
 	/** The characters that open a quoted name, each with the character that closes it. */
 	readonly nameQuotes: Readonly<Record<string, string>>;
+	/** The kinds of the tokens of inline data, such as the data of an INSERT of ClickHouse. The end of such a token is inside it. */
+	readonly dataKinds?: ReadonlySet<string>;
 	/** The kinds of the tokens besides names and keywords that are a word at the cursor, such as a user variable `@name` of MySQL. */
 	readonly wordTokenKinds?: ReadonlySet<string>;
 	/**
@@ -54,7 +56,8 @@ export interface CompletionRules {
 	 * grammar are left out.
 	 */
 	wordsAt?(analysis: SyntaxAnalysis): {
-		readonly words: readonly { readonly kind: 'keyword' | 'type' | 'variable'; readonly label: string; readonly detail?: string }[];
+		/** A word with `isExact` keeps its spelling in every keyword case, as a name that the database compares with its case. */
+		readonly words: readonly { readonly kind: 'keyword' | 'type' | 'variable' | 'function'; readonly label: string; readonly detail?: string; readonly isExact?: boolean }[];
 		readonly replacesKeywords: boolean;
 	};
 	/** The keywords of the grammar at the cursor without those that a grammar check rejects there, from the tokens before the cursor. */
@@ -69,6 +72,8 @@ export interface CompletionRules {
 		readonly names: readonly string[];
 		/** True when every database has them, so that they stay in the list when the schema description names functions. */
 		readonly isInEveryDatabase: boolean;
+		/** True when the names and the table functions keep their spelling in every keyword case, because the database compares most of them with their case. */
+		readonly keepsSpelling?: boolean;
 		/** The class of a function in lower case, such as `aggregate function`, which its suggestion shows as the detail. Also for a called keyword. */
 		readonly classes?: ReadonlyMap<string, string>;
 	};
@@ -129,9 +134,10 @@ function isNameToken(token: LexToken): boolean {
 /** The non-trivia tokens and the terminator of the statement that contains the offset. */
 function statementTokensAt(text: TokenizedText, offset: number): { tokens: LexToken[]; terminator?: LexToken } {
 	const tokens = text.tokens;
-	for (const range of text.ranges) {
+	for (const [index, range] of text.ranges.entries()) {
 		const terminator = range.terminator !== undefined ? tokens[range.terminator] : undefined;
 		if (terminator !== undefined && terminator.end <= offset) continue;
+		if (terminator === undefined && index < text.ranges.length - 1 && text.ranges[index + 1].start < tokens.length && tokens[text.ranges[index + 1].start].start <= offset) continue;
 		const statementTokens: LexToken[] = [];
 		for (let index = range.start; index < range.end; index++) {
 			if (!tokens[index].isTrivia) statementTokens.push(tokens[index]);
@@ -196,12 +202,12 @@ export function wordRangeAt(source: string, tokens: readonly LexToken[], offset:
  * True when the offset is inside a string or a comment, where no suggestion helps. The end of a line comment, of an unclosed
  * block comment and of an unclosed string is inside them.
  */
-function isInText(source: string, tokens: readonly LexToken[], offset: number, quotes: CompletionRules['nameQuotes']): boolean {
+function isInText(source: string, tokens: readonly LexToken[], offset: number, quotes: CompletionRules['nameQuotes'], dataKinds?: ReadonlySet<string>): boolean {
 	const token = tokens[tokenIndexAt(tokens, offset) - 1];
 	if (token === undefined || token.end < offset) return false;
 	const text = source.slice(token.start, token.end);
 	if (token.tokenClass === 'comment') return offset < token.end || text.startsWith('--') || !text.endsWith('*/');
-	if (token.tokenClass === 'string') return offset < token.end;
+	if (token.tokenClass === 'string') return offset < token.end || dataKinds?.has(token.kind) === true;
 	// A `"` that opens no name opens a string, as in MySQL without ANSI_QUOTES.
 	return token.tokenClass === 'invalid' && (text.startsWith("'") || (text.startsWith('"') && quotes['"'] === undefined));
 }
@@ -484,7 +490,7 @@ export class SyntaxEngine {
 		const cursor = cursorAt(source, text, offset, this.rules.nameQuotes, this.rules.wordTokenKinds);
 		const empty: SyntaxAnalysis = { cursor, replace: cursor.replace, prefix: cursor.prefix, qualifier: [], keywords: [], positions: [], phrases: new Map(), callKeywords: this.callKeywords };
 		// A dialect can quote a name like a string, as SQLite does after FROM. It is a name only where no value can stand.
-		const isInString = isInText(source, text.tokens, offset, this.rules.nameQuotes);
+		const isInString = isInText(source, text.tokens, offset, this.rules.nameQuotes, this.rules.dataKinds);
 		const isStringName = isInString && cursor.replace.end > cursor.replace.start && this.rules.nameQuotes[source[cursor.replace.start]] !== undefined;
 		if (isInString && !isStringName) return empty;
 		const { stack, pendingKind } = this.feedBefore(source, cursor.before);

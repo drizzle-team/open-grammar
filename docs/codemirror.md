@@ -25,6 +25,7 @@ import { postgresEditorDialect } from 'pg-parser/postgres';
 import { sqliteEditorDialect } from 'pg-parser/sqlite';
 import { libsqlEditorDialect } from 'pg-parser/libsql';
 import { mysqlEditorDialect } from 'pg-parser/mysql';
+import { clickhouseEditorDialect } from 'pg-parser/clickhouse';
 
 const sql = sqlEditor(sqliteEditorDialect, { schema });
 ```
@@ -45,7 +46,7 @@ A script with DELIMITER lines of the mysql client is split as the client splits 
 
 To change the dialect of a live editor, reconfigure it with `sqlEditor` of the other dialect, for example in a `Compartment`. The editor then creates a document of that dialect for the whole text.
 
-`toggleComment` of `@codemirror/commands` (Mod-/ in its default keymap) puts the line comment of the dialect before each line: `--` in Postgres and SQLite, and `#` in MySQL, where `--` starts a comment only before white space. The block comment is `/* */` in each dialect.
+`toggleComment` of `@codemirror/commands` (Mod-/ in its default keymap) puts the line comment of the dialect before each line: `--` in Postgres, SQLite and ClickHouse, and `#` in MySQL, where `--` starts a comment only before white space. ClickHouse also reads `# ` and `#!` as line comments. The block comment is `/* */` in each dialect.
 
 The editor follows the quotes of the dialect. In SQLite, a name can stand in `"`, `[ ]` or backticks, and in MySQL in backticks:
 
@@ -159,4 +160,4 @@ The gray text has `aria-hidden`, so a screen reader does not read it as text.
 
 ## CSS classes
 
-The classes are the same for each dialect. Their prefix `cm-pg-` comes from the name of the package, so a rename of the package changes it. `tokenClassNames` maps each highlight class to a CSS class: `cm-pg-keyword`, `cm-pg-identifier`, `cm-pg-quoted-identifier`, `cm-pg-string`, `cm-pg-number`, `cm-pg-operator`, `cm-pg-punctuation`, `cm-pg-parameter`, `cm-pg-comment`, `cm-pg-invalid`, `cm-pg-function`, `cm-pg-type`, `cm-pg-boolean` and `cm-pg-null`. TRUE, FALSE and NULL get the last two only where they stand for a value (see [api.md](api.md#highlighting)). Each token also gets the class of the highlight style of the editor for its tag, for example `tags.keyword` or `tags.function(tags.variableName)`. So a CodeMirror theme colors the tokens, and the marks win over those of a language package. Without a highlight style, the package ships no colors. A name warning has the classes `cm-lintRange-warning` of the lint package and `nameProblemClassName` (`cm-pg-name-problem`), so a theme can style it apart from the other warnings. The gray text has the class `inlineSuggestionClassName` (`cm-pg-inline-suggestion`), and a base theme gives it `opacity: 0.5`. A theme of the consumer replaces it.
+The classes are the same for each dialect. Their prefix `cm-pg-` comes from the name of the package, so a rename of the package changes it. `tokenClassNames` maps each highlight class to a CSS class: `cm-pg-keyword`, `cm-pg-identifier`, `cm-pg-quoted-identifier`, `cm-pg-string`, `cm-pg-number`, `cm-pg-operator`, `cm-pg-punctuation`, `cm-pg-parameter`, `cm-pg-comment`, `cm-pg-invalid`, `cm-pg-function`, `cm-pg-type`, `cm-pg-boolean` and `cm-pg-null`. TRUE, FALSE and NULL get the last two only where they stand for a value (see [api.md](api.md#highlighting)). The class `data`, the inline data of an INSERT of ClickHouse, gets no mark, as white space gets none. Each token also gets the class of the highlight style of the editor for its tag, for example `tags.keyword` or `tags.function(tags.variableName)`. So a CodeMirror theme colors the tokens, and the marks win over those of a language package. Without a highlight style, the package ships no colors. A name warning has the classes `cm-lintRange-warning` of the lint package and `nameProblemClassName` (`cm-pg-name-problem`), so a theme can style it apart from the other warnings. The gray text has the class `inlineSuggestionClassName` (`cm-pg-inline-suggestion`), and a base theme gives it `opacity: 0.5`. A theme of the consumer replaces it.

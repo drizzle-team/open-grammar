@@ -286,12 +286,14 @@ class DocumentInstance<S extends Statement> implements SqlDocument<S> {
 		let lexicalIndex = 0;
 		for (let index = 0; index < ranges.length; index++) {
 			const range = ranges[index];
-			const base = index === 0 ? 0 : tokens[ranges[index - 1].terminator as number].end;
-			const keyEnd = range.terminator !== undefined ? tokens[range.terminator].end : source.length;
+			// A statement can end without a terminator before the next one, as an INSERT with inline data of ClickHouse.
+			const previousEnd = index === 0 ? 0 : (ranges[index - 1].terminator ?? ranges[index - 1].end - 1) + 1;
+			const base = index === 0 ? 0 : tokens[previousEnd - 1].end;
+			const keyEnd = range.terminator !== undefined ? tokens[range.terminator].end : index < ranges.length - 1 ? tokens[range.end - 1].end : source.length;
 			let record = previous.get(source.slice(base, keyEnd))?.shift();
 			if (record === undefined) {
 				while (lexicalIndex < lexed.errors.length && lexed.errors[lexicalIndex].start < base) lexicalIndex++;
-				const cursor = index === 0 ? 0 : (ranges[index - 1].terminator as number) + 1;
+				const cursor = previousEnd;
 				const statement = this.#parser.parseStatement(source, input, index, cursor, lexicalIndex).statement;
 				detachStrings(statement.errors);
 				const hasText = range.end > range.start;

@@ -110,6 +110,7 @@ export const tokenClassNames: Readonly<Record<HighlightClass, string>> = {
 	type: 'cm-pg-type',
 	boolean: 'cm-pg-boolean',
 	null: 'cm-pg-null',
+	data: 'cm-pg-data',
 };
 
 /** The tag of each class for the highlight style of the editor, so a theme for CodeMirror colors the tokens too. */
@@ -223,7 +224,7 @@ function parse(dialect: EditorDialect, document: SqlDocument, source: string, op
 	const marks = Object.fromEntries(Object.entries(classes).map(([tokenClass, name]) => [tokenClass, Decoration.mark({ class: name })])) as Record<HighlightClass, Decoration>;
 	const ranges: Range<Decoration>[] = [];
 	for (const token of document.highlight()) {
-		if (token.end > token.start && token.class !== 'whitespace') ranges.push(marks[token.class].range(token.start, token.end));
+		if (token.end > token.start && token.class !== 'whitespace' && token.class !== 'data') ranges.push(marks[token.class].range(token.start, token.end));
 	}
 	const value = new EditorParse(dialect, document, source, options, performance.now() - startTime, Decoration.set(ranges, true), classes, false);
 	value.current();

@@ -1,8 +1,11 @@
 import type { Tables } from './parser/tables.ts';
 import type { CstElement, CstNode, CstToken, ParsedStatement, ParseResult, TokenClass, Trivia } from './parser/types.ts';
 
-/** `boolean` and `null` are TRUE, FALSE and NULL where they stand for a value. In other phrases they are keywords. */
-export type HighlightClass = TokenClass | 'function' | 'type' | 'boolean' | 'null';
+/**
+ * `boolean` and `null` are TRUE, FALSE and NULL where they stand for a value. In other phrases they are keywords. `data` is
+ * text that the database reads with an input format, such as the inline data of an INSERT of ClickHouse.
+ */
+export type HighlightClass = TokenClass | 'function' | 'type' | 'boolean' | 'null' | 'data';
 
 /** One token or one piece of trivia, with its class for highlighting. */
 export interface HighlightToken {
@@ -46,6 +49,8 @@ export interface HighlightRules {
 	 * reads as names. The names count in the rule itself and in its rules of `nameRules`.
 	 */
 	readonly wordRules?: ReadonlySet<string>;
+	/** For a node of `wordRules`: its tokens that are names all the same, such as a table name after FROM in SHOW of ClickHouse. */
+	wordNames?(node: CstNode, source: string): Iterable<CstToken>;
 	/** For each rule, the names in lower case that stand for a value there, with their class, such as `true` in an expression of SQLite. */
 	readonly literalNames?: Readonly<Record<string, Readonly<Record<string, HighlightClass>>>>;
 }
@@ -113,9 +118,11 @@ function calledName(rules: HighlightRules, node: CstNode): CstToken | null {
  */
 export function highlightStatement(rules: HighlightRules, source: string, statement: ParsedStatement, output: HighlightToken[]): void {
 	const functionNames = new Set<CstToken>();
+	const wordNames = new Set<CstToken>();
 	const emit = (token: CstToken, tokenClass: HighlightClass): void => {
 		for (const trivia of token.leading) output.push({ start: trivia.start, end: trivia.end, class: triviaClass(trivia) });
-		if (!token.isMissing) output.push({ start: token.start, end: token.end, class: tokenClass });
+		// A token without text, such as one that the recovery or the token filter inserted, gets no entry.
+		if (!token.isMissing && token.end > token.start) output.push({ start: token.start, end: token.end, class: tokenClass });
 	};
 	// The walk uses its own stack, because some rules nest once per list item.
 	const pending: Frame[] = [{ element: statement.cst, parent: null, index: 0, isInType: false, isInKeywords: false, isInWords: false }];
@@ -126,6 +133,7 @@ export function highlightStatement(rules: HighlightRules, source: string, statem
 			let tokenClass: HighlightClass = element.tokenClass;
 			const literalName = element.tokenClass === 'identifier' ? rules.literalNames?.[parentKind]?.[source.slice(element.start, element.end).toLowerCase()] : undefined;
 			if (functionNames.has(element)) tokenClass = 'function';
+			else if (wordNames.has(element)) tokenClass = element.tokenClass === 'keyword' ? 'identifier' : element.tokenClass;
 			else if (rules.literalClasses[element.kind] !== undefined && rules.literalRules.has(parentKind)) tokenClass = rules.literalClasses[element.kind];
 			else if (literalName !== undefined) tokenClass = literalName;
 			else if (isInWords && isNameClass(element.tokenClass) && element.tokenClass !== 'quoted_identifier') tokenClass = 'keyword';
@@ -142,6 +150,7 @@ export function highlightStatement(rules: HighlightRules, source: string, statem
 			const token = calledName(rules, element);
 			if (token !== null) functionNames.add(token);
 		}
+		if (rules.wordRules?.has(element.kind) === true && rules.wordNames !== undefined) for (const token of rules.wordNames(element, source)) wordNames.add(token);
 		const isChildInWords = rules.wordRules?.has(element.kind) === true || (isInWords && rules.nameRules.has(element.kind));
 		let isChildInType = isInType;
 		if (rules.typeRules.has(element.kind) || (rules.functionNameRule !== undefined && element.kind === rules.functionNameRule && parentKind === rules.constantRule)) isChildInType = true;

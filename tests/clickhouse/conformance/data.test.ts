@@ -12,12 +12,15 @@ type Source = { repository: string; tag: string; commit: string; path: string; l
 type StructureCase = { expression: string; tree: string };
 type Catalog = {
 	version: string;
-	functions: Array<{ name: string; caseInsensitive: boolean }>;
+	functions: Array<{ name: string; caseInsensitive: boolean; isAggregate: boolean }>;
+	combinators: string[];
 	tableFunctions: string[];
 	engines: string[];
 	dataTypes: Array<{ name: string; caseInsensitive: boolean }>;
 	settings: string[];
-	formats: string[];
+	formats: Array<{ name: string; isInput: boolean; isOutput: boolean }>;
+	codecs: string[];
+	virtualColumns: string[];
 };
 
 const parseSettings = ['allow_settings_after_format_in_insert', 'implicit_select', 'max_parser_depth', 'max_parser_backtracks'];
@@ -94,8 +97,12 @@ test('the catalog of the server holds names only', () => {
 	assert.ok(catalog.tableFunctions.includes('numbers'));
 	assert.ok(catalog.engines.includes('MergeTree'));
 	assert.ok(catalog.settings.includes('max_threads'));
-	assert.ok(catalog.formats.includes('CSV'));
-	for (const list of [catalog.tableFunctions, catalog.engines, catalog.settings, catalog.formats]) assert.deepEqual(list, [...new Set(list)].sort());
+	assert.ok(catalog.formats.some((format) => format.name === 'CSV' && format.isInput && format.isOutput));
+	assert.equal(catalog.functions.find((entry) => entry.name === 'sum')?.isAggregate, true);
+	assert.ok(catalog.combinators.includes('If'));
+	assert.ok(catalog.codecs.includes('ZSTD'));
+	assert.ok(catalog.virtualColumns.includes('_part') && catalog.virtualColumns.includes('_shard_num'));
+	for (const list of [catalog.tableFunctions, catalog.engines, catalog.settings, catalog.combinators, catalog.codecs, catalog.virtualColumns]) assert.deepEqual(list, [...new Set(list)].sort());
 });
 
 test('the data stays below 8 MB', () => {

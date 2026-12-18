@@ -66,18 +66,13 @@ class ClickhouseLayout extends LayoutBuilder {
 
 	constructor(...[rules, source, options, comments, statement, tokens]: ConstructorParameters<typeof LayoutBuilder>) {
 		super(rules, source, options, comments, statement, tokens);
-		// The grammar reads the words of SHOW, SYSTEM, BACKUP and access management as a list, so it cannot tell a keyword
-		// from a name there, as `Null` in `BACKUP ... TO Null('x')`. The server keeps the case of a function name in the
-		// arguments of CODEC and STATISTICS, also of the operator NOT. These words keep their case.
+		// The server keeps the case of a function name in the arguments of CODEC and STATISTICS, also of the operator NOT.
+		// These words keep their case.
 		const pending: CstElement[] = [statement.cst];
 		while (pending.length > 0) {
 			const element = pending.pop() as CstElement;
 			if (element.type === 'token') {
 				this.keywords.delete(element.start);
-				continue;
-			}
-			if (element.kind === 'word_list') {
-				pending.push(...tokensOf(element));
 				continue;
 			}
 			const codec = element.children.findIndex((child) => child.type === 'token' && (child.kind === 'CODEC' || child.kind === 'STATISTICS'));

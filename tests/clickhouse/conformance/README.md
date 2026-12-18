@@ -242,10 +242,15 @@ and the parser compares the text, so none of the words is reserved in the
 lexer.
 
 `tests/clickhouse/conformance/catalog.ts` writes from the server the
-functions and the data types with their case sensitivity, the table
-functions, the table engines, the settings and the formats: 2,033
-functions, 141 data types, 99 table functions, 85 engines, 2,052 settings
-and 117 formats. The file holds names only.
+functions with their case sensitivity and whether they aggregate, the
+combinators of the aggregate functions, the data types with their case
+sensitivity, the table functions, the table engines, the settings, the
+formats with their direction, the codecs, and the virtual columns of the
+engines and of the system tables: 2,033 functions, 15 combinators, 141 data
+types, 99 table functions, 85 engines, 2,052 settings, 117 formats, 19
+codecs and 39 virtual columns. For the virtual columns it creates one table
+of each engine family in a scratch database and drops it. The file holds
+names only.
 
 ## The comparison
 
@@ -303,6 +308,46 @@ the tree of 380 other statements of the stored corpus, and the tool
 compares them by the acceptance only. No statement differs. The tool takes
 the full set as its arguments, too.
 
+## Name problems
+
+`tests/clickhouse/conformance/names.ts --oracle` replays each test file
+that has a query of the stored corpus, in its order, in a fresh database
+`sql_names`. The statements that build tables run there: CREATE TABLE,
+VIEW, DICTIONARY and DATABASE, DROP, DETACH, RENAME, EXCHANGE and the
+column actions of ALTER TABLE. A statement runs only when its engines keep
+their data on the server, a dictionary reads only from ClickHouse, and its
+summary shows no call that reaches another system. SET passes its settings
+to the later statements, apart from the analyzer and readonly. After USE,
+the rest of the file is skipped. Each query of the stored corpus at its
+place gets `EXPLAIN QUERY TREE` from a user with readonly = 2, a time
+limit of 5 s and the query parameters `CLICKHOUSE_DATABASE` and
+`CLICKHOUSE_DATABASE_1`. EXPLAIN QUERY TREE resolves the names with the
+analyzer. It runs the scalar subqueries of the query, which the readonly
+user and the time limit keep harmless, and a query whose summary reaches
+another system or writes is not asked. The tool stores the answer, the
+columns of the tables that the query names from system.columns (without
+EPHEMERAL columns, which no query can read) and the views among them in
+`names-oracle.json`. Errors 47, 60, 207, 81, 16, 10 and 390 are errors of
+names. `names.test.ts` gives the same tables to the document as a
+complete description and compares its name problems: 1 false problem on
+2,695 resolved queries (it is in `name-differences.json` with its reason),
+and 30 misses of 191 queries that the server rejects for a name, most of
+them for databases of the datasets, which do not exist, or for tables that
+a table function reads. The rules of the statements outside a query come
+from the answers of the server that `tests/clickhouse/names.test.ts`
+records.
+
+## Completion
+
+`tests/clickhouse/conformance/completion.ts --oracle` builds 200 joins with
+ON, USING, commas, subqueries and ARRAY JOIN, each with one cursor in ON or
+WHERE. For each cursor it asks the server about a reference to each column
+of each alias, and about each column that the completion offers there,
+with EXPLAIN QUERY TREE. It also creates a table with a column for each
+keyword and for names that need quotes, and reads back the value of each
+column as the completion inserts its name. `completion.test.ts` compares
+the scope and the inserted names with the answers.
+
 ## Regenerate
 
 ```sh
@@ -310,7 +355,10 @@ node tests/clickhouse/conformance/port.ts [download directory]
 node tests/clickhouse/conformance/structure.ts
 node tests/clickhouse/conformance/keywords.ts [download directory]
 node tests/clickhouse/conformance/catalog.ts
+node dialects/clickhouse/tools/completion-data.ts
 node tests/clickhouse/conformance/oracle.ts input.json output.json
+node tests/clickhouse/conformance/names.ts --oracle [download directory]
+node tests/clickhouse/conformance/completion.ts --oracle
 ```
 
 The download directory must be outside of the repository. The default is

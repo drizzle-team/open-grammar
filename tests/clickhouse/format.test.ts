@@ -4,7 +4,7 @@ import { format as formatPostgres } from '../../dialects/postgres/src/index.ts';
 import { format, parse, type FormatOptions } from '../../dialects/clickhouse/src/index.ts';
 import { acceptedTexts } from '../kit/dialect.ts';
 import { assertCommentsKept, assertFormatKeepsCorpus, assertLongStatementsFormat, longFormatCases, standardComments } from '../kit/format.ts';
-import { kit, treeOf } from './kit.ts';
+import { isSameClickhouseAst, kit, treeOf } from './kit.ts';
 
 /** Checks the result, and that a second run changes nothing. */
 function formatsTo(source: string, expected: string, options?: FormatOptions): void {
@@ -262,7 +262,7 @@ test('clickhouse format: very deep statements and very long lists keep their tex
 });
 
 test('clickhouse format: every accepted corpus statement keeps its tokens and its tree, a second run changes nothing, and the result parses', () => {
-	assertFormatKeepsCorpus(kit, acceptedTexts(kit), { invariants: { tree: treeOf } });
+	assertFormatKeepsCorpus(kit, acceptedTexts(kit), { isSameAst: isSameClickhouseAst, invariants: { tree: treeOf } });
 });
 
 test('clickhouse format: comments between the tokens of corpus statements are never lost', () => {

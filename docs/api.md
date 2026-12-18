@@ -70,6 +70,7 @@ Each `HighlightToken` has a `class`: a lexer class (`keyword`, `identifier`, `qu
 - `identifier` for a keyword that the statement uses as a name, as `name` in `select name from t`.
 - `function` for the name of a called function, and `type` for the words of a type name.
 - `boolean` for TRUE and FALSE, and `null` for NULL, where the word stands for a value: a constant (`select true`, `default null`, `a = null`), the test `IS [NOT] NULL` or `IS [NOT] TRUE`, the value of a setting or an option (`set x = true`, `explain (analyze false)`, `comment on table t is null`), and the result of a JSON function, as in `null on empty`. The SQL language of CodeMirror and highlight.js both color TRUE and FALSE as values in all places. For NULL they differ: CodeMirror colors every NULL as a value, and highlight.js colors none. This library colors `x is null` as a value, as CodeMirror does, because a reader reads it like `x = null`. Where the word is part of a fixed phrase of keywords, it is a `keyword`: `NOT NULL` and `NULL` as a column constraint, `SET NULL` of a foreign key, `RETURNS NULL ON NULL INPUT`, `NULL ON NULL` and `ABSENT ON NULL` of JSON, and the COPY options `NULL` and `FORCE_NULL`. `NULLS FIRST` holds the keyword `NULLS`, not `NULL`.
+- `data` for text that the database reads with an input format, as the inline data of an INSERT in ClickHouse.
 
 `highlightFragment(source, kind?)` highlights a piece of SQL that need not be a statement, for example the expression of a select item in a tooltip. It needs no document and keeps nothing between calls.
 

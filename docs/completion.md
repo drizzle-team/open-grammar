@@ -221,3 +221,15 @@ The parts of MySQL:
 - GRANT and REVOKE offer the privileges of SHOW PRIVILEGES, also the dynamic ones such as `SYSTEM_VARIABLES_ADMIN`, and after ON the tables and the databases.
 - In the body of a procedure, a function, a trigger or an event, `scopeAt(offset).localNames` holds the parameters, the local variables and the cursors that the body declares before the cursor, and the labels of the blocks and loops around it. The parameters and the variables are offered with the kind `variable` where a value or a variable goes, the cursors after OPEN, CLOSE and FETCH, and the labels after LEAVE and ITERATE with the kind `label` and the position `label`. A body without its END gets the same names.
 - A text with DELIMITER lines is split as the mysql client splits it, so a body between `DELIMITER //` and `//` gets its suggestions.
+
+## ClickHouse
+
+The document of `pg-parser/clickhouse` gives the same completion with the rules of ClickHouse. All of this page holds, with these differences.
+
+Names compare with their case. The clauses of a query see all its FROM items, ON sees the items up to its own join, and a subquery in FROM sees none of the items around it. An alias of the select list is a column in every clause outside FROM. INSERT, DELETE, ALTER TABLE and the other statements without a query see their table.
+
+- The functions, the table functions and the types keep their spelling in every keyword case, because ClickHouse compares most of them with their case. A combinator, such as `If` or `State`, follows an aggregate function only when the prefix holds the whole name of the function, so `sum` offers `sumIf` and `su` does not.
+- ENGINE offers the engines, FORMAT the output formats after a query and the input formats after INSERT, SETTINGS and SET the settings, and CODEC the codecs, as the server lists them.
+- The virtual columns, such as `_part` and `_table`, come only when the prefix is their start.
+- A name gets backquotes when it is not a plain word, or when the parser reads it as something else, such as `from`, `not`, `distinct` or a word that cannot be an alias without AS. `select` and `default` need none.
+- Inside the inline data of an INSERT, the list is empty.

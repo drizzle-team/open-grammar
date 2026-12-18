@@ -516,7 +516,7 @@ class Catalog {
 			for (const name of builtIn.names) {
 				if (seen.has(this.key(name))) continue;
 				const detail = builtIn.classes?.get(name);
-				result.push({ kind: 'function', label: keywordCase === 'upper' ? name.toUpperCase() : name, ...(detail !== undefined ? { detail } : {}) });
+				result.push({ kind: 'function', label: keywordCase === 'upper' && builtIn.keepsSpelling !== true ? name.toUpperCase() : name, ...(detail !== undefined ? { detail } : {}) });
 			}
 		}
 		return result;
@@ -617,7 +617,7 @@ function withDialectWords(catalog: Catalog, analysis: SyntaxAnalysis, keywordCas
 	if (found === undefined) return [...suggestions];
 	const words: Suggestion[] = found.words.map((word) => ({
 		kind: word.kind,
-		label: word.kind === 'keyword' && keywordCase === 'lower' ? word.label.toLowerCase() : word.label,
+		label: word.kind === 'keyword' && word.isExact !== true && keywordCase === 'lower' ? word.label.toLowerCase() : word.label,
 		...(word.detail !== undefined ? { detail: word.detail } : {}),
 	}));
 	const replaced = new Set(words.filter((word) => word.kind === 'keyword').map((word) => word.label.split(' ', 1)[0]));
@@ -715,7 +715,7 @@ export function buildSuggestions(scope: ScopeCompletion, analysis: SyntaxAnalysi
 	const hidesCalls = has(positions, 'relation') && namePrefix === '';
 	if (has(positions, 'function') && !hidesCalls) result.push(...catalog.functions(undefined, keywordCase));
 	else if (has(positions, 'routine')) result.push(...catalog.functions(undefined, keywordCase, false));
-	if (has(positions, 'relation') && !hidesCalls) for (const name of catalog.index.rules.tableFunctions) result.push({ kind: 'function', label: keywordCase === 'upper' ? name.toUpperCase() : name });
+	if (has(positions, 'relation') && !hidesCalls) for (const name of catalog.index.rules.tableFunctions) result.push({ kind: 'function', label: keywordCase === 'upper' && catalog.index.rules.builtInFunctions.keepsSpelling !== true ? name.toUpperCase() : name });
 	if (has(positions, 'type')) result.push(...catalog.types(undefined));
 	result.push(...keywordSuggestions(scope, analysis, keywordCase, catalog.index.rules.builtInFunctions.classes).filter((suggestion) => !(hidesCalls && suggestion.kind === 'function')));
 	return finish(scope, withDialectWords(catalog, analysis, keywordCase, result), catalog.systemSchemas, catalog.index.rules.nameQuotes, catalog.quoting.quote);

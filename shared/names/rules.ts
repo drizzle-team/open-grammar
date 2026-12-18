@@ -1,4 +1,5 @@
 import type { Expression, SelectStatement } from '../ast/dialects.ts';
+import type { NodeLike } from '../ast/walk.ts';
 
 /**
  * The name rules of a dialect. Every comparison of two names goes through `nameKey`, with `isSameName` or with keys in a map,
@@ -88,6 +89,21 @@ export interface NameRules {
 	 * `firstOutputName` gives the name of the first output column of a query.
 	 */
 	outputName(expression: Expression, firstOutputName: (query: SelectStatement) => string | undefined): string | undefined;
+	/**
+	 * The names that a node defines for the names inside it, besides the columns of the relations and the aliases of the
+	 * select list, such as the parameters of a lambda or the aliases inside the expressions of a query. Such a name never
+	 * means a column, so it is not checked.
+	 */
+	definedNames?(node: NodeLike): readonly string[];
+	/**
+	 * True when a name with dots can be a column with a path inside it, such as a field of a tuple or a subcolumn, or a
+	 * column whose own name has a dot. Then a name with more than two parts is not checked.
+	 */
+	readonly hasColumnPaths?: boolean;
+	/** True when an unqualified column that more than one relation has is no error, because the database can choose one. */
+	readonly canJoinChooseSharedColumn?: boolean;
+	/** True when the name of a table qualifies its columns also when the table has an alias. */
+	readonly isTableNameVisibleWithAlias?: boolean;
 }
 
 /** True when the dialect takes the two names as one name. */

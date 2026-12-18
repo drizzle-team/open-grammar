@@ -2,6 +2,7 @@ import type { DialectParser } from '../parser/parse.ts';
 import type { ParsedStatement } from '../parser/types.ts';
 import type { ColumnDefinition, FromItem, FunctionParameter, InsertTarget, Relation, SelectStatement, SetItem, Statement, TableElement, TypeName } from '../ast/dialects.ts';
 import type { QualifiedName } from '../ast/node.ts';
+import type { NodeLike } from '../ast/walk.ts';
 import type { NameRules, SchemaRelation } from '../names/index.ts';
 import type { KnowledgeDialect, KnowledgeOrigin, SessionNameKind } from './types.ts';
 
@@ -102,6 +103,7 @@ class AstReader {
 	readonly isDatabaseSchema: boolean;
 	readonly key: NameRules['nameKey'];
 	readonly systemColumns: ReadonlySet<string>;
+	readonly names: NameRules;
 	isInRoutine = false;
 
 	constructor(text: string, names: NameRules) {
@@ -111,6 +113,7 @@ class AstReader {
 		this.isDatabaseSchema = names.isDatabaseSchema;
 		this.key = names.nameKey;
 		this.systemColumns = names.systemColumns;
+		this.names = names;
 	}
 
 	textOf(node: { readonly start: number; readonly end: number }): string {
@@ -663,15 +666,19 @@ class AstReader {
 			case 'select': {
 				this.walk(value.with, levels);
 				const { level, joins } = this.level(value.from as FromItem[], levels);
-				const inner = [level, ...levels];
-				for (const join of joins) this.walk((join as Extract<FromItem, { kind: 'join' }>).on, inner);
-				for (const key of ['distinct', 'targets', 'where', 'having', 'windows', 'limit', 'offset']) this.walk(value[key], inner);
-				// Only ORDER BY and GROUP BY can name an output column. An alias that repeats the name of the column it selects stays a column.
+				// ORDER BY and GROUP BY can name an output column, and every clause where the dialect lets the names of the
+				// select list and the names that the query defines count first. An alias that repeats the name of the column it
+				// selects stays a column.
 				const outputNames = new Set<string>();
 				for (const target of value.targets as readonly { alias: string | null; expression: AnyNode }[]) {
 					if (target.alias !== null && !(target.expression.kind === 'columnReference' && (target.expression.name as QualifiedName).at(-1) === target.alias)) outputNames.add(this.key(target.alias));
 				}
 				const ordered = [{ ...level, outputNames }, ...levels];
+				const isEveryClauseNamed = this.names.outputNameVisibility('where', false) === 'beforeColumns';
+				if (isEveryClauseNamed) for (const name of this.names.definedNames?.(value as NodeLike) ?? []) outputNames.add(this.key(name));
+				const inner = isEveryClauseNamed ? ordered : [level, ...levels];
+				for (const join of joins) this.walk((join as Extract<FromItem, { kind: 'join' }>).on, inner);
+				for (const key of ['distinct', 'targets', 'where', 'having', 'windows', 'limit', 'offset']) this.walk(value[key], inner);
 				this.walk(value.groupBy, ordered);
 				this.walk(value.orderBy, ordered);
 				return;

@@ -11,6 +11,8 @@ import { createDocument } from '../../dialects/clickhouse/src/document.ts';
 import { format, formatText } from '../../dialects/clickhouse/src/format.ts';
 import { highlightRules } from '../../dialects/clickhouse/src/highlight.ts';
 import { tables } from '../../dialects/clickhouse/src/generated/tables.ts';
+import { isSameAstApartFromCase } from '../kit/format.ts';
+import { keywordTokens } from '../../dialects/clickhouse/src/keywords.ts';
 import type { DialectKit, KeywordsWithoutEffect, KitText, Normalization, SourceToken } from '../kit/dialect.ts';
 import { optionsOf, readJson, type Answer, type Entry } from './conformance/compare.ts';
 
@@ -337,6 +339,12 @@ export function treeOf(sql: string, options: ClickhouseOptions): string {
 }
 
 const directory = join(import.meta.dirname, 'conformance');
+
+/**
+ * The judge of the format check: the words of access management and SHOW that the AST keeps as written, such as `ANY` of
+ * `HOST ANY`, `NONE` of `GRANT NONE` and the ABI of a WASM function, are keywords that the server reads without case.
+ */
+export const isSameClickhouseAst = isSameAstApartFromCase((kind, key, value) => ['columnReference.name', 'accessName.name', 'createWasmFunction.abi', 'show.target'].includes(`${kind}.${key}`) && keywordTokens.has(value.toUpperCase()));
 
 let texts: KitText<ClickhouseOptions>[] | undefined;
 
