@@ -178,6 +178,7 @@ Against the regression scripts of Postgres (`node dialects/postgres/tools/names.
 - `pg-parser/libsql`: the same as `pg-parser/sqlite` for libSQL SQL, with the AST types of libSQL, `libsqlEditorDialect` and `libsqlDialect`. See below.
 - `pg-parser/clickhouse`: `parse`, `tokenize` and `format` for ClickHouse SQL, the core types, and `clickhouseDialect` and `createClickhouseDialect` for `parseWith`. See below.
 - `pg-parser/duckdb`: `parse` and `tokenize` for DuckDB SQL, the core types, and `duckdbDialect` and `duckdbGrammar` for `parseWith`. See below.
+- `pg-parser/mssql`: `parse` and `tokenize` for SQL Server T-SQL, the core types, and `mssqlDialect` and `createMssqlDialect` for `parseWith`. See below.
 - `pg-parser/parser`: the dialect-neutral parts: the types, `lineColumnAt`, `cstText`, the `Dialect` interface, `parseWith` and the parser runtime for a dialect author.
 - `pg-parser/trace`: the trace of a parse for any dialect (see [debugging.md](debugging.md#the-trace)).
 
@@ -298,6 +299,20 @@ parse("INSERT INTO t FORMAT CSV\n1,2\n\nSELECT 1").statements.length; // 2: the 
 - `parse(source, options)` and `tokenize(source, options)` take `{ settingsAfterFormatInInsert, implicitSelect }`, the parse settings `allow_settings_after_format_in_insert` and `implicit_select` of the server. Both are false by default, as on the server.
 - The inline data of an INSERT, after VALUES or after the name of the format, is one token `INSERT_DATA`, which the CST holds as text. `dialects/clickhouse/README.md` describes where it starts and ends.
 - `format(source, options)` takes the options of [format.md](format.md) and the two parse settings. It keeps the inline data of an INSERT.
+
+## The SQL Server entry point
+
+`pg-parser/mssql` parses the T-SQL of SQL Server 2016 to 2025 and Azure SQL. It loads no code of another dialect, and it has no document, AST or format yet.
+
+```ts
+import { parse } from 'pg-parser/mssql';
+
+parse('SELECT 1 SELECT 2\nGO\nPRINT 3').statements.length; // 4: two statements, GO, and PRINT in the next batch
+```
+
+- `parse(source, options)` and `tokenize(source, options)` take `{ quotedIdentifier }`, the setting of SET QUOTED_IDENTIFIER at the start of the text, on by default. `SET QUOTED_IDENTIFIER` in the text changes the reading of double quotes after it.
+- A statement ends at `;` or where the next token cannot continue it, so a statement that is not the last one can have no terminator. GO at the start of a line is a statement of its own, `go_command`, with its count.
+- `parse` reports the rules of a batch, such as `;` before THROW or CREATE VIEW alone in its batch, as the error of the statement that breaks them. `parseWith(mssqlDialect, source)` gives the statements without these rules. An error has the number of the error of the server as its `code`, such as `102` for a syntax error.
 
 ## The MySQL entry point
 

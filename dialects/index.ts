@@ -87,6 +87,17 @@ const mysqlExample = postgresExample
 	.replace('t.total::numeric(12, 2)', 'cast(t.total as decimal(12, 2))')
 	.replace('jsonb_build_object', 'json_object');
 
+const mssqlExample = postgresExample
+	.replace("now() - interval '30 days'", 'dateadd(day, -30, sysdatetime())')
+	.replace('t.total::numeric(12, 2)', 'cast(t.total as numeric(12, 2))')
+	.replace("jsonb_build_object('id', t.id, 'name', t.name)", "json_object('id': t.id, 'name': t.name)")
+	.replace('left join lateral (', 'outer apply (')
+	.replace('select l.label from labels l where l.customer_id = t.id order by l.created_at desc limit 1', 'select top (1) l.label from labels l where l.customer_id = t.id order by l.created_at desc')
+	.replace(') p on true', ') p')
+	.replace('and not f.is_blocked', 'and f.is_blocked = 0')
+	.replace('\nselect\n', '\nselect top (100)\n')
+	.replace('order by t.total desc, t.name\nlimit 100', 'order by t.total desc, t.name');
+
 export const dialects: readonly DialectEntry[] = [
 	{
 		name: 'postgres',
@@ -146,6 +157,15 @@ export const dialects: readonly DialectEntry[] = [
 		entryPoints: [{ packagePath: './duckdb', file: 'dialects/duckdb/src/index.ts' }],
 		grammars: [{ definition: 'dialects/duckdb/grammar/index.ts', output: 'dialects/duckdb/src/generated' }],
 		example: postgresExample,
+		kit: null,
+	},
+	{
+		name: 'mssql',
+		title: 'SQL Server',
+		base: null,
+		entryPoints: [{ packagePath: './mssql', file: 'dialects/mssql/src/index.ts' }],
+		grammars: [{ definition: 'dialects/mssql/grammar/index.ts', output: 'dialects/mssql/src/generated' }],
+		example: mssqlExample,
 		kit: null,
 	},
 ];

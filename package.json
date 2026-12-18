@@ -1,7 +1,7 @@
 {
 	"name": "pg-parser",
 	"version": "0.0.0",
-	"description": "A SQL lexer and parser for JS/TS runtimes with the dialects Postgres, MySQL, SQLite, libSQL, ClickHouse and DuckDB",
+	"description": "A SQL lexer and parser for JS/TS runtimes with the dialects Postgres, MySQL, SQLite, libSQL, ClickHouse, DuckDB and SQL Server",
 	"license": "Apache-2.0",
 	"author": "Drizzle Team",
 	"repository": {
@@ -41,6 +41,10 @@
 		"./duckdb": {
 			"types": "./dist/dialects/duckdb/src/index.d.ts",
 			"default": "./dist/dialects/duckdb/src/index.js"
+		},
+		"./mssql": {
+			"types": "./dist/dialects/mssql/src/index.d.ts",
+			"default": "./dist/dialects/mssql/src/index.js"
 		},
 		"./codemirror": {
 			"types": "./dist/codemirror/index.d.ts",

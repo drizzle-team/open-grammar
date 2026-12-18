@@ -4,9 +4,9 @@ Two judges decide which SQL Server text is valid: Microsoft ScriptDOM, the
 parser of the Microsoft tools, and a real SQL Server. The data here holds
 batches of permissively licensed test suites with the answers of both
 judges, the grouping of the operators, the keywords and the names that the
-server knows. The repository has no SQL Server parser yet. The name of the
-dialect is `mssql`. `tests/mssql/conformance/data.test.ts` checks the data
-files.
+server knows. The parser of the dialect `mssql` is in `dialects/mssql`.
+`data.test.ts` checks the data files, and `run.test.ts` compares the parser
+with the judges.
 
 ## Versions
 
@@ -199,6 +199,9 @@ Which judge decides:
 - `own.sql` holds statements of our own, for the families that the suites
   show seldom and for the places where a statement ends without `;`.
 - `structure.json`, `keywords.json` and `catalog.json` are described below.
+- `compare.ts` compares the parser with the deciding judge, and
+  `differences.json` gives the reason of each difference of the stored
+  corpus. The last section describes both.
 - `NOTICE` holds the notices of the sources.
 
 ## The sources
@@ -375,3 +378,33 @@ with a sparse Git checkout and writes the full set and `summary.json`, which
 lists the differences of the check of the judge and the statement types of
 ScriptDOM without a text. The tools need Docker and a network for the
 download and for the build of the judge.
+
+## The parser and the judges
+
+`compare.ts` decides for each text what the deciding judge says, in
+`verdictOf`:
+
+- A text that the server accepts under PARSEONLY is valid.
+- An error of the server that depends on names or on the state of the
+  server (135, 136, 137, 195, 448, 911, 1087, 7609) is no syntax error, and
+  ScriptDOM decides.
+- Where ScriptDOM accepts a text and the server rejects it with another
+  error, both answers count: the acceptance of ScriptDOM, because ScriptDOM
+  decides the syntax of Azure SQL, and the error of the server with its
+  number and its line, because the server decides the syntax of SQL Server.
+- Where both reject a text, the error of the parser must be at the offset of
+  the first error of ScriptDOM.
+- A text without an answer of the server, which is every text of the full
+  set, has the answer of ScriptDOM.
+
+For a text that ScriptDOM accepts, the batches and the statements of the
+parser must have the ranges of ScriptDOM, with the `;` after a statement in
+its range. Each text with an answer that depends on QUOTED_IDENTIFIER is
+compared with the setting off too.
+
+`node tests/mssql/conformance/compare.ts` compares the full set, and
+`node tests/mssql/conformance/compare.ts corpus.json corpus-oracle.json
+<output> server-oracle.json` the stored corpus. `run.test.ts` compares the
+stored corpus with `differences.json` and the trees of `structure.json`
+with the trees of the parser. The trees are the ones of ScriptDOM, apart
+from the grouping of `<<` and `>>`, where the server decides.

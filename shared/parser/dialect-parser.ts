@@ -315,7 +315,12 @@ export class ParseRunner {
 			};
 		}
 
-		const endOffset = terminator !== undefined ? terminator.start : source.length;
+		// A statement without a terminator that is not the last one ends at the next token, which the parse sees as its end.
+		let next: LexToken | undefined;
+		if (terminator === undefined && !isLast) {
+			for (let index = range.end; index < tokens.length && next === undefined; index++) if (!tokens[index].isTrivia) next = tokens[index];
+		}
+		const endOffset = terminator !== undefined ? terminator.start : next !== undefined ? next.start : source.length;
 		const run = this.statementParser.run(source, grammarTokens, cstTokens, endOffset);
 
 		let start: number;
@@ -370,6 +375,8 @@ export class ParseRunner {
 				failedToken = grammarTokens[run.failedIndex];
 			} else if (terminator !== undefined) {
 				failedToken = { kind: terminator.kind, start: terminator.start, end: terminator.end, tokenIndex: statementTokenCount, tokenCount: 1 };
+			} else if (next !== undefined) {
+				failedToken = { kind: next.kind, start: next.start, end: next.end, tokenIndex: statementTokenCount, tokenCount: 1 };
 			}
 			const described = dialect.syntaxError(source, failedToken);
 			const errorStart = failedToken !== null ? failedToken.start : source.length;
