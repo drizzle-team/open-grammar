@@ -1,7 +1,8 @@
 import type { Tables } from '../../../shared/parser/tables.ts';
 import type { CstToken } from '../../../shared/parser/types.ts';
 import type { NamedColumn, NamedRelation, NameDialect, ProblemMessage, ProblemRules, StatementNames } from '../../../shared/problems/name-problems.ts';
-import type { AstNode } from '../../../shared/ast/dialects.ts';
+import type { AlterTable, AlterTableAction, CreateIndex, CreateTrigger } from './ast/types/tables.ts';
+import type { Drop } from './ast/types/utility.ts';
 import type { QualifiedName } from '../../../shared/ast/node.ts';
 import type { Statement } from './ast/types/statement.ts';
 import type { NameRules } from '../../../shared/names/index.ts';
@@ -73,17 +74,17 @@ function problem(message: string): ProblemMessage {
 }
 
 /** The table of CREATE INDEX or CREATE TRIGGER. SQLite names the schema in the message only for an object that is not temporary. */
-function definitionTable(statement: { readonly table: QualifiedName; readonly isTemporary?: boolean } & AstNode): NamedRelation {
+function definitionTable(statement: CreateIndex | CreateTrigger): NamedRelation {
 	const { table } = statement;
 	return {
 		name: table,
 		tokens: problemRules.relationNameTokens(statement) ?? [],
-		message: (_schema, creationSchema) => problemRules.messages.unknownRelation((table.length >= 2 || statement.isTemporary === true ? table : [creationSchema, ...table]).join('.'), null),
+		message: (_schema, creationSchema) => problemRules.messages.unknownRelation((table.length >= 2 || (statement.kind === 'createTrigger' && statement.isTemporary) ? table : [creationSchema, ...table]).join('.'), null),
 	};
 }
 
 /** The index elements that name a column. A name in double quotes that no column has is a string, so it stays out. */
-function indexColumns(elements: readonly AstNode[]): NamedColumn[] {
+function indexColumns(elements: CreateIndex['elements']): NamedColumn[] {
 	const columns: NamedColumn[] = [];
 	for (const element of elements) {
 		if (element.kind !== 'indexElement' || element.column === null || element.expression !== null) continue;
@@ -98,7 +99,7 @@ function indexColumns(elements: readonly AstNode[]): NamedColumn[] {
  * ALTER TABLE: the table, and the column of DROP COLUMN, RENAME COLUMN, and ALTER COLUMN of libSQL. The column is the
  * first `nm` of the statement after the table name.
  */
-export function alterTableNames(statement: { readonly name: QualifiedName; readonly actions: readonly AstNode[] } & AstNode): StatementNames {
+export function alterTableNames(statement: Omit<AlterTable, 'actions'> & { readonly actions: readonly (AlterTableAction | { readonly kind: 'alterColumn' })[] }): StatementNames {
 	const cst = cstOf(statement);
 	const columns: NamedColumn[] = [];
 	for (const action of statement.actions) {
@@ -112,7 +113,7 @@ export function alterTableNames(statement: { readonly name: QualifiedName; reado
 }
 
 /** DROP TABLE and DROP VIEW without IF EXISTS. An index and a trigger are not in the schema description. */
-export function dropNames(statement: { readonly objectType: string; readonly hasIfExists: boolean; readonly objects: readonly AstNode[] }): StatementNames {
+export function dropNames(statement: Omit<Drop, 'objectType'> & { readonly objectType: string }): StatementNames {
 	if (statement.hasIfExists || (statement.objectType !== 'table' && statement.objectType !== 'view')) return noNames;
 	const relations: NamedRelation[] = [];
 	for (const object of statement.objects) {
@@ -124,11 +125,11 @@ export function dropNames(statement: { readonly objectType: string; readonly has
 }
 
 /** Shared with the statements of the same kind in libSQL. */
-export function createIndexNames(statement: Extract<AstNode, { kind: 'createIndex' }>): StatementNames {
+export function createIndexNames(statement: CreateIndex): StatementNames {
 	return { hasQueries: false, relations: [{ ...definitionTable(statement), columns: indexColumns(statement.elements), expressions: [statement] }] };
 }
 
-export function createTriggerNames(statement: Extract<AstNode, { kind: 'createTrigger' }> & { readonly isTemporary: boolean }): StatementNames {
+export function createTriggerNames(statement: CreateTrigger): StatementNames {
 	return { hasQueries: false, relations: [definitionTable(statement)] };
 }
 

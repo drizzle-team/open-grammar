@@ -76,7 +76,10 @@ export function isFilled(node: CstNode | null): node is CstNode {
 	return node !== null && node.children.length > 0;
 }
 
-type NodeOfKind<K extends AstNode['kind']> = Extract<AstNode, { readonly kind: K }>;
+/** The nodes by their kind. A lookup in this map costs the compiler much less than a search of the union at each call. */
+type NodesByKind = { [N in AstNode as N['kind']]: N };
+
+type NodeOfKind<K extends AstNode['kind']> = NodesByKind[K];
 
 type NodeFields<K extends AstNode['kind']> = Omit<NodeOfKind<K>, 'kind' | 'start' | 'end' | 'cst'>;
 

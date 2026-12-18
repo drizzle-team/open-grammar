@@ -125,6 +125,10 @@ export interface NameAnalysis<N extends NodeLike = AstNode> {
 
 const queryKinds: ReadonlySet<string> = new Set(['select', 'values', 'setOperation', 'parenthesizedQuery', 'insert', 'update', 'delete', 'merge']);
 
+function isQueryNode(node: NodeLike): node is QueryNode {
+	return queryKinds.has(node.kind);
+}
+
 
 
 interface Entry {
@@ -307,8 +311,8 @@ class Analysis implements NameAnalysis {
 	readonly #schema: SchemaDescription | undefined;
 	readonly #namespaces = new Map<string, SchemaNamespace>();
 	readonly #searchPath: readonly string[];
-	readonly #parents = new Map<AstNode, ParentInfo>();
-	readonly #contexts = new Map<AstNode, Context>();
+	readonly #parents = new Map<NodeLike, ParentInfo>();
+	readonly #contexts = new Map<NodeLike, Context>();
 	readonly #relations = new Map<AstNode, RelationInstance>();
 	readonly #rowRelations = new Map<string, RelationInstance>();
 	readonly #usingAliases = new Set<RelationInstance>();
@@ -354,8 +358,8 @@ class Analysis implements NameAnalysis {
 		const known = this.#contexts.get(node);
 		if (known !== undefined) return known;
 		// The path up is collected first, so that a deep tree needs no deep recursion.
-		const pending: AstNode[] = [];
-		let current: AstNode = node;
+		const pending: NodeLike[] = [];
+		let current: NodeLike = node;
 		while (!this.#contexts.has(current)) {
 			pending.push(current);
 			const info = this.#parents.get(current);
@@ -397,7 +401,7 @@ class Analysis implements NameAnalysis {
 		return (('with' in owner ? owner.with?.queries : undefined) ?? []).map((definition) => ({ name: definition.name, definition }));
 	}
 
-	#childContext(parent: AstNode, context: Context, child: AstNode, field: string, index: number | null): Context {
+	#childContext(parent: AstNode, context: Context, child: NodeLike, field: string, index: number | null): Context {
 		if (context.kind === 'from') return this.#fromChildContext(parent as FromItem, context, field);
 		const outer = context.chain;
 		if (parent.kind === 'with') {
@@ -1062,23 +1066,22 @@ class Analysis implements NameAnalysis {
 	#resolveOutputName(reference: AstNode, name: string, chain: Chain | null): ColumnResolution | null {
 		const info = this.#parents.get(reference);
 		if (info === undefined) return null;
-		let query: AstNode | undefined;
+		let queryNode: QueryNode | undefined;
 		let clause: 'orderBy' | 'groupBy' | undefined;
 		if (info.parent.kind === 'sortItem' && info.field === 'expression') {
 			const sortInfo = this.#parents.get(info.parent);
-			if (sortInfo !== undefined && sortInfo.field === 'orderBy' && queryKinds.has(sortInfo.parent.kind)) [query, clause] = [sortInfo.parent, 'orderBy'];
+			if (sortInfo !== undefined && sortInfo.field === 'orderBy' && isQueryNode(sortInfo.parent)) [queryNode, clause] = [sortInfo.parent, 'orderBy'];
 		} else if (info.parent.kind === 'distinct') {
-			query = this.#parents.get(info.parent)?.parent;
-			clause = 'orderBy';
+			const parent = this.#parents.get(info.parent)?.parent;
+			if (parent !== undefined && isQueryNode(parent)) [queryNode, clause] = [parent, 'orderBy'];
 		} else if (info.parent.kind === 'select' && info.field === 'groupBy') {
-			[query, clause] = [info.parent, 'groupBy'];
+			[queryNode, clause] = [info.parent, 'groupBy'];
 		} else if (info.parent.kind === 'rollup' || info.parent.kind === 'cube' || info.parent.kind === 'groupingSets') {
 			let current: ParentInfo | undefined = info;
 			while (current !== undefined && current.parent.kind !== 'select') current = this.#parents.get(current.parent);
-			if (current !== undefined && current.field === 'groupBy') [query, clause] = [current.parent, 'groupBy'];
+			if (current !== undefined && current.field === 'groupBy' && isQueryNode(current.parent)) [queryNode, clause] = [current.parent, 'groupBy'];
 		}
-		if (query === undefined || clause === undefined) return null;
-		const queryNode = query as QueryNode;
+		if (queryNode === undefined || clause === undefined) return null;
 		if (clause === 'groupBy') {
 			const local = this.#resolveUnqualified(reference, name, [], chain, true);
 			if (local.kind !== 'unresolved' && !(local.kind === 'ambiguous' && this.#rules.canOutputNameResolveAmbiguousGroupName)) return local;
@@ -1151,7 +1154,7 @@ class Analysis implements NameAnalysis {
 	#resolveWindow(reference: WindowReference | WindowSpecification): WindowResolution {
 		const name = reference.kind === 'windowReference' ? reference.name : reference.referenceName;
 		if (name === null) return { kind: 'unresolved' };
-		let child: AstNode = reference;
+		let child: NodeLike = reference;
 		let info = this.#parents.get(child);
 		while (info !== undefined && info.parent.kind !== 'select') {
 			child = info.parent;
@@ -1189,9 +1192,9 @@ class Analysis implements NameAnalysis {
 	// Public API.
 
 	scopeOf(node: AstNode): QueryScope | null {
-		let current: AstNode | undefined = node;
-		while (current !== undefined && !queryKinds.has(current.kind)) current = this.#parents.get(current)?.parent;
-		return current === undefined ? null : this.#scopeOfQuery(current as QueryNode);
+		let current: NodeLike | undefined = node;
+		while (current !== undefined && !isQueryNode(current)) current = this.#parents.get(current)?.parent;
+		return current === undefined ? null : this.#scopeOfQuery(current);
 	}
 
 	#scopeOfQuery(query: QueryNode): QueryScope {

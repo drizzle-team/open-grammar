@@ -3,7 +3,10 @@ import { createNode, createNodeAt, type SourceContext } from '../../../../shared
 import type { AstNode } from './types/nodes.ts';
 import type { Statement } from './types/statement.ts';
 
-type NodeOfKind<K extends AstNode['kind']> = Extract<AstNode, { readonly kind: K }>;
+/** The nodes by their kind. A lookup in this map costs the compiler much less than a search of the union at each call. */
+type NodesByKind = { [N in AstNode as N['kind']]: N };
+
+type NodeOfKind<K extends AstNode['kind']> = NodesByKind[K];
 
 type FieldsOf<K extends AstNode['kind']> = Omit<NodeOfKind<K>, 'start' | 'end' | 'cst'> & { readonly kind: K };
 

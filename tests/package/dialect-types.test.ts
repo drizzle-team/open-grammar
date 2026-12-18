@@ -13,6 +13,8 @@ import type * as Postgres from '../../dialects/postgres/src/index.ts';
 import type * as Sqlite from '../../dialects/sqlite/src/index.ts';
 import { createDocument as createDuckdbDocument, utils as duckdbUtils, type Statement as DuckdbStatement } from '../../dialects/duckdb/src/index.ts';
 import type * as Duckdb from '../../dialects/duckdb/src/index.ts';
+import { createDocument as createClickhouseDocument, utils as clickhouseUtils, type Statement as ClickhouseStatement } from '../../dialects/clickhouse/src/index.ts';
+import type * as Clickhouse from '../../dialects/clickhouse/src/index.ts';
 
 test('the AST of each entry point has the nodes of its dialect only', () => {
 	const postgres = createPostgresDocument('select a from t for update').ast(0);
@@ -228,6 +230,41 @@ test('the AST of ./duckdb has the DuckDB nodes only, and its types have no field
 	const types: Duckdb.Join['joinType'][] = ['positional'];
 	// @ts-expect-error ASOF is a flag of the join, and no join type.
 	types.push('asof');
+	assert.ok(types.length > 0);
+});
+
+test('the AST of ./clickhouse has the ClickHouse nodes only, and its types have no field that ClickHouse cannot express', () => {
+	const clickhouse = createClickhouseDocument('SELECT a FROM t PREWHERE a > 1').ast(0);
+	const duckdb = createDuckdbDocument('SELECT a FROM t').ast(0);
+	// @ts-expect-error A ClickHouse statement is no DuckDB statement.
+	const clickhouseAsDuckdb: DuckdbStatement = clickhouse;
+	// @ts-expect-error A DuckDB statement is no ClickHouse statement.
+	const duckdbAsClickhouse: ClickhouseStatement = duckdb;
+	assert.notEqual(clickhouseAsDuckdb, duckdbAsClickhouse);
+	assert.equal(clickhouse.kind === 'select' && clickhouse.prewhere?.kind, 'binaryExpression');
+	const prewheres: string[] = [];
+	clickhouseUtils.ast.walk(clickhouse, {
+		select(node, path) {
+			prewheres.push(node.prewhere === null ? 'none' : node.prewhere.kind);
+			assert.equal(path.closest('select'), null);
+		},
+	});
+	assert.deepEqual(prewheres, ['binaryExpression']);
+	assert.equal(clickhouseUtils.ast.find(clickhouse, 'select')?.prewhere?.kind, 'binaryExpression');
+	assert.deepEqual(clickhouseUtils.ast.writesOf(clickhouse), []);
+	type Missing = [
+		// @ts-expect-error ClickHouse has no ORDER BY inside the arguments of a call.
+		Clickhouse.FunctionCall['orderBy'],
+		// @ts-expect-error ClickHouse has no EXCLUDE in a window frame.
+		Clickhouse.WindowFrame['exclusion'],
+		// @ts-expect-error ClickHouse has no WITH before VALUES.
+		Clickhouse.Values['with'],
+		// @ts-expect-error ClickHouse has no RETURNING.
+		Clickhouse.Insert['returning'],
+	];
+	const types: Clickhouse.Join['joinType'][] = ['paste'];
+	// @ts-expect-error ANY is a strictness of the join, and no join type.
+	types.push('any');
 	assert.ok(types.length > 0);
 });
 

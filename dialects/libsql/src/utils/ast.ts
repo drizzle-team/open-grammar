@@ -21,40 +21,39 @@ export type KindVisitor<T extends NodeLike> = shared.KindVisitor<T, AstNode>;
 /** A function per node kind, called on enter, or `{ enter, exit }`. `enter` and `exit` are called for every node. */
 export type Visitor = shared.Visitor<AstNode>;
 
-// The shared helpers read the nodes of every dialect. A tree that the libSQL builders made holds libSQL nodes only,
-// so each helper is bound here to the libSQL node types.
+// The shared helpers are generic in the nodes of a dialect, and each one is bound here to the libSQL nodes.
 
-export const isNode = shared.isNode as (value: unknown) => value is AstNode;
+export const isNode: (value: unknown) => value is AstNode = shared.isNode<AstNode>;
 
 /** The child nodes in source order. */
-export const childrenOf = shared.childrenOf as (node: NodeLike) => AstNode[];
+export const childrenOf: (node: NodeLike) => AstNode[] = shared.childrenOf<AstNode>;
 
 /**
  * Visits the node and its descendants depth-first in source order. A skipped node still gets its exit calls.
  * The walk uses its own stack, so a deep tree, such as a chain of 10,000 `UNION` items, does not overflow.
  */
-export const walk = shared.walk as (node: NodeLike, visitor: Visitor) => void;
+export const walk: (node: NodeLike, visitor: Visitor) => void = shared.walk<AstNode>;
 
 /** The node itself and its descendants of the kind, in source order. */
-export const findAll = shared.findAll as {
+export const findAll: {
 	<K extends AstNodeKind>(node: NodeLike, kind: K): NodeOfKind<K>[];
 	(node: NodeLike, kind: string): NodeLike[];
-};
+} = shared.findAll;
 
 /** The first node of the kind in source order, the node itself included, or null. */
-export const find = shared.find as {
+export const find: {
 	<K extends AstNodeKind>(node: NodeLike, kind: K): NodeOfKind<K> | null;
 	(node: NodeLike, kind: string): NodeLike | null;
-};
+} = shared.find;
 
 /** True when the test is true for the node or one of its descendants. */
-export const some = shared.some as (node: NodeLike, test: (node: AstNode, path: NodePath) => boolean) => boolean;
+export const some: (node: NodeLike, test: (node: AstNode, path: NodePath) => boolean) => boolean = shared.some<AstNode>;
 
 /**
  * The deepest node that holds the offset, with its path, or null when the node does not hold it.
  * A node holds the offsets from its start to its end. When two children touch at the offset, the one that starts there wins.
  */
-export const nodeAt = shared.nodeAt as (node: NodeLike, offset: number) => { readonly node: AstNode; readonly path: NodePath } | null;
+export const nodeAt: (node: NodeLike, offset: number) => { readonly node: AstNode; readonly path: NodePath } | null = shared.nodeAt<AstNode>;
 
 /**
  * The nodes that make a statement more than a read, by the rules of the summary. An empty list means that the statement only reads:

@@ -40,70 +40,80 @@ export type VisitFunction<T extends NodeLike, N extends NodeLike = AstNode> = (n
 export type KindVisitor<T extends NodeLike, N extends NodeLike = AstNode> = VisitFunction<T, N> | { readonly enter?: VisitFunction<T, N>; readonly exit?: VisitFunction<T, N> };
 
 /** A function per node kind of the nodes `N`, called on enter, or `{ enter, exit }`. `enter` and `exit` are called for every node. */
-export type Visitor<N extends NodeLike = AstNode> = { readonly [K in N['kind']]?: KindVisitor<NodeOfKind<K, N>, N> } & {
+export type Visitor<N extends NodeLike = AstNode> = { readonly [K in Exclude<N['kind'], 'enter' | 'exit'>]?: KindVisitor<NodeOfKind<K, N>, N> } & {
 	readonly enter?: VisitFunction<N, N>;
 	readonly exit?: VisitFunction<N, N>;
 };
 
-export function isNode(value: unknown): value is AstNode {
+export function isNode<N extends NodeLike = AstNode>(value: unknown): value is N {
+	return isNodeLike(value);
+}
+
+function isNodeLike(value: unknown): value is NodeLike {
 	if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
 	const candidate = value as Partial<NodeLike>;
 	return typeof candidate.kind === 'string' && typeof candidate.start === 'number' && typeof candidate.end === 'number';
 }
 
-class PathInstance implements NodePath<AstNode> {
-	readonly node: AstNode;
-	readonly parentPath: PathInstance | null;
+// The helpers are generic in the node union `N`, so that a dialect binds them to its nodes without a cast. The compiler
+// then checks them once for any `N`, which costs much less than a check with the union of all dialects (ADR 0008). A
+// call without `N` reads the union of all dialects.
+
+class PathInstance<N extends NodeLike> implements NodePath<N, N> {
+	readonly node: N;
+	readonly parentPath: PathInstance<N> | null;
 	readonly field: string | null;
 	readonly index: number | null;
 
-	constructor(node: AstNode, parentPath: PathInstance | null, field: string | null, index: number | null) {
+	constructor(node: N, parentPath: PathInstance<N> | null, field: string | null, index: number | null) {
 		this.node = node;
 		this.parentPath = parentPath;
 		this.field = field;
 		this.index = index;
 	}
 
-	get parent(): AstNode | null {
-		if (this.parentPath === null) return null;
-		return this.parentPath.node;
+	get parent(): N | null {
+		return this.parentPath === null ? null : this.parentPath.node;
 	}
 
-	get ancestors(): readonly AstNode[] {
-		const ancestors: AstNode[] = [];
+	get ancestors(): readonly N[] {
+		const ancestors: N[] = [];
 		for (let current = this.parentPath; current !== null; current = current.parentPath) ancestors.push(current.node);
 		return ancestors.reverse();
 	}
 
-	closest<K extends AstNodeKind>(kind: K): NodeOfKind<K> | null {
+	closest<K extends N['kind']>(kind: K): NodeOfKind<K, N> | null {
 		for (let current = this.parentPath; current !== null; current = current.parentPath) {
-			if (current.node.kind === kind) return current.node as NodeOfKind<K>;
+			if (current.node.kind === kind) return current.node as NodeOfKind<K, N>;
 		}
 		return null;
 	}
 }
 
-interface ChildEntry {
-	readonly node: AstNode;
+interface ChildEntry<N> {
+	readonly node: N;
 	readonly field: string;
 	readonly index: number | null;
 }
 
-/** The children with their fields, in source order. `kind`, `start` and `end` hold no children, and `cst` is not enumerable. */
-function childEntries(node: NodeLike): ChildEntry[] {
-	const entries: ChildEntry[] = [];
+/**
+ * The children with their fields, in source order. `kind`, `start` and `end` hold no children, and `cst` is not enumerable.
+ * The children of a node of a tree of the nodes `N` are nodes `N`.
+ */
+function childEntries<N extends NodeLike>(node: NodeLike): ChildEntry<N>[] {
+	const entries: ChildEntry<N>[] = [];
 	for (const field of Object.keys(node)) {
 		if (field === 'kind' || field === 'start' || field === 'end') continue;
 		const value = (node as unknown as Record<string, unknown>)[field];
-		if (isNode(value)) {
-			entries.push({ node: value, field, index: null });
+		if (isNodeLike(value)) {
+			entries.push({ node: value as N, field, index: null });
 		} else if (Array.isArray(value)) {
 			for (let index = 0; index < value.length; index++) {
 				const item: unknown = value[index];
-				if (isNode(item)) {
-					entries.push({ node: item, field, index });
+				if (isNodeLike(item)) {
+					entries.push({ node: item as N, field, index });
 				} else if (Array.isArray(item)) {
-					for (const inner of item) if (isNode(inner)) entries.push({ node: inner, field, index });
+					for (const inner of item) if (isNodeLike(inner)) entries.push({ node: inner as N, field, index });
 				}
 			}
 		}
@@ -115,18 +125,18 @@ function childEntries(node: NodeLike): ChildEntry[] {
 }
 
 /** The child nodes in source order. */
-export function childrenOf(node: NodeLike): AstNode[] {
-	return childEntries(node).map((entry) => entry.node);
+export function childrenOf<N extends NodeLike = AstNode>(node: NodeLike): N[] {
+	return childEntries<N>(node).map((entry) => entry.node);
 }
 
-function handlersOf(visitor: Visitor, kind: string): { enter?: VisitFunction<AstNode>; exit?: VisitFunction<AstNode> } | undefined {
-	const handler = (visitor as Record<string, KindVisitor<AstNode> | undefined>)[kind];
+function handlersOf<N extends NodeLike>(visitor: Visitor<N>, kind: string): { enter?: VisitFunction<N, N>; exit?: VisitFunction<N, N> } | undefined {
+	const handler = (visitor as Record<string, KindVisitor<N, N> | undefined>)[kind];
 	if (handler === undefined || kind === 'enter' || kind === 'exit') return undefined;
 	return typeof handler === 'function' ? { enter: handler } : handler;
 }
 
-interface Frame {
-	readonly path: PathInstance;
+interface Frame<N extends NodeLike> {
+	readonly path: PathInstance<N>;
 	readonly isExit: boolean;
 }
 
@@ -134,10 +144,10 @@ interface Frame {
  * Visits the node and its descendants depth-first in source order. A skipped node still gets its exit calls.
  * The walk uses its own stack, so a deep tree, such as a chain of 10,000 `UNION` items, does not overflow.
  */
-export function walk(node: NodeLike, visitor: Visitor): void {
-	const stack: Frame[] = [{ path: new PathInstance(node as AstNode, null, null, null), isExit: false }];
+export function walk<N extends NodeLike = AstNode>(node: NodeLike, visitor: Visitor<N>): void {
+	const stack: Frame<N>[] = [{ path: new PathInstance(node as N, null, null, null), isExit: false }];
 	while (stack.length > 0) {
-		const { path, isExit } = stack.pop() as Frame;
+		const { path, isExit } = stack.pop() as Frame<N>;
 		const current = path.node;
 		const handlers = handlersOf(visitor, current.kind);
 		if (isExit) {
@@ -151,7 +161,7 @@ export function walk(node: NodeLike, visitor: Visitor): void {
 		if (specific === 'stop') return;
 		stack.push({ path, isExit: true });
 		if (general === 'skip' || specific === 'skip') continue;
-		const children = childEntries(current);
+		const children = childEntries<N>(current);
 		for (let index = children.length - 1; index >= 0; index--) {
 			const child = children[index];
 			stack.push({ path: new PathInstance(child.node, path, child.field, child.index), isExit: false });
@@ -160,11 +170,11 @@ export function walk(node: NodeLike, visitor: Visitor): void {
 }
 
 /** The node itself and its descendants of the kind, in source order. */
-export function findAll<K extends AstNodeKind>(node: NodeLike, kind: K): NodeOfKind<K>[];
+export function findAll<N extends NodeLike = AstNode, K extends N['kind'] = N['kind']>(node: NodeLike, kind: K): NodeOfKind<K, N>[];
 export function findAll(node: NodeLike, kind: string): NodeLike[];
 export function findAll(node: NodeLike, kind: string): NodeLike[] {
 	const found: NodeLike[] = [];
-	walk(node, {
+	walk<NodeLike>(node, {
 		enter(current) {
 			if (current.kind === kind) found.push(current);
 		},
@@ -173,11 +183,11 @@ export function findAll(node: NodeLike, kind: string): NodeLike[] {
 }
 
 /** The first node of the kind in source order, the node itself included, or null. */
-export function find<K extends AstNodeKind>(node: NodeLike, kind: K): NodeOfKind<K> | null;
+export function find<N extends NodeLike = AstNode, K extends N['kind'] = N['kind']>(node: NodeLike, kind: K): NodeOfKind<K, N> | null;
 export function find(node: NodeLike, kind: string): NodeLike | null;
 export function find(node: NodeLike, kind: string): NodeLike | null {
 	let found: NodeLike | null = null;
-	walk(node, {
+	walk<NodeLike>(node, {
 		enter(current) {
 			if (current.kind !== kind) return undefined;
 			found = current;
@@ -188,9 +198,9 @@ export function find(node: NodeLike, kind: string): NodeLike | null {
 }
 
 /** True when the test is true for the node or one of its descendants. */
-export function some(node: NodeLike, test: (node: AstNode, path: NodePath) => boolean): boolean {
+export function some<N extends NodeLike = AstNode>(node: NodeLike, test: (node: N, path: NodePath<N, N>) => boolean): boolean {
 	let isFound = false;
-	walk(node, {
+	walk<N>(node, {
 		enter(current, path) {
 			if (!test(current, path)) return undefined;
 			isFound = true;
@@ -204,11 +214,11 @@ export function some(node: NodeLike, test: (node: AstNode, path: NodePath) => bo
  * The deepest node that holds the offset, with its path, or null when the node does not hold it.
  * A node holds the offsets from its start to its end. When two children touch at the offset, the one that starts there wins.
  */
-export function nodeAt(node: NodeLike, offset: number): { readonly node: AstNode; readonly path: NodePath } | null {
+export function nodeAt<N extends NodeLike = AstNode>(node: NodeLike, offset: number): { readonly node: N; readonly path: NodePath<N, N> } | null {
 	if (offset < node.start || offset > node.end) return null;
-	let path = new PathInstance(node as AstNode, null, null, null);
+	let path = new PathInstance(node as N, null, null, null);
 	for (;;) {
-		const children = childEntries(path.node);
+		const children = childEntries<N>(path.node);
 		let child = children.find((entry) => entry.node.start <= offset && offset < entry.node.end);
 		for (let index = children.length - 1; child === undefined && index >= 0; index--) {
 			if (children[index].node.start <= offset && offset <= children[index].node.end) child = children[index];

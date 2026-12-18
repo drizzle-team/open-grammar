@@ -1,7 +1,7 @@
 import type { CstToken } from '../parser/types.ts';
 import type { AllColumns, AssignmentTarget, AstNode, ColumnReference, Insert, Relation, Statement } from '../ast/dialects.ts';
 import type { QualifiedName, TextRange } from '../ast/node.ts';
-import { walk } from '../ast/walk.ts';
+import { walk, type NodeLike, type NodeOfKind } from '../ast/walk.ts';
 import { cstOf } from '../ast/cst-walk.ts';
 import { tokensOf } from '../ast/cst.ts';
 import { analyze, findRelation, isSameName, searchPathOf, type NameAnalysis, type NameRules, type SchemaDescription, type SchemaNamespace, type SchemaRelation, type VisibleRelation } from '../names/index.ts';
@@ -553,12 +553,12 @@ class StatementChecker {
 		return this.#context.dialect.needsQuotes(name) ? `${quote}${name.replaceAll(quote, quote + quote)}${quote}` : name;
 	}
 
-	#parentInfo: Map<AstNode, { readonly parent: AstNode; readonly field: string }> | undefined;
+	#parentInfo: Map<NodeLike, { readonly parent: NodeLike; readonly field: string }> | undefined;
 
 	/** The clause that holds the node. The parents are read on the first use, because most statements have no problem. */
 	#clauseOf(node: AstNode): NameClause {
 		if (this.#parentInfo === undefined) {
-			const parents = new Map<AstNode, { readonly parent: AstNode; readonly field: string }>();
+			const parents = new Map<NodeLike, { readonly parent: NodeLike; readonly field: string }>();
 			walk(this.#statement, {
 				enter: (child, path) => {
 					if (path.parent !== null) parents.set(child, { parent: path.parent, field: path.field as string });
@@ -635,7 +635,7 @@ class StatementChecker {
 	}
 
 	/** `x IN table`: a table that is not a CTE of the statement. */
-	#checkInTable(node: AstNode & { readonly table: QualifiedName }): void {
+	#checkInTable(node: NodeOfKind<'inTable'>): void {
 		const name = node.table;
 		if (name.length === 1 && this.#hasCommonTableExpression(name[0])) return;
 		const result = findRelation(this.#context.dialect.names, name, this.#context.schema);
