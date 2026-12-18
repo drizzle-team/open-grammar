@@ -537,6 +537,9 @@ class Analysis implements NameAnalysis {
 				break;
 			}
 			case 'subquerySource':
+			case 'pivot':
+			case 'unpivot':
+			case 'showSource':
 				relation = new RelationInstance(this, { kind: 'subquery', role, name: null, schema: null, alias, referenceName: alias, node: item });
 				break;
 			case 'functionSource': {
@@ -798,7 +801,8 @@ class Analysis implements NameAnalysis {
 
 	#commonTableExpressionColumns(definition: CommonTableExpression | CreateView): ColumnList {
 		if (definition.kind === 'createView') return completeList(definition.columns.map((name) => ({ name, relation: outputRelation, column: name, mergedWith: [], target: null })));
-		const base = this.#outputsOf(definition.query);
+		// A COPY of a WITH query runs in DuckDB, and the query that reads the name gets no columns that the analysis knows.
+		const base = definition.query.kind === 'copy' ? unknownList : this.#outputsOf(definition.query);
 		const renamed = definition.columns.length === 0 ? base : this.#renameOutputs(base, definition.columns);
 		const extra: string[] = [];
 		if ('search' in definition && definition.search !== null) extra.push(definition.search.sequenceColumn);

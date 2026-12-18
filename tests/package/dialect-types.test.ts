@@ -11,6 +11,8 @@ import { createDocument as createMysqlDocument, utils as mysqlUtils, type Statem
 import type * as Mysql from '../../dialects/mysql/src/index.ts';
 import type * as Postgres from '../../dialects/postgres/src/index.ts';
 import type * as Sqlite from '../../dialects/sqlite/src/index.ts';
+import { createDocument as createDuckdbDocument, utils as duckdbUtils, type Statement as DuckdbStatement } from '../../dialects/duckdb/src/index.ts';
+import type * as Duckdb from '../../dialects/duckdb/src/index.ts';
 
 test('the AST of each entry point has the nodes of its dialect only', () => {
 	const postgres = createPostgresDocument('select a from t for update').ast(0);
@@ -194,6 +196,39 @@ test('the AST of ./mysql has the MySQL nodes only, and its types have no field t
 	// @ts-expect-error MySQL has no FULL JOIN.
 	const full: Mysql.Join['joinType'] = 'full';
 	assert.ok(full !== undefined && distinct !== undefined);
+});
+
+test('the AST of ./duckdb has the DuckDB nodes only, and its types have no field that DuckDB cannot express', () => {
+	const duckdb = createDuckdbDocument('FROM t SELECT a QUALIFY a > 1').ast(0);
+	const postgres = createPostgresDocument('select a from t').ast(0);
+	// @ts-expect-error A DuckDB statement is no Postgres statement.
+	const duckdbAsPostgres: PostgresStatement = duckdb;
+	// @ts-expect-error A Postgres statement is no DuckDB statement.
+	const postgresAsDuckdb: DuckdbStatement = postgres;
+	assert.notEqual(duckdbAsPostgres, postgresAsDuckdb);
+	assert.equal(duckdb.kind === 'select' && duckdb.qualify?.kind, 'binaryExpression');
+	const qualified: string[] = [];
+	duckdbUtils.ast.walk(duckdb, {
+		select(node) {
+			qualified.push(node.qualify === null ? 'none' : node.qualify.kind);
+		},
+	});
+	assert.deepEqual(qualified, ['binaryExpression']);
+	assert.deepEqual(duckdbUtils.ast.writesOf(duckdb), []);
+	type Missing = [
+		// @ts-expect-error DuckDB has no ONLY that changes a relation.
+		Duckdb.Relation['isOnly'],
+		// @ts-expect-error DuckDB has no index hints.
+		Duckdb.Relation['indexHints'],
+		// @ts-expect-error A DuckDB join has no alias of USING.
+		Duckdb.Join['usingAlias'],
+		// @ts-expect-error DuckDB has no SQLite conflict action on INSERT.
+		Duckdb.Insert['conflictAction'],
+	];
+	const types: Duckdb.Join['joinType'][] = ['positional'];
+	// @ts-expect-error ASOF is a flag of the join, and no join type.
+	types.push('asof');
+	assert.ok(types.length > 0);
 });
 
 test('the main entry point of each dialect of the list exports the same names, and its AST of the example query is a select', async () => {

@@ -458,7 +458,7 @@ class AstReader {
 				continue;
 			}
 			const reference = item.kind === 'relation' && !this.isCommonTableExpression(item.name) ? (referenceOf(item.name) ?? null) : null;
-			const label = item.alias?.name ?? (item.kind === 'relation' ? item.name[item.name.length - 1] : undefined);
+			const label = ('alias' in item ? item.alias?.name : undefined) ?? (item.kind === 'relation' ? item.name[item.name.length - 1] : undefined);
 			if (label !== undefined) fromNames.set(this.key(label), reference);
 		}
 		for (const target of query.targets) {
@@ -506,7 +506,7 @@ class AstReader {
 					break;
 				case 'alterColumnType':
 					this.use(target, [action.column]);
-					this.operations.push({ kind: 'setColumnType', target, name: action.column, type: this.textOf(action.type) });
+					if (action.type !== null) this.operations.push({ kind: 'setColumnType', target, name: action.column, type: this.textOf(action.type) });
 					break;
 				case 'addConstraint':
 					this.foreignKeys([action.constraint], target);
@@ -578,7 +578,7 @@ class AstReader {
 					break;
 				default:
 					this.walk(item, outer);
-					if (item.alias !== null) names.set(this.key(item.alias.name), null);
+					if ('alias' in item && item.alias !== null) names.set(this.key(item.alias.name), null);
 			}
 		}
 		const first = items[0];

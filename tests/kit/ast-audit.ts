@@ -8,7 +8,7 @@ import { dialects } from '../../dialects/index.ts';
 import { readProductionTexts } from '../../shared/ast/cst.ts';
 import { rightSideOfRule } from '../../shared/parser/tables.ts';
 import type { CstElement, CstNode, CstToken, ParsedStatement } from '../../shared/parser/types.ts';
-import type { DialectKit, KitText, SourceToken } from './dialect.ts';
+import type { AstKit, KitText, SourceToken } from './dialect.ts';
 
 /** A statement of a text that the parser accepts, with the text and its options. */
 export interface AuditStatement<Options> {
@@ -18,7 +18,7 @@ export interface AuditStatement<Options> {
 }
 
 /** The statements of the texts without errors and repairs, without the empty ones. */
-export function auditStatements<Options extends object>(kit: DialectKit<Options>, texts: readonly KitText<Options>[]): AuditStatement<Options>[] {
+export function auditStatements<Options extends object>(kit: AstKit<Options>, texts: readonly KitText<Options>[]): AuditStatement<Options>[] {
 	const result: AuditStatement<Options>[] = [];
 	for (const text of texts) {
 		for (const statement of kit.parse(text.sql, text.options).statements) {
@@ -31,7 +31,7 @@ export function auditStatements<Options extends object>(kit: DialectKit<Options>
 }
 
 /** Collects the tokens that pass the filter, in source order. */
-function collectTokens<Options extends object>(kit: DialectKit<Options>, source: string, root: CstNode, filter: (token: CstToken, ancestors: readonly CstNode[]) => boolean): SourceToken[] {
+function collectTokens<Options extends object>(kit: AstKit<Options>, source: string, root: CstNode, filter: (token: CstToken, ancestors: readonly CstNode[]) => boolean): SourceToken[] {
 	const found: SourceToken[] = [];
 	let previousKind = '';
 	const pending: { element: CstElement; ancestors: CstNode[] }[] = [{ element: root, ancestors: [] }];
@@ -126,7 +126,7 @@ export function checkShape(value: unknown, parent: { start: number; end: number 
 }
 
 /** The values of the source that the AST does not hold and no normalization explains, as `path: value`. */
-function unexplainedValues<Options extends object>(kit: DialectKit<Options>, item: AuditStatement<Options>, ast: unknown): { readonly path: string; readonly value: string }[] {
+function unexplainedValues<Options extends object>(kit: AstKit<Options>, item: AuditStatement<Options>, ast: unknown): { readonly path: string; readonly value: string }[] {
 	const { sql } = item.text;
 	const values = new Map<string, AstValue[]>();
 	const range = ast as { start: number; end: number };
@@ -155,7 +155,7 @@ function astData(value: unknown): string {
  * This finds a keyword that changes the meaning but has no field in the AST. It cannot find a keyword that the grammar
  * requires, because the statement without it is invalid.
  */
-function ignoredKeywords<Options extends object>(kit: DialectKit<Options>, item: AuditStatement<Options>, expected: string): { readonly keyword: string; readonly rule: string }[] {
+function ignoredKeywords<Options extends object>(kit: AstKit<Options>, item: AuditStatement<Options>, expected: string): { readonly keyword: string; readonly rule: string }[] {
 	const { sql, options } = item.text;
 	const found: { keyword: string; rule: string }[] = [];
 	let statementCount: number | undefined;
@@ -204,7 +204,7 @@ function addExample(groups: Map<string, AuditExample[]>, key: string, example: A
 }
 
 /** Builds each statement and checks that its AST keeps the values of the source, has a valid shape and, with `checkKeywords`, ignores no keyword. */
-export function runAstAudit<Options extends object>(kit: DialectKit<Options>, texts: readonly KitText<Options>[], checkKeywords: boolean): AuditReport {
+export function runAstAudit<Options extends object>(kit: AstKit<Options>, texts: readonly KitText<Options>[], checkKeywords: boolean): AuditReport {
 	const report = { built: 0, failures: new Map(), mismatchCount: 0, mismatches: new Map(), shapeErrorCount: 0, shapeErrors: new Map(), keywordCount: 0, ignoredKeywords: new Map() };
 	for (const item of auditStatements(kit, texts)) {
 		const { sql, options } = item.text;
@@ -258,7 +258,7 @@ export function sampleTexts<Text>(texts: readonly Text[], count: number, random:
 }
 
 /** The productions that the built statement kinds can reach. */
-function reachableProductions<Options extends object>(kit: DialectKit<Options>): Set<number> {
+function reachableProductions<Options extends object>(kit: AstKit<Options>): Set<number> {
 	const { tables } = kit;
 	const productionsOf = new Map<number, number[]>();
 	for (let rule = 1; rule <= tables.ruleCount; rule++) {
@@ -283,7 +283,7 @@ function reachableProductions<Options extends object>(kit: DialectKit<Options>):
 }
 
 /** The productions of the built statement kinds that no statement of the texts reaches, as `rule ::= production`. */
-export function unreachedProductions<Options extends object>(kit: DialectKit<Options>, texts: readonly KitText<Options>[]): string[] {
+export function unreachedProductions<Options extends object>(kit: AstKit<Options>, texts: readonly KitText<Options>[]): string[] {
 	const reached = new Set<number>();
 	for (const { text, statement } of auditStatements(kit, texts)) {
 		try {
@@ -331,7 +331,7 @@ export function printAuditReport(report: AuditReport): void {
 }
 
 /** The statement kinds of the texts with their counts and whether they have a builder, and the kinds of the grammar that no text has. */
-export function printKinds<Options extends object>(kit: DialectKit<Options>, texts: readonly KitText<Options>[]): void {
+export function printKinds<Options extends object>(kit: AstKit<Options>, texts: readonly KitText<Options>[]): void {
 	const counts = new Map<string, number>((kit.audit.grammarStatementKinds?.() ?? []).map((kind) => [kind, 0]));
 	for (const { statement } of auditStatements(kit, texts)) {
 		const kind = kit.audit.statementKind(statement);
@@ -350,7 +350,7 @@ async function main(): Promise<void> {
 	const dialect = dialects.find((item) => item.name === name);
 	if (dialect === undefined) throw new Error(`The list of dialects in dialects/index.ts has no dialect ${name}.`);
 	if (dialect.kit === null) throw new Error(`The dialect ${name} has the parse only, and no AST to audit.`);
-	const { kit } = (await import(new URL(`../../${dialect.kit}`, import.meta.url).href)) as { kit: DialectKit<object> };
+	const { kit } = (await import(new URL(`../../${dialect.kit}`, import.meta.url).href)) as { kit: AstKit<object> };
 	const isAll = !values.kinds && !values.productions && !values.audit;
 	const texts = kit.corpus();
 	if (isAll || values.kinds) printKinds(kit, texts);

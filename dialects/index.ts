@@ -182,7 +182,7 @@ export const dialects: readonly DialectEntry[] = [
 		entryPoints: [{ packagePath: './duckdb', file: 'dialects/duckdb/src/index.ts' }],
 		grammars: [{ definition: 'dialects/duckdb/grammar/index.ts', output: 'dialects/duckdb/src/generated' }],
 		example: postgresExample,
-		kit: null,
+		kit: 'tests/duckdb/kit.ts',
 	},
 	{
 		name: 'mssql',

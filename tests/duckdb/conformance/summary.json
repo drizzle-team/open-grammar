@@ -1,0 +1,34 @@
+{
+	"counts": {
+		"ran": 11618,
+		"refusedWrite": 0,
+		"refusedAccess": 0,
+		"otherError": 8123
+	},
+	"otherErrors": {
+		"Binder Error": 863,
+		"Invalid Input Error": 255,
+		"Not implemented Error": 54,
+		"Catalog Error": 6224,
+		"Out of Range Error": 164,
+		"Conversion Error": 373,
+		"Parser Error": 159,
+		"Out of Memory Error": 2,
+		"INTERRUPT Error": 13,
+		"TransactionContext Error": 1,
+		"Mismatch Type Error": 2,
+		"Parameter Not Allowed Error": 7,
+		"Syntax Error": 2,
+		"Serialization Error": 3,
+		"Other": 1
+	},
+	"setupStatements": 14046,
+	"stoppedFiles": [
+		"test/sql/logging/enable_logging_file_keeps_path.test",
+		"test/sql/logging/logging_csv.test",
+		"test/sql/logging/logging_file_bind_replace.test",
+		"test/sql/parser/test_deep_expression_nesting.test"
+	],
+	"misses": [],
+	"ownMisses": []
+}

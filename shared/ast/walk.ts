@@ -65,7 +65,8 @@ class PathInstance implements NodePath<AstNode> {
 	}
 
 	get parent(): AstNode | null {
-		return this.parentPath === null ? null : this.parentPath.node;
+		if (this.parentPath === null) return null;
+		return this.parentPath.node;
 	}
 
 	get ancestors(): readonly AstNode[] {

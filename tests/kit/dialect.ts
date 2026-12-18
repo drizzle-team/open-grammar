@@ -63,27 +63,36 @@ export interface AstAuditRules {
 	isListedProduction?(production: number): boolean;
 }
 
+/** The part of a document that the checks of the AST and of the summary read. */
+export type AstDocument = Pick<SqlDocument, 'statements' | 'errors' | 'ast' | 'summary'>;
+
 /**
- * What a dialect gives the test kit. The checks of the kit take it and know no dialect.
- * `Options` are the options of a reading, such as the sql_mode of MySQL. A dialect without options uses `{}`.
+ * What a dialect gives the checks of the AST, of the summary and of the conformance. A dialect without a formatter and
+ * an editor gives this part only. `Options` are the options of a reading, such as the sql_mode of MySQL. A dialect
+ * without options uses `{}`.
  */
-export interface DialectKit<Options extends object = Record<never, never>> {
+export interface AstKit<Options extends object = Record<never, never>> {
 	readonly name: string;
 	/** The texts of the corpus. The checks skip a text that the parser rejects. */
 	corpus(): readonly KitText<Options>[];
 	parse(sql: string, options: Options): ParseResult;
 	tokenize(sql: string, options: Options): LexResult;
-	createDocument(sql: string, options: Options): SqlDocument;
+	createDocument(sql: string, options: Options): AstDocument;
 	buildAst(sql: string, statement: ParsedStatement, options: Options): unknown;
 	/** True for the error of a builder that the dialect does not have yet. */
 	isNotImplemented(error: unknown): boolean;
-	format(sql: string, options: Options & FormatOptions): string;
-	/** The format that calls `onKept` when it keeps the text of a statement because the result would change its tokens. */
-	formatText(sql: string, options: Options & FormatOptions, onKept: (text: string) => void): string;
 	readonly tables: Tables;
 	readonly audit: AstAuditRules;
 	/** The statements of tests/shared/constructs.test.ts whose shared nodes differ from those of Postgres, each with the reason. */
 	readonly sharedNodeDifferences?: Readonly<Record<string, string>>;
+}
+
+/** What a dialect gives the test kit. The checks of the kit take it and know no dialect. */
+export interface DialectKit<Options extends object = Record<never, never>> extends AstKit<Options> {
+	createDocument(sql: string, options: Options): SqlDocument;
+	format(sql: string, options: Options & FormatOptions): string;
+	/** The format that calls `onKept` when it keeps the text of a statement because the result would change its tokens. */
+	formatText(sql: string, options: Options & FormatOptions, onKept: (text: string) => void): string;
 }
 
 /** The texts of the corpus that the database accepts and the parser accepts too. */

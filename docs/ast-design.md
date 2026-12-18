@@ -4,7 +4,7 @@ The AST follows ADR 0001. This document makes its rules concrete. `dialects/post
 
 `buildAst` builds one statement of a parse result. It throws `AstBuildError` if the statement has errors, a repair or no content (the empty statement of `;;`). It throws `AstNotImplementedError` (with `cstKind`) if no builder covers the statement kind.
 
-`dialects/sqlite/src/ast/index.ts` exports `buildAst` with the same errors for SQLite. The section "SQLite" below gives its forms, and the section "libSQL" the forms of `dialects/libsql/src/ast/index.ts`. `dialects/mysql/src/ast/index.ts` exports `buildAst(source, statement, options)` for MySQL, and the section "MySQL" gives its forms. The rules of the sections "Nodes", "Shared nodes", "Positions" and "Deep statements" hold for all dialects, and the other sections are about Postgres.
+`dialects/sqlite/src/ast/index.ts` exports `buildAst` with the same errors for SQLite. The section "SQLite" below gives its forms, and the section "libSQL" the forms of `dialects/libsql/src/ast/index.ts`. `dialects/mysql/src/ast/index.ts` exports `buildAst(source, statement, options)` for MySQL, and the section "MySQL" gives its forms. `dialects/duckdb/src/ast/index.ts` exports `buildAst` for DuckDB, and the section "DuckDB" gives its forms. The rules of the sections "Nodes", "Shared nodes", "Positions" and "Deep statements" hold for all dialects, and the other sections are about Postgres.
 
 ## Nodes
 
@@ -326,3 +326,16 @@ The chains that the parser nests on one side are loops: the operators with a lef
 
 `node tests/kit/ast-audit.ts mysql` runs the builders on the statements of `tests/mysql/conformance/`. It lists the statement kinds, the productions of the built kinds that no statement reaches, the values of the source that the AST does not hold, the shape errors and the keywords that the AST ignores. The tables of `tests/mysql/kit.ts` name each normalization above. `tests/mysql/ast/audit.test.ts` runs the audit on a sample, and lists the productions that only grammar checks keep out of these statements.
 
+## DuckDB
+
+The builders are in `dialects/duckdb/src/ast/`, with the layout of `dialects/mysql/src/ast/`. A statement kind is the child kind of `stmt`, such as `SelectStmt`, and every kind has a builder. Names keep the spelling of the source without their quotes, as DuckDB keeps them, and DuckDB compares them without regard to case.
+
+- The shared nodes, with the fields of DuckDB: `select` has `isDistinct`, `distinctOn`, `into`, `isGroupByAll`, `qualify`, `sample`, `isLimitPercent` and `locking`; `relation` has `at` and `sample`; `join` has `isAsof`, `nearest` and the join types `semi`, `anti`, `positional` and the types of `JOIN BY (TYPE ...)`; a function call has `filter`, `withinGroup`, `nullTreatment`, `isExportState` and `variadic`; `allColumns` has `exclude`, `replace` and `rename`.
+- The nodes of DuckDB: `columns`, `unpack`, `lambda`, `listLiteral`, `arrayConstructor`, `structLiteral`, `mapLiteral`, `listComprehension`, `subscript`, `slice`, `fieldAccess`, `positionalReference`, `quantifiedComparison`, `inExpression`, `interval`, `pivot`, `unpivot`, `showSource`, the types `structType`, `unionType`, `mapType`, `tupleType`, `listType`, `arrayType` and `enumType`, and the statements of macros, secrets, triggers, ATTACH, COPY, EXPORT, IMPORT, INSTALL, LOAD, PRAGMA, CALL, SET, RESET, CHECKPOINT, VACUUM, the external resources and the extension repositories.
+- `FROM t SELECT a` is `SELECT a FROM t`, and `FROM t` and `TABLE t` select `*`. SHOW, DESCRIBE, SUMMARIZE and the PIVOT and UNPIVOT statements select `*` from a `showSource`, `pivot` or `unpivot`, as DuckDB reads them. `ORDER BY ALL` orders by `COLUMNS(*)`, `GROUP BY *` is GROUP BY ALL, `VALUES ... alias` in FROM is a subquery, and `name: expression` is `expression AS name`.
+- `==` is `=`, `!=` is `<>`, `EXCEPT` after `*` is `EXCLUDE`, `FUNCTION` is `MACRO`, and `->` stays an operator, because DuckDB decides by the call whether it is a lambda. The CST groups `->` as the legacy parser does, and the builder gives the grouping of DuckDB 2.0: the arrow takes the last operand of the weaker operators on its left, as in `a = (b -> c)`, its body takes the rest of the chain unless `->>` follows on the path of the first operands, and `a -> b -> c` is `(a -> b) -> c`.
+- A method call `x.f(y)` on an expression is `f(x, y)`. `EXTRACT`, `POSITION`, `SUBSTRING`, `OVERLAY`, `TRIM` and `NULLIF` are calls of the DuckDB functions. Keyword types have the names that DuckDB gives them, such as `INTEGER` for `INT`.
+- AND and OR are flattened also through parentheses, as DuckDB does. A word as the value of an option, such as `csv` of `FORMAT csv`, is a string, and the name of an option is in lower case.
+- The chains that the parser nests on one side are loops: operators, casts, AND and OR, parentheses, set operations, joins and the rows of VALUES.
+
+`tests/duckdb/ast/judge.test.ts` compares the AST with the trees of DuckDB, and `node tests/kit/ast-audit.ts duckdb` runs the audit with the normalizations of `tests/duckdb/kit.ts`.

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import type { DialectKit, KitText } from './dialect.ts';
+import type { AstKit, KitText } from './dialect.ts';
 
 /**
  * Fails when a statement of a text that the parser accepts has no AST, or a summary without writes or without a command,
  * or when fewer than `minimumBuilt` statements built.
  */
-export function assertCorpusBuilds<Options extends object>(kit: DialectKit<Options>, texts: readonly KitText<Options>[], minimumBuilt: number): void {
+export function assertCorpusBuilds<Options extends object>(kit: AstKit<Options>, texts: readonly KitText<Options>[], minimumBuilt: number): void {
 	const failures: string[] = [];
 	let built = 0;
 	for (const { sql, options } of texts) {

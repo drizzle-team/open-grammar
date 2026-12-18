@@ -2,6 +2,7 @@ import type { PostgresNodes } from '../../dialects/postgres/src/ast/types/nodes.
 import type { LibsqlNodes } from '../../dialects/libsql/src/ast/types/nodes.ts';
 import type { MysqlNodes } from '../../dialects/mysql/src/ast/types/nodes.ts';
 import type { SqliteNodes } from '../../dialects/sqlite/src/ast/types/nodes.ts';
+import type { DuckdbNodes } from '../../dialects/duckdb/src/ast/types/nodes.ts';
 import type { NodeOfKind } from './walk.ts';
 
 /**
@@ -9,7 +10,7 @@ import type { NodeOfKind } from './walk.ts';
  * A field that only some dialects have needs a check before it is read. This file is the only one of the shared parts
  * that names the dialects, and it imports their types only, so it loads no code of a dialect.
  */
-export type AllDialectNodes = PostgresNodes | SqliteNodes | LibsqlNodes | MysqlNodes;
+export type AllDialectNodes = PostgresNodes | SqliteNodes | LibsqlNodes | MysqlNodes | DuckdbNodes;
 
 export type AstNode = AllDialectNodes['node'];
 export type Statement = AllDialectNodes['statement'];

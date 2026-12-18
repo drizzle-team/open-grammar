@@ -62,12 +62,13 @@ function isOptimizeTable(node: AnyDialectNode): boolean {
  */
 function effectOf(statement: AnyDialectStatement): DialectEffect | null {
 	if (statement.kind === 'pragma') {
-		const { isRead, returnsRows } = pragmaEffect(statement);
+		// The summary of SQLite reads only the trees that the SQLite builders made, which hold SQLite nodes only.
+		const { isRead, returnsRows } = pragmaEffect(statement as Pragma);
 		return { writes: isRead ? [] : [{ node: statement, command: null }], returnsRows };
 	}
 	if (statement.kind === 'explain') {
 		const explained = statement.statement;
-		return explained.kind === 'pragma' && !pragmaEffect(explained).isRead ? { writes: [{ node: explained, command: null }], returnsRows: true } : null;
+		return explained.kind === 'pragma' && !pragmaEffect(explained as Pragma).isRead ? { writes: [{ node: explained, command: null }], returnsRows: true } : null;
 	}
 	if (!runningKinds.has(statement.kind)) return null;
 	const optimizeTables: AnyDialectNode[] = [];

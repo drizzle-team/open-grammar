@@ -582,3 +582,78 @@ function scanBlockComment(source: string, start: number): number {
 	}
 	return -1;
 }
+
+const simpleEscapes: Readonly<Record<string, string>> = { b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' };
+
+/** The body of an E-string part with its escapes applied, as the transformer of DuckDB reads them: `\xHH`, octal digits and the letters of `simpleEscapes`. Another escaped character stands for itself. */
+function unescapeExtended(body: string): string {
+	let result = '';
+	for (let index = 0; index < body.length; index++) {
+		const character = body[index];
+		if (character === "'") {
+			result += "'";
+			index++;
+			continue;
+		}
+		if (character !== '\\' || index + 1 >= body.length) {
+			result += character;
+			continue;
+		}
+		const next = body[++index];
+		const hex = next === 'x' ? /^[0-9a-fA-F]{1,2}/.exec(body.slice(index + 1)) : null;
+		const octal = /^[0-7]{1,3}/.exec(body.slice(index));
+		if (hex !== null) {
+			result += String.fromCharCode(Number.parseInt(hex[0], 16));
+			index += hex[0].length;
+		} else if (octal !== null) {
+			result += String.fromCharCode(Number.parseInt(octal[0], 8) & 0xff);
+			index += octal[0].length - 1;
+		} else {
+			result += simpleEscapes[next] ?? next;
+		}
+	}
+	return result;
+}
+
+/** The parts of a string token, which the lexer joins when a newline separates them, each as the text between its quotes. */
+function stringParts(text: string, mode: StringMode): string[] {
+	const parts: string[] = [];
+	let open = text.indexOf("'");
+	while (open >= 0) {
+		let close = open + 1;
+		for (;;) {
+			const code = text.charCodeAt(close);
+			if (close >= text.length) break;
+			if (mode === 'extended' && code === backslash) close += 2;
+			else if (code === singleQuote && text.charCodeAt(close + 1) === singleQuote && mode !== 'bit' && mode !== 'hex') close += 2;
+			else if (code === singleQuote) break;
+			else close++;
+		}
+		parts.push(text.slice(open + 1, close));
+		open = findContinuation(text, close + 1);
+	}
+	return parts;
+}
+
+/**
+ * The value of an identifier or a string token: a name without its quotes and with a doubled quote as one, a keyword or a
+ * name in the spelling of the source, and a string with its parts joined and its escapes applied. DuckDB keeps the case of
+ * names and compares them without regard to case.
+ */
+export function tokenValue(source: string, token: Pick<LexToken, 'kind' | 'start' | 'end'>): string {
+	const text = source.slice(token.start, token.end);
+	const first = text[0];
+	if (first === '"' || first === '`') return text.slice(1, -1).replaceAll(first + first, first);
+	if (token.kind === 'SCONST' && first === '$') {
+		const tagEnd = text.indexOf('$', 1);
+		return text.slice(tagEnd + 1, text.length - tagEnd - 1);
+	}
+	if (token.kind === 'SCONST') {
+		const isExtended = first === 'e' || first === 'E';
+		return stringParts(text, isExtended ? 'extended' : 'standard')
+			.map((part) => (isExtended ? unescapeExtended(part) : part.replaceAll("''", "'")))
+			.join('');
+	}
+	if (token.kind === 'BCONST' || token.kind === 'XCONST') return stringParts(text, token.kind === 'BCONST' ? 'bit' : 'hex').join('');
+	return text;
+}

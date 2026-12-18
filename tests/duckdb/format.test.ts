@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { format, parse, tokenize, type FormatOptions } from '../../dialects/duckdb/src/index.ts';
-import { formatText } from '../../dialects/duckdb/src/format.ts';
+import { format, parse, type FormatOptions } from '../../dialects/duckdb/src/index.ts';
 import { format as formatPostgres } from '../../dialects/postgres/src/index.ts';
 import type { KitText } from '../kit/dialect.ts';
-import { assertCommentsKept, assertFormatKeepsCorpus, assertLongStatementsFormat, standardComments, type FormatKit } from '../kit/format.ts';
+import { assertCommentsKept, assertFormatKeepsCorpus, assertLongStatementsFormat, standardComments } from '../kit/format.ts';
 import { isParsed, readCorpus } from './conformance/oracle.ts';
+import { kit } from './kit.ts';
 
 /** Checks the result, and that a second run changes nothing. */
 function formatsTo(source: string, expected: string, options?: FormatOptions): void {
@@ -14,8 +14,7 @@ function formatsTo(source: string, expected: string, options?: FormatOptions): v
 	assert.equal(format(lines, options), lines);
 }
 
-// DuckDB has no AST yet, so the corpus check compares no ASTs. `oracle.ts --format` compares the trees of DuckDB.
-const kit: FormatKit<object> = { parse, tokenize, format, formatText };
+// The corpus check compares the ASTs before and after the format. `oracle.ts --format` compares the trees of DuckDB.
 const texts: readonly KitText<object>[] = readCorpus().map((entry) => ({ sql: entry.sql, options: {}, isAccepted: isParsed(entry.legacy) || isParsed(entry.peg) }));
 const isAccepted = (text: KitText<object>): boolean => text.isAccepted && parse(text.sql).errors.length === 0;
 /**
@@ -23,7 +22,12 @@ const isAccepted = (text: KitText<object>): boolean => text.isAccepted && parse(
  * stack of the layout, so they keep their text. DuckDB itself can stop the process on them.
  */
 const isDeep = (text: KitText<object>): boolean => /^SELECT (\{'a':|\(SELECT ){1000}/.test(text.sql);
-const accepted = texts.filter((text) => isAccepted(text) && !isDeep(text));
+/**
+ * Calls and parentheses nested 1,000 levels deep come near the call stack when the check compares their ASTs, so the
+ * check of the corpus can keep their text in one run and not in another. The long statements check deep nesting.
+ */
+const isNearStackLimit = (text: KitText<object>): boolean => /^SELECT (abs\(|\(){1000}/.test(text.sql);
+const accepted = texts.filter((text) => isAccepted(text) && !isDeep(text) && !isNearStackLimit(text));
 
 test('format: a query that starts with FROM, and QUALIFY, USING SAMPLE and GROUP BY ALL, each start a line', () => {
 	formatsTo(
