@@ -13,13 +13,13 @@ join order_totals t on t.user_id = u.id
 where t.total > 20 and u.name like 'A%'
 ```
 
-`format` of `pg-parser/sqlite` formats SQLite SQL, `format` of `pg-parser/mysql` formats MySQL SQL, and `format` of `pg-parser/clickhouse` formats ClickHouse SQL, with the same options and the same rules. The parts below hold for all dialects.
+`format` of `pg-parser/sqlite` formats SQLite SQL, `format` of `pg-parser/mysql` formats MySQL SQL, `format` of `pg-parser/clickhouse` formats ClickHouse SQL, and `format` of `pg-parser/duckdb` formats DuckDB SQL, with the same options and the same rules. The parts below hold for all dialects.
 
 ## Options
 
 - `lineWidth`: the width that a line should not exceed, 80 by default. A long name, string or comment can exceed it.
 - `indent`: the text of one indentation step, two spaces by default.
-- `keywordCase`: `preserve` (the default), `upper` or `lower`. Names and function names keep their case. Types keep their case in Postgres and SQLite, where they are names.
+- `keywordCase`: `preserve` (the default), `upper` or `lower`. Names and function names keep their case. Types keep their case in Postgres, SQLite and DuckDB, where they are names.
 
 ## What it keeps
 
@@ -78,3 +78,14 @@ where t.total > 20 and u.name like 'A%'
 - `--`, `#` and `#!` comments end their line. A comment `# ` keeps its space, because `#` alone is no comment.
 - A heredoc `$tag$ ... $tag$` is a string, so it keeps its text. `.1` of a tuple, `::`, `@@` and the parts of a subcolumn such as `a.:Int64` stay without spaces.
 - `node tests/clickhouse/conformance/format.ts --judge` asks the real parser of ClickHouse for the tree of each accepted statement of the stored corpus and of its format, and for an INSERT with inline data the tree of the text before the data. The trees are equal, apart from two statements where the parser of the package reads a column name as a keyword, so the keyword case changes the name. `tests/clickhouse/conformance/README.md` describes the tool.
+
+## DuckDB
+
+- A construct that DuckDB shares with Postgres gets the same layout: clauses, joins, CTEs, CASE, window definitions, VALUES lists, `ON CONFLICT ... DO`, the columns of CREATE TABLE and the commands of ALTER TABLE. Postgres and DuckDB take this layout from `shared/format/gram-layout.ts`.
+- A query that starts with FROM puts FROM with its joins first, then SELECT, then the other clauses. QUALIFY and USING SAMPLE start a line, as WHERE does. Each join kind of DuckDB starts a line: ASOF, POSITIONAL, SEMI, ANTI, `JOIN BY (TYPE ...)` and NEAREST.
+- A PIVOT or UNPIVOT statement gives ON, USING, GROUP BY and INTO a line each. PIVOT and UNPIVOT in FROM follow the table like an alias.
+- MERGE INTO gives USING with its condition a line, and each WHEN a line.
+- A struct literal `{...}` and a list literal `[...]` stay on one line when they fit. Otherwise each item gets its own line, as in parentheses.
+- `:` has no space before it, and a space after it in a struct, a lambda and a prefix alias such as `x: 1 + 2`. In a slice such as `a[1:-:2]` it has no space at all. `$name`, `#1` and the factorial `5!` have no space inside. An operator before a sign keeps the place of the sign: the lexer reads `**-` as the operator `**` and a sign, and `** -` as the operator POWER_OF.
+- A dotted name, such as the name `my-pointing.example` of an extension repository, keeps its text, because DuckDB rejects a space in it.
+- DuckDB names a result column without an alias by its expression as the parse tree prints it, for example `(a + 1)` for `a+1`, and not by the text. A format changes no tree, so it changes no column name. `node tests/duckdb/conformance/oracle.ts --format` checks this with DuckDB: for each corpus statement that DuckDB serializes, the tree of the format equals the tree of the source, and for the other statements both parsers of DuckDB give the format the answer of the source.

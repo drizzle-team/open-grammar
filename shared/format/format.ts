@@ -58,6 +58,8 @@ export interface FormatRules {
 	readonly itemListRules: ReadonlySet<string>;
 	/** A text that is an expression is formatted as the list `listRule` after `prefix`. */
 	readonly expression: { readonly prefix: string; readonly listRule: string };
+	/** True when `{` and `}` enclose a group as parentheses do, without a space inside, as the struct literals of DuckDB. */
+	readonly hasBraceGroups?: boolean;
 	/** True for a comment that stays on the line of the token after it, such as the start `/*!80000` of a MySQL version comment. */
 	readonly isLeadingComment?: (text: string) => boolean;
 	/** The text of a comment without the white space at its end that it does not need. The default removes all of it. */
@@ -258,6 +260,7 @@ export abstract class LayoutBuilder {
 		const next = this.kindOf(nextToken);
 		if (previous === '(' || previous === '[' || previous === '.') return '';
 		if (next === ')' || next === ']' || next === ',' || next === ';' || next === '.') return '';
+		if (this.rules.hasBraceGroups === true && (previous === '{' || next === '}')) return '';
 		if (this.rules.unspacedTokens.has(previous) || this.rules.unspacedTokens.has(next)) return '';
 		if (next === '[') return previous === ',' ? ' ' : '';
 		const tight = this.rules.tightTokens[parent.kind];
@@ -289,7 +292,7 @@ export abstract class LayoutBuilder {
 		}
 	}
 
-	/** The elements with a space where one belongs, a possible line break after each comma, and each pair of parentheses as a group. */
+	/** The elements with a space where one belongs, a possible line break after each comma, and each pair of brackets as a group. */
 	sequence(elements: readonly CstElement[], parent: CstNode, breaksBefore?: (element: CstElement) => boolean): Layout {
 		if (this.rules.itemListRules.has(parent.kind) && breaksBefore === undefined) return this.items(elements, parent);
 		return this.elements(elements, parent, breaksBefore);
@@ -305,7 +308,7 @@ export abstract class LayoutBuilder {
 				const isLine = space !== '' && (this.isToken(previous, ',') || this.isToken(previous, ';') || breaksBefore?.(element) === true);
 				parts.push(isLine ? line : space);
 			}
-			const [open, close] = this.isToken(element, '[') ? ['[', ']'] : ['(', ')'];
+			const [open, close] = this.isToken(element, '[') ? ['[', ']'] : this.rules.hasBraceGroups === true && this.isToken(element, '{') ? ['{', '}'] : ['(', ')'];
 			if (!this.isToken(element, open)) {
 				// An item of a list breaks on its own, not together with the list.
 				const isItem = this.isToken(previous, ',') || this.isToken(elements[index + 1], ',');
@@ -554,7 +557,15 @@ function formatStatement(dialect: FormatDialect, result: ParseResult, statement:
 	const original = source.slice(all[0].start, last.end) + lineEnd;
 	if (tokens.length === 0 || statement.errors.length > 0 || statement.hasRepair) return original;
 	const first = tokens[0];
-	const withoutFirst: Comments = { ...comments, before: new Map([...all].filter((token) => token !== first).flatMap((token) => (comments.before.has(token) ? [[token, comments.before.get(token) as readonly Trivia[]]] : []))) };
+	// A line comment at the end of the line of the last token goes after the terminator, where the next run finds it. In the
+	// statement, it would break the line. A block comment stays, because it can end a MySQL version comment.
+	const { terminator } = statement;
+	const endComments = terminator === undefined || comments.before.has(terminator) ? undefined : comments.after.get(tokens[tokens.length - 1]);
+	const after =
+		terminator === undefined || endComments === undefined || !endComments.every((trivia) => trivia.kind === 'line_comment')
+			? comments.after
+			: new Map([...comments.after].filter(([token]) => token !== tokens[tokens.length - 1])).set(terminator, [...endComments, ...(comments.after.get(terminator) ?? [])]);
+	const withoutFirst: Comments = { after, before: new Map([...all].filter((token) => token !== first).flatMap((token) => (comments.before.has(token) ? [[token, comments.before.get(token) as readonly Trivia[]]] : []))) };
 	try {
 		const builder = new dialect.builder(dialect.rules, source, options, withoutFirst, statement, tokens);
 		// A statement without clauses, such as `DROP TABLE a, b`, breaks at its commas only when it does not fit.

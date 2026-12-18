@@ -266,6 +266,10 @@ test('mysql format: a space before the parenthesis of a call stays as it is', ()
 	formatsTo('create json duality view v as select json_duality_object("_id" : a) from t', 'create json duality view v as\nselect json_duality_object("_id" : a)\nfrom t');
 });
 
+test('mysql format: the end of a version comment before the semicolon stays before it', () => {
+	formatsTo('select 1 /*!80000 + 1 */\n;\nselect 2', '\n\t\tselect 1 /*!80000 + 1 */;\n\t\tselect 2\n\t');
+});
+
 test('mysql format: comments, hints, version comments, variables and literals keep their meaning', () => {
 	formatsTo(
 		"select 1 # hash\n, 2 -- dash\nfrom t; select /*+ BKA(t) */ a from t; insert /*+ SET_VAR(x=1) */ into t values (1)",

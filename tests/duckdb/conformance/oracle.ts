@@ -10,8 +10,9 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { parse, tokenize } from '../../../dialects/duckdb/src/index.ts';
+import { format, parse, tokenize } from '../../../dialects/duckdb/src/index.ts';
 import { filterTokens } from '../../../dialects/duckdb/src/token-filter.ts';
+import { corpusFormatOptions } from '../../kit/format.ts';
 
 export const duckdbVersion = 'v2.0.1';
 /** The commit of duckdb/duckdb-legacy-parser that the extension legacy_parser of DuckDB 2.0.1 is built from. */
@@ -213,6 +214,12 @@ class JudgeProcess {
 	}
 
 	async answer(sql: string): Promise<Answer | undefined> {
+		const json = await this.serialize(sql);
+		return json === undefined ? undefined : readAnswer(json);
+	}
+
+	/** The result of `json_serialize_sql`, or undefined when DuckDB stopped the process. */
+	async serialize(sql: string): Promise<string | undefined> {
 		if (this.child === undefined || this.lines === undefined) {
 			this.child = spawn(process.execPath, [fileURLToPath(import.meta.url), '--serve', this.parser, this.extensionDir], { stdio: 'pipe' });
 			this.child.stderr.pipe(process.stderr);
@@ -225,7 +232,7 @@ class JudgeProcess {
 			this.lines = undefined;
 			return undefined;
 		}
-		return JSON.parse(line.value) as Answer;
+		return JSON.parse(line.value) as string;
 	}
 
 	close(): void {
@@ -270,11 +277,11 @@ export async function buildFullSet(checkoutDir: string, extensionDir: string): P
 	return { entries, crashes };
 }
 
-/** Answers the statements of the input, one JSON string per line, with one JSON answer per line. */
+/** Answers the statements of the input, one JSON string per line, with the result of `json_serialize_sql` as one JSON string per line. */
 async function serve(parser: 'legacy' | 'peg', extensionDir: string): Promise<void> {
 	const judge = await openJudge(parser, extensionDir);
 	for await (const line of createInterface({ input: process.stdin })) {
-		process.stdout.write(`${JSON.stringify(await judge.answer(JSON.parse(line) as string))}\n`);
+		process.stdout.write(`${JSON.stringify(await judge.serialize(JSON.parse(line) as string))}\n`);
 	}
 	judge.close();
 }
@@ -467,6 +474,63 @@ async function buildExtra(extensionDir: string): Promise<FullEntry[]> {
 	return entries;
 }
 
+/** The tree of a result of `json_serialize_sql` without the positions, or undefined for an error. */
+function treeOf(json: string): string | undefined {
+	const result = JSON.parse(json, (key, value: unknown) => (key === 'query_location' || key === 'query_location_length' ? undefined : value)) as { readonly error: boolean };
+	return result.error ? undefined : JSON.stringify(result);
+}
+
+/** An answer without the position of its syntax error and in lower case, because a format moves the tokens and can change the case of the keyword that the message quotes. */
+function withoutPosition(answer: Answer | undefined): Answer | undefined {
+	return answer === undefined || answer === true || !('syntax' in answer) ? answer : { syntax: answer.syntax.toLowerCase() };
+}
+
+/** The option sets of the corpus check of the format, and lower case keywords, because the corpus is mostly in upper case. */
+const formatCheckOptions = [...corpusFormatOptions, { keywordCase: 'lower' } as const];
+
+/**
+ * Formats each statement that a parser of DuckDB parses with each option set of `formatCheckOptions`. A format
+ * differs when the PEG parser gives its source a tree and the format another tree, or, for a source without a tree, when a
+ * parser gives the format another answer than the source. A format on which DuckDB stops the process has no answer and is
+ * only counted.
+ */
+async function findFormatDifferences(entries: readonly FullEntry[], extensionDir: string): Promise<{ readonly formats: number; readonly trees: number; readonly stopped: number; readonly differences: string[] }> {
+	const legacy = new JudgeProcess('legacy', extensionDir);
+	const peg = new JudgeProcess('peg', extensionDir);
+	const differences: string[] = [];
+	let formats = 0;
+	let trees = 0;
+	let stopped = 0;
+	try {
+		for (const entry of entries) {
+			if (!(isParsed(entry.legacy) || isParsed(entry.peg)) || parse(entry.sql).errors.length > 0) continue;
+			const sourceJson = await peg.serialize(entry.sql);
+			const sourceTree = sourceJson === undefined ? undefined : treeOf(sourceJson);
+			for (const options of formatCheckOptions) {
+				const text = format(entry.sql, options);
+				if (text === entry.sql) continue;
+				formats++;
+				const json = await peg.serialize(text);
+				if (sourceTree !== undefined) {
+					trees++;
+					if (json === undefined) stopped++;
+					else if (treeOf(json) !== sourceTree) differences.push(`tree: ${JSON.stringify(entry.sql)} => ${JSON.stringify(text)}`);
+					continue;
+				}
+				const answers = [await legacy.answer(text), json === undefined ? undefined : readAnswer(json)];
+				if (answers.includes(undefined)) stopped++;
+				else if (JSON.stringify(answers.map(withoutPosition)) !== JSON.stringify([entry.legacy, entry.peg].map(withoutPosition))) {
+					differences.push(`answer: ${JSON.stringify(entry.sql)} => ${JSON.stringify(text)}: ${JSON.stringify(answers)}`);
+				}
+			}
+		}
+	} finally {
+		legacy.close();
+		peg.close();
+	}
+	return { formats, trees, stopped, differences };
+}
+
 if (import.meta.main) {
 	const [first, ...rest] = process.argv.slice(2);
 	if (first === '--serve') {
@@ -476,6 +540,11 @@ if (import.meta.main) {
 		const found = findDifferences(entries);
 		for (const item of found) console.log(JSON.stringify(item));
 		console.log(`${found.length} differences in ${entries.length} statements.`);
+	} else if (first === '--format') {
+		const entries = rest[1] === undefined ? readCorpus() : (JSON.parse(readFileSync(rest[1], 'utf8')) as FullEntry[]);
+		const { formats, trees, stopped, differences } = await findFormatDifferences(entries, rest[0]);
+		for (const line of differences) console.log(line);
+		console.log(`${differences.length} differences in ${formats} formats that change the text, ${trees} of them compared by their tree. DuckDB stopped on ${stopped} formats.`);
 	} else if (first === '--peg-only') {
 		const entries = rest[0] === undefined ? readCorpus() : (JSON.parse(readFileSync(rest[0], 'utf8')) as FullEntry[]);
 		console.log(formatPegOnly(entries));

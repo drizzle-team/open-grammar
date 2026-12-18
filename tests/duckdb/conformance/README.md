@@ -33,3 +33,11 @@ node tests/duckdb/conformance/oracle.ts --peg-only
 The full set has about 89,086 statements and 18 MB, so the tool writes it to the path of the command, outside the repository. `corpus.json` keeps the first statement of each sequence of token kinds with the same answers of both parsers: 38,420 statements and about 6 MB. The kinds are those after the token filter, which reads the text of some tokens. The parser sees only these kinds, so the statements of one sequence take the same path through the tables. The answers in the key keep each statement whose answer depends on the text of a token, such as a grammar check. The full set and `corpus.json` show the same differences, and `--report <full.json>` compares the full set.
 
 `--peg-only` counts by kind the statements that the legacy parser rejects with a syntax error and that the PEG parser parses, with examples, and with the part that the PEG transformer rejects after the parse.
+
+## The format
+
+```sh
+node tests/duckdb/conformance/oracle.ts --format <scratch directory>/duckdb-extensions [<scratch directory>/full.json]
+```
+
+The command formats each statement that a parser of DuckDB parses, with each option set of the corpus check of the format and with lower case keywords, and asks both parsers about each format that changes the text. It reads the stored corpus, or the full set of the path. For a statement that `json_serialize_sql` serializes, the tree of the format must equal the tree of the source, without the positions and with the case of each name. For the other statements, each parser must give the format the answer of the source, apart from the position of a syntax error and the case of the keyword that its message quotes. The extension directory is the one of the build, so the command needs the network only when the directory has no extension `legacy_parser` yet. A format on which DuckDB stops the process has no answer, and the command counts it. DuckDB 2.0.1 finds no difference: on the stored corpus, 104,088 formats change the text and 66,251 of them have a tree, and on the full set 230,289 formats change the text and 143,386 of them have a tree. DuckDB stops on a format of a statement of `test/sql/parser/test_deep_expression_nesting.test` on some runs.

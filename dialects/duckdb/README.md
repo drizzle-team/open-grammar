@@ -1,6 +1,6 @@
 # DuckDB
 
-The DuckDB dialect parses the SQL of DuckDB 2.0. Its base is the grammar of the legacy parser of DuckDB, the grammar of DuckDB 1.5, which DuckDB 2.0 keeps in the extension `legacy_parser`. This grammar is imported. Change sets add the syntax of the PEG parser, the default parser of DuckDB 2.0, and we write them by hand from its grammar files. The lexer, the token filter, the splitter and the grammar checks are hand ports. The entry point `pg-parser/duckdb` has `parse` and `tokenize`. The dialect has no AST, names, completion, formatter or document yet.
+The DuckDB dialect parses the SQL of DuckDB 2.0. Its base is the grammar of the legacy parser of DuckDB, the grammar of DuckDB 1.5, which DuckDB 2.0 keeps in the extension `legacy_parser`. This grammar is imported. Change sets add the syntax of the PEG parser, the default parser of DuckDB 2.0, and we write them by hand from its grammar files. The lexer, the token filter, the splitter and the grammar checks are hand ports. The entry point `pg-parser/duckdb` has `parse`, `tokenize` and `format`. The dialect has no AST, names, completion or document yet.
 
 - `src/`: the dialect.
 - `grammar/`: the imported rules `duckdb.ts`, the change sets in `changes/`, and the grammar definition `index.ts`, which also lists the hash of each file of the PEG grammar.

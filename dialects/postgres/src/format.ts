@@ -1,5 +1,6 @@
 import type { CstElement, CstNode } from '../../../shared/parser/types.ts';
-import { childrenOf, formatText as formatWith, innermost, isOfKind, LayoutBuilder, type FormatDialect, type FormatOptions, type FormatRules } from '../../../shared/format/format.ts';
+import { childrenOf, formatText as formatWith, type FormatDialect, type FormatOptions, type FormatRules } from '../../../shared/format/format.ts';
+import { GramLayout, type GramRuleNames } from '../../../shared/format/gram-layout.ts';
 import { concat, group, hardLine, indent, join, line, type Layout } from '../../../shared/format/layout.ts';
 import { highlightRules } from './highlight.ts';
 import { parse, tokenize } from './dialect.ts';
@@ -53,173 +54,58 @@ const rules: FormatRules = {
 	expression: { prefix: 'select ', listRule: 'target_list' },
 };
 
-const clausePartRules: ReadonlySet<string> = new Set([
-	'with_clause', 'from_clause', 'using_clause', 'where_clause', 'group_clause', 'having_clause', 'window_clause', 'sort_clause', 'returning_clause',
-	'where_or_current_clause', 'opt_on_conflict', 'merge_when_list', 'merge_when_clause', 'select_clause', 'select_no_parens', 'simple_select', 'values_clause',
-]);
+const names: GramRuleNames = {
+	values: 'values_clause',
+	query: 'select_no_parens',
+	select: 'simple_select',
+	selectClause: 'select_clause',
+	targetLists: new Set(['target_list', 'opt_target_list']),
+	insert: 'InsertStmt',
+	insertRest: 'insert_rest',
+	insertQuery: 'SelectStmt',
+	writeTarget: 'relation_expr_opt_alias',
+	withClause: 'with_clause',
+	fromClauses: new Set(['from_clause', 'using_clause']),
+	clauses: new Set(['where_clause', 'group_clause', 'having_clause', 'window_clause', 'sort_clause', 'returning_clause']),
+	whereOrCurrent: 'where_or_current_clause',
+	onConflict: 'opt_on_conflict',
+	setList: 'set_clause_list',
+	clauseParts: new Set([
+		'with_clause', 'from_clause', 'using_clause', 'where_clause', 'group_clause', 'having_clause', 'window_clause', 'sort_clause', 'returning_clause',
+		'where_or_current_clause', 'opt_on_conflict', 'merge_when_list', 'merge_when_clause', 'select_clause', 'select_no_parens', 'simple_select', 'values_clause',
+	]),
+	joinedTable: 'joined_table',
+	joinQualifier: 'join_qual',
+	caseExpression: 'case_expr',
+	whenList: 'when_clause_list',
+};
 
-class PostgresLayout extends LayoutBuilder {
-	separator(left: CstElement, right: CstElement, parent: CstNode): string {
-		// The lexer reads N'text' as the keyword NCHAR, which is the letter N, and the string. A space between them would make N a name.
-		const previous = this.tokensByEnd.get(left.end);
-		if (previous !== undefined && previous.kind === 'NCHAR' && previous.end - previous.start === 1 && previous.end === right.start) return '';
-		return super.separator(left, right, parent);
-	}
+class PostgresLayout extends GramLayout {
+	readonly names = names;
 
 	statementClauses(node: CstNode, children: readonly CstElement[]): Layout[] {
+		if (node.kind !== 'MergeStmt') return super.statementClauses(node, children);
 		const result: Layout[] = [];
-		switch (node.kind) {
-			case 'values_clause': {
-				const [word, ...rest] = this.partsOf(node);
-				return [this.values(word, rest, node)];
-			}
-			case 'select_no_parens':
-				return children.flatMap((child) => this.clausePart(child));
-			case 'simple_select': {
-				if (!this.isToken(children[0], 'SELECT')) {
-					if (children[0].type === 'token' || children.length === 1) return [this.sequence(children, node)];
-					// A chain of set operations nests in the first child. The loop walks the chain, so that a long chain does not exceed the call stack.
-					const tails: Layout[][] = [];
-					let current = node;
-					let parts = children;
-					for (;;) {
-						const right = parts.length - 1;
-						tails.push([this.sequence(parts.slice(1, right), current), ...this.clauses(parts[right])]);
-						const left = this.clauseStatement(parts[0]);
-						if (left === undefined || left.kind !== 'simple_select') break;
-						const leftParts = childrenOf(left);
-						if (leftParts[0].type === 'token' || leftParts.length === 1) break;
-						current = left;
-						parts = leftParts;
-					}
-					return [...this.clauses(parts[0]), ...tails.reverse().flat()];
-				}
-				const targets = children.findIndex((child) => child.type === 'node' && (child.kind === 'target_list' || child.kind === 'opt_target_list'));
-				result.push(targets < 0 ? this.build(children[0]) : this.clause(children.slice(0, targets + 1), node));
-				for (const child of children.slice(targets < 0 ? 1 : targets + 1)) result.push(...this.clausePart(child));
-				return result;
-			}
-			case 'InsertStmt': {
-				const restIndex = children.findIndex((child) => isOfKind(child, 'insert_rest'));
-				const start = this.isToken(children[0], 'INSERT') ? 0 : 1;
-				const rest = children[restIndex] as CstNode;
-				const restChildren = childrenOf(rest);
-				const query = restChildren.findIndex((child) => isOfKind(child, 'SelectStmt'));
-				const head = query < 0 ? restChildren : restChildren.slice(0, query);
-				if (start === 1) result.push(...this.clausePart(children[0]));
-				const target = this.sequence(children.slice(start, restIndex), node);
-				result.push(head.length === 0 ? target : concat([target, ' ', this.sequence(head, rest)]));
-				if (query >= 0) result.push(...this.clauses(restChildren[query]));
-				for (const child of children.slice(restIndex + 1)) result.push(...this.clausePart(child));
-				return result;
-			}
-			case 'MergeStmt': {
-				const using = children.findIndex((child) => this.isToken(child, 'USING'));
-				const on = children.findIndex((child) => this.isToken(child, 'ON'));
-				const start = this.isToken(children[0], 'MERGE') ? 0 : 1;
-				if (start === 1) result.push(...this.clausePart(children[0]));
-				result.push(this.sequence(children.slice(start, using), node));
-				result.push(group(this.sequence(children.slice(using, on), node), indent(line, this.build(children[on]), ' ', this.content(children[on + 1]))));
-				for (const child of children.slice(on + 2)) result.push(...this.clausePart(child));
-				return result;
-			}
-			default: {
-				// UPDATE and DELETE: the words up to the target, then SET with its list, then the other clauses.
-				const start = children[0].type === 'token' ? 0 : 1;
-				if (start === 1) result.push(...this.clausePart(children[0]));
-				const target = children.findIndex((child) => isOfKind(child, 'relation_expr_opt_alias'));
-				result.push(this.sequence(children.slice(start, target + 1), node));
-				let next = target + 1;
-				if (this.isToken(children[next], 'SET')) {
-					result.push(this.clause(children.slice(next, next + 2), node));
-					next += 2;
-				}
-				for (const child of children.slice(next)) result.push(...this.clausePart(child));
-				return result;
-			}
-		}
+		const using = children.findIndex((child) => this.isToken(child, 'USING'));
+		const on = children.findIndex((child) => this.isToken(child, 'ON'));
+		const start = this.isToken(children[0], 'MERGE') ? 0 : 1;
+		if (start === 1) result.push(...this.clausePart(children[0]));
+		result.push(this.sequence(children.slice(start, using), node));
+		result.push(group(this.sequence(children.slice(using, on), node), indent(line, this.build(children[on]), ' ', this.content(children[on + 1]))));
+		for (const child of children.slice(on + 2)) result.push(...this.clausePart(child));
+		return result;
 	}
 
-	clausePart(element: CstElement): Layout[] {
-		const node = innermost(element, (inner) => clausePartRules.has(inner.kind));
-		if (node.type === 'token') return [this.build(node)];
+	ownClausePart(node: CstNode): Layout[] {
+		if (node.kind === 'merge_when_list') return this.partsOf(node).flatMap((child) => this.clausePart(child));
 		const children = childrenOf(node);
-		switch (node.kind) {
-			case 'with_clause': {
-				const list = children[children.length - 1] as CstNode;
-				return [concat([this.sequence(children.slice(0, -1), node), ' ', this.sequence(this.partsOf(list), list)])];
-			}
-			case 'from_clause':
-			case 'using_clause':
-				return this.from(node);
-			case 'where_clause':
-			case 'group_clause':
-			case 'having_clause':
-			case 'window_clause':
-			case 'sort_clause':
-			case 'returning_clause':
-				return [this.clause(children, node)];
-			case 'where_or_current_clause':
-				return [children.length === 2 ? this.clause(children, node) : this.sequence(children, node)];
-			case 'opt_on_conflict': {
-				const list = children.findIndex((child) => isOfKind(child, 'set_clause_list'));
-				if (list < 0) return [this.sequence(children, node)];
-				return [this.clause(children.slice(0, list + 1), node), ...children.slice(list + 1).flatMap((child) => this.clausePart(child))];
-			}
-			case 'merge_when_list':
-				return this.partsOf(node).flatMap((child) => this.clausePart(child));
-			case 'merge_when_clause': {
-				const then = children.findIndex((child) => this.isToken(child, 'THEN'));
-				return [group(this.sequence(children.slice(0, then + 1), node), indent(line, this.sequence(children.slice(then + 1), node)))];
-			}
-			case 'select_clause':
-			case 'select_no_parens':
-			case 'simple_select':
-			case 'values_clause':
-				return this.clauses(node);
-			default:
-				return [this.build(node)];
-		}
-	}
-
-	/** The FROM or USING clause: one entry per join, and the joins stand at the level of the clause. */
-	from(node: CstNode): Layout[] {
-		const children = childrenOf(node);
-		const list = children[children.length - 1] as CstNode;
-		const items = this.partsOf(list);
-		if (items.length > 1) return [group(this.sequence(children.slice(0, -1), node), indent(line, this.sequence(items, list)))];
-		const [first, ...joins] = this.joins(items[0]);
-		return [concat([this.sequence(children.slice(0, -1), node), ' ', first]), ...joins];
-	}
-
-	/** The first table of a FROM item, and then each join. */
-	joins(element: CstElement): Layout[] {
-		const joins: Layout[] = [];
-		let current = element;
-		for (;;) {
-			const inner = innermost(current, (node) => node.kind === 'joined_table');
-			if (!isOfKind(inner, 'joined_table')) break;
-			const children = childrenOf(inner);
-			if (children[0].type === 'token') break;
-			const qualifier = children[children.length - 1];
-			const isCondition = isOfKind(qualifier, 'join_qual') && this.isToken(childrenOf(qualifier)[0], 'ON');
-			const parts = isCondition ? children.slice(1, -1) : children.slice(1);
-			const table = this.sequence(parts, inner);
-			joins.push(isCondition ? group(table, indent(line, this.build(childrenOf(qualifier)[0]), ' ', this.content(childrenOf(qualifier)[1]))) : table);
-			current = children[0];
-		}
-		return [this.build(current), ...joins.reverse()];
-	}
-
-	caseExpression(node: CstNode, children: readonly CstElement[]): Layout {
-		const list = children.findIndex((child) => isOfKind(child, 'when_clause_list'));
-		const lines = [...this.partsOf(children[list] as CstNode), ...children.slice(list + 1, -1)];
-		return group(this.sequence(children.slice(0, list), node), indent(...lines.flatMap((child): Layout[] => [line, this.build(child)])), line, this.build(children[children.length - 1]));
+		const then = children.findIndex((child) => this.isToken(child, 'THEN'));
+		return [group(this.sequence(children.slice(0, then + 1), node), indent(line, this.sequence(children.slice(then + 1), node)))];
 	}
 
 	layoutOf(node: CstNode, children: readonly CstElement[]): Layout | undefined {
-		if (node.kind === 'case_expr') return this.caseExpression(node, children);
-		if (node.kind === 'joined_table' && children[0].type === 'node') return group(indent(join(this.joins(node), line)));
+		const shared = super.layoutOf(node, children);
+		if (shared !== undefined) return shared;
 		if (node.kind === 'alter_table_cmds' && children.length > 1) return join(this.commaItems(node), hardLine);
 		if (node.kind === 'OptSchemaEltList') return indent(hardLine, join(this.partsOf(node).map((child) => this.build(child)), hardLine));
 		if (node.kind === 'opt_routine_body' && children.length > 1) return this.routineBody(node, children);

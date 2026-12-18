@@ -69,7 +69,7 @@ Each role has the same file name in every dialect, so a person who knows one dia
 - `names.ts`: the name rules (`NameRules`), the quoting of names, and the rules of the name problems (`ProblemRules`): the messages, and what each statement kind checks. libSQL has it for the statement kinds that SQLite lacks.
 - `completion/`: `marks.ts` with the completion rules, `scope.ts` with the scope reader of the CST, and `data.ts` with the names that a tool reads from the database, such as the built-in functions.
 - `highlight.ts`: the highlight rules.
-- `format.ts`: `format`, with the format rules and the layout. SQLite keeps its rules and its layout in `format-layout.ts`, because libSQL uses them with its own tables.
+- `format.ts`: `format`, with the format rules and the layout. SQLite keeps its rules and its layout in `format-layout.ts`, because libSQL uses them with its own tables. Postgres and DuckDB take the layout of their queries and writes from `shared/format/gram-layout.ts`, with their rule names as data.
 - `summary.ts`: the words and the effects of the statement summary.
 - `generated/`: the tables that `npm run generate` writes.
 - `utils/`: `utils` of the entry point. `index.ts` lists the parts, `ast.ts` binds the AST helpers to the nodes of the dialect, and `names.ts` the name analysis.
@@ -102,7 +102,7 @@ The cases that prove shared code with the SQL of one dialect are in `tests/share
 | DuckDB | `lexer.test.ts`, `token-filter.test.ts`, `split.test.ts`, `conformance/data.test.ts`, `conformance/names.test.ts`. The conformance run covers the lexer, the token filter and the splitter. The dialect has no `document.ts` and no tests of the roles that need it, because it has no AST yet. |
 | SQL Server | `token-filter.test.ts`, `checks.test.ts`, `grammar.test.ts`, `ast/`, `names.test.ts`, `knowledge.test.ts`, `completion.test.ts`, `highlight.test.ts`, `format.test.ts`, `summary.test.ts`, `conformance/names.test.ts`. The dialect has the parse only. `parse.test.ts` covers the token filter and the checks, and `split.test.ts` the splitter. |
 
-ClickHouse has the parse and the format only, and DuckDB and SQL Server the parse only: their directories have no `document.ts`, no `ast/` and no other roles of the document yet. The `highlight.ts` of ClickHouse holds the highlight rules that the format reads. `tests/package/structure.test.ts` requires `document.ts` of a dialect that has `ast/`.
+ClickHouse and DuckDB have the parse and the format only, and SQL Server the parse only: their directories have no `document.ts`, no `ast/` and no other roles of the document yet. The `highlight.ts` of ClickHouse and of DuckDB holds the highlight rules that the format reads. `tests/package/structure.test.ts` requires `document.ts` of a dialect that has `ast/`.
 
 A splitter gives the statements as ranges of tokens, and a statement that is not the last one has a terminator in most dialects. In SQL Server a statement can end without one, where the next token starts the next statement. The parse then sees the end of such a statement at the next token: a syntax error at its end names that token, and its empty nodes stand at that token.
 
@@ -140,7 +140,7 @@ What the kit does not run:
 - Postgres compares its name problems with a database in the tool `dialects/postgres/tools/names.ts`, which runs the regression scripts in PGlite for about six minutes. The tests have no stored answers for it.
 - The Postgres corpus leaves 1,059 productions of the built statement kinds unreached, so Postgres has no coverage test yet.
 - libSQL has no stored answers of a database for its name problems.
-- DuckDB has no `kit.ts` yet, because a kit needs the document and the AST of a dialect. Its conformance run calls `assertKnownDifferences` itself.
+- DuckDB has no `kit.ts` yet. Its conformance run calls `assertKnownDifferences` itself, and its format test gives the checks of the format its functions without `buildAst`, so they compare no ASTs. `node tests/duckdb/conformance/oracle.ts --format` compares the parse trees of DuckDB instead.
 
 ## Add a dialect
 

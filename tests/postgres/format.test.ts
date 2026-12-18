@@ -129,6 +129,10 @@ test('format: a national string keeps its N next to the quote, and the type NCHA
 	formatsTo("select N'x'", "\n\t\tSELECT N'x'\n\t", { keywordCase: 'upper' });
 });
 
+test('format: a line comment before the semicolon goes after it, so that a second run changes nothing', () => {
+	formatsTo('select 1 -- one\n;\nselect 2', '\n\t\tselect 1; -- one\n\t\tselect 2\n\t');
+});
+
 test('format: comments keep their place', () => {
 	formatsTo(
 		'-- head\nselect a, -- first\n/* b */ b\n-- own\n, c from t -- tail\nwhere x; -- end\n-- last',
