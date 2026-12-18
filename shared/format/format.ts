@@ -617,7 +617,7 @@ function formatExpression(dialect: FormatDialect, source: string, options: Requi
 export function formatText(dialect: FormatDialect, source: string, options: FormatOptions, onKept: (text: string) => void): string {
 	const resolved: Required<FormatOptions> = { lineWidth: options.lineWidth ?? 80, indent: options.indent ?? '  ', keywordCase: options.keywordCase ?? 'preserve' };
 	const result = dialect.rules.parse(source);
-	if (result.statements.length === 1 && result.errors.length > 0) {
+	if (result.errors.length > 0) {
 		const expression = formatExpression(dialect, source, resolved);
 		if (expression !== undefined) return expression;
 	}

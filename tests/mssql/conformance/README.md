@@ -202,6 +202,8 @@ Which judge decides:
 - `compare.ts` compares the parser with the deciding judge, and
   `differences.json` gives the reason of each difference of the stored
   corpus. The last section describes both.
+- `format.ts` checks the format. `docs/format.md`, section SQL Server,
+  describes it.
 - `NOTICE` holds the notices of the sources.
 
 ## The sources

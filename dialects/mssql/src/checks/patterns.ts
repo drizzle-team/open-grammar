@@ -231,8 +231,11 @@ export class PatternSet {
 
 	private readonly data: PatternData;
 
-	/** Matches the words from `start` to the end against the pattern. Gives null when the pattern takes all words. */
-	match(pattern: Pattern, words: readonly Word[], start: number): Failure | null {
+	/**
+	 * Matches the words from `start` to the end against the pattern. Gives null when the pattern takes all words. After a
+	 * match, `matched` holds the index of each word that a word of the pattern took.
+	 */
+	match(pattern: Pattern, words: readonly Word[], start: number, matched: number[] = []): Failure | null {
 		let furthest: Failure = { index: start };
 		/** The index of the word where the furthest failure stands before its move to the start of its option. */
 		let furthestWord = start;
@@ -273,8 +276,13 @@ export class PatternSet {
 		};
 		const run = (node: Pattern, index: number, next: (index: number) => boolean): boolean => {
 			switch (node.type) {
-				case 'word':
-					return words[index]?.text === node.text ? next(index + 1) : fail(index);
+				case 'word': {
+					if (words[index]?.text !== node.text) return fail(index);
+					matched.push(index);
+					const isMatched = next(index + 1);
+					if (!isMatched) matched.pop();
+					return isMatched;
+				}
 				case 'class': {
 					const end = classes[node.name](words, index);
 					if (end < 0) return fail(index);

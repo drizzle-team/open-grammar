@@ -5,7 +5,7 @@
 // without data takes any word.
 import type { CheckError, GrammarCheck } from '../../../../shared/parser/dialect.ts';
 import type { CstElement, CstNode } from '../../../../shared/parser/types.ts';
-import { compilePattern, PatternSet, wordsOf, type Pattern } from './patterns.ts';
+import { compilePattern, PatternSet, wordsOf, type Pattern, type Word } from './patterns.ts';
 
 /** The options of an index that every context takes, without ONLINE and without the partitions of a compression. */
 const indexOptions = [
@@ -290,14 +290,58 @@ const checkOptionList: GrammarCheck = (node, source) => {
 /** The words of a statement or a clause match the pattern of its form, which its first words choose. */
 const checkForm: GrammarCheck = (node, source) => {
 	const words = wordsOf(source, node);
-	let family: { readonly words: readonly string[]; readonly pattern: Pattern } | undefined;
-	for (const candidate of forms.get(node.kind) ?? []) {
-		if (candidate.words.every((word, index) => words[index]?.text === word) && (family === undefined || candidate.words.length > family.words.length)) family = candidate;
-	}
+	const family = familyOf(node, words);
 	if (family === undefined) return undefined;
 	const failure = patterns.match(family.pattern, words, family.words.length);
 	return failure === null ? undefined : patterns.errorOf(source, words, failure, node.end);
 };
+
+/** The family of the form of a node, which its first words choose, or undefined. */
+function familyOf(node: CstNode, words: readonly Word[]): { readonly words: readonly string[]; readonly pattern: Pattern } | undefined {
+	let family: { readonly words: readonly string[]; readonly pattern: Pattern } | undefined;
+	for (const candidate of forms.get(node.kind) ?? []) {
+		if (candidate.words.every((word, index) => words[index]?.text === word) && (family === undefined || candidate.words.length > family.words.length)) family = candidate;
+	}
+	return family;
+}
+
+/** The index options in brackets after WITH of an index or a key constraint. */
+const indexOptionPatterns = [compilePattern('@indexOption ,...'), compilePattern('@constraintIndexOption ,...')];
+
+/**
+ * The words of a node that its form or its option table names as words, such as REBUILD and FILLFACTOR, but no string and
+ * no name in quotes: a reader reads them as keywords. A node of a form that does not match gives no words.
+ */
+export function formWordsOf(node: CstNode, source: string): Word[] {
+	const found: Word[] = [];
+	const add = (words: readonly Word[], pattern: Pattern, start: number): boolean => {
+		const matched: number[] = [];
+		if (patterns.match(pattern, words, start, matched) !== null) return false;
+		for (const index of [...Array.from({ length: start }, (_, place) => place), ...matched]) if (/^[A-Z_]/.test(words[index].text) && words[index].kind !== 'STRING' && words[index].kind !== 'QUOTED_IDENT') found.push(words[index]);
+		return true;
+	};
+	if (forms.has(node.kind)) {
+		const words = wordsOf(source, node);
+		const family = familyOf(node, words);
+		if (family !== undefined) add(words, family.pattern, family.words.length);
+	}
+	const pattern = optionListPatterns.get(node.kind);
+	const isIndexClause = node.kind === 'index_clause';
+	if (pattern === undefined && !isIndexClause) return found;
+	const children = innerChildren(node, node.kind);
+	for (let index = 2; index < children.length; index++) {
+		const [keyword, open, list] = children.slice(index - 2, index + 1);
+		if (list.type !== 'node' || list.kind !== 'option_list' || !isToken(open, '(') || !isToken(keyword, 'WITH')) continue;
+		const words = wordsOf(source, list);
+		if (pattern !== undefined) add(words, pattern, 0);
+		else indexOptionPatterns.some((candidate) => add(words, candidate, 0));
+	}
+	return found;
+}
+
+function isToken(element: CstElement, kind: string): boolean {
+	return element.type === 'token' && element.kind === kind;
+}
 
 export const optionChecks: Record<string, GrammarCheck> = {
 	...Object.fromEntries([...forms.keys()].map((rule) => [rule, checkForm])),

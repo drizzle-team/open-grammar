@@ -2,7 +2,7 @@
 
 The SQL Server dialect parses the T-SQL that SQL Server 2016 to 2025 and Azure SQL accept. It has no option for the version: it takes the union of the versions. The older parsers of ScriptDOM accept 4 texts of the stored corpus that the parser of SQL Server 2025 rejects, and the server rejects all 4, because JSON_OBJECT and the AI functions became keywords. The parser of the next version accepts some more options. The grammar is our own. Its references are the Microsoft docs of T-SQL and the grammar `TSql180.g` of Microsoft ScriptDOM at the commit `3ea69b6` (MIT), and the judges of `tests/mssql/conformance` decide each case: the server decides the syntax of SQL Server, ScriptDOM the syntax of Azure SQL, and an error that depends on names or on the state of the server is no syntax error. `NOTICE` at the root of the repository holds the notice of ScriptDOM.
 
-- `src/`: the dialect. The entry point `./mssql` gives `parse` and `tokenize`. The dialect has no AST, no document and no editor support yet.
+- `src/`: the dialect. The entry point `./mssql` gives `parse`, `tokenize` and `format` (`docs/format.md`). The dialect has no AST, no document and no editor support yet.
 - `grammar/`: the rules in files by topic, their grammar `mssql.ts` and the grammar definition `index.ts`.
 
 The tests are in `tests/mssql/`. `tests/mssql/conformance/` compares the parser with the judges, and its README describes the judges and the data.
