@@ -374,6 +374,8 @@ function applyChanges(baseResult: BaseResult, changeModules: readonly GrammarMod
 	const baseTokens = new Map(names.tokensByName);
 	const usedTokens = new Set<string>();
 	const expander = new Expander(names, usedTokens);
+	// The quoted bodies of a change, which say what the change expects of the base, make no helper rules of their own.
+	const quoted = new Expander(names, new Set<string>());
 
 	const changes: NamedChange[] = [];
 	const newKeywords: { readonly token: Token; readonly exportName: string }[] = [];
@@ -486,7 +488,7 @@ function applyChanges(baseResult: BaseResult, changeModules: readonly GrammarMod
 			switch (change.operation) {
 				case 'replaceRule':
 				case 'removeRule': {
-					const expected = expander.expandBody(ruleName, change.expected, change.location);
+					const expected = quoted.expandBody(ruleName, change.expected, change.location);
 					if (!sameAlternatives(expected, current, ruleName)) {
 						throw new Error(
 							`The change ${describeChange(item)} expects other alternatives of ${ruleName} than the base grammar has. ` +
@@ -498,7 +500,7 @@ function applyChanges(baseResult: BaseResult, changeModules: readonly GrammarMod
 					break;
 				}
 				case 'removeAlternatives':
-					for (const alternative of change.alternatives.flatMap((element) => expander.expand(ruleName, element, change.location))) {
+					for (const alternative of change.alternatives.flatMap((element) => quoted.expand(ruleName, element, change.location))) {
 						const text = alternativeText(ruleName, alternative);
 						if (!texts.has(text)) {
 							throw new Error(`The change ${describeChange(item)} removes the alternative "${text}", but ${ruleName} has no such alternative. Its alternatives are:${listAlternatives(ruleName, current)}`);
@@ -537,15 +539,28 @@ function applyChanges(baseResult: BaseResult, changeModules: readonly GrammarMod
 		for (const alternative of expander.expandBody(name, rule.body(), rule.location)) newProductions.push(production(name, alternative, rule.location.line, rule.location.file));
 	}
 	const helperNames: string[] = [];
+	const supersededHelpers = new Set<string>();
 	for (const [name, helper] of expander.helpers) {
 		if (names.rulesByName.has(name)) throw new Error(`The helper rule ${name} of ${where(helper.location)} has the name of a rule. Make the part a named rule.`);
+		// An added alternative or a replaced rule can name a helper rule that the base already has. The helper of a replaced
+		// rule takes the place of the helper of the base, and any other helper must be the same.
+		if (baseRuleNames.has(name)) {
+			const baseText = base.productions.filter((item) => item.ruleName === name).map((item) => item.text).join('\n');
+			if (baseText === helper.text) continue;
+			if (![...replacements.keys()].some((replaced) => name.startsWith(`${replaced}_`))) {
+				throw new Error(`The helper rule ${name} of ${where(helper.location)} differs from the helper rule of the base with this name. Make the part a named rule.`);
+			}
+			supersededHelpers.add(name);
+			for (const alternative of helper.alternatives) newProductions.push(production(name, alternative, helper.location.line, helper.location.file));
+			continue;
+		}
 		helperNames.push(name);
 		for (const alternative of helper.alternatives) newProductions.push(production(name, alternative, helper.location.line, helper.location.file));
 	}
 
 	const productions: Production[] = [];
 	for (const item of base.productions) {
-		if (removedRules.has(item.ruleName) || removedAlternatives.get(item.ruleName)?.has(item.text)) continue;
+		if (removedRules.has(item.ruleName) || supersededHelpers.has(item.ruleName) || removedAlternatives.get(item.ruleName)?.has(item.text)) continue;
 		const replacement = replacements.get(item.ruleName);
 		if (replacement === undefined) {
 			productions.push(item);

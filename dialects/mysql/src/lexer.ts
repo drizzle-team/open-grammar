@@ -13,6 +13,32 @@ export interface LexicalMode {
 	readonly hasRealAsFloat: boolean;
 	/** The server version as a number in the form of a version comment: 8.4.13 is 80413. */
 	readonly version: number;
+	readonly lexicon: Lexicon;
+}
+
+/** The start of a version comment, as `versionComment` of a lexicon reads it. */
+export interface VersionComment {
+	/** The length of the start, such as 8 for `/*!80000`. */
+	readonly length: number;
+	/** True when the version reads the content as SQL. */
+	readonly isRead: boolean;
+}
+
+/** The words of the servers of a dialect and how they read version comments. */
+export interface Lexicon {
+	readonly keywords: ReadonlySet<string>;
+	/** The functions that are keywords only directly before `(`, and everywhere with IGNORE_SPACE. */
+	readonly functionKeywords: ReadonlySet<string>;
+	/** The functions that are keywords before `(` also after white space. */
+	readonly spacedFunctionKeywords: ReadonlySet<string>;
+	/** The words that the servers read as another keyword. */
+	readonly keywordSynonyms: ReadonlyMap<string, string>;
+	/** The character sets. `_name` before a string is an introducer only for these. */
+	readonly characterSets: ReadonlySet<string>;
+	/** The first version that reads `$$ ... $$` as a string. Before it, `$` is a character of a name. */
+	readonly dollarQuotesSince: number;
+	/** The version comment that starts at `position`, at a `/*`, for the version, or null for another comment. */
+	versionComment(source: string, position: number, version: number): VersionComment | null;
 }
 
 /** The modes that a combination mode turns on, from the manual page "Server SQL Modes". */
@@ -21,7 +47,7 @@ const combinationModes: Readonly<Record<string, readonly string[]>> = {
 };
 
 /** Reads a sql_mode text, such as `ANSI_QUOTES,PIPES_AS_CONCAT`, and a version such as `8.4.13`. */
-export function lexicalModeOf(sqlMode: string, version: string): LexicalMode {
+export function lexicalModeOf(sqlMode: string, version: string, lexicon: Lexicon = mysqlLexicon): LexicalMode {
 	const flags = new Set<string>();
 	for (const item of sqlMode.split(',')) {
 		const flag = item.trim().toUpperCase();
@@ -39,14 +65,38 @@ export function lexicalModeOf(sqlMode: string, version: string): LexicalMode {
 		hasIgnoreSpace: flags.has('IGNORE_SPACE'),
 		hasRealAsFloat: flags.has('REAL_AS_FLOAT'),
 		version: Number(match[1]) * 10000 + Number(match[2]) * 100 + Number(match[3]),
+		lexicon,
 	};
 }
 
 /** The first version that reads a version comment with six digits. */
 const sixDigitVersionCommentsSince = 80400;
 
-/** The first supported version that reads `$$ ... $$` as the body of a JavaScript program. Before it, `$` is a character of a name. */
-const dollarQuotesSince = 80400;
+/**
+ * `/*!` and five digits, or six digits before white space from 8.4 on. With fewer than five digits, the digits are SQL.
+ * The content is SQL for the versions from the one of the digits on.
+ */
+function mysqlVersionComment(source: string, position: number, version: number): VersionComment | null {
+	if (source[position + 2] !== '!') return null;
+	let digits = 0;
+	while (isDigit(source.charCodeAt(position + 3 + digits))) digits++;
+	let length = 0;
+	if (digits >= 6 && version >= sixDigitVersionCommentsSince && (isWhiteSpace(source.charCodeAt(position + 9)) || source.startsWith('*/', position + 9))) length = 6;
+	else if (digits >= 5) length = 5;
+	const commentVersion = length === 0 ? 0 : Number(source.slice(position + 3, position + 3 + length));
+	return { length: 3 + length, isRead: commentVersion <= version };
+}
+
+export const mysqlLexicon: Lexicon = {
+	keywords,
+	functionKeywords,
+	spacedFunctionKeywords,
+	keywordSynonyms,
+	characterSets,
+	// The first supported version that reads `$$ ... $$` as the body of a JavaScript program.
+	dollarQuotesSince: 80400,
+	versionComment: mysqlVersionComment,
+};
 
 /** The keywords after which `/*+` starts an optimizer hint. */
 const hintKeywords = new Set(['SELECT', 'INSERT', 'REPLACE', 'UPDATE', 'DELETE']);
@@ -222,7 +272,7 @@ class Scanner {
 			this.scanVariable();
 			return;
 		}
-		if (code === 36 && this.mode.version >= dollarQuotesSince && this.scanDollarQuoted()) return;
+		if (code === 36 && this.mode.version >= this.mode.lexicon.dollarQuotesSince && this.scanDollarQuoted()) return;
 		if (isIdentifierCharacter(code)) {
 			this.scanWord();
 			return;
@@ -289,24 +339,17 @@ class Scanner {
 
 	scanComment(): void {
 		const { source, position } = this;
-		if (source[position + 2] === '!' && !this.isInVersionComment) {
-			let digits = 0;
-			while (isDigit(this.code(position + 3 + digits))) digits++;
-			let length = 0;
-			if (digits >= 6 && this.mode.version >= sixDigitVersionCommentsSince && (isWhiteSpace(this.code(position + 9)) || source.startsWith('*/', position + 9))) length = 6;
-			else if (digits >= 5) length = 5;
-			const version = length === 0 ? 0 : Number(source.slice(position + 3, position + 3 + length));
-			if (version <= this.mode.version) {
+		const versionComment = this.isInVersionComment ? null : this.mode.lexicon.versionComment(source, position, this.mode.version);
+		if (versionComment !== null) {
+			if (versionComment.isRead) {
 				this.isInVersionComment = true;
-				this.pushTrivia('block_comment', position + 3 + length);
-				return;
+				this.pushTrivia('block_comment', position + versionComment.length);
+			} else {
+				this.skipVersionComment();
 			}
-		}
-		const close = source.indexOf('*/', position + 2);
-		if (source[position + 2] === '!' && !this.isInVersionComment) {
-			this.skipVersionComment();
 			return;
 		}
+		const close = source.indexOf('*/', position + 2);
 		if (source[position + 2] === '+' && this.canStartHint) {
 			if (close < 0) {
 				this.error('The optimizer hint has no closing */.', position, source.length);
@@ -459,6 +502,7 @@ class Scanner {
 				return;
 			}
 		}
+		const { characterSets, keywordSynonyms, keywords, functionKeywords, spacedFunctionKeywords } = this.mode.lexicon;
 		if (word.startsWith('_') && characterSets.has(word.slice(1).toLowerCase())) {
 			this.push('UNDERSCORE_CHARSET', end, 'keyword');
 			return;

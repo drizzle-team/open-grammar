@@ -1,0 +1,3 @@
+The statements of tests/mysql/conformance/ported.json come from the parser tests of Dolt, TiDB and Vitess. The MariaDB
+oracle judges them in place, and their notices are in tests/mysql/conformance/NOTICE. The statements of
+mariadb.sql.json are our own.

@@ -16,7 +16,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type mysql from 'mysql2/promise';
 import { defaultSqlMode } from './oracle.ts';
-import { servers, startServer } from './servers.ts';
+import { servers, startServer, type Server } from './servers.ts';
 
 interface StructureCase {
 	readonly expression?: string;
@@ -27,10 +27,10 @@ interface StructureCase {
 
 const database = 'sql_oracle_structure';
 
-async function main() {
-	const path = resolve(process.argv[2] ?? join(import.meta.dirname, 'structure.json'));
+/** Writes the printed text of each server into the cases of the file. The MariaDB tool gives its own servers and mode. */
+export async function writeStructure(path: string, targetServers: readonly Server[] = servers, sqlMode = defaultSqlMode) {
 	const cases: StructureCase[] = JSON.parse(readFileSync(path, 'utf8'));
-	for (const server of servers) {
+	for (const server of targetServers) {
 		const running = await startServer(server);
 		try {
 			const root = await running.connect();
@@ -42,7 +42,7 @@ async function main() {
 			await root.query('CREATE TABLE n2 (k int, y int)');
 			await root.query('CREATE TABLE n3 (x int, y int, z int)');
 			for (const structureCase of cases) {
-				await root.query(`SET SESSION sql_mode = '${structureCase.sqlMode ?? defaultSqlMode}'`);
+				await root.query(`SET SESSION sql_mode = '${structureCase.sqlMode ?? sqlMode}'`);
 				const query = structureCase.from === undefined ? `SELECT ${structureCase.expression} AS e FROM t` : `SELECT 1 AS e FROM ${structureCase.from}`;
 				await root.query(`CREATE OR REPLACE VIEW v AS ${query}`);
 				const [rows] = await root.query<mysql.RowDataPacket[]>('SHOW CREATE VIEW v');
@@ -65,4 +65,4 @@ async function main() {
 	}
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
+if (process.argv[1] === fileURLToPath(import.meta.url)) await writeStructure(resolve(process.argv[2] ?? join(import.meta.dirname, 'structure.json')));

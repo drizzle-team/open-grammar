@@ -4,8 +4,8 @@ import { grammarOf, type Grammar } from '../../../shared/parser/parser.ts';
 import type { LexResult, ParseResult } from '../../../shared/parser/types.ts';
 import { checks } from './checks/index.ts';
 import { tables } from './generated/tables.ts';
-import { lexicalModeOf, tokenize as tokenizeMysql, type LexicalMode } from './lexer.ts';
-import { splitStatements } from './split.ts';
+import { lexicalModeOf, mysqlLexicon, tokenize as tokenizeMysql, type LexicalMode } from './lexer.ts';
+import { createSplitter, startsStoredProgram } from './split.ts';
 import { describeSyntaxError, filterTokens, recoveryCosts } from './token-filter.ts';
 
 export interface MysqlOptions {
@@ -21,6 +21,13 @@ export const defaultVersion = '9.7.4';
 export function lexicalModeOfOptions(options: MysqlOptions): LexicalMode {
 	return lexicalModeOf(options.sqlMode ?? '', options.version ?? defaultVersion);
 }
+
+const splitStatements = createSplitter({
+	tables,
+	filterTokens,
+	isVersionCommentStart: (source, start) => mysqlLexicon.versionComment(source, start, 0) !== null,
+	startsProgram: startsStoredProgram,
+});
 
 /** The MySQL dialect for a sql_mode and a server version. */
 export function createMysqlDialect(options: MysqlOptions = {}): Dialect {

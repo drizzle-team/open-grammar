@@ -53,21 +53,25 @@ function hasTopLevelComma(tokens: readonly LexToken[], open: number): boolean {
 }
 
 /** An identifier and a closing parenthesis are the cheapest insertions, and a keyword is the most expensive one. */
-export const recoveryCosts: RecoveryCosts = {
-	insertion(kind) {
-		if (kind === 'IDENT' || kind === ')') return 1;
-		if (keywords.has(kind)) return 3;
-		return 2;
-	},
-	deletion() {
-		return 2;
-	},
-	tokenClass(kind) {
-		if (kind === 'IDENT') return 'identifier';
-		if (keywords.has(kind)) return 'keyword';
-		return '(),.;'.includes(kind) ? 'punctuation' : 'operator';
-	},
-};
+export function recoveryCostsOf(keywords: ReadonlySet<string>): RecoveryCosts {
+	return {
+		insertion(kind) {
+			if (kind === 'IDENT' || kind === ')') return 1;
+			if (keywords.has(kind)) return 3;
+			return 2;
+		},
+		deletion() {
+			return 2;
+		},
+		tokenClass(kind) {
+			if (kind === 'IDENT') return 'identifier';
+			if (keywords.has(kind)) return 'keyword';
+			return '(),.;'.includes(kind) ? 'punctuation' : 'operator';
+		},
+	};
+}
+
+export const recoveryCosts: RecoveryCosts = recoveryCostsOf(keywords);
 
 /**
  * The servers quote the rest of the statement after the failing token. This message names the token only. The code is

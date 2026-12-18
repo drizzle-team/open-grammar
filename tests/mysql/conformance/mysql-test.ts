@@ -10,9 +10,15 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { homedir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkAll, printReports } from './oracle.ts';
+import { checkAll, mysqlTarget, printReports, type OracleTarget } from './oracle.ts';
 
-export const mysqlTestTag = 'mysql-9.7.4';
+/** A tag of a server repository whose mysql-test directory holds the suite. */
+export interface MysqlTestSource {
+	readonly repository: string;
+	readonly tag: string;
+}
+
+export const mysqlTestSource: MysqlTestSource = { repository: 'https://github.com/mysql/mysql-server.git', tag: 'mysql-9.7.4' };
 const repositoryRoot = resolve(import.meta.dirname, '..', '..', '..');
 
 export interface MysqlTestStatement {
@@ -36,16 +42,16 @@ export function outsideRepository(directory: string): string {
 	return absolute;
 }
 
-export function downloadMysqlTest(directory: string): string {
-	const source = join(outsideRepository(directory), mysqlTestTag);
+export function downloadMysqlTest(directory: string, from: MysqlTestSource = mysqlTestSource): string {
+	const source = join(outsideRepository(directory), from.tag);
 	if (existsSync(join(source, 'mysql-test'))) return join(source, 'mysql-test');
 	mkdirSync(source, { recursive: true });
 	const git = (...args: string[]) => execFileSync('git', ['-C', source, ...args], { stdio: 'inherit' });
 	git('init', '--quiet');
-	git('remote', 'add', 'origin', 'https://github.com/mysql/mysql-server.git');
+	git('remote', 'add', 'origin', from.repository);
 	git('sparse-checkout', 'set', '--no-cone', '/mysql-test/**/*.test', '/mysql-test/**/*.inc');
-	git('fetch', '--quiet', '--depth', '1', '--filter=blob:none', 'origin', 'tag', mysqlTestTag);
-	git('-c', 'advice.detachedHead=false', 'checkout', '--quiet', mysqlTestTag);
+	git('fetch', '--quiet', '--depth', '1', '--filter=blob:none', 'origin', 'tag', from.tag);
+	git('-c', 'advice.detachedHead=false', 'checkout', '--quiet', from.tag);
 	return join(source, 'mysql-test');
 }
 
@@ -240,9 +246,9 @@ export function normalizeStatement(sql: string): string {
 	return sql.replace(/\s+/g, ' ').trim().replace(/\s*;$/, '').toLowerCase();
 }
 
-async function main() {
-	const directory = outsideRepository(process.argv[2] ?? join(homedir(), '.cache', 'pg-parser-mysql-test'));
-	const mysqlTestDirectory = downloadMysqlTest(directory);
+/** Downloads the suite into the directory, extracts its statements, asks the servers of the target and writes the answers. */
+export async function runMysqlTest(from: MysqlTestSource, target: OracleTarget, directory: string) {
+	const mysqlTestDirectory = downloadMysqlTest(outsideRepository(directory), from);
 	const statements = readMysqlTestStatements(mysqlTestDirectory);
 	const skipped = new Map<string, number>();
 	for (const statement of statements) if (statement.skip) skipped.set(statement.skip, (skipped.get(statement.skip) ?? 0) + 1);
@@ -252,11 +258,11 @@ async function main() {
 	for (const [reason, count] of skipped) console.log(`  skipped for ${reason}: ${count}`);
 	console.log(`Distinct statements that the oracle checks: ${unique.size}`);
 	const checked = [...unique.values()];
-	const { answers, reports } = await checkAll(checked);
-	const outputPath = join(directory, `${mysqlTestTag}-answers.json`);
+	const { answers, reports } = await checkAll(checked, target);
+	const outputPath = join(directory, `${from.tag}-answers.json`);
 	writeFileSync(outputPath, '[\n' + checked.map((statement, index) => JSON.stringify({ ...statement, answers: answers[index] })).join(',\n') + '\n]\n');
-	printReports(answers, reports);
+	printReports(answers, reports, target.title);
 	console.log(`The answers are in ${outputPath}.`);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
+if (process.argv[1] === fileURLToPath(import.meta.url)) await runMysqlTest(mysqlTestSource, mysqlTarget, process.argv[2] ?? join(homedir(), '.cache', 'pg-parser-mysql-test'));

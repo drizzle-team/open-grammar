@@ -1,9 +1,7 @@
-import type { StatementRange } from '../../../shared/parser/dialect.ts';
+import type { FilterResult, StatementRange } from '../../../shared/parser/dialect.ts';
 import { advanceStates, grammarOf, terminalOf, wouldShift, type Grammar } from '../../../shared/parser/parser.ts';
-import { endSymbol } from '../../../shared/parser/tables.ts';
+import { endSymbol, type Tables } from '../../../shared/parser/tables.ts';
 import type { LexToken } from '../../../shared/parser/types.ts';
-import { tables } from './generated/tables.ts';
-import { filterTokens } from './token-filter.ts';
 
 /** The words of the kinds of the stored programs, which have a body. */
 export const programKinds: ReadonlySet<string> = new Set(['PROCEDURE', 'FUNCTION', 'TRIGGER', 'EVENT']);
@@ -26,10 +24,21 @@ const expressionStarts = new Set([
 /** The tokens after which a statement starts. IF EXISTS and IF NOT EXISTS after another word belong to that statement. */
 const statementStarts = new Set([';', ':', 'BEGIN', 'THEN', 'ELSE', 'LOOP', 'REPEAT', 'DO', ')']);
 
-let grammar: Grammar | undefined;
+/** What the splitter reads of the grammar of a dialect. */
+export interface SplitRules {
+	readonly tables: Tables;
+	/** The token filter of the dialect, which gives the terminals of a program body. */
+	filterTokens(source: string, tokens: readonly LexToken[]): FilterResult;
+	/** True for a comment token that starts a version comment, also one that no version reads. */
+	isVersionCommentStart(source: string, start: number): boolean;
+	/** True when the statement that starts at `first` has a body that holds `;` between its statements. */
+	startsProgram(tokens: readonly LexToken[], first: number): boolean;
+}
 
 /** The tokens of a text, with what the splitter reads of the text around them. */
 interface SplitInput {
+	readonly rules: SplitRules;
+	readonly grammar: () => Grammar;
 	readonly tokens: readonly LexToken[];
 	readonly source: string;
 	/** True for each token inside a version comment that the lexer reads as SQL. */
@@ -46,8 +55,14 @@ interface SplitInput {
  * that would end a statement inside a version comment that they read, so it stays in the statement, which then has a
  * syntax error.
  */
-export function splitStatements(tokens: readonly LexToken[], source: string): StatementRange[] {
-	const input: SplitInput = { tokens, source, isInVersionComment: versionCommentMarks(tokens, source) };
+export function createSplitter(rules: SplitRules): (tokens: readonly LexToken[], source: string) => StatementRange[] {
+	let grammar: Grammar | undefined;
+	const grammarOfRules = () => (grammar ??= grammarOf(rules.tables));
+	return (tokens, source) => splitStatements({ rules, grammar: grammarOfRules, tokens, source, isInVersionComment: versionCommentMarks(rules, tokens, source) });
+}
+
+function splitStatements(input: SplitInput): StatementRange[] {
+	const { rules, tokens, source } = input;
 	const ranges: StatementRange[] = [];
 	let index = 0;
 	for (;;) {
@@ -56,7 +71,7 @@ export function splitStatements(tokens: readonly LexToken[], source: string): St
 		if (index >= tokens.length) {
 			// A later server reads a version comment that the lexer skips as SQL, so the comments after the last
 			// statement that hold one are an empty statement of their own.
-			if (tokens.slice(triviaStart).some((token) => isSkippedVersionComment(token, source))) ranges.push({ start: tokens.length, end: tokens.length });
+			if (tokens.slice(triviaStart).some((token) => isSkippedVersionComment(rules, token, source))) ranges.push({ start: tokens.length, end: tokens.length });
 			break;
 		}
 		const first = index;
@@ -65,7 +80,7 @@ export function splitStatements(tokens: readonly LexToken[], source: string): St
 			index++;
 			continue;
 		}
-		const end = (startsProgram(tokens, first) ? programEnd(input, first) : null) ?? statementEnd(input, first);
+		const end = (rules.startsProgram(tokens, first) ? programEnd(input, first) : null) ?? statementEnd(input, first);
 		ranges.push(end.terminator < 0 ? { start: first, end: end.last + 1 } : { start: first, end: end.last + 1, terminator: end.terminator });
 		if (end.terminator < 0) break;
 		index = end.terminator + 1;
@@ -81,16 +96,16 @@ function isTerminator(kind: string): boolean {
  * A comment token of a version comment for a later version, which the lexer skips. The lexer gives the start of a
  * version comment that it reads, such as `/*!80000`, and its end `*\/` as tokens of their own.
  */
-function isSkippedVersionComment(token: LexToken, source: string): boolean {
-	return token.kind === 'block_comment' && source.startsWith('/*!', token.start) && (source.startsWith('*/', token.end - 2) || token.end === source.length);
+function isSkippedVersionComment(rules: SplitRules, token: LexToken, source: string): boolean {
+	return token.kind === 'block_comment' && rules.isVersionCommentStart(source, token.start) && (source.startsWith('*/', token.end - 2) || token.end === source.length);
 }
 
-function versionCommentMarks(tokens: readonly LexToken[], source: string): boolean[] {
+function versionCommentMarks(rules: SplitRules, tokens: readonly LexToken[], source: string): boolean[] {
 	const marks: boolean[] = [];
 	let isInside = false;
 	for (const token of tokens) {
 		if (token.kind === 'block_comment') {
-			if (source.startsWith('/*!', token.start) && !isSkippedVersionComment(token, source)) isInside = true;
+			if (rules.isVersionCommentStart(source, token.start) && !isSkippedVersionComment(rules, token, source)) isInside = true;
 			else if (isInside && token.end - token.start === 2) isInside = false;
 		}
 		marks.push(isInside);
@@ -104,8 +119,8 @@ function versionCommentMarks(tokens: readonly LexToken[], source: string): boole
  */
 function programEnd(input: SplitInput, first: number): { last: number; terminator: number } | null {
 	const { tokens } = input;
-	grammar ??= grammarOf(tables);
-	input.terminals ??= terminalsOf(input, grammar);
+	const { tables } = input.rules;
+	input.terminals ??= terminalsOf(input, input.grammar());
 	const states = [0];
 	let depth = 1;
 	let last = first;
@@ -114,6 +129,7 @@ function programEnd(input: SplitInput, first: number): { last: number; terminato
 		if (token.isTrivia) continue;
 		if (token.kind === 'CLIENT_DELIMITER') return { last, terminator: index };
 		const terminal = input.terminals[index];
+		if (terminal === partOfTerminal) continue;
 		if (token.kind === ';' && !wouldShift(tables, states, depth, terminal)) {
 			return wouldShift(tables, states, depth, endSymbol) && !input.isInVersionComment[index] ? { last, terminator: index } : null;
 		}
@@ -124,6 +140,9 @@ function programEnd(input: SplitInput, first: number): { last: number; terminato
 	return { last, terminator: -1 };
 }
 
+/** The terminal of a source token that the token filter joined with the tokens before it into one grammar token. */
+const partOfTerminal = -2;
+
 function terminalsOf(input: SplitInput, known: Grammar): number[] {
 	const indexes: number[] = [];
 	const sourceTokens: LexToken[] = [];
@@ -133,14 +152,17 @@ function terminalsOf(input: SplitInput, known: Grammar): number[] {
 		sourceTokens.push(token);
 	});
 	const terminals: number[] = [];
-	for (const token of filterTokens(input.source, sourceTokens).tokens) terminals[indexes[token.tokenIndex]] = terminalOf(known, token.kind);
+	for (const token of input.rules.filterTokens(input.source, sourceTokens).tokens) {
+		terminals[indexes[token.tokenIndex]] = terminalOf(known, token.kind);
+		for (let part = 1; part < token.tokenCount; part++) terminals[indexes[token.tokenIndex + part]] = partOfTerminal;
+	}
 	return terminals;
 }
 
 /** The last token of the statement that starts at `first`, and its terminator, or -1 at the end of the input. */
 function statementEnd(input: SplitInput, first: number): { last: number; terminator: number } {
 	const { tokens } = input;
-	const isProgram = startsProgram(tokens, first);
+	const isProgram = input.rules.startsProgram(tokens, first);
 	/** The open blocks. A CASE expression is `expression`, so that THEN and ELSE in it do not start a statement. */
 	const blocks: ('block' | 'expression')[] = [];
 	let last = first;
@@ -196,10 +218,14 @@ function opensBlock(previous: string, next: string, blocks: readonly string[]): 
 	return !expressionStarts.has(previous);
 }
 
-/** CREATE or ALTER, an optional `DEFINER = account` and AGGREGATE, then PROCEDURE, FUNCTION, TRIGGER or EVENT. */
-function startsProgram(tokens: readonly LexToken[], first: number): boolean {
+/**
+ * CREATE or ALTER, an optional `DEFINER = account` and AGGREGATE, then one of the kinds, by default PROCEDURE, FUNCTION,
+ * TRIGGER or EVENT. With `hasOrReplace`, OR REPLACE can follow CREATE.
+ */
+export function startsStoredProgram(tokens: readonly LexToken[], first: number, kinds: ReadonlySet<string> = programKinds, hasOrReplace = false): boolean {
 	if (tokens[first].kind !== 'CREATE' && tokens[first].kind !== 'ALTER') return false;
 	let index = nextToken(tokens, first);
+	if (hasOrReplace && index >= 0 && tokens[index].kind === 'OR' && tokens[nextToken(tokens, index)]?.kind === 'REPLACE') index = nextToken(tokens, nextToken(tokens, index));
 	if (index >= 0 && tokens[index].kind === 'DEFINER') {
 		index = nextToken(tokens, index);
 		if (index >= 0 && tokens[index].kind === '=') index = nextToken(tokens, index);
@@ -208,10 +234,10 @@ function startsProgram(tokens: readonly LexToken[], first: number): boolean {
 		while (index >= 0 && accountParts.has(tokens[index].kind)) index = nextToken(tokens, index);
 	}
 	if (index >= 0 && tokens[index].kind === 'AGGREGATE') index = nextToken(tokens, index);
-	return index >= 0 && programKinds.has(tokens[index].kind);
+	return index >= 0 && kinds.has(tokens[index].kind);
 }
 
-function nextToken(tokens: readonly LexToken[], index: number): number {
+export function nextToken(tokens: readonly LexToken[], index: number): number {
 	let next = index + 1;
 	while (next < tokens.length && tokens[next].isTrivia) next++;
 	return next < tokens.length ? next : -1;

@@ -3,7 +3,9 @@
 Real MySQL servers decide which statements are valid. The data here holds
 statements and the answer of each supported server version.
 `tests/mysql/conformance/run.test.ts` compares the MySQL parser with these
-answers (see "The comparison with the parser" below).
+answers (see "The comparison with the parser" below). The MariaDB tools of
+`tests/mariadb/conformance/` use `servers.ts`, `oracle.ts`, `conformance.ts`,
+`structure.ts` and `mysql-test.ts` with their own target.
 
 ## Servers
 

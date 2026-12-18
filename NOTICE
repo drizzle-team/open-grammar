@@ -121,3 +121,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 The syntax of the SQL Server dialect also follows the pages of T-SQL of the Microsoft SQL documentation, Copyright (c) Microsoft Corporation under the Creative Commons Attribution 4.0 International License.
+
+The MariaDB dialect is not derived from the source of MariaDB, which is GPL-2.0. Its rules, its keyword list and its
+checks are written from the facts of the MariaDB documentation at https://mariadb.com/docs and from the answers of
+MariaDB servers. The documentation is licensed under CC BY-SA 4.0 and the GNU FDL, and some of its pages come from the
+help tables of the server, which are GPL-2.0. No text of the documentation is copied. dialects/mariadb/sources.md lists
+the pages.

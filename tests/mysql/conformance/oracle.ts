@@ -1,6 +1,7 @@
 // Asks real MySQL servers whether they accept each statement of a corpus
 // file, without running the statement. See tests/mysql/conformance/README.md
-// for the method and the reasons.
+// for the method and the reasons. The MariaDB oracle uses the same method
+// with its own target (tests/mariadb/conformance/oracle.ts).
 //
 // Usage: node tests/mysql/conformance/oracle.ts input.json output.json
 // The input is a JSON list of objects with a "sql" field and an optional
@@ -12,7 +13,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import type mysql from 'mysql2/promise';
-import { servers, startServer, type RunningServer } from './servers.ts';
+import { servers, startServer, type RunningServer, type Server } from './servers.ts';
 
 export type Answer = { accepted: true } | { accepted: false; code: number; message: string; position: number | null };
 
@@ -32,7 +33,7 @@ const unsupportedInPreparedStatement = 1295;
 // for an empty text, was proven on the ported suites: the statement with an
 // invalid tail gave the same error, or the procedure body gave it. The list
 // decides only the few statements where neither control applies.
-export const parserCodes = new Set([
+const mysqlParserCodes = new Set([
 	1054, 1064, 1065, 1066, 1067, 1101, 1105, 1109, 1115, 1128, 1193, 1221, 1225, 1235, 1248, 1253, 1273, 1286, 1302, 1310,
 	1319, 1327, 1363, 1413, 1415, 1426, 1427, 1480, 1492, 1504, 1525, 1564, 1582, 1653, 1657, 1791, 1800, 1801, 3566, 3709, 3770,
 	3953, 3980,
@@ -61,31 +62,45 @@ function isServerError(error: unknown): error is { errno: number; sqlMessage: st
 }
 
 // Returns the UTF-16 offset that the "near '...' at line N" text of a parse
-// error allows, or null if the text allows more than one offset.
-export function nearPosition(sql: string, message: string): number | null {
+// error allows, or null if the text allows more than one offset. MariaDB
+// ends a cut text with "...", which is the cut marker.
+export function nearPosition(sql: string, message: string, cutMarker = ''): number | null {
 	const match = /near '([\s\S]*)' at line (\d+)$/.exec(message);
 	if (!match) return null;
+	if (cutMarker !== '' && match[1].endsWith(cutMarker)) {
+		const shown = sql.replace(/[\s;]+$/, '');
+		if (!shown.endsWith(match[1])) return cutNearPosition(sql, Buffer.from(match[1].slice(0, -cutMarker.length), 'utf8'), Number(match[2]));
+	}
 	// The server drops white space at the start, and white space and
 	// semicolons at the end, before it parses. Its line numbers count from
 	// the first character that it keeps.
 	const sqlBytes = Buffer.from(sql.replace(/[\s;]+$/, ''), 'utf8');
-	const firstKept = Buffer.byteLength(/^\s*/.exec(sql)![0], 'utf8');
 	let near = Buffer.from(match[1], 'utf8');
 	const replacement = Buffer.from('�', 'utf8');
 	while (near.length >= 3 && near.subarray(near.length - 3).equals(replacement)) near = near.subarray(0, near.length - 3);
 	const line = Number(match[2]);
-	const toOffset = (byteOffset: number) => sqlBytes.subarray(0, byteOffset).toString('utf8').length;
 	if (near.length < shortestCutNearText) {
 		const start = sqlBytes.length - near.length;
-		return start >= 0 && sqlBytes.subarray(start).equals(near) ? toOffset(start) : null;
+		return start >= 0 && sqlBytes.subarray(start).equals(near) ? byteToOffset(sqlBytes, start) : null;
 	}
+	return cutNearPosition(sql, near, line);
+}
+
+function byteToOffset(sqlBytes: Buffer, byteOffset: number): number {
+	return sqlBytes.subarray(0, byteOffset).toString('utf8').length;
+}
+
+// The offset of a near text that the server cut: the text must start once on its line.
+function cutNearPosition(sql: string, near: Buffer, line: number): number | null {
+	const sqlBytes = Buffer.from(sql.replace(/[\s;]+$/, ''), 'utf8');
+	const firstKept = Buffer.byteLength(/^\s*/.exec(sql)![0], 'utf8');
 	const candidates: number[] = [];
 	let lineOfIndex = 1;
 	for (let index = firstKept; index <= sqlBytes.length - near.length; index++) {
 		if (index > firstKept && sqlBytes[index - 1] === 0x0a) lineOfIndex++;
 		if (lineOfIndex === line && sqlBytes.subarray(index, index + near.length).equals(near)) candidates.push(index);
 	}
-	return candidates.length === 1 ? toOffset(candidates[0]) : null;
+	return candidates.length === 1 ? byteToOffset(sqlBytes, candidates[0]) : null;
 }
 
 // The wrapper names a database that does not exist and on which the scratch
@@ -94,8 +109,28 @@ function isWrapperParsed(outcome: Outcome): boolean {
 	return (outcome.code === 1044 || outcome.code === 1049) && outcome.message.includes(`'${wrapperDatabase}'`);
 }
 
-function rejected(sql: string, outcome: Outcome): Answer {
-	return { accepted: false, code: outcome.code!, message: outcome.message, position: nearPosition(sql, outcome.message) };
+/** The servers of one product and what the oracle needs to know about them. */
+export interface OracleTarget {
+	/** The product in texts, such as MySQL. */
+	readonly title: string;
+	readonly servers: readonly Server[];
+	/** The sql_mode of a statement without a "sqlMode" field. */
+	readonly defaultSqlMode: string;
+	/**
+	 * Errors that the parser raises in an action. The list decides only the statements where neither control
+	 * applies.
+	 */
+	readonly parserCodes: ReadonlySet<number>;
+	/** The end of a near text that the server cut, or an empty text when the server marks no cut. */
+	readonly cutMarker: string;
+	/** Statements whose answer is known. Each method of the oracle decides at least one of them. */
+	readonly knownAnswers: ReadonlyArray<readonly [Statement, Answer]>;
+	/** The queries whose rows show the state of the server that no statement may change. */
+	readonly stateQueries: readonly string[];
+}
+
+function rejected(sql: string, outcome: Outcome, target: OracleTarget): Answer {
+	return { accepted: false, code: outcome.code!, message: outcome.message, position: nearPosition(sql, outcome.message, target.cutMarker) };
 }
 
 export class ParseOracle {
@@ -105,19 +140,21 @@ export class ParseOracle {
 
 	private readonly connection: mysql.Connection;
 	private readonly root: ParseOracle | null;
+	private readonly target: OracleTarget;
 
-	private constructor(connection: mysql.Connection, root: ParseOracle | null, counts: Map<string, number>) {
+	private constructor(connection: mysql.Connection, root: ParseOracle | null, counts: Map<string, number>, target: OracleTarget) {
 		this.connection = connection;
 		this.root = root;
 		this.counts = counts;
+		this.target = target;
 	}
 
-	static async open(running: RunningServer): Promise<ParseOracle> {
+	static async open(running: RunningServer, target: OracleTarget = mysqlTarget): Promise<ParseOracle> {
 		const counts = new Map<string, number>();
-		const root = new ParseOracle(await running.connect(undefined, undefined, parserDatabase), null, counts);
-		await root.setSqlMode(defaultSqlMode);
-		const oracle = new ParseOracle(await running.connect(parserUser, parserPassword, parserDatabase), root, counts);
-		await oracle.setSqlMode(defaultSqlMode);
+		const root = new ParseOracle(await running.connect(undefined, undefined, parserDatabase), null, counts, target);
+		await root.setSqlMode(target.defaultSqlMode);
+		const oracle = new ParseOracle(await running.connect(parserUser, parserPassword, parserDatabase), root, counts, target);
+		await oracle.setSqlMode(target.defaultSqlMode);
 		return oracle;
 	}
 
@@ -171,10 +208,10 @@ export class ParseOracle {
 	private async placeholderError(sql: string): Promise<Answer | null> {
 		if (!sql.includes('?')) return null;
 		const wrapped = await this.run(wrapperPrefix + sql);
-		const position = wrapped.code === parseError ? nearPosition(sql, wrapped.message) : null;
+		const position = wrapped.code === parseError ? nearPosition(sql, wrapped.message, this.target.cutMarker) : null;
 		if (position === null || sql[position] !== '?') return null;
 		this.count('rejected for a placeholder');
-		return rejected(sql, wrapped);
+		return rejected(sql, wrapped, this.target);
 	}
 
 	async check(statement: Statement): Promise<Answer> {
@@ -186,11 +223,11 @@ export class ParseOracle {
 
 	private async checkAsUser(statement: Statement): Promise<Answer> {
 		const { sql } = statement;
-		await this.setSqlMode(statement.sqlMode ?? defaultSqlMode);
+		await this.setSqlMode(statement.sqlMode ?? this.target.defaultSqlMode);
 		const prepared = await this.prepare(sql);
 		if (prepared.code === parseError) {
 			this.count('rejected by the parser');
-			return rejected(sql, prepared);
+			return rejected(sql, prepared, this.target);
 		}
 		if (prepared.code === null || prepared.code === unsupportedInPreparedStatement) {
 			const withInvalidTail = await this.prepare(sql + invalidTail);
@@ -203,7 +240,7 @@ export class ParseOracle {
 		const withInvalidTail = await this.prepare(sql + invalidTail);
 		if (withInvalidTail.code === prepared.code) {
 			this.count(`rejected, ${prepared.code} also with an invalid tail`);
-			return rejected(sql, prepared);
+			return rejected(sql, prepared, this.target);
 		}
 		const placeholder = await this.placeholderError(sql);
 		if (placeholder) return placeholder;
@@ -214,11 +251,11 @@ export class ParseOracle {
 		}
 		if (wrapped.code === prepared.code) {
 			this.count(`rejected, ${prepared.code} also in a procedure body`);
-			return rejected(sql, prepared);
+			return rejected(sql, prepared, this.target);
 		}
-		const isParserCode = parserCodes.has(prepared.code);
+		const isParserCode = this.target.parserCodes.has(prepared.code);
 		this.count(`${isParserCode ? 'rejected' : 'accepted'} by the list, ${prepared.code} with procedure body ${wrapped.code}`);
-		return isParserCode ? rejected(sql, prepared) : { accepted: true };
+		return isParserCode ? rejected(sql, prepared, this.target) : { accepted: true };
 	}
 
 	async close() {
@@ -227,9 +264,7 @@ export class ParseOracle {
 	}
 }
 
-// Statements whose answer is known. Each method of the oracle decides at
-// least one of them.
-const knownAnswers: Array<[Statement, Answer]> = [
+const mysqlKnownAnswers: Array<[Statement, Answer]> = [
 	[{ sql: 'SELECT 1' }, { accepted: true }],
 	[{ sql: 'SELECT 1;' }, { accepted: true }],
 	[{ sql: 'SELECT * FROM table_that_does_not_exist' }, { accepted: true }],
@@ -242,35 +277,47 @@ const knownAnswers: Array<[Statement, Answer]> = [
 	[{ sql: 'CREATE TABLE "t" (a int)', sqlMode: 'ANSI_QUOTES' }, { accepted: true }],
 	[{ sql: "SELECT 'a?'" }, { accepted: true }],
 	[{ sql: 'SELECT * FROM mysql.user' }, { accepted: true }],
-	[{ sql: 'SELEC 1' }, { accepted: false, code: 1064, message: syntaxMessage('SELEC 1', 1), position: 0 }],
-	[{ sql: 'SELECT 1 FROM' }, { accepted: false, code: 1064, message: syntaxMessage('', 1), position: 13 }],
-	[{ sql: 'SELECT 1\nFROM t\nWHERE x y' }, { accepted: false, code: 1064, message: syntaxMessage('y', 3), position: 24 }],
-	[{ sql: 'IF 1 THEN SELECT 1; END IF' }, { accepted: false, code: 1064, message: syntaxMessage('IF 1 THEN SELECT 1; END IF', 1), position: 0 }],
-	[{ sql: 'CREATE PROCEDURE p() BEGIN SELEC 1; END' }, { accepted: false, code: 1064, message: syntaxMessage('1; END', 1), position: 33 }],
-	[{ sql: 'LOCK TABLES t REED' }, { accepted: false, code: 1064, message: syntaxMessage('', 1), position: 18 }],
-	[{ sql: 'CREATE TABLE "t" (a int)' }, { accepted: false, code: 1064, message: syntaxMessage('"t" (a int)', 1), position: 13 }],
-	[{ sql: '\n SELECT 1 FROM t // x\n;' }, { accepted: false, code: 1064, message: syntaxMessage('// x', 1), position: 18 }],
+	...syntaxAnswers('MySQL'),
+	[{ sql: 'SELECT 1\nFROM t\nWHERE x y' }, { accepted: false, code: 1064, message: syntaxMessage('MySQL', 'y', 3), position: 24 }],
+	[{ sql: 'IF 1 THEN SELECT 1; END IF' }, { accepted: false, code: 1064, message: syntaxMessage('MySQL', 'IF 1 THEN SELECT 1; END IF', 1), position: 0 }],
+	[{ sql: '\n SELECT 1 FROM t // x\n;' }, { accepted: false, code: 1064, message: syntaxMessage('MySQL', '// x', 1), position: 18 }],
 	[{ sql: '/* only a comment */' }, { accepted: true }],
 	[{ sql: '' }, { accepted: false, code: 1065, message: 'Query was empty', position: null }],
-	[{ sql: 'SELECT ?' }, { accepted: false, code: 1064, message: syntaxMessage('?', 1), position: 7 }],
-	[{ sql: 'SELECT ? FROM t' }, { accepted: false, code: 1064, message: syntaxMessage('? FROM t', 1), position: 7 }],
 	[{ sql: 'SELECT abs(1, 2)' }, { accepted: false, code: 1582, message: "Incorrect parameter count in the call to native function 'abs'", position: null }],
 	[{ sql: 'SELECT 1 COLLATE no_such_collation' }, { accepted: false, code: 1273, message: "Unknown collation: 'no_such_collation'", position: null }],
 	[{ sql: 'SET no_such_variable = 1' }, { accepted: false, code: 1193, message: "Unknown system variable 'no_such_variable'", position: null }],
 ];
 
-function syntaxMessage(near: string, line: number): string {
-	return `You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near '${near}' at line ${line}`;
+function syntaxMessage(title: string, near: string, line: number): string {
+	return `You have an error in your SQL syntax; check the manual that corresponds to your ${title} server version for the right syntax to use near '${near}' at line ${line}`;
 }
 
-async function checkKnownAnswers(oracle: ParseOracle) {
-	for (const [statement, answer] of knownAnswers) assert.deepEqual(await oracle.check(statement), answer, statement.sql);
+/** The syntax errors whose answer is the same on MySQL and MariaDB, apart from the name of the product. */
+export function syntaxAnswers(title: string): Array<[Statement, Answer]> {
+	const answer = (near: string, line: number, position: number): Answer => ({ accepted: false, code: 1064, message: syntaxMessage(title, near, line), position });
+	return [
+		[{ sql: 'SELEC 1' }, answer('SELEC 1', 1, 0)],
+		[{ sql: 'SELECT 1 FROM' }, answer('', 1, 13)],
+		[{ sql: 'CREATE PROCEDURE p() BEGIN SELEC 1; END' }, answer('1; END', 1, 33)],
+		[{ sql: 'LOCK TABLES t REED' }, answer('', 1, 18)],
+		[{ sql: 'CREATE TABLE "t" (a int)' }, answer('"t" (a int)', 1, 13)],
+		[{ sql: 'SELECT ?' }, answer('?', 1, 7)],
+		[{ sql: 'SELECT ? FROM t' }, answer('? FROM t', 1, 7)],
+	];
 }
 
-// The state of the server that no statement may change.
-async function snapshot(running: RunningServer): Promise<string> {
-	const root = await running.connect();
-	const queries = [
+async function checkKnownAnswers(oracle: ParseOracle, target: OracleTarget) {
+	for (const [statement, answer] of target.knownAnswers) assert.deepEqual(await oracle.check(statement), answer, statement.sql);
+}
+
+export const mysqlTarget: OracleTarget = {
+	title: 'MySQL',
+	servers,
+	defaultSqlMode,
+	parserCodes: mysqlParserCodes,
+	cutMarker: '',
+	knownAnswers: mysqlKnownAnswers,
+	stateQueries: [
 		"SELECT VARIABLE_NAME, VARIABLE_VALUE FROM performance_schema.global_variables WHERE VARIABLE_NAME NOT IN ('gtid_executed', 'gtid_purged') ORDER BY 1",
 		'SELECT SCHEMA_NAME FROM information_schema.SCHEMATA ORDER BY 1',
 		'SELECT user, host, authentication_string, account_locked FROM mysql.user ORDER BY 1, 2',
@@ -279,9 +326,14 @@ async function snapshot(running: RunningServer): Promise<string> {
 		'SELECT EVENT_SCHEMA, EVENT_NAME FROM information_schema.EVENTS ORDER BY 1, 2',
 		'SELECT TABLE_SCHEMA, TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA NOT IN (\'mysql\', \'sys\', \'performance_schema\', \'information_schema\') ORDER BY 1, 2',
 		"SHOW GLOBAL STATUS LIKE 'Prepared_stmt_count'",
-	];
+	],
+};
+
+// The state of the server that no statement may change.
+async function snapshot(running: RunningServer, target: OracleTarget): Promise<string> {
+	const root = await running.connect();
 	const parts: unknown[] = [];
-	for (const query of queries) parts.push((await root.query(query))[0]);
+	for (const query of target.stateQueries) parts.push((await root.query(query))[0]);
 	await root.end();
 	return JSON.stringify(parts);
 }
@@ -293,16 +345,16 @@ export interface Report {
 
 // Checks every statement on every server version, one server at a time.
 // The connections work in parallel, and each keeps its own sql_mode.
-export async function checkAll(statements: readonly Statement[], connectionCount = 4): Promise<{ answers: Array<Record<string, Answer>>; reports: Report[] }> {
+export async function checkAll(statements: readonly Statement[], target: OracleTarget = mysqlTarget, connectionCount = 4): Promise<{ answers: Array<Record<string, Answer>>; reports: Report[] }> {
 	const answers: Array<Record<string, Answer>> = statements.map(() => ({}));
 	const reports: Report[] = [];
-	for (const server of servers) {
+	for (const server of target.servers) {
 		const running = await startServer(server);
 		try {
 			await ParseOracle.prepareServer(running);
-			const before = await snapshot(running);
-			const oracles = await Promise.all(Array.from({ length: connectionCount }, () => ParseOracle.open(running)));
-			await checkKnownAnswers(oracles[0]);
+			const before = await snapshot(running, target);
+			const oracles = await Promise.all(Array.from({ length: connectionCount }, () => ParseOracle.open(running, target)));
+			await checkKnownAnswers(oracles[0], target);
 			oracles[0].counts.clear();
 			let next = 0;
 			await Promise.all(
@@ -315,9 +367,9 @@ export async function checkAll(statements: readonly Statement[], connectionCount
 			);
 			const counts = new Map<string, number>();
 			for (const oracle of oracles) for (const [key, value] of oracle.counts) counts.set(key, (counts.get(key) ?? 0) + value);
-			await checkKnownAnswers(oracles[0]);
+			await checkKnownAnswers(oracles[0], target);
 			for (const oracle of oracles) await oracle.close();
-			assert.equal(await snapshot(running), before, `A statement changed the state of MySQL ${server.version}.`);
+			assert.equal(await snapshot(running, target), before, `A statement changed the state of ${target.title} ${server.version}.`);
 			reports.push({ version: server.version, counts });
 		} finally {
 			running.stop();
@@ -326,23 +378,24 @@ export async function checkAll(statements: readonly Statement[], connectionCount
 	return { answers, reports };
 }
 
-export function printReports(answers: Array<Record<string, Answer>>, reports: readonly Report[]) {
+export function printReports(answers: Array<Record<string, Answer>>, reports: readonly Report[], title = 'MySQL') {
 	for (const report of reports) {
 		const accepted = answers.filter((byVersion) => byVersion[report.version].accepted).length;
-		console.log(`MySQL ${report.version}: ${accepted} accepted, ${answers.length - accepted} rejected`);
+		console.log(`${title} ${report.version}: ${accepted} accepted, ${answers.length - accepted} rejected`);
 		for (const [key, value] of [...report.counts].sort((left, right) => right[1] - left[1])) console.log(`  ${value}  ${key}`);
 	}
 	const differing = answers.filter((byVersion) => new Set(Object.values(byVersion).map((answer) => answer.accepted)).size > 1).length;
 	console.log(`Statements that some versions accept and others reject: ${differing}`);
 }
 
-async function main() {
+/** Checks the statements of the input file of the command line and writes the answers to its output file. */
+export async function main(target: OracleTarget, usage: string) {
 	const [inputPath, outputPath] = process.argv.slice(2).map((path) => resolve(path));
-	if (!inputPath || !outputPath) throw new Error('Usage: node tests/mysql/conformance/oracle.ts input.json output.json');
+	if (!inputPath || !outputPath) throw new Error(usage);
 	const statements: Statement[] = JSON.parse(readFileSync(inputPath, 'utf8'));
-	const { answers, reports } = await checkAll(statements);
+	const { answers, reports } = await checkAll(statements, target);
 	writeFileSync(outputPath, '[\n' + answers.map((answer) => JSON.stringify(answer)).join(',\n') + '\n]\n');
-	printReports(answers, reports);
+	printReports(answers, reports, target.title);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
+if (process.argv[1] === fileURLToPath(import.meta.url)) await main(mysqlTarget, 'Usage: node tests/mysql/conformance/oracle.ts input.json output.json');

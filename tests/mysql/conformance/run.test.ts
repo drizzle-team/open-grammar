@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { parse, type CstElement } from '../../../dialects/mysql/src/index.ts';
+import { parse } from '../../../dialects/mysql/src/index.ts';
 import { assertKnownDifferences } from '../../kit/known.ts';
-import { compareAll, coveredKinds, dataDir, differenceKey, differencesPath, kindOf, readEntries, type KnownDifference } from './conformance.ts';
+import { assertGroupingsMatch, compareAll, coveredKinds, dataDir, differenceKey, differencesPath, kindOf, readEntries, type KnownDifference } from './conformance.ts';
 import { servers } from './servers.ts';
 
 const entries = readEntries();
@@ -35,55 +35,6 @@ test('a statement of these kinds that only some server versions accept is accept
 	context.diagnostic(`${split.length} statements that only some versions accept: ${split.map((entry) => entry.sql).join(' | ')}`);
 });
 
-interface StructureCase {
-	readonly expression: string;
-	readonly sqlMode?: string;
-	readonly printed: Readonly<Record<string, string>>;
-}
-
-/** The expression of `SELECT <expression>` as nested brackets of its parts, without parentheses and without nodes of one child. */
-function groupingOf(source: string, element: CstElement): string {
-	if (element.type === 'token') return source.slice(element.start, element.end).toLowerCase();
-	const [first, inner, last] = element.children;
-	if (element.children.length === 3 && first.type === 'token' && first.kind === '(' && last.type === 'token' && last.kind === ')') return groupingOf(source, inner);
-	if (element.children.length === 1) return groupingOf(source, element.children[0]);
-	return `[${element.children.map((child) => groupingOf(source, child)).join(' ')}]`;
-}
-
-function findNode(element: CstElement, kind: string): CstElement | undefined {
-	if (element.type === 'token') return undefined;
-	if (element.kind === kind) return element;
-	for (const child of element.children) {
-		const found = findNode(child, kind);
-		if (found !== undefined) return found;
-	}
-	return undefined;
-}
-
 test('the parser groups the operators as the servers do in a view', () => {
-	const cases = JSON.parse(readFileSync(join(dataDir, 'structure.json'), 'utf8')) as StructureCase[];
-	const groups = new Map<string, { readonly printed: string; readonly grouping: string; readonly expression: string }[]>();
-	for (const structureCase of cases) {
-		const printed = new Set(Object.values(structureCase.printed));
-		assert.equal(printed.size, 1, `The versions print ${structureCase.expression} in different ways.`);
-		const source = `SELECT ${structureCase.expression}`;
-		const result = parse(source, { sqlMode: structureCase.sqlMode });
-		assert.deepEqual(result.errors, [], structureCase.expression);
-		const item = findNode(result.statements[0].cst, 'target_el')!;
-		const key = `${structureCase.sqlMode ?? ''} ${structureCase.expression.replace(/[()\s]/g, '')}`;
-		const group = groups.get(key) ?? [];
-		group.push({ printed: [...printed][0], grouping: groupingOf(source, item), expression: structureCase.expression });
-		groups.set(key, group);
-	}
-	let pairs = 0;
-	for (const group of groups.values()) {
-		for (const left of group) {
-			for (const right of group) {
-				if (left === right) continue;
-				pairs++;
-				assert.equal(left.grouping === right.grouping, left.printed === right.printed, `${left.expression} and ${right.expression}: ${left.grouping} and ${right.grouping}`);
-			}
-		}
-	}
-	assert.ok(pairs > 100);
+	assertGroupingsMatch(JSON.parse(readFileSync(join(dataDir, 'structure.json'), 'utf8')), parse);
 });

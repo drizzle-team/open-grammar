@@ -6,7 +6,7 @@ The MySQL dialect parses the SQL that any of the MySQL servers 8.0.46, 8.4.13 an
 - `grammar/`: the rules in files by topic, their grammar `mysql.ts` and the grammar definition `index.ts`.
 - `tools/`: the program that writes the names of the completion from the servers (`completion-data.ts`) and the check of the statement summary on a server (`summary.ts`). `node tests/kit/ast-audit.ts mysql` runs the audit of the AST builders.
 
-The tests are in `tests/mysql/`. `tests/mysql/conformance/` compares the parser with the servers, and its README describes the data and the method.
+The MariaDB dialect (`dialects/mariadb/`) is a change set on these rules and uses the lexer, the splitter, the token filter and the checks of this directory with its own words and tables. The tests are in `tests/mysql/`. `tests/mysql/conformance/` compares the parser with the servers, and its README describes the data and the method.
 
 ## The grammar
 

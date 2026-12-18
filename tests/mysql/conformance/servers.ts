@@ -1,5 +1,6 @@
 // The MySQL servers that decide what is valid, one official image per
-// supported version, and the containers that run them.
+// supported version, and the containers that run them. The MariaDB tools
+// start their servers here too.
 
 import { execFileSync } from 'node:child_process';
 import mysql from 'mysql2/promise';
@@ -30,8 +31,9 @@ function docker(...args: string[]): string {
 	return execFileSync('docker', args, { encoding: 'utf8' }).trim();
 }
 
+// The image name before the tag is the product, such as mysql or mariadb.
 function containerName(server: Server): string {
-	return `sql-oracle-mysql-${server.version}`;
+	return `sql-oracle-${server.image.slice(0, server.image.indexOf(':'))}-${server.version}`;
 }
 
 // Starts the container of the version, or reuses one that is already
@@ -63,13 +65,14 @@ export async function startServer(server: Server): Promise<RunningServer> {
 			const connection = await connect();
 			const [rows] = await connection.query<mysql.RowDataPacket[]>('SELECT VERSION() AS version');
 			await connection.end();
-			if (rows[0].version !== server.version) throw new Error(`The image ${server.image} runs MySQL ${rows[0].version}, not ${server.version}.`);
+			// MariaDB adds a suffix, such as 11.4.14-MariaDB-ubu2404.
+			if (rows[0].version.split('-')[0] !== server.version) throw new Error(`The image ${server.image} runs the version ${rows[0].version}, not ${server.version}.`);
 			break;
 		} catch (error) {
 			if (error instanceof Error && error.message.startsWith('The image')) throw error;
 			// The image runs a temporary server without networking during its
 			// first start, so the connection fails until the real server is up.
-			if (Date.now() > deadline) throw new Error(`MySQL ${server.version} did not start in ${name}.`, { cause: error });
+			if (Date.now() > deadline) throw new Error(`The server ${server.version} did not start in ${name}.`, { cause: error });
 			await new Promise((resolve) => setTimeout(resolve, 1000));
 		}
 	}

@@ -87,6 +87,11 @@ const mysqlExample = postgresExample
 	.replace('t.total::numeric(12, 2)', 'cast(t.total as decimal(12, 2))')
 	.replace('jsonb_build_object', 'json_object');
 
+const mariadbExample = mysqlExample
+	.replace('left join lateral (', 'left join (')
+	.replace('select l.label from labels l where l.customer_id = t.id order by l.created_at desc limit 1', 'select l.customer_id, l.label from labels l order by l.created_at desc')
+	.replace(') p on true', ') p on p.customer_id = t.id');
+
 const mssqlExample = postgresExample
 	.replace("now() - interval '30 days'", 'dateadd(day, -30, sysdatetime())')
 	.replace('t.total::numeric(12, 2)', 'cast(t.total as numeric(12, 2))')
@@ -140,6 +145,15 @@ export const dialects: readonly DialectEntry[] = [
 		grammars: [{ definition: 'dialects/mysql/grammar/index.ts', output: 'dialects/mysql/src/generated' }],
 		example: mysqlExample,
 		kit: 'tests/mysql/kit.ts',
+	},
+	{
+		name: 'mariadb',
+		title: 'MariaDB',
+		base: 'mysql',
+		entryPoints: [{ packagePath: './mariadb', file: 'dialects/mariadb/src/index.ts' }],
+		grammars: [{ definition: 'dialects/mariadb/grammar/index.ts', output: 'dialects/mariadb/src/generated' }],
+		example: mariadbExample,
+		kit: null,
 	},
 	{
 		name: 'clickhouse',
