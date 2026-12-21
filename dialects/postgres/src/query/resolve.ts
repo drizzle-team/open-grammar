@@ -181,7 +181,7 @@ export function resolvedQuery(statement: AstNode, schema: SchemaDescription | un
 
 interface Moment {
 	readonly fields: string;
-	/** The time in UTC with its fraction of a second, or null for a text without a time zone. */
+	/** The same point in time as a text in UTC, or null for a text without a time zone. */
 	readonly instant: string | null;
 }
 
@@ -190,10 +190,11 @@ export function momentOf(text: string): Moment | null {
 	if (match === null) return null;
 	const [, year, month, day, hour = '00', minute = '00', second = '00', fraction = '', utc, sign, offsetHours, offsetMinutes = '00'] = match;
 	const part = fraction.replace(/0+$/, '');
-	const fields = `${year}-${month}-${day} ${hour}:${minute}:${second}.${part}`;
+	const fields = `${year}-${month}-${day} ${hour}:${minute}:${second}${part === '' ? '' : `.${part}`}`;
 	if (utc === undefined && sign === undefined) return { fields, instant: null };
 	const offset = sign === undefined ? 0 : (sign === '-' ? -1 : 1) * (Number(offsetHours) * 60 + Number(offsetMinutes));
-	return { fields, instant: `${Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute), Number(second)) - offset * 60_000}.${part}` };
+	const utcTime = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute), Number(second)) - offset * 60_000).toISOString();
+	return { fields, instant: `${utcTime.slice(0, 10)} ${utcTime.slice(11, 19)}${part === '' ? '' : `.${part}`}+00` };
 }
 
 /** True for two spellings of one date or time. Postgres stores such a literal with the time and with the time zone of the session. */
