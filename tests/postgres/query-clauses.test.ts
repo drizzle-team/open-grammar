@@ -149,6 +149,7 @@ test('isSameClause compares a default by its value for the types that Postgres s
 	const same = (type: string, left: string, right: string) => isSameClause('a_expr', left, right, { type });
 	assert.equal(same('jsonb', `'{"a": 1, "b": 2}'`, `'{"b":2,"a":1}'`), true);
 	assert.equal(same('jsonb', `'{"a": 9007199254740993}'`, `'{"a": 9007199254740992}'`), false);
+	assert.equal(same('json', `'{"a": 1}'`, `'{"a":1}'`), true);
 	assert.equal(same('jsonb[]', String.raw`'{"{\"a\": 1, \"b\": 2}"}'`, String.raw`'{"{\"b\":2,\"a\":1}"}'`), true);
 	assert.equal(same('timestamp(4) with time zone', "'2025-05-23 09:53:53.115+00'", "'2025-05-23 12:53:53.115+03:00'"), true);
 	assert.equal(same('timestamptz', "'2026-12-21 14:19:34.46+00'", "'2026-12-21 14:19:34.460+00'"), true);

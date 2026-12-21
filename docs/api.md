@@ -227,7 +227,7 @@ These differences do not count:
 - Parentheses, whitespace, comments, the case of keywords and of names without quotes, `!=` and `<>`, `CAST(a AS t)` and `a::t`, and the spellings of one type.
 - The forms in which Postgres stores an expression: `IN (list)` as `= ANY (ARRAY[list])`, `BETWEEN` as two comparisons, `LIKE` and `ILIKE` as operators.
 - A cast of a literal, because Postgres stores a literal with a cast to the type that its place needs. A number that Postgres stores as a string with a cast, such as `'-5'::integer`, is equal to the number. A change of only the type of a literal is therefore not seen. The spelling of a `jsonb` value and of an `interval` value does not count either: `'1 day 3 second'` is `'1 day 00:00:03'`.
-- With `options.type`, the spelling of a value of a type that Postgres stores as a value: the white space and the order of the keys of `jsonb`, the time zone and the zeros at the end of `timestamptz` and `timetz`, also in an array. `numeric(6)` is `numeric(6, 0)`.
+- With `options.type`, the spelling of a value of a type that Postgres stores as a value: the white space and the order of the keys of `json` and `jsonb`, the time zone and the zeros at the end of `timestamptz` and `timetz`, also in an array. `numeric(6)` is `numeric(6, 0)`.
 - A cast of the whole expression to `options.type`, the type of the column that owns it. A cast of a column to its own type, when `options.columnTypes` gives that type.
 - The name of `options.table` before a column, the alias that Postgres adds to a column or a function call in a subquery, and the alias `name_1` that it gives a table of a subquery.
 - The old and the new name of a column of `options.renamedColumns`, because Postgres renames a column in the expressions that use it.

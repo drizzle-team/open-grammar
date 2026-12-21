@@ -117,7 +117,7 @@ function canonicalLiteral(literal: Plain, type: Plain): Plain {
 	const name = (type.name as readonly string[]).at(-1);
 	const isArray = (type.arrayBounds as readonly unknown[]).length > 0;
 	const value = literal.value as string;
-	const change = name === 'jsonb' ? canonicalJson : name === 'timestamptz' ? canonicalMoment : name === 'timetz' ? canonicalTime : name === 'interval' ? canonicalInterval : null;
+	const change = name === 'jsonb' || name === 'json' ? canonicalJson : name === 'timestamptz' ? canonicalMoment : name === 'timetz' ? canonicalTime : name === 'interval' ? canonicalInterval : null;
 	if (change !== null) return { ...literal, value: isArray ? mapArrayText(value, change) : change(value) };
 	if (name !== undefined && numberTypes.has(name) && !isArray) {
 		// Postgres stores an integer outside the range of int4, and a negative number, as a string with a cast.
@@ -137,7 +137,7 @@ function canonicalMoment(text: string): string {
 const canonicalTime = (text: string): string => (momentOf(`2000-01-01 ${text}`) === null ? text : canonicalMoment(`2000-01-01 ${text}`));
 
 /**
- * A `jsonb` value in one spelling, because Postgres stores the value and not its text: without white space, with the
+ * A `json` or `jsonb` value in one spelling, because a difference in white space or in the order of keys does not change the value: without white space, with the
  * keys of each object in order, and with each number as its text, so a large number keeps all its digits.
  */
 function canonicalJson(text: string): string {
