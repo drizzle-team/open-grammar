@@ -38,6 +38,7 @@ const checks = [
 	'"t"."a" is null and t.b is null',
 	"d > date '2020-01-01'",
 	"mood = 'happy'",
+	'id > 9007199254740993 and a > -5 and price < -1.5',
 ];
 
 /** Conditions of a row level security policy as a schema has them. */

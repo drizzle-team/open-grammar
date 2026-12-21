@@ -109,11 +109,18 @@ function canonicalInterval(text: string): string {
 const mapArrayText = (text: string, change: (element: string) => string): string =>
 	text.replace(/"((?:[^"\\]|\\.)*)"|[^{},"\s][^{},"]*/g, (element, quoted: string | undefined) => (quoted === undefined ? change(element.trim()) : change(quoted)));
 
+const numberTypes = new Set(['int2', 'int4', 'int8', 'numeric', 'float4', 'float8']);
+
 /** A string of the type in one spelling, for the types of which Postgres stores the value and not its text. */
 function canonicalLiteral(literal: Plain, type: Plain): Plain {
 	const name = (type.name as readonly string[]).at(-1);
 	const isArray = (type.arrayBounds as readonly unknown[]).length > 0;
 	if (name === 'jsonb' && !isArray) return canonicalJson(literal);
+	if (name !== undefined && numberTypes.has(name) && !isArray) {
+		// Postgres stores an integer outside the range of int4, and a negative number, as a string with a cast.
+		const number = parseClause('a_expr', literal.value as string).ast as Plain | null;
+		return number !== null && (number.kind === 'integerLiteral' || number.kind === 'numericLiteral') ? { ...literal, kind: number.kind, value: number.value } : literal;
+	}
 	if (name !== 'interval') return literal;
 	const value = literal.value as string;
 	return { ...literal, value: isArray ? mapArrayText(value, canonicalInterval) : canonicalInterval(value) };
