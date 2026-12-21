@@ -84,7 +84,7 @@ export const tableConstraints = addAlternatives(
 export const indexMethods = addAlternatives(index_method, sequence(s.CLUSTERED, s.COLUMNSTORE));
 
 /** `WITH (RESOLUTION = 8, ...)`, the settings of an index. */
-export const index_settings = rule(() => sequence(k.WITH, '(', list(sequence(identifier, '=', choice(t.NUM, t.DECIMAL_NUM, identifier, string_constant)), { separator: ',' }), ')'));
+export const index_settings = rule(() => sequence(k.WITH, '(', list(sequence(identifier, '=', choice(t.NUM, t.DECIMAL_NUMBER, identifier, string_constant)), { separator: ',' }), ')'));
 
 /** The options of an index that SingleStore adds. */
 export const indexOptions = addAlternatives(

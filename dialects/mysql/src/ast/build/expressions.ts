@@ -41,9 +41,9 @@ function isTokenPart<K extends string>(part: CstElement | undefined, ...kinds: K
 	return part !== undefined && part.type === 'token' && (kinds as readonly string[]).includes(part.kind);
 }
 
-const prefixTokens: ReadonlySet<string> = new Set(['NOT', 'NOT_OPERATOR', 'NOT2', '+', '-', 'TILDE', 'BINARY']);
+const prefixTokens: ReadonlySet<string> = new Set(['NOT', 'NOT_OPERATOR', 'NOT_HIGH_PRECEDENCE', '+', '-', 'TILDE', 'BINARY']);
 
-const numberTokens: ReadonlySet<string> = new Set(['NUM', 'DECIMAL_NUM', 'FLOAT_NUM']);
+const numberTokens: ReadonlySet<string> = new Set(['NUM', 'DECIMAL_NUMBER', 'FLOAT_NUMBER']);
 
 /** The number token of an operand that is a number alone, which a minus before it folds into, or null. */
 function numberOfOperand(part: CstElement | undefined): CstToken | null {
@@ -166,7 +166,7 @@ function buildFrame(ctx: BuildContext, frame: Frame, spine: Expression): Express
 		switch (first.kind) {
 			case 'NOT':
 			case 'NOT_OPERATOR':
-			case 'NOT2':
+			case 'NOT_HIGH_PRECEDENCE':
 				return createNodeOf(node, { kind: 'not', operand: spine });
 			case '+':
 			case '-':
@@ -328,8 +328,8 @@ export function buildConstant(ctx: BuildContext, node: CstNode): Expression {
 	if (first.type !== 'token') throw unexpectedNode(node);
 	switch (first.kind) {
 		case 'NUM':
-		case 'DECIMAL_NUM':
-		case 'FLOAT_NUM':
+		case 'DECIMAL_NUMBER':
+		case 'FLOAT_NUMBER':
 			return buildNumber(ctx, node, first, false);
 		case 'NULL':
 			return createNodeOf(node, { kind: 'nullLiteral' });
@@ -340,7 +340,7 @@ export function buildConstant(ctx: BuildContext, node: CstNode): Expression {
 		case 'TIME':
 		case 'TIMESTAMP':
 			return createNodeOf(node, { kind: 'temporalLiteral', type: first.kind === 'DATE' ? 'date' : first.kind === 'TIME' ? 'time' : 'timestamp', value: stringOf(ctx, parts[1] as CstToken) });
-		case 'UNDERSCORE_CHARSET':
+		case 'CHARSET_INTRODUCER':
 		case 'HEX_NUMBER':
 		case 'BIN_NUMBER':
 			return buildBinaryValue(ctx, node, parts);
@@ -455,7 +455,7 @@ export function aliasOf(ctx: BuildContext, node: CstNode): string {
 	const name = findNode(node, 'identifier') ?? findNode(node, 'alias_keyword');
 	if (name !== null) return nameOf(ctx, name);
 	const token = tokenPartsOf(node).find((part) => part.kind !== 'AS') as CstToken;
-	return token.kind === 'TEXT_STRING' ? stringOf(ctx, token) : nameOfToken(ctx, token);
+	return token.kind === 'STRING_LITERAL' ? stringOf(ctx, token) : nameOfToken(ctx, token);
 }
 
 /** One argument of `function_argument`. */
@@ -581,7 +581,7 @@ function buildSpecialFunction(ctx: BuildContext, node: CstNode): Expression {
 	switch (keyword.kind) {
 		case 'CAST': {
 			if (hasToken(parts, 'AT')) {
-				const zone = parts.find((part) => isTokenPart(part, 'TEXT_STRING')) as CstToken;
+				const zone = parts.find((part) => isTokenPart(part, 'STRING_LITERAL')) as CstToken;
 				const datetime = tokenOf(node, 'DATETIME');
 				const precision = findNode(node, 'fractional_seconds_precision');
 				const type = createNodeOfAt(node, datetime.start, (precision ?? datetime).end, { ...simpleType(datetime, 'datetime'), length: precision === null ? null : buildTypeLength(ctx, precision) });

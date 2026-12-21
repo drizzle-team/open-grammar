@@ -28,7 +28,7 @@ function buildObjectName(ctx: BuildContext, node: CstNode): ObjectName {
 /** A name of a server: a name or a string. */
 function serverNameOf(ctx: BuildContext, node: CstNode): string {
 	const part = partsOf(node)[0];
-	return isTokenPart(part, 'TEXT_STRING') ? stringOf(ctx, part) : nameOf(ctx, part);
+	return isTokenPart(part, 'STRING_LITERAL') ? stringOf(ctx, part) : nameOf(ctx, part);
 }
 
 function buildCreateDatabase(ctx: BuildContext, node: CstNode): DefinitionStatement {
@@ -173,7 +173,7 @@ function buildTablespaceOptions(ctx: BuildContext, node: CstNode | null): Tables
 }
 
 function textToken(node: CstNode): CstToken | null {
-	return tokenPartsOf(node).find((token) => token.kind === 'TEXT_STRING') ?? null;
+	return tokenPartsOf(node).find((token) => token.kind === 'STRING_LITERAL') ?? null;
 }
 
 function buildCreateTablespace(ctx: BuildContext, node: CstNode): DefinitionStatement {
@@ -225,7 +225,7 @@ function buildServerOptions(ctx: BuildContext, node: CstNode): ServerOption[] {
 			createNodeOfAt(list, tokens[index].start, value.end, {
 				kind: 'serverOption',
 				name: tokens[index].kind.toLowerCase() as ServerOption['name'],
-				value: value.kind === 'TEXT_STRING' ? buildStringToken(ctx, value) : (buildNumber(ctx, value, value, false) as ServerOption['value']),
+				value: value.kind === 'STRING_LITERAL' ? buildStringToken(ctx, value) : (buildNumber(ctx, value, value, false) as ServerOption['value']),
 			}),
 		);
 	}

@@ -12,7 +12,7 @@ import * as t from '../../../mysql/grammar/tokens.ts';
 import { COLUMN_ADD, COLUMN_CHECK, COLUMN_CREATE, COLUMN_DELETE, EXAMINED, LASTVAL, NEXTVAL, PREVIOUS, SETVAL, SYSTEM_TIME } from './keywords.ts';
 
 /** FOR before SYSTEM_TIME, which the token filter gives, because after a table FOR can also start FOR UPDATE. */
-export const FOR_SYSTEM_TIME = token('FOR_SYSTEM_TIME');
+export const FOR_BEFORE_SYSTEM_TIME = token('FOR_BEFORE_SYSTEM_TIME');
 /** OFFSET with ROW or ROWS two tokens later, which the token filter gives, because after LIMIT n OFFSET belongs to LIMIT. */
 export const OFFSET_ROWS = token('OFFSET_ROWS');
 /** VALUES after `(` and before `(`, which the token filter gives, because there VALUES could also be the function VALUES(). */
@@ -29,7 +29,7 @@ export const lock_wait = rule(() => choice(sequence(k.WAIT, t.NUM), k.NOWAIT, se
 export const fetch_clause = rule(() =>
 	sequence(k.FETCH, choice(k.FIRST, k.NEXT), optional(limit_value), choice(k.ROW, k.ROWS), choice(k.ONLY, sequence(k.WITH, k.TIES))),
 );
-export const system_time_clause = rule(() => sequence(FOR_SYSTEM_TIME, SYSTEM_TIME, system_time_range));
+export const system_time_clause = rule(() => sequence(FOR_BEFORE_SYSTEM_TIME, SYSTEM_TIME, system_time_range));
 export const system_time_range = rule(() =>
 	choice(sequence(k.AS, k.OF, expression), sequence(k.FROM, expression, k.TO, expression), sequence(k.BETWEEN, expression, k.AND, expression), k.ALL),
 );

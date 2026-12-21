@@ -39,7 +39,7 @@ export function buildAccountName(ctx: BuildContext, node: CstNode): AccountName 
 	const parts = partsOf(node);
 	const first = parts[0];
 	if (isTokenPart(first, 'CURRENT_USER')) return createNodeOf(node, { kind: 'accountName', user: null, host: null });
-	const user = first.type === 'token' ? (first.kind === 'TEXT_STRING' ? stringOf(ctx, first) : textOf(ctx.source, first)) : nameOf(ctx, first);
+	const user = first.type === 'token' ? (first.kind === 'STRING_LITERAL' ? stringOf(ctx, first) : textOf(ctx.source, first)) : nameOf(ctx, first);
 	const host = parts[1];
 	if (isTokenPart(host, 'USER_VARIABLE')) return createNodeOf(node, { kind: 'accountName', user, host: buildUserVariable(ctx, host).name });
 	if (isTokenPart(host, 'AT_SIGN')) return createNodeOf(node, { kind: 'accountName', user, host: '' });
@@ -73,7 +73,7 @@ function buildIdentification(ctx: BuildContext, node: CstNode): Identification {
 	let pluginName: string | null = null;
 	if (plugin !== null) {
 		const token = partsOf(plugin)[0];
-		pluginName = isTokenPart(token, 'TEXT_STRING') ? stringOf(ctx, token) : nameOf(ctx, token);
+		pluginName = isTokenPart(token, 'STRING_LITERAL') ? stringOf(ctx, token) : nameOf(ctx, token);
 	}
 	const passwordString = password === null ? null : findNode(password, 'string_constant');
 	return createNodeOf(node, {

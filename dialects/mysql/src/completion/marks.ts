@@ -286,7 +286,7 @@ function wordsAtOf(mask: number): (analysis: SyntaxAnalysis) => ReturnType<NonNu
 		}
 		const values = analysis.positions.includes('column') ? undefined : optionValuesAt(before);
 		if (values !== undefined) return words('keyword', values);
-		// After IF the grammar takes NOT and NOT2, so the phrase does not follow from the grammar alone.
+		// After IF the grammar takes NOT and NOT_HIGH_PRECEDENCE, so the phrase does not follow from the grammar alone.
 		if (analysis.keywords.includes('IF') && !analysis.positions.includes('function') && (first === 'CREATE' || first === 'DROP')) return words('keyword', [first === 'CREATE' ? 'IF NOT EXISTS' : 'IF EXISTS']);
 		// The index hints after a table take INDEX or KEY.
 		if (analysis.keywords.includes('USE') && analysis.keywords.includes('FORCE')) return words('keyword', ['USE INDEX', 'FORCE INDEX', 'IGNORE INDEX']);

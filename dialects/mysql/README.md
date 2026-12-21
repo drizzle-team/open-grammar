@@ -73,7 +73,7 @@ Some forms of different versions cannot be combined. 8.4 and 9.7 reserve QUALIFY
 `parse` and `tokenize` take `{ sqlMode, version }`. The flags of sql_mode that change the parse are ANSI_QUOTES, NO_BACKSLASH_ESCAPES, PIPES_AS_CONCAT, HIGH_NOT_PRECEDENCE, IGNORE_SPACE and the combination ANSI. They choose token kinds in the lexer, so one set of tables serves every mode:
 
 - `||` is OR_OPERATOR, or CONCAT_OPERATOR with PIPES_AS_CONCAT.
-- With HIGH_NOT_PRECEDENCE, NOT is NOT2. As a prefix it binds like `!`, and the rules with NOT IN, NOT LIKE, IS NOT and the others take it through `not_keyword`. A rule that holds NOT, for example NOT NULL, must use `not_keyword` too.
+- With HIGH_NOT_PRECEDENCE, NOT is NOT_HIGH_PRECEDENCE. As a prefix it binds like `!`, and the rules with NOT IN, NOT LIKE, IS NOT and the others take it through `not_keyword`. A rule that holds NOT, for example NOT NULL, must use `not_keyword` too.
 - The functions of the manual page "Function Name Parsing and Resolution", such as COUNT, are keywords only directly before `(`, and everywhere with IGNORE_SPACE.
 - The version (default 9.7.4) decides which version comments `/*!NNNNN ... */` hold SQL. 8.4 and later read six digits before white space. With fewer than five digits, the digits are SQL.
 - A word directly after a dot, or before a dot and a name, is a name, also a reserved word.

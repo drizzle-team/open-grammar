@@ -114,7 +114,7 @@ export const duplicate_key_clause = rule(() =>
 
 /** `WITH (name = value, ...)`: the hints after SELECT, and SAMPLE_RATIO after a table. */
 export const hint_settings = rule(() => sequence(k.WITH, '(', list(sequence(identifier, '=', hint_value), { separator: ',' }), ')'));
-export const hint_value = rule(() => choice(t.NUM, t.DECIMAL_NUM, t.FLOAT_NUM, string_constant, identifier, k.TRUE, k.FALSE, k.ON));
+export const hint_value = rule(() => choice(t.NUM, t.DECIMAL_NUMBER, t.FLOAT_NUMBER, string_constant, identifier, k.TRUE, k.FALSE, k.ON));
 
 /** The hints are an item of the list of the words after SELECT, as the first item or after another one. */
 export const modifiers = addAlternatives(modifier_list, hint_settings, sequence(modifier_list, hint_settings));

@@ -17,10 +17,10 @@ import { JSON_EXTRACT_PATH_OPERATOR } from './expressions.ts';
 import { object_store, store_setting } from './tables.ts';
 
 /** A node of the cluster: `'host':port`. */
-export const node_address = rule(() => sequence(choice(t.TEXT_STRING, identifier), ':', t.NUM));
+export const node_address = rule(() => sequence(choice(t.STRING_LITERAL, identifier), ':', t.NUM));
 
 /** `user[:'password']@'host':port` of ADD AGGREGATOR, ADD LEAF and REPLICATE DATABASE. */
-export const node_account = rule(() => sequence(choice(identifier, t.TEXT_STRING), optional(sequence(':', t.TEXT_STRING)), t.USER_VARIABLE, ':', t.NUM));
+export const node_account = rule(() => sequence(choice(identifier, t.STRING_LITERAL), optional(sequence(':', t.STRING_LITERAL)), t.USER_VARIABLE, ':', t.NUM));
 
 /** The words after a statement of the cluster that change how it runs, such as FORCE and KILL. */
 export const cluster_flag_list = rule(() => list(choice(k.FORCE, k.KILL, s.ENSURE_ONLINE_NODES, s.ENSURE_PARTITION_SAFETY, k.FULL, sequence(k.NO, s.REBALANCE))));
@@ -31,7 +31,7 @@ export const cluster_statement = rule(() =>
 		sequence(s.AGGREGATOR, k.SET, k.AS, k.MASTER),
 		sequence(s.AGGREGATOR, s.SYNC, k.AUTO_INCREMENT, optional(sequence(k.ON, qualified_name)), optional(k.ALL)),
 		sequence(s.ATTACH, s.LEAF, choice(node_address, k.ALL), optional(cluster_flag_list)),
-		sequence(s.BOOTSTRAP, s.AGGREGATOR, choice(t.TEXT_STRING, identifier)),
+		sequence(s.BOOTSTRAP, s.AGGREGATOR, choice(t.STRING_LITERAL, identifier)),
 		sequence(s.DETACH, s.LEAF, node_address, optional(cluster_flag_list)),
 		sequence(s.DETACH, k.LEAVES, list(node_address, { separator: ',' }), optional(cluster_flag_list)),
 		sequence(explain_keyword, s.REBALANCE, choice(sequence(k.ALL, k.DATABASES), sequence(k.PARTITIONS, k.ON, identifier))),
@@ -44,12 +44,12 @@ export const cluster_statement = rule(() =>
 		sequence(k.REMOVE, k.LEAVES, list(node_address, { separator: ',' }), optional(cluster_flag_list)),
 		sequence(k.RESTORE, s.REDUNDANCY, k.ON, identifier),
 		sequence(k.TRIGGER, s.GC, optional(k.FLUSH)),
-		sequence(k.ALTER, s.NODE, node_address, k.SET, list(sequence(identifier, '=', choice(t.NUM, t.TEXT_STRING, identifier)), { separator: ',' })),
+		sequence(k.ALTER, s.NODE, node_address, k.SET, list(sequence(identifier, '=', choice(t.NUM, t.STRING_LITERAL, identifier)), { separator: ',' })),
 	),
 );
 
 /** The settings of a resource pool, `name = value`. */
-export const resource_setting_list = rule(() => list(sequence(identifier, '=', choice(t.NUM, t.DECIMAL_NUM, identifier)), { separator: ',' }));
+export const resource_setting_list = rule(() => list(sequence(identifier, '=', choice(t.NUM, t.DECIMAL_NUMBER, identifier)), { separator: ',' }));
 
 /** BACKUP and RESTORE of a database, to and from a path, an object store or a connection link. */
 export const backup_location = rule(() =>
@@ -168,14 +168,14 @@ export const security_statement = rule(() =>
 		sequence(k.ALTER, k.RESOURCE, s.POOL, identifier, k.SET, choice(resource_setting_list, sequence('(', resource_setting_list, ')'))),
 		sequence(k.CREATE, optional(sequence(k.OR, k.REPLACE)), s.LINK, optional(if_not_exists_clause), qualified_name, k.AS, identifier, list(link_part)),
 		sequence(k.ALTER, s.LINK, qualified_name, list(sequence(k.SET, choice(s.CONFIG, s.CREDENTIALS), choice(string_constant, sequence(JSON_EXTRACT_PATH_OPERATOR, column_ref, '=', string_constant))))),
-		sequence(k.CREATE, k.GROUP, t.TEXT_STRING),
-		sequence(k.DROP, k.GROUP, optional(if_exists_clause), t.TEXT_STRING),
+		sequence(k.CREATE, k.GROUP, t.STRING_LITERAL),
+		sequence(k.DROP, k.GROUP, optional(if_exists_clause), t.STRING_LITERAL),
 	),
 );
 export const link_part = rule(() => choice(sequence(s.CREDENTIALS, string_constant), sequence(s.CONFIG, string_constant), sequence(k.DESCRIPTION, string_constant)));
 
 /** `FOR ROLE 'r'`, `FOR GROUP 'g'` and `FOR USER 'u'@'host'` after SHOW GROUPS, SHOW ROLES and SHOW USERS. */
-export const principal_filter = rule(() => choice(sequence(k.FOR, choice(k.ROLE, k.GROUP), t.TEXT_STRING), sequence(k.FOR, k.USER, account_name)));
+export const principal_filter = rule(() => choice(sequence(k.FOR, choice(k.ROLE, k.GROUP), t.STRING_LITERAL), sequence(k.FOR, k.USER, account_name)));
 
 /** The listings of SHOW that SingleStore adds. The filters of MySQL, LIKE and WHERE, follow them. */
 export const showListings = addAlternatives(
@@ -228,7 +228,7 @@ export const explain_singlestore = rule(() =>
 export const variableScopes = addAlternatives(variable_scope, s.AGGREGATOR, s.CLUSTER, s.LEAF);
 
 /** `GRANT GROUP 'g' TO user`, `GRANT ROLE 'r' TO 'g'` and their REVOKE take the form of GRANT and REVOKE of a role. */
-export const group_or_role = rule(() => choice(sequence(k.GROUP, t.TEXT_STRING), sequence(k.ROLE, t.TEXT_STRING)));
+export const group_or_role = rule(() => choice(sequence(k.GROUP, t.STRING_LITERAL), sequence(k.ROLE, t.STRING_LITERAL)));
 export const grantItems = addAlternatives(grant_item, group_or_role);
 
 /** The privileges of SingleStore. */

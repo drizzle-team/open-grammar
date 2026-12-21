@@ -62,7 +62,7 @@ export function documentDialectOf(options: DocumentOptions): DocumentDialect<Sta
 		keywords: [...keywords].map((name) => ({ name: name.toLowerCase(), token: name })),
 		tokenValue(source, token) {
 			const text = source.slice(token.start, token.end);
-			if (token.tokenClass === 'string') return unquote(token.kind === 'NCHAR_STRING' ? text.slice(1) : text, mode.hasBackslashEscapes);
+			if (token.tokenClass === 'string') return unquote(token.kind === 'NATIONAL_STRING' ? text.slice(1) : text, mode.hasBackslashEscapes);
 			return token.tokenClass === 'quoted_identifier' && text.length >= 2 ? unquote(text, false) : text;
 		},
 		buildAst: (source, statement) => buildAst(source, statement, options),

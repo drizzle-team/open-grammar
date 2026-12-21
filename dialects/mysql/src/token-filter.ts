@@ -22,7 +22,7 @@ export function filterTokens(source: string, tokens: readonly LexToken[]): Filte
 		const token = tokens[index];
 		let kind = token.kind;
 		if (kind === 'INTERVAL' && tokens[index + 1]?.kind === '(' && hasTopLevelComma(tokens, index + 1)) kind = 'INTERVAL_FUNCTION';
-		else if ((kind === 'NOT' || kind === 'NOT2') && predicateKeywords.has(tokens[index + 1]?.kind ?? '')) kind = 'NOT_PREDICATE';
+		else if ((kind === 'NOT' || kind === 'NOT_HIGH_PRECEDENCE') && predicateKeywords.has(tokens[index + 1]?.kind ?? '')) kind = 'NOT_PREDICATE';
 		else if (kind === 'WITH' && startsCheckOption(tokens, index + 1)) kind = 'WITH_CHECK_OPTION';
 		else if (kind === 'IDENT' && tokens[index + 1]?.kind === 'NUM' && source.slice(token.start, token.end).toUpperCase() === 'COUNT') kind = 'COUNT';
 		result.push({ kind, start: token.start, end: token.end, tokenIndex: index, tokenCount: 1 });

@@ -23,13 +23,13 @@ export const engineOptions = addAlternatives(
 );
 
 /** WITH before SYSTEM VERSIONING, which the token filter gives, because WITH can also start a query after a table. */
-export const WITH_SYSTEM = token('WITH_SYSTEM');
+export const WITH_BEFORE_SYSTEM = token('WITH_BEFORE_SYSTEM');
 /** PERIOD before FOR or IF, which the token filter gives, because PERIOD can also name a column. */
 export const PERIOD_FOR = token('PERIOD_FOR');
 
 /** The table options whose name is a keyword of MariaDB, and WITH SYSTEM VERSIONING, from the manual page "CREATE TABLE". */
 export const mariadb_table_option = rule(() =>
-	choice(sequence(choice(TRANSACTIONAL, PAGE_CHECKSUM, SEQUENCE), optional(equals_sign), t.NUM), sequence(WITH_SYSTEM, k.SYSTEM, VERSIONING)),
+	choice(sequence(choice(TRANSACTIONAL, PAGE_CHECKSUM, SEQUENCE), optional(equals_sign), t.NUM), sequence(WITH_BEFORE_SYSTEM, k.SYSTEM, VERSIONING)),
 );
 export const mariadbTableOptions = addAlternatives(
 	definition_option_list,
@@ -41,7 +41,7 @@ export const mariadbTableOptions = addAlternatives(
 /** The columns of a system-versioned table, from the manual page "System-Versioned Tables". */
 export const versionedColumns = addAlternatives(
 	column_attribute,
-	sequence(choice(WITH_SYSTEM, k.WITHOUT), k.SYSTEM, VERSIONING),
+	sequence(choice(WITH_BEFORE_SYSTEM, k.WITHOUT), k.SYSTEM, VERSIONING),
 	sequence(optional(sequence(k.GENERATED, k.ALWAYS)), k.AS, k.ROW, choice(k.START, k.END)),
 );
 

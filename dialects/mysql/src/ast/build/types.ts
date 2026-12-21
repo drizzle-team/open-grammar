@@ -54,14 +54,14 @@ const nationalWords: ReadonlySet<string> = new Set(['NCHAR', 'NVARCHAR', 'NATION
 
 /** The number of `type_size`, `type_length` or `fractional_seconds_precision`: `(n)`. A length can have a decimal point. */
 export function buildTypeLength(ctx: BuildContext, node: CstNode): number {
-	const number = tokenPartsOf(node).find((token) => token.kind === 'NUM' || token.kind === 'DECIMAL_NUM');
+	const number = tokenPartsOf(node).find((token) => token.kind === 'NUM' || token.kind === 'DECIMAL_NUMBER');
 	if (number === undefined) throw unexpectedNode(node);
 	return Number(textOf(ctx.source, number));
 }
 
 /** The two numbers of `(m, d)`, or the one number of `(m)`. */
 function sizeOf(ctx: BuildContext, node: CstNode): { readonly length: number; readonly scale: number | null } {
-	const numbers = tokensOf(node).filter((token) => token.kind === 'NUM' || token.kind === 'DECIMAL_NUM');
+	const numbers = tokensOf(node).filter((token) => token.kind === 'NUM' || token.kind === 'DECIMAL_NUMBER');
 	return { length: Number(textOf(ctx.source, numbers[0])), scale: numbers[1] === undefined ? null : Number(textOf(ctx.source, numbers[1])) };
 }
 
@@ -112,7 +112,7 @@ function typeNameOf(ctx: BuildContext, words: readonly string[]): string {
 /** The values of ENUM and SET. */
 function enumValuesOf(ctx: BuildContext, node: CstNode): (StringLiteral | HexadecimalLiteral | BitValueLiteral)[] {
 	return tokenPartsOf(node).flatMap((token: CstToken): (StringLiteral | HexadecimalLiteral | BitValueLiteral)[] => {
-		if (token.kind === 'TEXT_STRING') return [buildStringToken(ctx, token)];
+		if (token.kind === 'STRING_LITERAL') return [buildStringToken(ctx, token)];
 		if (token.kind === 'HEX_NUMBER' || token.kind === 'BIN_NUMBER') return [buildBinaryValue(ctx, token, [token])];
 		return [];
 	});

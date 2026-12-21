@@ -89,14 +89,14 @@ export const create_tablespace_statement = rule(() =>
 		optional(tablespace_option_list),
 	),
 );
-export const datafile_clause = rule(() => sequence(k.ADD, k.DATAFILE, t.TEXT_STRING));
+export const datafile_clause = rule(() => sequence(k.ADD, k.DATAFILE, t.STRING_LITERAL));
 
 /** An undo tablespace can only be set active or inactive. */
 export const alter_tablespace_statement = rule(() =>
 	sequence(
 		k.ALTER,
 		choice(
-			sequence(k.TABLESPACE, identifier, choice(sequence(choice(k.ADD, k.DROP), k.DATAFILE, t.TEXT_STRING, optional(tablespace_option_list)), tablespace_option_list)),
+			sequence(k.TABLESPACE, identifier, choice(sequence(choice(k.ADD, k.DROP), k.DATAFILE, t.STRING_LITERAL, optional(tablespace_option_list)), tablespace_option_list)),
 			sequence(k.UNDO, k.TABLESPACE, identifier, k.SET, choice(k.ACTIVE, k.INACTIVE), optional(tablespace_option_list)),
 		),
 	),
@@ -104,7 +104,7 @@ export const alter_tablespace_statement = rule(() =>
 
 /** CREATE LOGFILE GROUP and ALTER LOGFILE GROUP, which add one undo file. */
 export const logfile_group_statement = rule(() =>
-	sequence(choice(k.CREATE, k.ALTER), k.LOGFILE, k.GROUP, identifier, k.ADD, k.UNDOFILE, t.TEXT_STRING, optional(tablespace_option_list)),
+	sequence(choice(k.CREATE, k.ALTER), k.LOGFILE, k.GROUP, identifier, k.ADD, k.UNDOFILE, t.STRING_LITERAL, optional(tablespace_option_list)),
 );
 
 /** Two options can follow each other with or without a comma. */
@@ -121,14 +121,14 @@ export const create_server_statement = rule(() =>
 );
 export const alter_server_statement = rule(() => sequence(k.ALTER, k.SERVER, server_name, server_option_list));
 export const drop_server_statement = rule(() => sequence(k.DROP, k.SERVER, optional(if_exists_clause), server_name));
-export const server_name = rule(() => choice(identifier, t.TEXT_STRING));
+export const server_name = rule(() => choice(identifier, t.STRING_LITERAL));
 
 /** A grammar check decides that PORT takes a number and the other options take a string. */
 export const server_option_list = rule(() =>
 	sequence(
 		k.OPTIONS,
 		'(',
-		list(sequence(choice(k.HOST, k.DATABASE, k.USER, k.PASSWORD, k.SOCKET, k.OWNER, k.PORT), choice(t.TEXT_STRING, t.NUM, t.DECIMAL_NUM)), { separator: ',' }),
+		list(sequence(choice(k.HOST, k.DATABASE, k.USER, k.PASSWORD, k.SOCKET, k.OWNER, k.PORT), choice(t.STRING_LITERAL, t.NUM, t.DECIMAL_NUMBER)), { separator: ',' }),
 		')',
 	),
 );
@@ -147,7 +147,7 @@ export const create_spatial_reference_system_statement = rule(() =>
 		optional(if_not_exists_clause),
 		srid_value,
 		optional(
-			list(choice(sequence(choice(k.NAME, k.DEFINITION, k.DESCRIPTION), t.TEXT_STRING), sequence(k.ORGANIZATION, t.TEXT_STRING, k.IDENTIFIED, k.BY, t.NUM))),
+			list(choice(sequence(choice(k.NAME, k.DEFINITION, k.DESCRIPTION), t.STRING_LITERAL), sequence(k.ORGANIZATION, t.STRING_LITERAL, k.IDENTIFIED, k.BY, t.NUM))),
 		),
 	),
 );
@@ -217,7 +217,7 @@ export const duality_object = rule(() =>
 	),
 );
 export const duality_pair_list = rule(() => list(duality_pair, { separator: ',' }));
-export const duality_pair = rule(() => sequence(t.TEXT_STRING, ':', expression));
+export const duality_pair = rule(() => sequence(t.STRING_LITERAL, ':', expression));
 /** Without parentheses, the annotations stand without commas. */
 export const duality_annotation_list = rule(() => list(duality_annotation));
 export const duality_annotation = rule(() => sequence(optional(k.NO), choice(k.INSERT, k.UPDATE, k.DELETE)));
@@ -249,11 +249,11 @@ export const definition_option = rule(() =>
 export const file_format_option_list = rule(() => list(file_format_option));
 export const file_format_option = rule(() =>
 	choice(
-		sequence(choice(k.FORMAT, k.COMPRESSION), choice(identifier, t.TEXT_STRING)),
+		sequence(choice(k.FORMAT, k.COMPRESSION), choice(identifier, t.STRING_LITERAL)),
 		sequence(choice(sequence(choice(k.CHARACTER, k.CHAR), k.SET), k.CHARSET), encoding_name),
 		sequence(k.HEADER, choice(k.ON, k.OFF)),
-		sequence(choice(k.FIELDS, k.COLUMNS), list(choice(export_option, sequence(choice(k.DATE, k.TIME, k.DATETIME), k.FORMAT, t.TEXT_STRING)))),
-		sequence(k.LINES, k.TERMINATED, k.BY, t.TEXT_STRING),
+		sequence(choice(k.FIELDS, k.COLUMNS), list(choice(export_option, sequence(choice(k.DATE, k.TIME, k.DATETIME), k.FORMAT, t.STRING_LITERAL)))),
+		sequence(k.LINES, k.TERMINATED, k.BY, t.STRING_LITERAL),
 		sequence(k.IGNORE, t.NUM, choice(k.LINES, k.ROWS)),
 	),
 );
@@ -262,7 +262,7 @@ export const file_format_option = rule(() =>
 export const file_specification = rule(() => list(file_attribute));
 export const file_attribute = rule(() =>
 	choice(
-		sequence(choice(k.URI, k.URL, k.FILE_NAME, k.FILE_PATTERN, k.FILE_PREFIX), optional(equals_sign), t.TEXT_STRING),
+		sequence(choice(k.URI, k.URL, k.FILE_NAME, k.FILE_PATTERN, k.FILE_PREFIX), optional(equals_sign), t.STRING_LITERAL),
 		sequence(choice(k.ALLOW_MISSING_FILES, k.STRICT_LOAD), optional(equals_sign), choice(t.NUM, k.DEFAULT)),
 	),
 );
@@ -337,10 +337,10 @@ export const option_value = rule(() =>
 		identifier,
 		string_constant,
 		t.NUM,
-		t.DECIMAL_NUM,
-		t.FLOAT_NUM,
+		t.DECIMAL_NUMBER,
+		t.FLOAT_NUMBER,
 		t.HEX_NUMBER,
-		sequence(choice('-', '+'), choice(t.NUM, t.DECIMAL_NUM, t.FLOAT_NUM)),
+		sequence(choice('-', '+'), choice(t.NUM, t.DECIMAL_NUMBER, t.FLOAT_NUMBER)),
 		k.ON,
 		k.DEFAULT,
 		k.NULL,

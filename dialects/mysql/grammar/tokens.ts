@@ -4,13 +4,13 @@ import { token } from '../../../generator/rules.ts';
 /** An identifier, unquoted or in backticks, or in double quotes with ANSI_QUOTES. */
 export const IDENT = token('IDENT');
 /** A string in single quotes, or in double quotes without ANSI_QUOTES. */
-export const TEXT_STRING = token('TEXT_STRING');
+export const STRING_LITERAL = token('STRING_LITERAL');
 /** `$$ text $$` or `$tag$ text $tag$`, the body of a JavaScript program, from 8.4 on. */
 export const DOLLAR_QUOTED_STRING = token('DOLLAR_QUOTED_STRING');
 /** A string with the national character set: `N'text'`. */
-export const NCHAR_STRING = token('NCHAR_STRING');
+export const NATIONAL_STRING = token('NATIONAL_STRING');
 /** A character set introducer, such as `_utf8mb4` before a string. */
-export const UNDERSCORE_CHARSET = token('UNDERSCORE_CHARSET');
+export const CHARSET_INTRODUCER = token('CHARSET_INTRODUCER');
 /** `X'0F'` or `0x0F`. */
 export const HEX_NUMBER = token('HEX_NUMBER');
 /** `B'01'` or `0b01`. */
@@ -18,9 +18,9 @@ export const BIN_NUMBER = token('BIN_NUMBER');
 /** An integer. */
 export const NUM = token('NUM');
 /** A number with a decimal point and without an exponent. */
-export const DECIMAL_NUM = token('DECIMAL_NUM');
+export const DECIMAL_NUMBER = token('DECIMAL_NUMBER');
 /** A number with an exponent. */
-export const FLOAT_NUM = token('FLOAT_NUM');
+export const FLOAT_NUMBER = token('FLOAT_NUMBER');
 /** `?`. Only a prepared statement accepts it, so no rule of a statement uses it. */
 export const PARAM_MARKER = token('PARAM_MARKER');
 /** `@name`, `@'name'`, `@"name"` or ``@`name` ``. */
@@ -54,8 +54,8 @@ export const NOT_OPERATOR = token('NOT_OPERATOR');
  * NOT with HIGH_NOT_PRECEDENCE. As a prefix it binds like `!`. In every other place it means NOT, so the rules that
  * contain NOT take it through `not_keyword`.
  */
-export const NOT2 = token('NOT2');
-/** NOT or NOT2 before IN, BETWEEN, LIKE, REGEXP or RLIKE. The token filter gives it, because there NOT binds like IN. */
+export const NOT_HIGH_PRECEDENCE = token('NOT_HIGH_PRECEDENCE');
+/** NOT or NOT_HIGH_PRECEDENCE before IN, BETWEEN, LIKE, REGEXP or RLIKE. The token filter gives it, because there NOT binds like IN. */
 export const NOT_PREDICATE = token('NOT_PREDICATE');
 export const JSON_EXTRACT_OPERATOR = token('JSON_EXTRACT_OPERATOR');
 export const JSON_UNQUOTE_OPERATOR = token('JSON_UNQUOTE_OPERATOR');

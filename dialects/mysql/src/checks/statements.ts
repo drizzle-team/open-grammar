@@ -91,8 +91,8 @@ function checkExplain(node: CstNode, source: string): CheckError | undefined {
 		if (current === 1) {
 			const value = option.children[2];
 			const text = textOf(source, value);
-			format = (value.type === 'token' && value.kind === 'TEXT_STRING' ? text.slice(1, -1) : nameOf(value, source)).toUpperCase();
-			if (!explainFormats.has(format)) return checkError(1791, `Unknown EXPLAIN format name: '${value.type === 'token' && value.kind === 'TEXT_STRING' ? text.slice(1, -1) : text}'`, value);
+			format = (value.type === 'token' && value.kind === 'STRING_LITERAL' ? text.slice(1, -1) : nameOf(value, source)).toUpperCase();
+			if (!explainFormats.has(format)) return checkError(1791, `Unknown EXPLAIN format name: '${value.type === 'token' && value.kind === 'STRING_LITERAL' ? text.slice(1, -1) : text}'`, value);
 		}
 		if (current === 2) {
 			if (format === null) return checkError(6006, 'EXPLAIN INTO does not support implicit FORMAT.', option);
@@ -128,7 +128,7 @@ function unquotedName(text: string): string {
 
 function isPlainAccount(account: CstNode): boolean {
 	const first = firstToken(account);
-	return first !== undefined && first.kind !== 'TEXT_STRING' && first.kind !== 'IDENT' && account.end === first.end;
+	return first !== undefined && first.kind !== 'STRING_LITERAL' && first.kind !== 'IDENT' && account.end === first.end;
 }
 
 /** A host name cannot hold `@`, a user name has at most 32 characters and a host name at most 255. */
@@ -449,9 +449,9 @@ function valueKindOf(value: CstNode, source: string): string {
 	const first = tokens[0];
 	if (first.kind === '(') return 'list';
 	if (first.kind === 'NULL') return 'NULL';
-	if (first.kind === 'NUM' || first.kind === 'DECIMAL_NUM' || first.kind === 'FLOAT_NUM') return 'number';
+	if (first.kind === 'NUM' || first.kind === 'DECIMAL_NUMBER' || first.kind === 'FLOAT_NUMBER') return 'number';
 	if (tokens.length > 1) return 'account';
-	if (first.kind === 'TEXT_STRING') return 'string';
+	if (first.kind === 'STRING_LITERAL') return 'string';
 	return nameOf(first, source).toUpperCase();
 }
 

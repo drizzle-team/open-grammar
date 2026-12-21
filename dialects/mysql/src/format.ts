@@ -229,7 +229,7 @@ class MysqlLayout extends LayoutBuilder {
 			const lastAfter = this.comments.after.get(previous)?.at(-1);
 			if (lastAfter !== undefined && lastAfter.kind === 'block_comment' && rules.isLeadingComment?.(this.textOf(lastAfter)) === true) return '';
 			const gap = previous.end !== next.start ? ' ' : '';
-			if (previous.kind === '.' || next.kind === '.' || previous.kind === ':' || next.kind === ':' || previous.kind === 'AT_AT' || previous.kind === 'AT_SIGN' || previous.kind === 'UNDERSCORE_CHARSET') return gap;
+			if (previous.kind === '.' || next.kind === '.' || previous.kind === ':' || next.kind === ':' || previous.kind === 'AT_AT' || previous.kind === 'AT_SIGN' || previous.kind === 'CHARSET_INTRODUCER') return gap;
 			if (parent.kind === 'account_name' && (next.kind === 'USER_VARIABLE' || next.kind === 'AT_SIGN')) return gap;
 			if (next.kind === '(' && (previous.tokenClass === 'identifier' || previous.tokenClass === 'keyword')) {
 				const word = this.textOf(previous).toUpperCase();

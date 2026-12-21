@@ -41,7 +41,7 @@ export const data_type = rule(() =>
 		sequence(k.LONG, choice(k.VARCHAR, k.VARCHARACTER, sequence(choice(k.CHAR, k.CHARACTER), k.VARYING)), optional(charset_option)),
 		sequence(k.TEXT, optional(type_size), optional(charset_option)),
 		sequence(choice(k.TINYTEXT, k.MEDIUMTEXT, k.LONGTEXT, k.LONG), optional(charset_option)),
-		sequence(choice(k.ENUM, k.SET), '(', list(choice(t.TEXT_STRING, t.HEX_NUMBER, t.BIN_NUMBER), { separator: ',' }), ')', optional(charset_option)),
+		sequence(choice(k.ENUM, k.SET), '(', list(choice(t.STRING_LITERAL, t.HEX_NUMBER, t.BIN_NUMBER), { separator: ',' }), ')', optional(charset_option)),
 		k.JSON,
 		choice(k.GEOMETRY, k.POINT, k.LINESTRING, k.POLYGON, k.MULTIPOINT, k.MULTILINESTRING, k.MULTIPOLYGON, k.GEOMETRYCOLLECTION, k.GEOMCOLLECTION),
 		sequence(k.VECTOR, optional(type_size)),
@@ -49,7 +49,7 @@ export const data_type = rule(() =>
 );
 
 /** A length or a precision. The servers take a number with a decimal point too. */
-export const type_size = rule(() => sequence('(', choice(t.NUM, t.DECIMAL_NUM), ')'));
+export const type_size = rule(() => sequence('(', choice(t.NUM, t.DECIMAL_NUMBER), ')'));
 /** DOUBLE and REAL take both numbers or none. */
 export const decimal_pair = rule(() => sequence('(', t.NUM, ',', t.NUM, ')'));
 export const number_size = rule(() => choice(type_size, decimal_pair));

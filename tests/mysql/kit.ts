@@ -35,7 +35,7 @@ function isWordRule(rule: number): boolean {
 	return true;
 }
 
-const literalKinds = new Set(['IDENT', 'TEXT_STRING', 'NCHAR_STRING', 'NUM', 'DECIMAL_NUM', 'FLOAT_NUM', 'HEX_NUMBER', 'BIN_NUMBER', 'USER_VARIABLE', 'UNDERSCORE_CHARSET', 'PARAM_MARKER', 'HINT']);
+const literalKinds = new Set(['IDENT', 'STRING_LITERAL', 'NATIONAL_STRING', 'NUM', 'DECIMAL_NUMBER', 'FLOAT_NUMBER', 'HEX_NUMBER', 'BIN_NUMBER', 'USER_VARIABLE', 'CHARSET_INTRODUCER', 'PARAM_MARKER', 'HINT']);
 /** The operator tokens of an expression, which the AST holds as the operator name. */
 const operatorKinds = new Set(['=', '<', '>', 'LESS_OR_EQUAL', 'GREATER_OR_EQUAL', 'NOT_EQUAL', 'VERTICAL_BAR', 'AMPERSAND', 'SHIFT_LEFT', 'SHIFT_RIGHT', '+', '-', '*', '/', '%', '^', 'TILDE', 'CONCAT_OPERATOR', 'JSON_EXTRACT_OPERATOR', 'JSON_UNQUOTE_OPERATOR', 'DIV', 'MOD', 'XOR']);
 /** The rules whose only token is a name, also a keyword that is a name. */
@@ -88,7 +88,7 @@ function stringConstantOf(token: SourceToken): CstNode | undefined {
 }
 
 function isNumber(token: SourceToken): boolean {
-	return token.token.kind === 'NUM' || token.token.kind === 'DECIMAL_NUM' || token.token.kind === 'FLOAT_NUM';
+	return token.token.kind === 'NUM' || token.token.kind === 'DECIMAL_NUMBER' || token.token.kind === 'FLOAT_NUMBER';
 }
 
 const operatorNames: Readonly<Record<string, string>> = { NOT_EQUAL: '<>', MOD: '%', TILDE: '~', VERTICAL_BAR: '|', AMPERSAND: '&', SHIFT_LEFT: '<<', SHIFT_RIGHT: '>>', DIV: 'DIV', XOR: 'XOR' };
@@ -97,10 +97,10 @@ const normalizations: readonly Normalization[] = [
 	{
 		name: 'adjacent strings',
 		reason: 'A string loses its quotes, and adjacent strings are one string.',
-		applies: (token) => stringConstantOf(token) !== undefined && (token.token.kind === 'TEXT_STRING' || token.token.kind === 'NCHAR_STRING'),
+		applies: (token) => stringConstantOf(token) !== undefined && (token.token.kind === 'STRING_LITERAL' || token.token.kind === 'NATIONAL_STRING'),
 		alternatives: (token, source) => {
 			const constant = stringConstantOf(token) as CstNode;
-			const parts = collectValueTokens(source, constant).filter((item) => item.token.kind === 'TEXT_STRING' || item.token.kind === 'NCHAR_STRING');
+			const parts = collectValueTokens(source, constant).filter((item) => item.token.kind === 'STRING_LITERAL' || item.token.kind === 'NATIONAL_STRING');
 			if (parts[0].token !== token.token) return [];
 			return [0, 1].map((form) => parts.map((item) => unquotedForms(item.text)[Math.min(form, unquotedForms(item.text).length - 1)]).join(''));
 		},
@@ -108,7 +108,7 @@ const normalizations: readonly Normalization[] = [
 	{
 		name: 'name or string without quotes',
 		reason: 'A name in backticks or double quotes and a string lose their quotes.',
-		applies: (token) => token.token.kind === 'IDENT' || token.token.kind === 'TEXT_STRING' || token.token.kind === 'NCHAR_STRING',
+		applies: (token) => token.token.kind === 'IDENT' || token.token.kind === 'STRING_LITERAL' || token.token.kind === 'NATIONAL_STRING',
 		alternatives: (token) => unquotedForms(token.text),
 	},
 	{
@@ -147,7 +147,7 @@ const normalizations: readonly Normalization[] = [
 	{
 		name: 'introducer',
 		reason: 'An introducer is the character set of its string, without the underscore.',
-		applies: (token) => token.token.kind === 'UNDERSCORE_CHARSET',
+		applies: (token) => token.token.kind === 'CHARSET_INTRODUCER',
 		alternatives: (token) => [token.text.slice(1)],
 	},
 	{

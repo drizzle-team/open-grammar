@@ -90,7 +90,7 @@ export const default_value = rule(() => choice(literal_default, current_time_val
 
 /** The default of ALTER COLUMN ... SET DEFAULT, which cannot be the current time. */
 export const literal_default = rule(() =>
-	choice(constant, sequence(choice('-', '+'), choice(t.NUM, t.DECIMAL_NUM, t.FLOAT_NUM)), sequence('(', expression, ')'), t.PARAM_MARKER),
+	choice(constant, sequence(choice('-', '+'), choice(t.NUM, t.DECIMAL_NUMBER, t.FLOAT_NUMBER)), sequence('(', expression, ')'), t.PARAM_MARKER),
 );
 
 /** CURRENT_TIMESTAMP and its synonyms, with the precision of the fractional seconds. */

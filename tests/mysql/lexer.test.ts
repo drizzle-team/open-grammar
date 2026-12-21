@@ -16,16 +16,16 @@ function firstError(source: string, options?: MysqlOptions): { kind: string; mes
 test('the lexer gives the token kinds of MySQL', () => {
 	assert.deepEqual(kinds("SELECT 'it''s', \"a\\\"b\", `c``d`, N'e', _utf8mb4'f', X'0F', 0x1F, b'01', 0b1, 12, 1.5, .5e3, 1e3, 1abc, @v, @'w', @@global.sql_mode"), [
 		'SELECT:SELECT',
-		"TEXT_STRING:'it''s'",
+		"STRING_LITERAL:'it''s'",
 		',:,',
-		'TEXT_STRING:"a\\"b"',
+		'STRING_LITERAL:"a\\"b"',
 		',:,',
 		'IDENT:`c``d`',
 		',:,',
-		"NCHAR_STRING:N'e'",
+		"NATIONAL_STRING:N'e'",
 		',:,',
-		'UNDERSCORE_CHARSET:_utf8mb4',
-		"TEXT_STRING:'f'",
+		'CHARSET_INTRODUCER:_utf8mb4',
+		"STRING_LITERAL:'f'",
 		',:,',
 		"HEX_NUMBER:X'0F'",
 		',:,',
@@ -37,11 +37,11 @@ test('the lexer gives the token kinds of MySQL', () => {
 		',:,',
 		'NUM:12',
 		',:,',
-		'DECIMAL_NUM:1.5',
+		'DECIMAL_NUMBER:1.5',
 		',:,',
-		'FLOAT_NUM:.5e3',
+		'FLOAT_NUMBER:.5e3',
 		',:,',
-		'FLOAT_NUM:1e3',
+		'FLOAT_NUMBER:1e3',
 		',:,',
 		'IDENT:1abc',
 		',:,',
@@ -102,7 +102,7 @@ test('# and -- before white space start a comment, and --x is two minus signs', 
 });
 
 test('a backslash escapes a quote, unless NO_BACKSLASH_ESCAPES is set', () => {
-	assert.deepEqual(kinds("SELECT 'a\\'b'"), ['SELECT:SELECT', "TEXT_STRING:'a\\'b'"]);
+	assert.deepEqual(kinds("SELECT 'a\\'b'"), ['SELECT:SELECT', "STRING_LITERAL:'a\\'b'"]);
 	assert.deepEqual(firstError("SELECT 'a\\'b'", { sqlMode: 'NO_BACKSLASH_ESCAPES' }), {
 		kind: 'lexical',
 		message: 'The string has no closing quote.',
@@ -112,7 +112,7 @@ test('a backslash escapes a quote, unless NO_BACKSLASH_ESCAPES is set', () => {
 });
 
 test('ANSI_QUOTES makes a double-quoted text an identifier', () => {
-	assert.deepEqual(kinds('SELECT "a" FROM t'), ['SELECT:SELECT', 'TEXT_STRING:"a"', 'FROM:FROM', 'IDENT:t']);
+	assert.deepEqual(kinds('SELECT "a" FROM t'), ['SELECT:SELECT', 'STRING_LITERAL:"a"', 'FROM:FROM', 'IDENT:t']);
 	assert.deepEqual(kinds('SELECT "a" FROM t', { sqlMode: 'ANSI_QUOTES' }), ['SELECT:SELECT', 'IDENT:"a"', 'FROM:FROM', 'IDENT:t']);
 	assert.deepEqual(kinds('SELECT "a" FROM t', { sqlMode: 'ANSI' }), ['SELECT:SELECT', 'IDENT:"a"', 'FROM:FROM', 'IDENT:t']);
 });
@@ -141,7 +141,7 @@ test('a user variable in double quotes is a string without ANSI_QUOTES and a nam
 test('PIPES_AS_CONCAT, HIGH_NOT_PRECEDENCE and IGNORE_SPACE change the tokens', () => {
 	assert.deepEqual(kinds('a || b'), ['IDENT:a', 'OR_OPERATOR:||', 'IDENT:b']);
 	assert.deepEqual(kinds('a || b', { sqlMode: 'PIPES_AS_CONCAT' }), ['IDENT:a', 'CONCAT_OPERATOR:||', 'IDENT:b']);
-	assert.deepEqual(kinds('NOT a', { sqlMode: 'HIGH_NOT_PRECEDENCE' }), ['NOT2:NOT', 'IDENT:a']);
+	assert.deepEqual(kinds('NOT a', { sqlMode: 'HIGH_NOT_PRECEDENCE' }), ['NOT_HIGH_PRECEDENCE:NOT', 'IDENT:a']);
 	assert.equal(firstError('SELECT a NOT IN (1), b IS NOT NULL FROM t', { sqlMode: 'HIGH_NOT_PRECEDENCE' }), undefined);
 	assert.deepEqual(kinds('count(*), count (*)'), ['COUNT:count', '(:(', '*:*', '):)', ',:,', 'IDENT:count', '(:(', '*:*', '):)']);
 	assert.deepEqual(kinds('count (*)', { sqlMode: 'IGNORE_SPACE' }), ['COUNT:count', '(:(', '*:*', '):)']);
@@ -163,7 +163,7 @@ test('a version comment holds SQL for the versions from its number on', () => {
 
 test('a character set introducer stands before a string or a number, and N before a string', () => {
 	assert.equal(firstError("SELECT _utf8mb4'a' 'b', _binary 0x41, _latin1 b'1', N'x' 'y'"), undefined);
-	assert.deepEqual(kinds("SELECT _nosuch'a'"), ['SELECT:SELECT', 'IDENT:_nosuch', "TEXT_STRING:'a'"]);
+	assert.deepEqual(kinds("SELECT _nosuch'a'"), ['SELECT:SELECT', 'IDENT:_nosuch', "STRING_LITERAL:'a'"]);
 	assert.equal(firstError('SELECT _utf8mb4')?.message, 'syntax error at the end of the statement');
 	assert.deepEqual(firstError("SELECT _utf8 x'F09F8DA3'"), { kind: 'check', message: "Invalid utf8mb3 character string: 'F09F8D'", code: 'HY000', text: "_utf8 x'F09F8DA3'" });
 });

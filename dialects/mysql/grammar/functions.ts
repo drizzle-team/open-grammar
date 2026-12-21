@@ -69,7 +69,7 @@ export const function_argument = rule(() =>
 export const special_function = rule(() =>
 	choice(
 		sequence(t.CAST, '(', expression, k.AS, cast_target, optional(k.ARRAY), ')'),
-		sequence(t.CAST, '(', expression, k.AT, k.TIME, k.ZONE, optional(k.INTERVAL), t.TEXT_STRING, k.AS, k.DATETIME, optional(fractional_seconds_precision), ')'),
+		sequence(t.CAST, '(', expression, k.AT, k.TIME, k.ZONE, optional(k.INTERVAL), t.STRING_LITERAL, k.AS, k.DATETIME, optional(fractional_seconds_precision), ')'),
 		sequence(k.CONVERT, '(', expression, ',', cast_target, ')'),
 		sequence(k.CONVERT, '(', expression, k.USING, encoding_name, ')'),
 		sequence(t.EXTRACT, '(', interval_unit, k.FROM, expression, ')'),
@@ -125,7 +125,7 @@ export const aggregate_argument = rule(() => sequence(optional(k.ALL), expressio
 export const null_clause = rule(() => sequence(choice(k.NULL, k.ABSENT), k.ON, k.NULL));
 
 export const window_function_name = rule(() =>
-	choice(k.ROW_NUMBER, k.RANK, k.DENSE_RANK, k.CUME_DIST, k.PERCENT_RANK, k.NTILE, k.LEAD, k.LAG, k.FIRST_VALUE, k.LAST_VALUE),
+	choice(k.CUME_DIST, k.DENSE_RANK, k.FIRST_VALUE, k.LAG, k.LAST_VALUE, k.LEAD, k.NTILE, k.PERCENT_RANK, k.RANK, k.ROW_NUMBER),
 );
 
 /**
@@ -157,7 +157,7 @@ export const frame_clause = rule(() =>
 export const frame_bound = rule(() =>
 	choice(sequence(k.UNBOUNDED, choice(k.PRECEDING, k.FOLLOWING)), sequence(k.CURRENT, k.ROW), sequence(frame_offset, choice(k.PRECEDING, k.FOLLOWING))),
 );
-export const frame_offset = rule(() => choice(t.NUM, t.DECIMAL_NUM, t.FLOAT_NUM, t.PARAM_MARKER, sequence(k.INTERVAL, expression, interval_unit)));
+export const frame_offset = rule(() => choice(t.NUM, t.DECIMAL_NUMBER, t.FLOAT_NUMBER, t.PARAM_MARKER, sequence(k.INTERVAL, expression, interval_unit)));
 export const frame_exclusion = rule(() => choice(sequence(k.CURRENT, k.ROW), k.GROUP, k.TIES, sequence(k.NO, k.OTHERS)));
 
 /** The types of CAST, CONVERT and JSON_VALUE ... RETURNING. */

@@ -493,12 +493,12 @@ const utf8Lengths: Readonly<Record<string, number>> = { _utf8: 3, _utf8mb3: 3, _
 function checkConstant(node: CstNode, source: string): CheckError | undefined {
 	const parts = partsOf(node);
 	const [first, value] = parts;
-	if (first?.type === 'token' && value?.type === 'token' && value.kind === 'TEXT_STRING' && temporalChecks[first.kind] !== undefined) {
+	if (first?.type === 'token' && value?.type === 'token' && value.kind === 'STRING_LITERAL' && temporalChecks[first.kind] !== undefined) {
 		const temporal = temporalChecks[first.kind];
 		const text = stringValue(value, source);
 		return temporal.isValid(text) ? undefined : checkError(1525, `Incorrect ${temporal.name} value: '${text}'`, node);
 	}
-	if (isToken(first, 'UNDERSCORE_CHARSET') && isToken(value, 'HEX_NUMBER')) return checkUtf8(first, value, node, source);
+	if (isToken(first, 'CHARSET_INTRODUCER') && isToken(value, 'HEX_NUMBER')) return checkUtf8(first, value, node, source);
 	return undefined;
 }
 

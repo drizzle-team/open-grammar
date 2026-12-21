@@ -22,7 +22,7 @@ const querySideKinds: ReadonlySet<string> = new Set(['select_clause', 'simple_se
 /** The value of a name token: a name in backticks or in double quotes loses its quotes, and a string alias is its content. */
 function nameOfToken(source: string, token: CstToken): string {
 	const text = source.slice(token.start, token.end);
-	if (token.tokenClass === 'string') return unquote(token.kind === 'NCHAR_STRING' ? text.slice(1) : text, true);
+	if (token.tokenClass === 'string') return unquote(token.kind === 'NATIONAL_STRING' ? text.slice(1) : text, true);
 	return token.tokenClass === 'quoted_identifier' && text.length >= 2 ? unquote(text, false) : text;
 }
 

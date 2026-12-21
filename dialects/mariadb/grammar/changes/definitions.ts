@@ -39,7 +39,7 @@ export const withoutMysqlObjects = removeAlternatives(
 
 export const withoutMysqlDrops = removeAlternatives(drop_object_kind, sequence(optional(k.UNDO), k.TABLESPACE), sequence(k.LOGFILE, k.GROUP), sequence(k.RESOURCE, k.GROUP));
 
-export const sequence_number = rule(() => choice(t.NUM, t.DECIMAL_NUM, sequence(choice('-', '+'), choice(t.NUM, t.DECIMAL_NUM))));
+export const sequence_number = rule(() => choice(t.NUM, t.DECIMAL_NUMBER, sequence(choice('-', '+'), choice(t.NUM, t.DECIMAL_NUMBER))));
 
 export const sequence_signedness = rule(() => choice(k.SIGNED, k.UNSIGNED));
 export const increment_word = rule(() => choice(k.BY, '='));

@@ -96,7 +96,7 @@ export const library_reference = rule(() => sequence(qualified_name, optional(se
 /** A statement of SQL, or `AS` and the text of a program in another language. */
 export const routine_body = rule(() => choice(program_statement, sequence(k.AS, program_text)));
 /** The text of a program, or the bytes of a library of WebAssembly as a hexadecimal or binary string. */
-export const program_text = rule(() => choice(t.DOLLAR_QUOTED_STRING, string_constant, sequence(optional(t.UNDERSCORE_CHARSET), choice(t.HEX_NUMBER, t.BIN_NUMBER))));
+export const program_text = rule(() => choice(t.DOLLAR_QUOTED_STRING, string_constant, sequence(optional(t.CHARSET_INTRODUCER), choice(t.HEX_NUMBER, t.BIN_NUMBER))));
 
 /**
  * The data type of a parameter, a return value or a local variable: a type name, its numbers or values in
@@ -321,7 +321,7 @@ export const signal_information = rule(() => sequence(k.SET, list(sequence(condi
 
 /** A literal, a variable, or a column of the row of a trigger such as NEW.a. */
 export const simple_value = rule(() =>
-	choice(string_constant, t.NUM, t.DECIMAL_NUM, t.FLOAT_NUM, t.HEX_NUMBER, t.BIN_NUMBER, k.NULL, identifier, sequence(identifier, '.', identifier), t.USER_VARIABLE, sequence(t.AT_AT, identifier)),
+	choice(string_constant, t.NUM, t.DECIMAL_NUMBER, t.FLOAT_NUMBER, t.HEX_NUMBER, t.BIN_NUMBER, k.NULL, identifier, sequence(identifier, '.', identifier), t.USER_VARIABLE, sequence(t.AT_AT, identifier)),
 );
 
 export const condition_item_name = rule(() =>

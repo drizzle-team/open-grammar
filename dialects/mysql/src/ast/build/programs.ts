@@ -425,7 +425,7 @@ function buildSimpleValue(ctx: BuildContext, node: CstNode): Expression {
 	if (isTokenPart(first, 'AT_AT')) return createNodeOf(node, { kind: 'systemVariable', scope: null, name: [nameOf(ctx, nodeOf(node, 'identifier'))] });
 	if (isTokenPart(first, 'NULL')) return createNodeOf(node, { kind: 'nullLiteral' });
 	if (isTokenPart(first, 'HEX_NUMBER', 'BIN_NUMBER')) return buildBinaryValue(ctx, node, [first]);
-	if (isTokenPart(first, 'NUM', 'DECIMAL_NUM', 'FLOAT_NUM')) {
+	if (isTokenPart(first, 'NUM', 'DECIMAL_NUMBER', 'FLOAT_NUMBER')) {
 		const text = textOf(ctx.source, first);
 		if (first.kind === 'NUM') {
 			const value = BigInt(text);

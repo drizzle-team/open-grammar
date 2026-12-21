@@ -32,10 +32,10 @@ export function unquote(text: string, hasEscapes: boolean): string {
 	return result;
 }
 
-/** The value of a string token in quotes: TEXT_STRING, or NCHAR_STRING without its `N`. */
+/** The value of a string token in quotes: STRING_LITERAL, or NATIONAL_STRING without its `N`. */
 export function stringOf(ctx: BuildContext, token: CstToken): string {
 	const text = textOf(ctx.source, token);
-	return unquote(token.kind === 'NCHAR_STRING' ? text.slice(1) : text, ctx.mode.hasBackslashEscapes);
+	return unquote(token.kind === 'NATIONAL_STRING' ? text.slice(1) : text, ctx.mode.hasBackslashEscapes);
 }
 
 /**
@@ -67,7 +67,7 @@ export function nameListOf(ctx: BuildContext, node: CstNode): string[] {
 /** The name of a character set or a collation of `encoding_name`: a name, a string or BINARY in the spelling of the source. */
 export function encodingNameOf(ctx: BuildContext, node: CstNode): string {
 	const token = onlyToken(node);
-	return token.kind === 'TEXT_STRING' ? stringOf(ctx, token) : nameOfToken(ctx, token);
+	return token.kind === 'STRING_LITERAL' ? stringOf(ctx, token) : nameOfToken(ctx, token);
 }
 
 /** The character set of an introducer token, such as `utf8mb4` of `_utf8mb4`, in the spelling of the source. */
@@ -86,11 +86,11 @@ export function buildStringConstant(ctx: BuildContext, node: CstNode): StringLit
 	let characterSet: string | null = null;
 	let value = '';
 	for (const token of tokensOf(node)) {
-		if (token.kind === 'UNDERSCORE_CHARSET') characterSet = introducerOf(ctx, token);
-		else if (token.kind === 'NCHAR_STRING') {
+		if (token.kind === 'CHARSET_INTRODUCER') characterSet = introducerOf(ctx, token);
+		else if (token.kind === 'NATIONAL_STRING') {
 			characterSet = nationalCharacterSet;
 			value += stringOf(ctx, token);
-		} else if (token.kind === 'TEXT_STRING') value += stringOf(ctx, token);
+		} else if (token.kind === 'STRING_LITERAL') value += stringOf(ctx, token);
 		else throw unexpectedNode(node);
 	}
 	return createNodeOf(node, { kind: 'stringLiteral', value, characterSet });
@@ -98,5 +98,5 @@ export function buildStringConstant(ctx: BuildContext, node: CstNode): StringLit
 
 /** A string token alone, such as the path of `->` or a string of a type, as a string literal without an introducer. */
 export function buildStringToken(ctx: BuildContext, token: CstToken): StringLiteral {
-	return createNodeOf(token, { kind: 'stringLiteral', value: stringOf(ctx, token), characterSet: token.kind === 'NCHAR_STRING' ? nationalCharacterSet : null });
+	return createNodeOf(token, { kind: 'stringLiteral', value: stringOf(ctx, token), characterSet: token.kind === 'NATIONAL_STRING' ? nationalCharacterSet : null });
 }

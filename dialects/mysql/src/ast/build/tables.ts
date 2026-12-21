@@ -73,8 +73,8 @@ export function buildOptionValue(ctx: BuildContext, node: CstNode): OptionValue 
 	if (first.type !== 'token') throw unexpectedNode(node);
 	switch (first.kind) {
 		case 'NUM':
-		case 'DECIMAL_NUM':
-		case 'FLOAT_NUM':
+		case 'DECIMAL_NUMBER':
+		case 'FLOAT_NUMBER':
 			return buildNumber(ctx, node, first, false);
 		case '-':
 		case '+':
@@ -110,7 +110,7 @@ function buildFileFormatOptions(ctx: BuildContext, node: CstNode): DefinitionOpt
 			for (const option of buildExportOptions(ctx, item)) {
 				options.push(createNodeOf(option.cst, { kind: 'definitionOption', name: camelCase([option.clause, option.option]), value: option.value }));
 			}
-			const formats = parts.filter((part, index) => isTokenPart(part, 'TEXT_STRING') && isTokenPart(parts[index - 1], 'FORMAT'));
+			const formats = parts.filter((part, index) => isTokenPart(part, 'STRING_LITERAL') && isTokenPart(parts[index - 1], 'FORMAT'));
 			for (const format of formats) {
 				const index = parts.indexOf(format);
 				const typeWord = (parts[index - 2] as CstToken).kind;
@@ -122,7 +122,7 @@ function buildFileFormatOptions(ctx: BuildContext, node: CstNode): DefinitionOpt
 		const encoding = findNode(item, 'encoding_name');
 		let optionValue: OptionValue;
 		if (encoding !== null) optionValue = createNodeOf(encoding, { kind: 'optionWord', word: encodingNameOf(ctx, encoding) });
-		else if (isTokenPart(value, 'TEXT_STRING')) optionValue = buildStringToken(ctx, value);
+		else if (isTokenPart(value, 'STRING_LITERAL')) optionValue = buildStringToken(ctx, value);
 		else if (first === 'IGNORE') optionValue = buildNumber(ctx, parts[1], parts[1] as CstToken, false);
 		else optionValue = createNodeOf(value, { kind: 'optionWord', word: value.type === 'token' ? textOf(ctx.source, value) : nameOf(ctx, value) });
 		const name = first === 'IGNORE' ? camelCase(['IGNORE', words[words.length - 1]]) : optionNameOf(words.filter((word) => word !== 'ON' && word !== 'OFF'));
@@ -165,7 +165,7 @@ export function buildDefinitionOption(ctx: BuildContext, node: CstNode): Definit
 						const attributeParts = partsOf(attribute);
 						const value = attributeParts[attributeParts.length - 1] as CstToken;
 						const optionValue: OptionValue =
-							value.kind === 'TEXT_STRING' ? buildStringToken(ctx, value) : value.kind === 'DEFAULT' ? createNodeOf(value, { kind: 'default' }) : buildNumber(ctx, value, value, false);
+							value.kind === 'STRING_LITERAL' ? buildStringToken(ctx, value) : value.kind === 'DEFAULT' ? createNodeOf(value, { kind: 'default' }) : buildNumber(ctx, value, value, false);
 						return createNodeOf(attribute, { kind: 'definitionOption', name: camelCase([(attributeParts[0] as CstToken).kind]), value: optionValue });
 					}),
 				}),

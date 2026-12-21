@@ -92,7 +92,7 @@ export function checkServerOptions(node: CstNode, source: string): CheckError | 
 	for (const [index, token] of tokens.entries()) {
 		if (!['HOST', 'DATABASE', 'USER', 'PASSWORD', 'SOCKET', 'OWNER', 'PORT'].includes(token.kind)) continue;
 		const value = tokens[index + 1];
-		if ((token.kind === 'PORT') !== (value.kind !== 'TEXT_STRING')) return syntaxError(value, source);
+		if ((token.kind === 'PORT') !== (value.kind !== 'STRING_LITERAL')) return syntaxError(value, source);
 	}
 	return undefined;
 }

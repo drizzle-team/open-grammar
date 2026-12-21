@@ -254,7 +254,7 @@ class Scanner {
 			return;
 		}
 		if (code === 39 || (code === 34 && !this.mode.hasAnsiQuotes)) {
-			this.scanQuoted(position, position, 'TEXT_STRING', 'string');
+			this.scanQuoted(position, position, 'STRING_LITERAL', 'string');
 			return;
 		}
 		if (code === 34 || code === 96) {
@@ -450,12 +450,12 @@ class Scanner {
 				this.push('invalid', index + 1, 'invalid');
 				return;
 			}
-			this.push(exponent > index ? 'FLOAT_NUM' : 'DECIMAL_NUM', exponent > index ? exponent : index, 'number');
+			this.push(exponent > index ? 'FLOAT_NUMBER' : 'DECIMAL_NUMBER', exponent > index ? exponent : index, 'number');
 			return;
 		}
 		const exponent = this.exponentEnd(index, false);
 		if (exponent > index && !isIdentifierCharacter(this.code(exponent))) {
-			this.push('FLOAT_NUM', exponent, 'number');
+			this.push('FLOAT_NUMBER', exponent, 'number');
 			return;
 		}
 		if (isIdentifierCharacter(this.code(index))) {
@@ -501,7 +501,7 @@ class Scanner {
 		if (next === 39 && end === position + 1) {
 			const letter = word.toUpperCase();
 			if (letter === 'N') {
-				this.scanQuoted(position, end, 'NCHAR_STRING', 'string');
+				this.scanQuoted(position, end, 'NATIONAL_STRING', 'string');
 				return;
 			}
 			if (letter === 'X' || letter === 'B') {
@@ -511,7 +511,7 @@ class Scanner {
 		}
 		const { characterSets, keywordSynonyms, keywords, functionKeywords, spacedFunctionKeywords } = this.mode.lexicon;
 		if (word.startsWith('_') && characterSets.has(word.slice(1).toLowerCase())) {
-			this.push('UNDERSCORE_CHARSET', end, 'keyword');
+			this.push('CHARSET_INTRODUCER', end, 'keyword');
 			return;
 		}
 		if (next === 46 && isIdentifierCharacter(this.code(end + 1))) {
@@ -525,7 +525,7 @@ class Scanner {
 			return;
 		}
 		if (upper === 'NOT' && this.mode.hasHighNotPrecedence) {
-			this.push('NOT2', end, 'keyword');
+			this.push('NOT_HIGH_PRECEDENCE', end, 'keyword');
 			return;
 		}
 		if (keywords.has(upper)) {

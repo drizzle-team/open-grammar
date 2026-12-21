@@ -44,7 +44,7 @@ export const administration_statements = continueRule(statement, () =>
 /** Gives KILL CONNECTION and KILL QUERY before `-` or `+` the reading with the keyword, and not a column CONNECTION. */
 export const administrationPrecedence = [left(k.CONNECTION, k.QUERY)];
 
-export const channel_clause = rule(() => sequence(k.FOR, k.CHANNEL, choice(identifier, t.TEXT_STRING)));
+export const channel_clause = rule(() => sequence(k.FOR, k.CHANNEL, choice(identifier, t.STRING_LITERAL)));
 
 /**
  * SHOW of a list of objects or values, with the words before it and the database and the filter after it. A grammar
@@ -123,7 +123,7 @@ export const explain_keyword = rule(() => choice(k.EXPLAIN, k.DESCRIBE, k.DESC))
 export const explain_option = rule(() =>
 	choice(
 		k.ANALYZE,
-		sequence(k.FORMAT, '=', choice(identifier, t.TEXT_STRING)),
+		sequence(k.FORMAT, '=', choice(identifier, t.STRING_LITERAL)),
 		sequence(k.INTO, t.USER_VARIABLE),
 		sequence(k.FOR, choice(k.SCHEMA, k.DATABASE), identifier),
 	),
@@ -138,7 +138,7 @@ export const explainable_statement = rule(() =>
  */
 export const option_setting = rule(() => sequence(identifier, '=', replication_value));
 export const replication_value = rule(() =>
-	choice(account_name, t.NUM, t.DECIMAL_NUM, t.FLOAT_NUM, k.NULL, k.ON, sequence('(', optional(list(option_list_item, { separator: ',' })), ')')),
+	choice(account_name, t.NUM, t.DECIMAL_NUMBER, t.FLOAT_NUMBER, k.NULL, k.ON, sequence('(', optional(list(option_list_item, { separator: ',' })), ')')),
 );
 /** A server id, a database, a table, a pattern, or a pair of databases. */
 export const option_list_item = rule(() => choice(t.NUM, qualified_name, string_constant, sequence('(', identifier, ',', identifier, ')')));

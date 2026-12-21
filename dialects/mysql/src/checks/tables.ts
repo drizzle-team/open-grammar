@@ -81,7 +81,7 @@ function attributeKind(attribute: CstNode): string {
 	const tokens = tokensOf(attribute);
 	if (tokens[0].kind === 'CONSTRAINT' || tokens[0].kind === 'CHECK') return 'CHECK';
 	if (tokens[0].kind === 'GENERATED' || tokens[0].kind === 'AS') return 'AS';
-	if ((tokens[0].kind === 'NOT' || tokens[0].kind === 'NOT2') && tokens[1]?.kind === 'ENFORCED') return 'ENFORCED';
+	if ((tokens[0].kind === 'NOT' || tokens[0].kind === 'NOT_HIGH_PRECEDENCE') && tokens[1]?.kind === 'ENFORCED') return 'ENFORCED';
 	return tokens[0].kind;
 }
 
@@ -191,7 +191,7 @@ function columnCharacterSet(type: CstNode, source: string): string | undefined {
 	const name = encoding.children.find((child): child is CstNode => isNode(child, 'encoding_name'));
 	if (name === undefined) return undefined;
 	const token = firstToken(name)!;
-	return canonicalCharacterSet(token.kind === 'TEXT_STRING' ? stringValue(token, source) : nameOf(name, source));
+	return canonicalCharacterSet(token.kind === 'STRING_LITERAL' ? stringValue(token, source) : nameOf(name, source));
 }
 
 /** The collation of a column must belong to the character set of its type (1253). */
@@ -202,7 +202,7 @@ function checkColumnCollation(type: CstNode, attributes: readonly CstNode[], sou
 		if (attributeKind(attribute) !== 'COLLATE') continue;
 		const name = nodePartsOf(attribute, 'encoding_name')[0];
 		const token = firstToken(name)!;
-		const collation = token.kind === 'TEXT_STRING' ? stringValue(token, source) : nameOf(name, source);
+		const collation = token.kind === 'STRING_LITERAL' ? stringValue(token, source) : nameOf(name, source);
 		const owner = collationCharacterSet(collation);
 		if (characterSets.has(owner) && canonicalCharacterSet(owner) !== characterSet) {
 			return checkError(1253, `COLLATION '${canonicalCollation(collation)}' is not valid for CHARACTER SET '${characterSet}'`, attribute);

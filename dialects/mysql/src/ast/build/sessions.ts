@@ -329,11 +329,11 @@ function buildLoad(ctx: BuildContext, node: CstNode): LoadData {
 /** A number or a word of `replication_value`, as the value of a setting of a bulk load. */
 function buildReplicationScalar(ctx: BuildContext, node: CstNode): Expression {
 	const part = partsOf(node)[0];
-	if (isTokenPart(part, 'NUM', 'DECIMAL_NUM', 'FLOAT_NUM')) return buildNumber(ctx, node, part, false);
+	if (isTokenPart(part, 'NUM', 'DECIMAL_NUMBER', 'FLOAT_NUMBER')) return buildNumber(ctx, node, part, false);
 	if (isTokenPart(part, 'NULL')) return createNodeOf(node, { kind: 'nullLiteral' });
 	if (isNodePart(part, 'account_name')) {
 		const account = partsOf(part)[0];
-		if (isTokenPart(account, 'TEXT_STRING')) return buildStringToken(ctx, account);
+		if (isTokenPart(account, 'STRING_LITERAL')) return buildStringToken(ctx, account);
 		return createNodeOf(node, { kind: 'columnReference', name: [account.type === 'token' ? textOf(ctx.source, account) : nameOf(ctx, account)] });
 	}
 	if (part.type === 'token') return createNodeOf(node, { kind: 'columnReference', name: [textOf(ctx.source, part)] });

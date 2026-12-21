@@ -25,7 +25,7 @@ import { buildSetAssignments, buildSettingName } from './sessions.ts';
 function channelOf(ctx: BuildContext, node: CstNode | null): string | null {
 	if (node === null) return null;
 	const name = partsOf(node)[2];
-	return isTokenPart(name, 'TEXT_STRING') ? stringOf(ctx, name) : nameOf(ctx, name);
+	return isTokenPart(name, 'STRING_LITERAL') ? stringOf(ctx, name) : nameOf(ctx, name);
 }
 
 /** The listings of SHOW by their words. */
@@ -220,7 +220,7 @@ function buildExplain(ctx: BuildContext, node: CstNode): AdministrationStatement
 		if (first.kind === 'ANALYZE') isAnalyze = true;
 		else if (first.kind === 'FORMAT') {
 			const value = parts[2];
-			format = isTokenPart(value, 'TEXT_STRING') ? stringOf(ctx, value) : nameOf(ctx, value);
+			format = isTokenPart(value, 'STRING_LITERAL') ? stringOf(ctx, value) : nameOf(ctx, value);
 		} else if (first.kind === 'INTO') into = buildUserVariable(ctx, parts[1] as CstToken);
 		else schema = nameOf(ctx, nodeOf(option, 'identifier'));
 	}
@@ -248,10 +248,10 @@ function buildReplicationValue(ctx: BuildContext, node: CstNode): ReplicationOpt
 		const accountParts = partsOf(part);
 		if (accountParts.length > 1) return buildAccountName(ctx, part);
 		const word = accountParts[0];
-		if (isTokenPart(word, 'TEXT_STRING')) return buildStringToken(ctx, word);
+		if (isTokenPart(word, 'STRING_LITERAL')) return buildStringToken(ctx, word);
 		return createNodeOf(node, { kind: 'optionWord', word: word.type === 'token' ? textOf(ctx.source, word) : nameOf(ctx, word) });
 	}
-	if (isTokenPart(part, 'NUM', 'DECIMAL_NUM', 'FLOAT_NUM')) return buildNumber(ctx, node, part, false);
+	if (isTokenPart(part, 'NUM', 'DECIMAL_NUMBER', 'FLOAT_NUMBER')) return buildNumber(ctx, node, part, false);
 	if (isTokenPart(part, 'NULL')) return createNodeOf(node, { kind: 'nullLiteral' });
 	if (isTokenPart(part, 'ON')) return createNodeOf(node, { kind: 'optionWord', word: part.kind });
 	if (isTokenPart(part, '(')) return createNodeOf(node, { kind: 'replicationList', items: nodePartsOf(node, 'option_list_item').map((item) => buildListItem(ctx, item)) });

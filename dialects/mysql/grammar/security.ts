@@ -93,7 +93,7 @@ export const identification = rule(() =>
 	),
 );
 export const password_value = rule(() => choice(string_constant, sequence(k.RANDOM, k.PASSWORD)));
-export const authentication_plugin = rule(() => choice(identifier, t.TEXT_STRING));
+export const authentication_plugin = rule(() => choice(identifier, t.STRING_LITERAL));
 
 /** REQUIRE, WITH, the password and lock options, and COMMENT or ATTRIBUTE, in this order. */
 export const account_options = rule(() =>

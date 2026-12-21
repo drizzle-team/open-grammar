@@ -6,7 +6,7 @@ import type { LexToken } from '../../../shared/parser/types.ts';
 /** The words of the kinds of the stored programs, which have a body. */
 export const programKinds: ReadonlySet<string> = new Set(['PROCEDURE', 'FUNCTION', 'TRIGGER', 'EVENT']);
 /** The words of an account name after DEFINER =. */
-const accountParts = new Set(['TEXT_STRING', 'IDENT', 'USER_VARIABLE', 'AT_SIGN', 'CURRENT_USER', '(', ')']);
+const accountParts = new Set(['STRING_LITERAL', 'IDENT', 'USER_VARIABLE', 'AT_SIGN', 'CURRENT_USER', '(', ')']);
 /** The block statements that end with END and their own word: END IF, END LOOP, END WHILE, END REPEAT, END CASE. */
 const blockWords = new Set(['IF', 'LOOP', 'WHILE', 'REPEAT', 'CASE']);
 /**
@@ -17,7 +17,7 @@ const expressionStarts = new Set([
 	'(', ',', '=', '<', '>', '+', '-', '*', '/', '%', '^', 'NULL_SAFE_EQUAL', 'NOT_EQUAL', 'LESS_OR_EQUAL', 'GREATER_OR_EQUAL',
 	'SHIFT_LEFT', 'SHIFT_RIGHT', 'ASSIGN', 'AND_OPERATOR', 'OR_OPERATOR', 'CONCAT_OPERATOR', 'NOT_OPERATOR', 'AMPERSAND',
 	'VERTICAL_BAR', 'TILDE', 'JSON_EXTRACT_OPERATOR', 'JSON_UNQUOTE_OPERATOR', 'SELECT', 'WHERE', 'HAVING', 'ON', 'AND', 'OR',
-	'XOR', 'NOT', 'NOT2', 'BY', 'RETURN', 'DEFAULT', 'WHEN', 'IN', 'VALUES', 'VALUE', 'INTERVAL', 'IS', 'LIKE', 'BETWEEN',
+	'XOR', 'NOT', 'NOT_HIGH_PRECEDENCE', 'BY', 'RETURN', 'DEFAULT', 'WHEN', 'IN', 'VALUES', 'VALUE', 'INTERVAL', 'IS', 'LIKE', 'BETWEEN',
 	'DIV', 'MOD', 'EXISTS', 'ALL', 'DISTINCT', 'DISTINCTROW', 'ANY', 'SOME', 'REGEXP', 'RLIKE', 'ESCAPE', 'LIMIT', 'OFFSET',
 	'UNTIL', 'ELSEIF', 'WHILE', 'BINARY',
 ]);

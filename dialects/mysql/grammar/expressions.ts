@@ -50,11 +50,11 @@ export const expressionPrecedence = [
 	// A query in parentheses inside parentheses is a query, so that it can be an operand of a set operation.
 	left('(', ')'),
 	left(STRING_END, k.DATE, k.TIME, k.TIMESTAMP),
-	left(t.TEXT_STRING),
+	left(t.STRING_LITERAL),
 ];
 
-/** NOT after IS. With HIGH_NOT_PRECEDENCE the lexer gives NOT2. */
-export const not_keyword = rule(() => choice(k.NOT, t.NOT2));
+/** NOT after IS. With HIGH_NOT_PRECEDENCE the lexer gives NOT_HIGH_PRECEDENCE. */
+export const not_keyword = rule(() => choice(k.NOT, t.NOT_HIGH_PRECEDENCE));
 
 export const comparison_operator = rule(() => choice('=', '<', '>', t.LESS_OR_EQUAL, t.GREATER_OR_EQUAL, t.NOT_EQUAL));
 
@@ -133,12 +133,12 @@ export const operand = rule(() =>
 		constant,
 		t.PARAM_MARKER,
 		column_ref,
-		sequence(column_ref, choice(t.JSON_EXTRACT_OPERATOR, t.JSON_UNQUOTE_OPERATOR), t.TEXT_STRING),
+		sequence(column_ref, choice(t.JSON_EXTRACT_OPERATOR, t.JSON_UNQUOTE_OPERATOR), t.STRING_LITERAL),
 		function_call,
 		variable,
 		sequence(operand, k.COLLATE, encoding_name),
 		sequence(operand, t.CONCAT_OPERATOR, operand),
-		bindsLike(UNARY, sequence(choice('+', '-', t.TILDE, t.NOT_OPERATOR, t.NOT2, k.BINARY), operand)),
+		bindsLike(UNARY, sequence(choice('+', '-', t.TILDE, t.NOT_OPERATOR, t.NOT_HIGH_PRECEDENCE, k.BINARY), operand)),
 		sequence('(', expression, ')'),
 		sequence('(', expression, ',', expression_list, ')'),
 		sequence(k.ROW, '(', expression, ',', expression_list, ')'),
@@ -155,24 +155,24 @@ export const expression_list = rule(() => list(expression, { separator: ',' }));
 export const value_list = rule(() => list(choice(expression, k.DEFAULT), { separator: ',' }));
 
 /** A user variable, or a system variable: `@@name`, `@@global.name`, `@@session.name` or `@@local.name`. */
-export const variable = rule(() => choice(t.USER_VARIABLE, sequence(t.AT_SIGN, choice(identifier, t.TEXT_STRING)), sequence(t.AT_AT, column_ref)));
+export const variable = rule(() => choice(t.USER_VARIABLE, sequence(t.AT_SIGN, choice(identifier, t.STRING_LITERAL)), sequence(t.AT_AT, column_ref)));
 
 /** Adjacent strings form one string. */
 export const string_constant = rule(() =>
-	choice(t.TEXT_STRING, t.NCHAR_STRING, sequence(t.UNDERSCORE_CHARSET, t.TEXT_STRING), sequence(string_constant, t.TEXT_STRING)),
+	choice(t.STRING_LITERAL, t.NATIONAL_STRING, sequence(t.CHARSET_INTRODUCER, t.STRING_LITERAL), sequence(string_constant, t.STRING_LITERAL)),
 );
 
 export const constant = rule(() =>
 	choice(
 		bindsLike(STRING_END, string_constant),
 		t.NUM,
-		t.DECIMAL_NUM,
-		t.FLOAT_NUM,
-		sequence(optional(t.UNDERSCORE_CHARSET), choice(t.HEX_NUMBER, t.BIN_NUMBER)),
+		t.DECIMAL_NUMBER,
+		t.FLOAT_NUMBER,
+		sequence(optional(t.CHARSET_INTRODUCER), choice(t.HEX_NUMBER, t.BIN_NUMBER)),
 		k.NULL,
 		k.TRUE,
 		k.FALSE,
-		sequence(choice(k.DATE, k.TIME, k.TIMESTAMP), t.TEXT_STRING),
+		sequence(choice(k.DATE, k.TIME, k.TIMESTAMP), t.STRING_LITERAL),
 	),
 );
 

@@ -231,9 +231,9 @@ function valueKindOf(value: CstNode): ValueKind {
 	switch (first.kind) {
 		case 'NUM':
 			return 'integer';
-		case 'DECIMAL_NUM':
+		case 'DECIMAL_NUMBER':
 			return 'decimal';
-		case 'FLOAT_NUM':
+		case 'FLOAT_NUMBER':
 			return 'float';
 		case 'HEX_NUMBER':
 			return 'hex';
@@ -292,7 +292,7 @@ export function checkValue(option: CstNode, rule: ValueRule, source: string): Ch
 /** The content of a string constant, with adjacent strings joined. */
 function stringsOf(node: CstNode, source: string): string {
 	return tokensOf(node)
-		.filter((token) => token.kind === 'TEXT_STRING' || token.kind === 'NCHAR_STRING')
+		.filter((token) => token.kind === 'STRING_LITERAL' || token.kind === 'NATIONAL_STRING')
 		.map((token) => stringValue(token, source))
 		.join('');
 }
