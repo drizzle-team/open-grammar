@@ -11,6 +11,7 @@ import type { Expression, TypeName } from '../ast/types/expressions.ts';
 import type { IndexElement } from '../ast/types/queries.ts';
 import type { TableConstraint } from '../ast/types/tables.ts';
 import { queryDialect } from './dialect.ts';
+import { momentOf } from './resolve.ts';
 
 /** The node that each clause gives. A clause has the name of its rule in `gram.y`. */
 export interface ClauseNodes {
@@ -107,7 +108,7 @@ function canonicalInterval(text: string): string {
 
 /** The elements of an array text such as `{"1 day",2 hours}`, each changed by `change`. */
 const mapArrayText = (text: string, change: (element: string) => string): string =>
-	text.replace(/"((?:[^"\\]|\\.)*)"|[^{},"\s][^{},"]*/g, (element, quoted: string | undefined) => (quoted === undefined ? change(element.trim()) : change(quoted)));
+	text.replace(/"((?:[^"\\]|\\.)*)"|[^{},"\s][^{},"]*/g, (element, quoted: string | undefined) => (quoted === undefined ? change(element.trim()) : change(quoted.replace(/\\(.)/g, '$1'))));
 
 const numberTypes = new Set(['int2', 'int4', 'int8', 'numeric', 'float4', 'float8']);
 
@@ -115,23 +116,41 @@ const numberTypes = new Set(['int2', 'int4', 'int8', 'numeric', 'float4', 'float
 function canonicalLiteral(literal: Plain, type: Plain): Plain {
 	const name = (type.name as readonly string[]).at(-1);
 	const isArray = (type.arrayBounds as readonly unknown[]).length > 0;
-	if (name === 'jsonb' && !isArray) return canonicalJson(literal);
+	const value = literal.value as string;
+	const change = name === 'jsonb' ? canonicalJson : name === 'timestamptz' ? canonicalMoment : name === 'timetz' ? canonicalTime : name === 'interval' ? canonicalInterval : null;
+	if (change !== null) return { ...literal, value: isArray ? mapArrayText(value, change) : change(value) };
 	if (name !== undefined && numberTypes.has(name) && !isArray) {
 		// Postgres stores an integer outside the range of int4, and a negative number, as a string with a cast.
 		const number = parseClause('a_expr', literal.value as string).ast as Plain | null;
 		return number !== null && (number.kind === 'integerLiteral' || number.kind === 'numericLiteral') ? { ...literal, kind: number.kind, value: number.value } : literal;
 	}
-	if (name !== 'interval') return literal;
-	const value = literal.value as string;
-	return { ...literal, value: isArray ? mapArrayText(value, canonicalInterval) : canonicalInterval(value) };
+	return literal;
 }
 
-/** A `jsonb` value in one spelling, because Postgres stores the value and not its text. */
-function canonicalJson(literal: Plain): Plain {
+/** A point in time in one spelling: the time in UTC if the text has a time zone, else its fields. */
+function canonicalMoment(text: string): string {
+	const moment = momentOf(text);
+	return moment === null ? text : (moment.instant ?? moment.fields);
+}
+
+/** A time of day in one spelling. */
+const canonicalTime = (text: string): string => (momentOf(`2000-01-01 ${text}`) === null ? text : canonicalMoment(`2000-01-01 ${text}`));
+
+/**
+ * A `jsonb` value in one spelling, because Postgres stores the value and not its text: without white space, with the
+ * keys of each object in order, and with each number as its text, so a large number keeps all its digits.
+ */
+function canonicalJson(text: string): string {
+	const ordered = (value: unknown): unknown => {
+		if (Array.isArray(value)) return value.map(ordered);
+		if (typeof value !== 'object' || value === null) return value;
+		return Object.fromEntries(Object.entries(value).sort(([left], [right]) => (left < right ? -1 : 1)).map(([key, item]) => [key, ordered(item)]));
+	};
 	try {
-		return { ...literal, value: JSON.stringify(JSON.parse(literal.value as string)) };
+		const numbers = (_key: string, value: unknown, context?: { source?: string }) => (typeof value === 'number' && context?.source !== undefined ? { '\u0000number': context.source } : value);
+		return JSON.stringify(ordered(JSON.parse(text, numbers as (key: string, value: unknown) => unknown)));
 	} catch {
-		return literal;
+		return text;
 	}
 }
 
@@ -183,7 +202,13 @@ export function normalize(value: unknown, context: NormalizeContext): unknown {
 	}
 	if (!isPlain(node)) return node;
 	switch (node.kind) {
-		case 'typeName':
+		case 'typeName': {
+			// `numeric(6)` is `numeric(6, 0)`.
+			const modifiers = node.modifiers as readonly Plain[];
+			const name = node.name as readonly string[];
+			const withScale = name.at(-1) === 'numeric' && modifiers.length === 2 && modifiers[1].value === 0 ? { ...node, modifiers: [modifiers[0]] } : node;
+			return name.length === 2 && name[0] === 'pg_catalog' ? { ...withScale, name: [name[1]] } : withScale;
+		}
 		case 'functionCall': {
 			const name = node.name as readonly string[];
 			return name.length === 2 && name[0] === 'pg_catalog' ? { ...node, name: [name[1]] } : node;

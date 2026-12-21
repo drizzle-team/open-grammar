@@ -8,8 +8,9 @@ import { buildCreateMaterializedView, buildCreateView } from '../ast/build/views
 import type { SelectStatement } from '../ast/types/queries.ts';
 import type { CreateMaterializedView, CreateView } from '../ast/types/tables.ts';
 import type { SchemaDescription } from '../../../../shared/names/index.ts';
-import { normalize, type NormalizeContext } from './clauses.ts';
+import { normalize, parseClause, type NormalizeContext } from './clauses.ts';
 import { queryDialect } from './dialect.ts';
+import { namesIn, type TextNames } from './names.ts';
 import { isSameTree, resolvedQuery } from './resolve.ts';
 
 export type * from '../../../../shared/parser/types.ts';
@@ -42,6 +43,29 @@ const buildQueryAst = (source: string, statement: ParsedStatement): QueryStateme
 /** Parses SQL that holds queries and view definitions, for example the definition of a view. */
 export function createQueryDocument(source: string): QueryDocument {
 	return createParseDocument(new ParseRunner(queryDialect, grammar), buildQueryAst, source);
+}
+
+export type { TextNames } from './names.ts';
+
+/**
+ * Reads the names of a text. A `query` is one query or one view definition. An `expression` is one expression or one
+ * column of an index, such as `lower(email) desc`. The result is null for a text with a syntax error.
+ *
+ * @example
+ * readNames('query', 'select id from app.users')?.relations; // [['app', 'users']]
+ * readNames('expression', "nextval('seq') + price")?.sequences; // ['seq']
+ */
+export function readNames(kind: 'query' | 'expression', source: string): TextNames | null {
+	try {
+		if (kind === 'expression') {
+			const ast = parseClause('a_expr', source).ast ?? parseClause('index_elem', source).ast;
+			return ast === null ? null : namesIn(ast);
+		}
+		const document = createQueryDocument(source);
+		return document.errors.length > 0 || document.statements.length !== 1 ? null : namesIn(document.ast(0));
+	} catch {
+		return null;
+	}
 }
 
 export type { SchemaColumn, SchemaDescription, SchemaNamespace, SchemaRelation } from '../../../../shared/names/index.ts';

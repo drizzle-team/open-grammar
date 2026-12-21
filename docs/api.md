@@ -173,7 +173,7 @@ Against the regression scripts of Postgres (`node dialects/postgres/tools/names.
 ## Entry points
 
 - `open-grammar/postgres`: `createDocument`, `createDocumentWith`, `postgresEditorDialect` for the editor extension (see [codemirror.md](codemirror.md#the-dialect)), all public types, `AstBuildError` and `AstNotImplementedError`, `createPostgresDialect` and `postgresDialect`, `parse` and `tokenize` for Postgres SQL, the token helper `tokenValue`, and `highlightFragment`. A consumer needs `tokenize` and `tokenValue` for the text of a token.
-- `open-grammar/postgres/query`: `createQueryDocument` for queries and view definitions, `parseClause` and `isSameClause` for one expression or one type name, the core types, the AST types of these statements, `AstBuildError` and `tokenValue`. See below.
+- `open-grammar/postgres/query`: `createQueryDocument` for queries and view definitions, `parseClause` and `isSameClause` for one expression or one type name, `compareQueries` for two queries, `readNames` for the names that a text uses, the core types, the AST types of these statements, `AstBuildError` and `tokenValue`. See below.
 - `open-grammar/sqlite`: `createDocument` for SQLite SQL, all public types of the document, `parse`, `tokenize` and `format` for SQLite SQL, with the results of the same shape as for Postgres, the core types, the AST types of SQLite, `utils` with `utils.ast`, `AstBuildError`, `AstNotImplementedError`, `sqliteEditorDialect` for the editor extension, and `sqliteDialect` for `parseWith`. See below.
 - `open-grammar/mysql`: `createDocument` for MySQL SQL, all public types of the document, `parse`, `tokenize` and `format` for MySQL SQL, the core types, the AST types of MySQL, `utils` with `utils.ast`, `AstBuildError`, `AstNotImplementedError`, `mysqlEditorDialect` and `createMysqlEditorDialect` for the editor extension, and `mysqlDialect` and `createMysqlDialect` for `parseWith`. See below.
 - `open-grammar/libsql`: the same as `open-grammar/sqlite` for libSQL SQL, with the AST types of libSQL, `libsqlEditorDialect` and `libsqlDialect`. See below.
@@ -227,6 +227,7 @@ These differences do not count:
 - Parentheses, whitespace, comments, the case of keywords and of names without quotes, `!=` and `<>`, `CAST(a AS t)` and `a::t`, and the spellings of one type.
 - The forms in which Postgres stores an expression: `IN (list)` as `= ANY (ARRAY[list])`, `BETWEEN` as two comparisons, `LIKE` and `ILIKE` as operators.
 - A cast of a literal, because Postgres stores a literal with a cast to the type that its place needs. A number that Postgres stores as a string with a cast, such as `'-5'::integer`, is equal to the number. A change of only the type of a literal is therefore not seen. The spelling of a `jsonb` value and of an `interval` value does not count either: `'1 day 3 second'` is `'1 day 00:00:03'`.
+- With `options.type`, the spelling of a value of a type that Postgres stores as a value: the white space and the order of the keys of `jsonb`, the time zone and the zeros at the end of `timestamptz` and `timetz`, also in an array. `numeric(6)` is `numeric(6, 0)`.
 - A cast of the whole expression to `options.type`, the type of the column that owns it. A cast of a column to its own type, when `options.columnTypes` gives that type.
 - The name of `options.table` before a column, the alias that Postgres adds to a column or a function call in a subquery, and the alias `name_1` that it gives a table of a subquery.
 - The old and the new name of a column of `options.renamedColumns`, because Postgres renames a column in the expressions that use it.
@@ -237,6 +238,23 @@ The comparison does not evaluate anything: `1 + 2` and `3` are different, and so
 A new clause is one alternative of the start rule in `dialects/postgres/grammar/changes/clauses.ts` and one entry in `src/query/clauses.ts`. Each costs two states of the tables.
 
 The tables of this entry point hold only these statement kinds and the clauses, and `npm run generate -- postgres` builds them (see `dialects.md`). The parse runs the grammar checks of the rules that these statements reach, so the entry point rejects what Postgres rejects. A statement with an error has the first error as Postgres reports it, and its CST has an `error` root, because this entry point has no error recovery. A statement of another kind is a syntax error, `syntax error at or near "<word>"`. The word is the first token of the statement, but a `CREATE` or `WITH` statement fails at the first token that no view or query allows, for example `table` in `create table t (a int)`.
+
+### Names of a text
+
+`readNames(kind, source)` gives the names that a text uses, for a tool that orders statements by what they read. A `query` is one query or one view definition. An `expression` is one expression or one column of an index.
+
+```ts
+import { readNames } from 'open-grammar/postgres/query';
+
+readNames('query', 'with c as (select 1) select u.id from app.users u join c using (k)');
+// { relations: [['app', 'users']], columns: [['u', 'id'], ['k']], sequences: [] }
+readNames('expression', "nextval('seq') + price")?.sequences; // ['seq']
+```
+
+- `relations`: the relations of FROM clauses and the type names. A CTE is no relation.
+- `columns`: the column references, the fields of a row, the plain columns of an index and the columns of `JOIN ... USING`.
+- `sequences`: the texts of the first argument of `nextval`, `currval` and `setval`, and of a literal with a cast to `regclass`.
+- The result is null for a text with a syntax error.
 
 ### Queries of views
 

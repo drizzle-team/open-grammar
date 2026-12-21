@@ -181,19 +181,19 @@ export function resolvedQuery(statement: AstNode, schema: SchemaDescription | un
 
 interface Moment {
 	readonly fields: string;
-	/** The time in UTC, or null for a text without a time zone. */
-	readonly instant: number | null;
+	/** The time in UTC with its fraction of a second, or null for a text without a time zone. */
+	readonly instant: string | null;
 }
 
-function momentOf(text: string): Moment | null {
+export function momentOf(text: string): Moment | null {
 	const match = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?)?(?:(Z)|([+-])(\d{2})(?::?(\d{2}))?)?$/i.exec(text.trim());
 	if (match === null) return null;
 	const [, year, month, day, hour = '00', minute = '00', second = '00', fraction = '', utc, sign, offsetHours, offsetMinutes = '00'] = match;
-	const fields = `${year}-${month}-${day} ${hour}:${minute}:${second}.${fraction.replace(/0+$/, '')}`;
+	const part = fraction.replace(/0+$/, '');
+	const fields = `${year}-${month}-${day} ${hour}:${minute}:${second}.${part}`;
 	if (utc === undefined && sign === undefined) return { fields, instant: null };
 	const offset = sign === undefined ? 0 : (sign === '-' ? -1 : 1) * (Number(offsetHours) * 60 + Number(offsetMinutes));
-	const milliseconds = Number(fraction.padEnd(3, '0').slice(0, 3));
-	return { fields, instant: Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute), Number(second), milliseconds) - offset * 60_000 };
+	return { fields, instant: `${Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute), Number(second)) - offset * 60_000}.${part}` };
 }
 
 /** True for two spellings of one date or time. Postgres stores such a literal with the time and with the time zone of the session. */

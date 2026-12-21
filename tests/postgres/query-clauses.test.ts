@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
-import { isSameClause, parseClause, type SameClauseOptions } from '../../dialects/postgres/src/query/index.ts';
+import { isSameClause, parseClause, readNames, type SameClauseOptions } from '../../dialects/postgres/src/query/index.ts';
 
 test('parseClause parses one expression or one type name and nothing else', () => {
 	assert.equal(parseClause('a_expr', "lower(email) <> 'x'").ast?.kind, 'binaryExpression');
@@ -143,4 +143,31 @@ test('parseClause parses a constraint as pg_get_constraintdef gives it', () => {
 test('isSameClause compares texts that do not parse as texts', () => {
 	assert.equal(isSameClause('a_expr', 'a +', ' a + '), true);
 	assert.equal(isSameClause('a_expr', 'a +', 'a'), false);
+});
+
+test('isSameClause compares a default by its value for the types that Postgres stores as a value', () => {
+	const same = (type: string, left: string, right: string) => isSameClause('a_expr', left, right, { type });
+	assert.equal(same('jsonb', `'{"a": 1, "b": 2}'`, `'{"b":2,"a":1}'`), true);
+	assert.equal(same('jsonb', `'{"a": 9007199254740993}'`, `'{"a": 9007199254740992}'`), false);
+	assert.equal(same('jsonb[]', String.raw`'{"{\"a\": 1, \"b\": 2}"}'`, String.raw`'{"{\"b\":2,\"a\":1}"}'`), true);
+	assert.equal(same('timestamp(4) with time zone', "'2025-05-23 09:53:53.115+00'", "'2025-05-23 12:53:53.115+03:00'"), true);
+	assert.equal(same('timestamptz', "'2026-12-21 14:19:34.46+00'", "'2026-12-21 14:19:34.460+00'"), true);
+	assert.equal(same('timestamptz', "'2026-12-21 14:19:34.123456+00'", "'2026-12-21 14:19:34.123457+00'"), false);
+	assert.equal(same('timestamptz[]', `'{"2025-05-23 09:53:53.115+00"}'`, `'{"2025-05-23 12:53:53.115+03:00"}'`), true);
+	assert.equal(same('time with time zone', "'12:00+00'", "'12:00:00+00'"), true);
+	assert.equal(same('time with time zone', "'12:00+00'", "'12:01+00'"), false);
+	assert.equal(isSameClause('Typename', 'numeric(6)', 'numeric(6,0)'), true);
+	assert.equal(isSameClause('Typename', 'numeric(6)', 'numeric(6,1)'), false);
+});
+
+test('readNames gives the relations, the columns and the sequences of a text', () => {
+	assert.deepEqual(readNames('query', 'with c as (select 1) select u.id, (r).f from app.users u join c using (k) where x::kind is null'), {
+		relations: [['app', 'users'], ['kind']],
+		columns: [['u', 'id'], ['r'], ['x'], ['f'], ['k']],
+		sequences: [],
+	});
+	assert.deepEqual(readNames('expression', "nextval('s') + setval('t'::regclass, price)"), { relations: [['regclass']], columns: [['price']], sequences: ['s', 't', 't'] });
+	assert.deepEqual(readNames('expression', 'email desc')?.columns, [['email']]);
+	assert.equal(readNames('query', 'select from from'), null);
+	assert.equal(readNames('expression', 'a +'), null);
 });
