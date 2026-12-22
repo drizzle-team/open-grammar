@@ -2,36 +2,77 @@ import { readProductionTexts } from '../../../../shared/ast/cst.ts';
 import { ParseRunner } from '../../../../shared/parser/dialect-parser.ts';
 import { grammarOf } from '../../../../shared/parser/parser.ts';
 import type { CstNode, ParseError } from '../../../../shared/parser/types.ts';
-import { buildTableConstraint } from '../ast/build/columns.ts';
-import { buildIndexElement, buildReturning, buildSetClauses } from '../ast/build/dml.ts';
-import { buildExpression, buildExpressionList, buildIndirectionSteps, buildStringLiteral } from '../ast/build/expressions.ts';
+import { buildExclusionElement, buildTableConstraint } from '../ast/build/columns.ts';
 import {
+	buildAssignmentTarget,
+	buildDelete,
+	buildIndexElement,
+	buildInsert,
+	buildMerge,
+	buildMergeWhenClause,
+	buildOnConflict,
+	buildReturning,
+	buildSetClauses,
+	buildUpdate,
+	buildWhereOrCurrent,
+} from '../ast/build/dml.ts';
+import {
+	buildConstant,
+	buildExpression,
+	buildExpressionList,
+	buildIndirectionStep,
+	buildIndirectionSteps,
+	buildStringLiteral,
+} from '../ast/build/expressions.ts';
+import {
+	buildFrameBound,
+	buildFunctionArgument,
 	buildFunctionExpression,
 	buildJsonBehaviorClause,
+	buildJsonFormat,
 	buildJsonInput,
+	buildJsonKeyValue,
 	buildJsonOnError,
 	buildJsonPassing,
 	buildJsonReturning,
+	buildLabeledExpressions,
 	buildOptionalJsonFormat,
+	buildOver,
 	buildSortClause,
 	buildSortList,
+	buildWindowDefinition,
+	buildWindowFrame,
 	buildWindowSpecification,
 	buildXmlPassing,
 } from '../ast/build/functions.ts';
-import { buildNameList, buildOperatorName, buildOptionalNameList, buildQualifiedName } from '../ast/build/names.ts';
-import { buildDefinitionArgument, buildNumericOnly, buildRelationOptions } from '../ast/build/options.ts';
+import { buildNameList, buildOperatorName, buildOptionalNameList, buildQualifiedName, buildQualifiedNameList } from '../ast/build/names.ts';
+import { buildDefinitionArgument, buildDefinitionElement, buildNumericOnly, buildRelationOptions } from '../ast/build/options.ts';
 import {
+	buildAlias,
+	buildCommonTableExpression,
+	buildCycleClause,
+	buildDistinct,
 	buildFromList,
+	buildFunctionColumns,
+	buildGroupingElements,
+	buildInto,
+	buildJsonTableColumns,
+	buildLockingClause,
 	buildOptionalWithClause,
 	buildPreparableStatement,
 	buildRelationExpression,
+	buildSearchClause,
 	buildSelectStatement,
 	buildTableReference,
+	buildTableSample,
 	buildTargetList,
 	buildWhere,
+	buildWithClause,
+	buildXmlTableColumn,
 } from '../ast/build/queries.ts';
 import { buildOptionalColumns, buildOptionalRelationOptions, buildTableAccessMethod, buildTablespace } from '../ast/build/relations.ts';
 import { buildFunctionType, buildInterval, buildSimpleTypeName, buildTypeName } from '../ast/build/type-names.ts';
+import { buildCreateMaterializedView, buildCreateView } from '../ast/build/views.ts';
 import { nodeAt, type BuildContext } from '../ast/cst.ts';
 import type { AstNode } from '../ast/types/nodes.ts';
 import { queryDialect } from './dialect.ts';
@@ -39,7 +80,7 @@ import { momentOf } from './resolve.ts';
 
 declare const clauseBrand: unique symbol;
 
-/** A part of a statement that `parseClause` can parse on its own. `Result` is the type of its AST. The values are the members of `clauses`. */
+/** A statement or a part of a statement that `parseClause` can parse on its own. `Result` is the type of its AST. The values are the members of `clauses`. */
 export interface Clause<Result> {
 	/** The start token of the parse. */
 	readonly mode: string;
@@ -50,6 +91,12 @@ export interface Clause<Result> {
 
 const defineClause = <Result>(mode: string, build: Clause<Result>['build']): Clause<Result> => ({ mode, build }) as Clause<Result>;
 
+/** A build function for a rule that can have no text, which gives null. */
+const buildFilled =
+	<Result>(build: Clause<Result>['build']): Clause<Result | null>['build'] =>
+	(ctx, node) =>
+		node.children.length === 0 ? null : build(ctx, node);
+
 /** The clauses by the names of their rules in `gram.y`. */
 export const clauses = {
 	/** An expression, as `pg_get_expr` gives a column default or the condition of a check, such as `lower(email) <> 'x'`. */
@@ -58,6 +105,8 @@ export const clauses = {
 	b_expr: defineClause('MODE_b_expr', buildExpression),
 	/** An expression without an operator outside of parentheses, such as `lower(email)` or `(a + b)`. */
 	c_expr: defineClause('MODE_c_expr', buildExpression),
+	/** A constant, such as `DATE '2020-01-01'`. A constant with a type is a cast of a string. */
+	AexprConst: defineClause('MODE_AexprConst', buildConstant),
 	/** A list of expressions, such as `lower(a), (a + b)`. */
 	expr_list: defineClause('MODE_expr_list', buildExpressionList),
 	/** A type name, such as `numeric(10, 2)[]`. */
@@ -72,6 +121,8 @@ export const clauses = {
 	index_elem: defineClause('MODE_index_elem', buildIndexElement),
 	/** A constraint of a table as `pg_get_constraintdef` gives it, such as `CHECK ((a > 0)) NOT VALID`. */
 	TableConstraint: defineClause('MODE_TableConstraint', buildTableConstraint),
+	/** An element of an `EXCLUDE` constraint, such as `room WITH =`. */
+	ExclusionConstraintElem: defineClause('MODE_ExclusionConstraintElem', buildExclusionElement),
 	/** One name, such as `users`. The result is a path with one part. */
 	name: defineClause('MODE_name', buildQualifiedName),
 	/** A list of names, such as `a, b`. */
@@ -82,14 +133,24 @@ export const clauses = {
 	any_name: defineClause('MODE_any_name', buildQualifiedName),
 	/** The name of a relation with an optional schema, such as `app.users`. */
 	qualified_name: defineClause('MODE_qualified_name', buildQualifiedName),
+	/** A list of relation names, such as `app.users, posts`. */
+	qualified_name_list: defineClause('MODE_qualified_name_list', buildQualifiedNameList),
+	/** The names after the first name of a dotted name, such as `.users.id`. */
+	attrs: defineClause('MODE_attrs', buildQualifiedName),
 	/** A list of columns, such as `id, email`. */
 	columnList: defineClause('MODE_columnList', buildNameList),
 	/** A list of columns in parentheses or no text, such as `(id, email)`. */
 	opt_column_list: defineClause('MODE_opt_column_list', buildOptionalColumns),
 	/** An operator with an optional schema, such as `pg_catalog.+`. */
 	any_operator: defineClause('MODE_any_operator', buildOperatorName),
+	/** An operator without a schema, such as `@>`. */
+	all_Op: defineClause('MODE_all_Op', buildOperatorName),
+	/** An arithmetic operator or a comparison, such as `<=`. */
+	MathOp: defineClause('MODE_MathOp', buildOperatorName),
 	/** An operator that is no arithmetic operator and no comparison, or any operator in `OPERATOR()`, such as `OPERATOR(pg_catalog.+)`. */
 	qual_Op: defineClause('MODE_qual_Op', buildOperatorName),
+	/** Any operator, also in `OPERATOR()`, such as `+` or `OPERATOR(pg_catalog.+)`. */
+	qual_all_Op: defineClause('MODE_qual_all_Op', buildOperatorName),
 	/** An operator that can stand before `ANY` or `ALL`, such as `NOT LIKE`. */
 	subquery_Op: defineClause('MODE_subquery_Op', buildOperatorName),
 	/** A string, such as `'a'`. */
@@ -98,40 +159,116 @@ export const clauses = {
 	NumericOnly: defineClause('MODE_NumericOnly', buildNumericOnly),
 	/** A function call without `FILTER` and `OVER`, such as `count(DISTINCT a)`. */
 	func_application: defineClause('MODE_func_application', buildFunctionExpression),
+	/** A function call with all its clauses, such as `sum(a) FILTER (WHERE b) OVER w`. */
+	func_expr: defineClause('MODE_func_expr', buildFunctionExpression),
 	/** A function call without `FILTER` and `OVER`, or a function with its own syntax, such as `COALESCE(a, 0)`. */
 	func_expr_windowless: defineClause('MODE_func_expr_windowless', buildFunctionExpression),
+	/** A function with its own syntax, such as `EXTRACT(YEAR FROM a)`. */
+	func_expr_common_subexpr: defineClause('MODE_func_expr_common_subexpr', buildFunctionExpression),
+	/** A JSON aggregate without `FILTER` and `OVER`, such as `JSON_ARRAYAGG(a ORDER BY b)`. */
+	json_aggregate_func: defineClause('MODE_json_aggregate_func', buildFunctionExpression),
+	/** An argument of a function call with an optional name, such as `a => 1`. */
+	func_arg_expr: defineClause('MODE_func_arg_expr', buildFunctionArgument),
+	/** The items of `XMLFOREST` or `XMLATTRIBUTES`, such as `a AS x, b`. */
+	labeled_expr_list: defineClause('MODE_labeled_expr_list', buildLabeledExpressions),
+	/** One field or subscript after a value, such as `[1]`. */
+	indirection_el: defineClause('MODE_indirection_el', buildIndirectionStep),
 	/** The fields and subscripts after a value, such as `.address[1]`. */
 	indirection: defineClause('MODE_indirection', buildIndirectionSteps),
 	/** The fields and subscripts after a value or no text, such as `[1:2]`. */
 	opt_indirection: defineClause('MODE_opt_indirection', buildIndirectionSteps),
 	/** A window in parentheses, such as `(PARTITION BY a ORDER BY b)`. */
 	window_specification: defineClause('MODE_window_specification', buildWindowSpecification),
+	/** A window of a `WINDOW` clause, such as `w AS (PARTITION BY a)`. */
+	window_definition: defineClause('MODE_window_definition', buildWindowDefinition),
+	/** An `OVER` clause or no text, such as `OVER w`. */
+	over_clause: defineClause('MODE_over_clause', buildOver),
+	/** The frame of a window or no text, such as `ROWS BETWEEN 1 PRECEDING AND CURRENT ROW`. */
+	opt_frame_clause: defineClause('MODE_opt_frame_clause', buildFilled(buildWindowFrame)),
+	/** A bound of the frame of a window, such as `1 PRECEDING`. */
+	frame_bound: defineClause('MODE_frame_bound', buildFrameBound),
 	/** A query in parentheses, such as `(SELECT 1)`. */
 	select_with_parens: defineClause('MODE_select_with_parens', buildSelectStatement),
+	/** A query without parentheses around it, such as `SELECT 1 ORDER BY 1`. */
+	select_no_parens: defineClause('MODE_select_no_parens', buildSelectStatement),
+	/** A query without its own `WITH`, `ORDER BY`, `LIMIT` and locking clauses, or a query in parentheses, such as `(SELECT 1 LIMIT 1)`. */
+	select_clause: defineClause('MODE_select_clause', buildSelectStatement),
+	/** A query without its own `WITH`, `ORDER BY`, `LIMIT` and locking clauses, such as `SELECT 1 UNION SELECT 2`. */
+	simple_select: defineClause('MODE_simple_select', buildSelectStatement),
+	/** A query with or without parentheses, such as `VALUES (1), (2)`. */
+	SelectStmt: defineClause('MODE_SelectStmt', buildSelectStatement),
+	/** An `INSERT` statement, such as `INSERT INTO users (id) VALUES (1)`. */
+	InsertStmt: defineClause('MODE_InsertStmt', buildInsert),
+	/** An `UPDATE` statement, such as `UPDATE users SET id = 1`. */
+	UpdateStmt: defineClause('MODE_UpdateStmt', buildUpdate),
+	/** A `DELETE` statement, such as `DELETE FROM users WHERE id = 1`. */
+	DeleteStmt: defineClause('MODE_DeleteStmt', buildDelete),
+	/** A `MERGE` statement, such as `MERGE INTO a USING b ON a.id = b.id WHEN MATCHED THEN DELETE`. */
+	MergeStmt: defineClause('MODE_MergeStmt', buildMerge),
 	/** A `SELECT`, `INSERT`, `UPDATE`, `DELETE` or `MERGE` statement, such as `DELETE FROM users`. */
 	PreparableStmt: defineClause('MODE_PreparableStmt', buildPreparableStatement),
+	/** A `CREATE VIEW` statement, such as `CREATE VIEW v AS SELECT 1`. */
+	ViewStmt: defineClause('MODE_ViewStmt', buildCreateView),
+	/** A `CREATE MATERIALIZED VIEW` statement, such as `CREATE MATERIALIZED VIEW v AS SELECT 1`. */
+	CreateMatViewStmt: defineClause('MODE_CreateMatViewStmt', buildCreateMaterializedView),
+	/** A `WITH` clause, such as `WITH c AS (SELECT 1)`. */
+	with_clause: defineClause('MODE_with_clause', buildWithClause),
 	/** A `WITH` clause or no text, such as `WITH c AS (SELECT 1)`. */
 	opt_with_clause: defineClause('MODE_opt_with_clause', buildOptionalWithClause),
+	/** A query of a `WITH` clause with its name, such as `c (id) AS (SELECT 1)`. */
+	common_table_expr: defineClause('MODE_common_table_expr', buildCommonTableExpression),
+	/** A `SEARCH` clause or no text, such as `SEARCH DEPTH FIRST BY id SET position`. */
+	opt_search_clause: defineClause('MODE_opt_search_clause', buildFilled(buildSearchClause)),
+	/** A `CYCLE` clause or no text, such as `CYCLE id SET is_cycle USING path`. */
+	opt_cycle_clause: defineClause('MODE_opt_cycle_clause', buildFilled(buildCycleClause)),
+	/** A `DISTINCT` clause, such as `DISTINCT ON (a)`. */
+	distinct_clause: defineClause('MODE_distinct_clause', buildDistinct),
 	/** The output columns of a query, such as `id, lower(email) AS email`. */
 	target_list: defineClause('MODE_target_list', buildTargetList),
+	/** An `INTO` clause or no text, such as `INTO TEMPORARY copy`. */
+	into_clause: defineClause('MODE_into_clause', buildFilled(buildInto)),
 	/** The items of a `FROM` clause, such as `users u, posts`. */
 	from_list: defineClause('MODE_from_list', buildFromList),
 	/** One item of a `FROM` clause, such as `users u JOIN posts p ON p.user_id = u.id`. */
 	table_ref: defineClause('MODE_table_ref', buildTableReference),
 	/** A relation with an optional `ONLY`, such as `ONLY app.users`. */
 	relation_expr: defineClause('MODE_relation_expr', (ctx, node) => buildRelationExpression(ctx, node, null, null)),
+	/** The table of an `UPDATE` or `DELETE` statement with an optional alias, such as `ONLY users AS u`. */
+	relation_expr_opt_alias: defineClause('MODE_relation_expr_opt_alias', (ctx, node) => buildRelationExpression(ctx, node, null, null)),
+	/** An alias of an item of a `FROM` clause, such as `AS u (id, email)`. */
+	alias_clause: defineClause('MODE_alias_clause', buildAlias),
+	/** A `TABLESAMPLE` clause, such as `TABLESAMPLE system (10) REPEATABLE (1)`. */
+	tablesample_clause: defineClause('MODE_tablesample_clause', buildTableSample),
+	/** The column definitions of a function in a `FROM` clause, such as `a integer, b text`. */
+	TableFuncElementList: defineClause('MODE_TableFuncElementList', buildFunctionColumns),
+	/** A column of `XMLTABLE`, such as `id integer PATH '@id' NOT NULL`. */
+	xmltable_column_el: defineClause('MODE_xmltable_column_el', buildXmlTableColumn),
 	/** A `WHERE` clause or no text, such as `WHERE a > 0`. */
 	where_clause: defineClause('MODE_where_clause', buildWhere),
+	/** The `WHERE` clause of an `UPDATE` or `DELETE` statement or no text, such as `WHERE CURRENT OF c`. */
+	where_or_current_clause: defineClause('MODE_where_or_current_clause', buildWhereOrCurrent),
+	/** The items of a `GROUP BY` clause, such as `a, ROLLUP (b, c)`. */
+	group_by_list: defineClause('MODE_group_by_list', buildGroupingElements),
 	/** An `ORDER BY` clause, such as `ORDER BY a DESC, b`. */
 	sort_clause: defineClause('MODE_sort_clause', buildSortClause),
 	/** The items of an `ORDER BY` clause, such as `a DESC, b`. */
 	sortby_list: defineClause('MODE_sortby_list', buildSortList),
+	/** The locking clauses of a query, such as `FOR UPDATE OF users NOWAIT`. The result of `FOR READ ONLY` is an empty list. */
+	for_locking_clause: defineClause('MODE_for_locking_clause', buildLockingClause),
 	/** The assignments of an `UPDATE` statement, such as `a = 1, (b, c) = (2, 3)`. */
 	set_clause_list: defineClause('MODE_set_clause_list', buildSetClauses),
+	/** A column that an `UPDATE` statement sets, such as `address.city`. */
+	set_target: defineClause('MODE_set_target', buildAssignmentTarget),
+	/** An `ON CONFLICT` clause or no text, such as `ON CONFLICT (id) DO NOTHING`. */
+	opt_on_conflict: defineClause('MODE_opt_on_conflict', buildOnConflict),
+	/** A `WHEN` clause of a `MERGE` statement, such as `WHEN MATCHED THEN DELETE`. */
+	merge_when_clause: defineClause('MODE_merge_when_clause', buildMergeWhenClause),
 	/** A `RETURNING` clause or no text, such as `RETURNING id`. */
 	returning_clause: defineClause('MODE_returning_clause', buildReturning),
 	/** The value of an option, such as `on` or `70`. */
 	def_arg: defineClause('MODE_def_arg', buildDefinitionArgument),
+	/** One option of a relation, such as `toast.autovacuum_enabled = false`. */
+	reloption_elem: defineClause('MODE_reloption_elem', buildDefinitionElement),
 	/** The options of a relation in parentheses, such as `(fillfactor = 70)`. */
 	reloptions: defineClause('MODE_reloptions', buildRelationOptions),
 	/** A `WITH` clause with options or no text, such as `WITH (security_barrier = true)`. */
@@ -142,6 +279,10 @@ export const clauses = {
 	table_access_method_clause: defineClause('MODE_table_access_method_clause', buildTableAccessMethod),
 	/** The input of a JSON function, such as `data FORMAT JSON`. */
 	json_value_expr: defineClause('MODE_json_value_expr', buildJsonInput),
+	/** A key and a value of a JSON object, such as `'id' : id`. */
+	json_name_and_value: defineClause('MODE_json_name_and_value', buildJsonKeyValue),
+	/** A `FORMAT` clause, such as `FORMAT JSON`. */
+	json_format_clause: defineClause('MODE_json_format_clause', buildJsonFormat),
 	/** A `FORMAT` clause or no text, such as `FORMAT JSON ENCODING UTF8`. */
 	json_format_clause_opt: defineClause('MODE_json_format_clause_opt', buildOptionalJsonFormat),
 	/** The `RETURNING` clause of a JSON function or no text, such as `RETURNING jsonb`. */
@@ -152,6 +293,8 @@ export const clauses = {
 	json_on_error_clause_opt: defineClause('MODE_json_on_error_clause_opt', buildJsonOnError),
 	/** The `ON EMPTY` and `ON ERROR` clauses or no text, such as `NULL ON EMPTY ERROR ON ERROR`. */
 	json_behavior_clause_opt: defineClause('MODE_json_behavior_clause_opt', buildJsonBehaviorClause),
+	/** The columns of `JSON_TABLE`, such as `id FOR ORDINALITY, name text PATH '$.name'`. */
+	json_table_column_definition_list: defineClause('MODE_json_table_column_definition_list', buildJsonTableColumns),
 	/** The `PASSING` clause of `XMLEXISTS`, such as `PASSING BY REF data`. */
 	xmlexists_argument: defineClause('MODE_xmlexists_argument', buildXmlPassing),
 };

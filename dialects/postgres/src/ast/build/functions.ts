@@ -128,7 +128,8 @@ function buildFilter(ctx: BuildContext, node: CstNode): Expression | null {
 	return condition === null ? null : buildExpression(ctx, condition);
 }
 
-function buildOver(ctx: BuildContext, node: CstNode): WindowSpecification | WindowReference | null {
+/** Builds an over_clause. An empty clause gives null. */
+export function buildOver(ctx: BuildContext, node: CstNode): WindowSpecification | WindowReference | null {
 	if (node.children.length === 0) return null;
 	const specification = findChild(node, 'window_specification');
 	if (specification !== null) return buildWindowSpecification(ctx, specification);
@@ -159,7 +160,8 @@ export function buildWindowDefinition(ctx: BuildContext, node: CstNode): WindowD
 	});
 }
 
-function buildWindowFrame(ctx: BuildContext, node: CstNode): WindowFrame {
+/** Builds an opt_frame_clause that has text. */
+export function buildWindowFrame(ctx: BuildContext, node: CstNode): WindowFrame {
 	const unit = hasToken(node, 'RANGE') ? 'range' : hasToken(node, 'ROWS') ? 'rows' : 'groups';
 	const extent = childOf(node, 'frame_extent');
 	const bounds = childrenOfKind(extent, 'frame_bound').map((bound) => buildFrameBound(ctx, bound));
@@ -182,7 +184,8 @@ function buildWindowFrame(ctx: BuildContext, node: CstNode): WindowFrame {
 	});
 }
 
-function buildFrameBound(ctx: BuildContext, node: CstNode): FrameBound {
+/** Builds a frame_bound. */
+export function buildFrameBound(ctx: BuildContext, node: CstNode): FrameBound {
 	const offset = findChild(node, 'a_expr');
 	const isPreceding = hasToken(node, 'PRECEDING');
 	let boundType: FrameBound['boundType'];
@@ -479,7 +482,7 @@ function buildSubstring(ctx: BuildContext, node: CstNode): SubstringExpression |
 }
 
 /** Builds a labeled_expr_list of XMLATTRIBUTES or XMLFOREST. */
-function buildLabeledExpressions(ctx: BuildContext, list: CstNode): LabeledExpression[] {
+export function buildLabeledExpressions(ctx: BuildContext, list: CstNode): LabeledExpression[] {
 	return childrenOfKind(list, 'labeled_expr').map((item) => {
 		const label = findChild(item, 'ColLabel');
 		return createNode<LabeledExpression>(item, {
@@ -526,7 +529,8 @@ export function buildJsonReturning(ctx: BuildContext, node: CstNode): JsonReturn
 	});
 }
 
-function buildJsonKeyValue(ctx: BuildContext, node: CstNode): JsonKeyValue {
+/** Builds a json_name_and_value. */
+export function buildJsonKeyValue(ctx: BuildContext, node: CstNode): JsonKeyValue {
 	const key = nodeAt(node, 0);
 	return createNode<JsonKeyValue>(node, { kind: 'jsonKeyValue', key: buildExpression(ctx, key), value: buildJsonInput(ctx, childOf(node, 'json_value_expr')) });
 }

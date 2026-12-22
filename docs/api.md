@@ -210,14 +210,20 @@ document.errors[0].message; // 'syntax error at end of input'
 
 The clauses are:
 
-- Expressions: `a_expr`, `b_expr`, `c_expr`, `expr_list`, `func_application`, `func_expr_windowless`, `indirection`, `opt_indirection`, `window_specification`, `xmlexists_argument`.
-- Types and literals: `Typename`, `SimpleTypename`, `func_type`, `opt_interval`, `Sconst`, `NumericOnly`.
-- Names and operators: `name`, `name_list`, `opt_name_list`, `any_name`, `qualified_name`, `columnList`, `opt_column_list`, `any_operator`, `qual_Op`, `subquery_Op`.
-- Parts of a query: `select_with_parens`, `PreparableStmt`, `opt_with_clause`, `target_list`, `from_list`, `table_ref`, `relation_expr`, `where_clause`, `sort_clause`, `sortby_list`, `set_clause_list`, `returning_clause`.
-- Parts of a table, an index or a view: `index_elem`, `TableConstraint`, `def_arg`, `reloptions`, `opt_reloptions`, `OptTableSpace`, `table_access_method_clause`.
-- Parts of a JSON function: `json_value_expr`, `json_format_clause_opt`, `json_returning_clause_opt`, `json_passing_clause_opt`, `json_on_error_clause_opt`, `json_behavior_clause_opt`.
+- Expressions: `a_expr`, `b_expr`, `c_expr`, `expr_list`, `indirection_el`, `indirection`, `opt_indirection`, `xmlexists_argument`.
+- Functions and windows: `func_application`, `func_expr`, `func_expr_windowless`, `func_expr_common_subexpr`, `json_aggregate_func`, `func_arg_expr`, `labeled_expr_list`, `window_specification`, `window_definition`, `over_clause`, `opt_frame_clause`, `frame_bound`.
+- Types and literals: `Typename`, `SimpleTypename`, `func_type`, `opt_interval`, `AexprConst`, `Sconst`, `NumericOnly`.
+- Names and operators: `name`, `name_list`, `opt_name_list`, `any_name`, `qualified_name`, `qualified_name_list`, `attrs`, `columnList`, `opt_column_list`, `any_operator`, `all_Op`, `MathOp`, `qual_Op`, `qual_all_Op`, `subquery_Op`.
+- Statements: `SelectStmt`, `InsertStmt`, `UpdateStmt`, `DeleteStmt`, `MergeStmt`, `PreparableStmt`, `ViewStmt`, `CreateMatViewStmt`.
+- Parts of a query: `select_with_parens`, `select_no_parens`, `select_clause`, `simple_select`, `with_clause`, `opt_with_clause`, `common_table_expr`, `opt_search_clause`, `opt_cycle_clause`, `distinct_clause`, `target_list`, `into_clause`, `where_clause`, `group_by_list`, `sort_clause`, `sortby_list`, `for_locking_clause`.
+- Items of a `FROM` clause: `from_list`, `table_ref`, `relation_expr`, `relation_expr_opt_alias`, `alias_clause`, `tablesample_clause`, `TableFuncElementList`, `xmltable_column_el`, `json_table_column_definition_list`.
+- Parts of `INSERT`, `UPDATE`, `DELETE` and `MERGE`: `set_clause_list`, `set_target`, `where_or_current_clause`, `opt_on_conflict`, `merge_when_clause`, `returning_clause`.
+- Parts of a table, an index or a view: `index_elem`, `TableConstraint`, `ExclusionConstraintElem`, `def_arg`, `reloption_elem`, `reloptions`, `opt_reloptions`, `OptTableSpace`, `table_access_method_clause`.
+- Parts of a JSON function: `json_value_expr`, `json_name_and_value`, `json_format_clause`, `json_format_clause_opt`, `json_returning_clause_opt`, `json_passing_clause_opt`, `json_on_error_clause_opt`, `json_behavior_clause_opt`.
 
 The comment of each member of `clauses` has an example text.
+
+Each node kind that the clauses and the statements of this entry point can give is the root of the AST of at least one clause, or an item of its list. These kinds are the exceptions, and the clause in parentheses is the smallest one that holds them: `conflictTarget` and `conflictConstraint` (`opt_on_conflict`), `insertTarget` (`InsertStmt`), `mergeUpdate`, `mergeDelete`, `mergeInsert` and `mergeDoNothing` (`merge_when_clause`), `returningAlias` (`returning_clause`), `rowsFromItem` and `xmlNamespace` (`table_ref`), and `whenClause` (`c_expr`). A test fails if another node kind has no clause.
 
 `isSameClause(clause, left, right, options)` is true if the two texts mean the same. It is for a comparison of a schema with a database, which gives an expression in another form than the schema has it. It accepts only a clause that gives a node or a list of nodes, so `name` and `opt_interval` are type errors.
 
@@ -258,7 +264,7 @@ isSameNode(left, right, { columnTypes: { email: 'varchar' } }); // true
 isSameNode(left, right); // false: without the type of the column, the cast counts
 ```
 
-A new clause is one line in `clauseRules` of `dialects/postgres/grammar/changes/clauses.ts` and one line in `clauses` of `src/query/clauses.ts`. After the change, run `npm run generate -- postgres`. A test fails if the two lists differ. A clause for a rule that the query statements already use costs two states of the tables in most cases. The most expensive one is `subquery_Op`, which costs 11 states. A clause for another rule adds the rules below it too: `TableConstraint` costs 144 states. All tables of the entry point have 3,136 states.
+A new clause is one line in `clauseRules` of `dialects/postgres/grammar/changes/clauses.ts` and one line in `clauses` of `src/query/clauses.ts`. After the change, run `npm run generate -- postgres`. A test fails if the two lists differ. A clause for a rule that the query statements already use costs two states of the tables in most cases. The most expensive ones are `func_expr_common_subexpr`, which costs 32 states, and `subquery_Op`, which costs 11. A clause for another rule adds the rules below it too: `TableConstraint` costs 137 states. All tables of the entry point have 3,272 states.
 
 The tables of this entry point hold only these statement kinds and the clauses, and `npm run generate -- postgres` builds them (see `dialects.md`). The parse runs the grammar checks of the rules that these statements reach, so the entry point rejects what Postgres rejects. A statement with an error has the first error as Postgres reports it, and its CST has an `error` root, because this entry point has no error recovery. A statement of another kind is a syntax error, `syntax error at or near "<word>"`. The word is the first token of the statement, but a `CREATE` or `WITH` statement fails at the first token that no view or query allows, for example `table` in `create table t (a int)`.
 
@@ -335,7 +341,7 @@ The entry point has no completion, no knowledge, no highlighting, no schema and 
 | Entry point | Raw | gzip -9 | brotli -q 11 | Of it, the tables (brotli) |
 | --- | ---: | ---: | ---: | ---: |
 | `open-grammar/postgres` | 1,037,250 | 212,576 | 175,513 | 76,675 |
-| `open-grammar/postgres/query` | 375,314 | 96,577 | 82,302 | 35,312 |
+| `open-grammar/postgres/query` | 383,625 | 99,206 | 84,287 | 36,870 |
 
 The view statements cost 1,148 bytes brotli of the query entry point.
 

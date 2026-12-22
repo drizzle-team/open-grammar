@@ -437,7 +437,8 @@ export function buildAccessMethod(ctx: BuildContext, node: CstNode): string {
 	return name === null ? 'btree' : wordOf(ctx.source, name);
 }
 
-function buildExclusionElement(ctx: BuildContext, node: CstNode): ExclusionElement {
+/** Builds an ExclusionConstraintElem. */
+export function buildExclusionElement(ctx: BuildContext, node: CstNode): ExclusionElement {
 	return createNode<ExclusionElement>(node, {
 		kind: 'exclusionElement',
 		element: buildIndexElement(ctx, childOf(node, 'index_elem')),

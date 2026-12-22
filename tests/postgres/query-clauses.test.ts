@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
+import ts from 'typescript';
 import { applyEdits, childrenOf, clauses, isSameClause, isSameNode, parseClause, readNames, tokenize, walk, type SameClauseOptions } from '../../dialects/postgres/src/query/index.ts';
 
 test('parseClause parses one expression or one type name and nothing else', () => {
@@ -18,6 +20,7 @@ const samples: { readonly [Name in keyof typeof clauses]: readonly [source: stri
 	a_expr: ["lower(email) <> 'x'", 'binaryExpression'],
 	b_expr: ['a + 1', 'binaryExpression'],
 	c_expr: ['lower(email)', 'functionCall'],
+	AexprConst: ["DATE '2020-01-01'", 'cast'],
 	expr_list: ['lower(a), (a + b)', ['functionCall', 'binaryExpression']],
 	Typename: ['numeric(10, 2)[]', 'typeName'],
 	SimpleTypename: ['numeric(10, 2)', 'typeName'],
@@ -25,46 +28,93 @@ const samples: { readonly [Name in keyof typeof clauses]: readonly [source: stri
 	opt_interval: ['DAY TO SECOND(3)', { fields: 'dayToSecond', modifiers: ['integerLiteral'] }],
 	index_elem: ['lower(email) DESC NULLS LAST', 'indexElement'],
 	TableConstraint: ['CHECK ((a > 0)) NOT VALID', 'checkConstraint'],
+	ExclusionConstraintElem: ['room WITH =', 'exclusionElement'],
 	name: ['users', ['users']],
 	name_list: ['a, b', ['a', 'b']],
 	opt_name_list: ['(a, b)', ['a', 'b']],
 	any_name: ['app.email_ops', ['app', 'email_ops']],
 	qualified_name: ['app.users', ['app', 'users']],
+	qualified_name_list: ['app.users, posts', [['app', 'users'], ['posts']]],
+	attrs: ['.users.id', ['users', 'id']],
 	columnList: ['id, email', ['id', 'email']],
 	opt_column_list: ['(id, email)', ['id', 'email']],
 	any_operator: ['pg_catalog.+', ['pg_catalog', '+']],
+	all_Op: ['@>', ['@>']],
+	MathOp: ['<=', ['<=']],
 	qual_Op: ['OPERATOR(pg_catalog.+)', ['pg_catalog', '+']],
+	qual_all_Op: ['+', ['+']],
 	subquery_Op: ['NOT LIKE', ['!~~']],
 	Sconst: ["'a'", 'stringLiteral'],
 	NumericOnly: ['-1.5', 'numericLiteral'],
 	func_application: ['count(DISTINCT a)', 'functionCall'],
+	func_expr: ['sum(a) FILTER (WHERE b) OVER w', 'functionCall'],
 	func_expr_windowless: ['COALESCE(a, 0)', 'coalesce'],
+	func_expr_common_subexpr: ['EXTRACT(YEAR FROM a)', 'extract'],
+	json_aggregate_func: ['JSON_ARRAYAGG(a ORDER BY b)', 'jsonArrayAggregate'],
+	func_arg_expr: ['a => 1', 'namedArgument'],
+	labeled_expr_list: ['a AS x, b', ['labeledExpression', 'labeledExpression']],
+	indirection_el: ['[1]', 'subscript'],
 	indirection: ['.address[1]', ['fieldSelection', 'subscript']],
 	opt_indirection: ['[1:2]', ['slice']],
 	window_specification: ['(PARTITION BY a ORDER BY b)', 'windowSpecification'],
+	window_definition: ['w AS (PARTITION BY a)', 'windowDefinition'],
+	over_clause: ['OVER w', 'windowReference'],
+	opt_frame_clause: ['ROWS BETWEEN 1 PRECEDING AND CURRENT ROW', 'windowFrame'],
+	frame_bound: ['1 PRECEDING', 'frameBound'],
 	select_with_parens: ['(SELECT 1)', 'select'],
+	select_no_parens: ['SELECT 1 ORDER BY 1', 'select'],
+	select_clause: ['(SELECT 1 LIMIT 1)', 'select'],
+	simple_select: ['SELECT 1 UNION SELECT 2', 'setOperation'],
+	SelectStmt: ['VALUES (1), (2)', 'values'],
+	InsertStmt: ['INSERT INTO users (id) VALUES (1)', 'insert'],
+	UpdateStmt: ['UPDATE users SET id = 1', 'update'],
+	DeleteStmt: ['DELETE FROM users WHERE id = 1', 'delete'],
+	MergeStmt: ['MERGE INTO a USING b ON a.id = b.id WHEN MATCHED THEN DELETE', 'merge'],
 	PreparableStmt: ['DELETE FROM users', 'delete'],
+	ViewStmt: ['CREATE VIEW v AS SELECT 1', 'createView'],
+	CreateMatViewStmt: ['CREATE MATERIALIZED VIEW v AS SELECT 1', 'createMaterializedView'],
+	with_clause: ['WITH c AS (SELECT 1)', 'with'],
 	opt_with_clause: ['WITH c AS (SELECT 1)', 'with'],
+	common_table_expr: ['c (id) AS (SELECT 1)', 'commonTableExpression'],
+	opt_search_clause: ['SEARCH DEPTH FIRST BY id SET position', 'searchClause'],
+	opt_cycle_clause: ['CYCLE id SET is_cycle USING path', 'cycleClause'],
+	distinct_clause: ['DISTINCT ON (a)', 'distinct'],
 	target_list: ['id, lower(email) AS email', ['target', 'target']],
+	into_clause: ['INTO TEMPORARY copy', 'into'],
 	from_list: ['users u, posts', ['relation', 'relation']],
 	table_ref: ['users u JOIN posts p ON p.user_id = u.id', 'join'],
 	relation_expr: ['ONLY app.users', 'relation'],
+	relation_expr_opt_alias: ['ONLY users AS u', 'relation'],
+	alias_clause: ['AS u (id, email)', 'alias'],
+	tablesample_clause: ['TABLESAMPLE system (10) REPEATABLE (1)', 'tableSample'],
+	TableFuncElementList: ['a integer, b text', ['functionColumn', 'functionColumn']],
+	xmltable_column_el: ["id integer PATH '@id' NOT NULL", 'xmlTableColumn'],
 	where_clause: ['WHERE a > 0', 'binaryExpression'],
+	where_or_current_clause: ['WHERE CURRENT OF c', 'currentOf'],
+	group_by_list: ['a, ROLLUP (b, c)', ['columnReference', 'rollup']],
 	sort_clause: ['ORDER BY a DESC, b', ['sortItem', 'sortItem']],
 	sortby_list: ['a DESC, b', ['sortItem', 'sortItem']],
+	for_locking_clause: ['FOR UPDATE OF users NOWAIT', ['lockingClause']],
 	set_clause_list: ['a = 1, (b, c) = (2, 3)', ['assignment', 'multipleAssignment']],
+	set_target: ['address.city', 'assignmentTarget'],
+	opt_on_conflict: ['ON CONFLICT (id) DO NOTHING', 'onConflict'],
+	merge_when_clause: ['WHEN MATCHED THEN DELETE', 'mergeWhenClause'],
 	returning_clause: ['RETURNING id', 'returning'],
 	def_arg: ['on', 'keywordArgument'],
+	reloption_elem: ['toast.autovacuum_enabled = false', 'definitionElement'],
 	reloptions: ['(fillfactor = 70)', ['definitionElement']],
 	opt_reloptions: ['WITH (security_barrier = true)', ['definitionElement']],
 	OptTableSpace: ['TABLESPACE fast', 'fast'],
 	table_access_method_clause: ['USING heap', 'heap'],
 	json_value_expr: ['data FORMAT JSON', 'jsonInput'],
+	json_name_and_value: ["'id' : id", 'jsonKeyValue'],
+	json_format_clause: ['FORMAT JSON', 'jsonFormat'],
 	json_format_clause_opt: ['FORMAT JSON ENCODING UTF8', 'jsonFormat'],
 	json_returning_clause_opt: ['RETURNING jsonb', 'jsonReturning'],
 	json_passing_clause_opt: ['PASSING a AS x', ['jsonArgument']],
 	json_on_error_clause_opt: ['NULL ON ERROR', 'jsonBehavior'],
 	json_behavior_clause_opt: ['NULL ON EMPTY ERROR ON ERROR', { onEmpty: 'jsonBehavior', onError: 'jsonBehavior' }],
+	json_table_column_definition_list: ["id FOR ORDINALITY, name text PATH '$.name'", ['ordinalityColumn', 'jsonTableValueColumn']],
 	xmlexists_argument: ['PASSING BY REF data', 'columnReference'],
 };
 
@@ -86,8 +136,99 @@ test('parseClause has a sample for each clause', () => {
 	assert.deepEqual(Object.keys(samples).sort(), Object.keys(clauses).sort());
 });
 
+/** More texts for the test of the node kinds. One text holds many kinds, because an item of a list is a root too. */
+const kindSources: readonly (readonly [clause: keyof typeof clauses, source: string])[] = [
+	['expr_list', "1, 1.5, B'1', true, NULL, 'a', a, t.*, $1, (a).b, -a, a AND b, a OR b, NOT a, a IS NULL, a IS TRUE, a IS DISTINCT FROM b, a IS DOCUMENT, a IS NORMALIZED, a IS JSON"],
+	['expr_list', "a LIKE b, a SIMILAR TO b, a BETWEEN 1 AND 2, a IN (1), a IN (SELECT 1), a = ANY (SELECT 1), a = ANY (b), EXISTS (SELECT 1), (SELECT 1), ARRAY(SELECT 1), ARRAY[1]"],
+	['expr_list', '(a, b), (a, b) OVERLAPS (c, d), GROUPING(a), CASE WHEN a THEN b END, a COLLATE "C", a AT TIME ZONE b, a AT LOCAL, DEFAULT, a::text, TREAT(a AS b), COLLATION FOR (a), CURRENT_DATE'],
+	['expr_list', "NORMALIZE(a), OVERLAY(a PLACING b FROM 1), POSITION(a IN b), SUBSTRING(a FROM 1), SUBSTRING(a SIMILAR b ESCAPE c), TRIM(a), NULLIF(a, b), GREATEST(a), LEAST(a), MERGE_ACTION()"],
+	['expr_list', 'XMLCONCAT(a), XMLELEMENT(NAME a), XMLEXISTS(a PASSING b), XMLFOREST(a), XMLPARSE(CONTENT a), XMLPI(NAME a), XMLROOT(a, VERSION b), XMLSERIALIZE(CONTENT a AS text)'],
+	['expr_list', "JSON_OBJECT(a : b), JSON_ARRAY(a), JSON_ARRAY(SELECT 1), JSON(a), JSON_SCALAR(a), JSON_SERIALIZE(a), JSON_QUERY(a, b), JSON_VALUE(a, b), JSON_EXISTS(a, b), JSON_OBJECTAGG(a : b)"],
+	['indirection', '.*'],
+	['def_arg', '='],
+	['from_list', "(SELECT 1) a, f(1), ROWS FROM (f(1)), XMLTABLE(a PASSING b COLUMNS c text), JSON_TABLE(a, '$' COLUMNS (c text))"],
+	['group_by_list', '(), CUBE (a), GROUPING SETS (a)'],
+	['json_table_column_definition_list', "a text EXISTS, NESTED '$' COLUMNS (b text)"],
+	['TableConstraint', 'UNIQUE (a)'],
+	['TableConstraint', 'PRIMARY KEY (a)'],
+	['TableConstraint', 'NOT NULL a'],
+	['TableConstraint', 'FOREIGN KEY (a) REFERENCES b'],
+	['TableConstraint', 'EXCLUDE (a WITH =)'],
+];
+
+/** The node kinds that no clause gives, because the build function of a larger rule builds them. */
+const kindsWithoutClause: Readonly<Record<string, string>> = {
+	conflictConstraint: 'The build function of opt_on_conflict builds it.',
+	conflictTarget: 'The build function of opt_on_conflict builds it.',
+	insertTarget: 'The build function of InsertStmt builds it.',
+	mergeDelete: 'The build function of merge_when_clause builds it.',
+	mergeDoNothing: 'It has no rule of its own. The words DO NOTHING are tokens of merge_when_clause.',
+	mergeInsert: 'The build function of merge_when_clause builds it.',
+	mergeUpdate: 'The build function of merge_when_clause builds it.',
+	returningAlias: 'The build function of returning_clause builds it.',
+	rowsFromItem: 'The build function of table_ref builds it.',
+	whenClause: 'The build function of c_expr builds it.',
+	xmlNamespace: 'The build function of table_ref builds it.',
+};
+
+/** The kinds of all nodes that the result of a clause or a statement of the query entry point can hold, read from the types. */
+function nodeKindsOfTypes(): Set<string> {
+	const path = fileURLToPath(new URL('../../dialects/postgres/src/query/index.ts', import.meta.url));
+	const program = ts.createProgram([path], { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.NodeNext, strict: true, allowImportingTsExtensions: true, noEmit: true });
+	const checker = program.getTypeChecker();
+	const exported = checker.getExportsOfModule(checker.getSymbolAtLocation(program.getSourceFile(path)!)!);
+	const symbolOf = (name: string): ts.Symbol => {
+		const symbol = exported.find((item) => item.name === name)!;
+		return symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+	};
+	const kinds = new Set<string>();
+	const seen = new Set<ts.Type>();
+	const visit = (type: ts.Type): void => {
+		if (seen.has(type)) return;
+		seen.add(type);
+		if (type.isUnion()) type.types.forEach(visit);
+		else if (checker.isArrayType(type)) checker.getTypeArguments(type as ts.TypeReference).forEach(visit);
+		else if (type.flags & ts.TypeFlags.Object) {
+			for (const property of type.getProperties()) {
+				const propertyType = checker.getTypeOfSymbol(property);
+				if (property.name === 'kind') for (const kind of propertyType.isUnion() ? propertyType.types : [propertyType]) kinds.add((kind as ts.StringLiteralType).value);
+				else if (property.name !== 'cst') visit(propertyType);
+			}
+		}
+	};
+	visit(checker.getDeclaredTypeOfSymbol(symbolOf('QueryStatement')));
+	for (const clause of checker.getTypeOfSymbol(symbolOf('clauses')).getProperties()) {
+		const build = checker.getTypeOfSymbol(checker.getTypeOfSymbol(clause).getProperty('build')!);
+		visit(build.getCallSignatures()[0].getReturnType());
+	}
+	return kinds;
+}
+
+test('each node kind of the query entry point is the root of the AST of a clause, apart from the listed kinds', () => {
+	const roots = new Set<unknown>();
+	for (const [name, source] of [...Object.entries(samples).map(([clause, [text]]) => [clause as keyof typeof clauses, text] as const), ...kindSources]) {
+		const { ast, errors } = parseClause<unknown>(clauses[name], source);
+		assert.deepEqual(errors, [], source);
+		for (const shape of [shapeOf(ast)].flat()) roots.add(shape);
+	}
+	const kinds = nodeKindsOfTypes();
+	assert.ok(kinds.size > 100, `The types give only ${kinds.size} node kinds.`);
+	assert.deepEqual([...kinds].filter((kind) => !roots.has(kind)).sort(), Object.keys(kindsWithoutClause).sort());
+});
+
 test('parseClause accepts an empty text for a clause that can have no text', () => {
-	for (const clause of [clauses.where_clause, clauses.opt_with_clause, clauses.OptTableSpace]) {
+	for (const clause of [
+		clauses.where_clause,
+		clauses.opt_with_clause,
+		clauses.OptTableSpace,
+		clauses.where_or_current_clause,
+		clauses.over_clause,
+		clauses.opt_frame_clause,
+		clauses.opt_search_clause,
+		clauses.opt_cycle_clause,
+		clauses.into_clause,
+		clauses.opt_on_conflict,
+	]) {
 		const { ast, errors } = parseClause<unknown>(clause, '');
 		assert.deepEqual([ast, errors], [null, []]);
 	}

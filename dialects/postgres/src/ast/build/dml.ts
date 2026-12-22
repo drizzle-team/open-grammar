@@ -41,7 +41,7 @@ import {
 } from './queries.ts';
 
 /** Builds an insert_column_item or set_target: a column with optional subscripts or field names. */
-function buildAssignmentTarget(ctx: BuildContext, node: CstNode): AssignmentTarget {
+export function buildAssignmentTarget(ctx: BuildContext, node: CstNode): AssignmentTarget {
 	return createNode<AssignmentTarget>(node, {
 		kind: 'assignmentTarget',
 		name: wordOf(ctx.source, childOf(node, 'ColId')),
@@ -97,7 +97,7 @@ export function buildReturning(ctx: BuildContext, node: CstNode): ReturningClaus
 }
 
 /** Builds a where_or_current_clause. */
-function buildWhereOrCurrent(ctx: BuildContext, node: CstNode): Expression | CurrentOf | null {
+export function buildWhereOrCurrent(ctx: BuildContext, node: CstNode): Expression | CurrentOf | null {
 	const cursor = findChild(node, 'cursor_name');
 	if (cursor !== null) return createNode<CurrentOf>(node, { kind: 'currentOf', cursorName: wordOf(ctx.source, cursor) });
 	return buildWhere(ctx, node);
@@ -136,7 +136,8 @@ export function buildIndexElement(ctx: BuildContext, node: CstNode): IndexElemen
 	});
 }
 
-function buildOnConflict(ctx: BuildContext, node: CstNode): OnConflict | null {
+/** Builds an opt_on_conflict. An empty clause gives null. */
+export function buildOnConflict(ctx: BuildContext, node: CstNode): OnConflict | null {
 	if (node.children.length === 0) return null;
 	const targetNode = childOf(node, 'opt_conf_expr');
 	let target: ConflictTarget | ConflictConstraint | null = null;
@@ -209,7 +210,8 @@ export function buildDelete(ctx: BuildContext, node: CstNode): Delete {
 	});
 }
 
-function buildMergeWhenClause(ctx: BuildContext, node: CstNode): MergeWhenClause {
+/** Builds a merge_when_clause. */
+export function buildMergeWhenClause(ctx: BuildContext, node: CstNode): MergeWhenClause {
 	const matched = findChild(node, 'merge_when_tgt_matched');
 	const match = matched !== null ? (hasToken(matched, 'SOURCE') ? 'notMatchedBySource' : 'matched') : 'notMatchedByTarget';
 	const condition = findChild(childOf(node, 'opt_merge_when_condition'), 'a_expr');
