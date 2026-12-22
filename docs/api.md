@@ -173,7 +173,7 @@ Against the regression scripts of Postgres (`node dialects/postgres/tools/names.
 ## Entry points
 
 - `open-grammar/postgres`: `createDocument`, `createDocumentWith`, `postgresEditorDialect` for the editor extension (see [codemirror.md](codemirror.md#the-dialect)), all public types, `AstBuildError` and `AstNotImplementedError`, `createPostgresDialect` and `postgresDialect`, `parse` and `tokenize` for Postgres SQL, the token helper `tokenValue`, and `highlightFragment`. A consumer needs `tokenize` and `tokenValue` for the text of a token.
-- `open-grammar/postgres/query`: `createQueryDocument` for queries and view definitions, `parseClause` and `isSameClause` for one clause of `clauses`, for example an expression or a type name, `isSameNode` for two nodes, `isSameQuery` for two queries, `readNames` for the names that a text uses, `walk` and `childrenOf` for the nodes of a tree, `tokenize` and `tokenValue` for the tokens of a text, `applyEdits` for changes of a text, `utils` with `utils.ast`, the core types, the AST types of these statements and `AstBuildError`. See below.
+- `open-grammar/postgres/query`: `parse` for a query or a view definition, `parseAst` and `isSameAst` for a text that one definition of `ast` describes, for example an expression or a type name, `isSameNode` for two nodes, `isSameQuery` for two queries, `readNames` for the names that a text uses, `walk` and `childrenOf` for the nodes of a tree, `tokenize` and `tokenValue` for the tokens of a text, `applyEdits` for changes of a text, `utils` with `utils.ast`, the core types, the AST types of these statements and `AstBuildError`. See below.
 - `open-grammar/sqlite`: `createDocument` for SQLite SQL, all public types of the document, `parse`, `tokenize` and `format` for SQLite SQL, with the results of the same shape as for Postgres, the core types, the AST types of SQLite, `utils` with `utils.ast`, `AstBuildError`, `AstNotImplementedError`, `sqliteEditorDialect` for the editor extension, and `sqliteDialect` for `parseWith`. See below.
 - `open-grammar/mysql`: `createDocument` for MySQL SQL, all public types of the document, `parse`, `tokenize` and `format` for MySQL SQL, the core types, the AST types of MySQL, `utils` with `utils.ast`, `AstBuildError`, `AstNotImplementedError`, `mysqlEditorDialect` and `createMysqlEditorDialect` for the editor extension, and `mysqlDialect` and `createMysqlDialect` for `parseWith`. See below.
 - `open-grammar/libsql`: the same as `open-grammar/sqlite` for libSQL SQL, with the AST types of libSQL, `libsqlEditorDialect` and `libsqlDialect`. See below.
@@ -191,53 +191,64 @@ Against the regression scripts of Postgres (`node dialects/postgres/tools/names.
 `open-grammar/postgres/query` is for a consumer that only reads view definitions, such as drizzle-kit. It parses three statement kinds: a query (`SelectStmt`: `SELECT`, `VALUES`, `TABLE`, set operations and `WITH`, also with `INSERT`, `UPDATE`, `DELETE` and `MERGE` inside `WITH`), `CREATE VIEW` and `CREATE MATERIALIZED VIEW`.
 
 ```ts
-import { createQueryDocument } from 'open-grammar/postgres/query';
+import { parse } from 'open-grammar/postgres/query';
 
-const document = createQueryDocument('create view v as select id from users');
-document.errors; // []
-document.ast(0); // { kind: 'createView', name: ['v'], query: { kind: 'select', ... }, ... }
-document.update('select id from users where');
-document.errors[0].message; // 'syntax error at end of input'
+const { cst, ast, errors } = parse('create view v as select id from users');
+ast; // { kind: 'createView', name: ['v'], query: { kind: 'select', ... }, ... }
+errors; // []
+parse('select id from users where').errors[0].message; // 'syntax error at end of input'
 ```
 
-- `source`, `update(source)`: the current text, and the call that replaces it. `update` parses the whole text again.
-- `statements`, `errors`: the parse result, with absolute offsets.
-- `ast(statement)`: the AST of a statement, by object or by index. The result is a `QueryStatement`: `Select`, `Values`, `SetOperation`, `CreateView` or `CreateMaterializedView`. It throws `AstBuildError` for a statement with errors. The result is cached until the next `update`.
+`parse(source)` parses a text that holds one statement, with an optional semicolon after it. The result has these fields:
 
-### Clauses
+- `ast`: the AST as a `QueryStatement`: `Select`, `Values`, `SetOperation`, `CreateView` or `CreateMaterializedView`. It is null if the text has an error or no statement.
+- `cst`: the root node of the CST, with absolute offsets.
+- `errors`: the first error, or an empty list. A text without a statement has no error. A second statement gives the error `the text has more than one statement`, with the range of the second statement.
 
-`parseClause(clause, source)` parses a text that holds one clause and nothing else. The clause is a member of the object `clauses`, and its key is the name of its rule in `gram.y`. The result has `ast`, `cst` and `errors`, and the clause gives the type of `ast`. `ast` is null if the text has an error. A clause that can have no text, for example `where_clause`, accepts an empty text. Its `ast` is then null, an empty list or, for `opt_interval` and `json_behavior_clause_opt`, an object without values, and `errors` is empty.
+### Definitions
 
-The clauses are:
+The grammar rules turn a text into a CST. An AST node is written by hand, and its definition says how the node comes from a text: the definition names the rule where the parse starts and the function that builds the AST node from the CST node of that rule. The object `ast` holds all definitions. A key is the `kind` of the node, or the name of the SQL part if the part is a list or has no node of its own.
 
-- Expressions: `a_expr`, `b_expr`, `c_expr`, `expr_list`, `indirection_el`, `indirection`, `opt_indirection`, `xmlexists_argument`.
-- Functions and windows: `func_application`, `func_expr`, `func_expr_windowless`, `func_expr_common_subexpr`, `json_aggregate_func`, `func_arg_expr`, `labeled_expr_list`, `window_specification`, `window_definition`, `over_clause`, `opt_frame_clause`, `frame_bound`.
-- Types and literals: `Typename`, `SimpleTypename`, `func_type`, `opt_interval`, `AexprConst`, `Sconst`, `NumericOnly`.
-- Names and operators: `name`, `name_list`, `opt_name_list`, `any_name`, `qualified_name`, `qualified_name_list`, `attrs`, `columnList`, `opt_column_list`, `any_operator`, `all_Op`, `MathOp`, `qual_Op`, `qual_all_Op`, `subquery_Op`.
-- Statements: `SelectStmt`, `InsertStmt`, `UpdateStmt`, `DeleteStmt`, `MergeStmt`, `PreparableStmt`, `ViewStmt`, `CreateMatViewStmt`.
-- Parts of a query: `select_with_parens`, `select_no_parens`, `select_clause`, `simple_select`, `with_clause`, `opt_with_clause`, `common_table_expr`, `opt_search_clause`, `opt_cycle_clause`, `distinct_clause`, `target_list`, `into_clause`, `where_clause`, `group_by_list`, `sort_clause`, `sortby_list`, `for_locking_clause`.
-- Items of a `FROM` clause: `from_list`, `table_ref`, `relation_expr`, `relation_expr_opt_alias`, `alias_clause`, `tablesample_clause`, `TableFuncElementList`, `xmltable_column_el`, `json_table_column_definition_list`.
-- Parts of `INSERT`, `UPDATE`, `DELETE` and `MERGE`: `set_clause_list`, `set_target`, `where_or_current_clause`, `opt_on_conflict`, `merge_when_clause`, `returning_clause`.
-- Parts of a table, an index or a view: `index_elem`, `TableConstraint`, `ExclusionConstraintElem`, `def_arg`, `reloption_elem`, `reloptions`, `opt_reloptions`, `OptTableSpace`, `table_access_method_clause`.
-- Parts of a JSON function: `json_value_expr`, `json_name_and_value`, `json_format_clause`, `json_format_clause_opt`, `json_returning_clause_opt`, `json_passing_clause_opt`, `json_on_error_clause_opt`, `json_behavior_clause_opt`.
+`parseAst(source, definition)` parses a text that holds what the definition describes and nothing else. The result has `ast`, `cst` and `errors`, and the definition gives the type of `ast`. `ast` is null if the text has an error. A definition whose comment says "or no text", for example `ast.where`, accepts an empty text. The `ast` of an empty text is null, an empty list or, for `intervalFields` and `jsonBehaviorClause`, an object without values, and `errors` is empty.
 
-The comment of each member of `clauses` has an example text.
+The definitions are:
 
-Each node kind that the clauses and the statements of this entry point can give is the root of the AST of at least one clause, or an item of its list. These kinds are the exceptions, and the clause in parentheses is the smallest one that holds them: `conflictTarget` and `conflictConstraint` (`opt_on_conflict`), `insertTarget` (`InsertStmt`), `mergeUpdate`, `mergeDelete`, `mergeInsert` and `mergeDoNothing` (`merge_when_clause`), `returningAlias` (`returning_clause`), `rowsFromItem` and `xmlNamespace` (`table_ref`), and `whenClause` (`c_expr`). A test fails if another node kind has no clause.
+- Expressions: `expression`, `expressionList`, `stringLiteral`, `numericLiteral`, `indirection`, `indirectionStep`, `whenClause`, `xmlPassing`.
+- Functions and windows: `functionExpression`, `functionArgument`, `labeledExpressionList`, `windowSpecification`, `windowDefinition`, `over`, `windowFrame`, `frameBound`.
+- Types: `typeName`, `intervalFields`.
+- Names and operators: `qualifiedName`, `qualifiedNameList`, `nameList`, `operator`, `qualifiedOperator`.
+- Statements: `select`, `insert`, `update`, `delete`, `merge`, `preparableStatement`, `createView`, `createMaterializedView`.
+- Parts of a query: `with`, `commonTableExpression`, `searchClause`, `cycleClause`, `distinct`, `targetList`, `into`, `where`, `groupByList`, `orderBy`, `locking`.
+- Items of a `FROM` clause: `fromList`, `fromItem`, `relation`, `alias`, `tableSample`, `functionColumnList`, `rowsFromItem`, `xmlTableColumn`, `xmlNamespace`, `jsonTableColumnList`.
+- Parts of `INSERT`, `UPDATE`, `DELETE` and `MERGE`: `insertTarget`, `assignmentList`, `assignmentTarget`, `whereOrCurrentOf`, `onConflict`, `conflictTarget`, `mergeWhenClause`, `mergeUpdate`, `mergeDelete`, `mergeInsert`, `returning`, `returningAlias`.
+- Parts of a table, an index or a view: `indexElement`, `tableConstraint`, `exclusionElement`, `definitionArgument`, `definitionElement`, `relationOptions`, `tablespace`, `accessMethod`.
+- Parts of a JSON function: `jsonInput`, `jsonKeyValue`, `jsonFormat`, `jsonReturning`, `jsonPassing`, `jsonOnError`, `jsonBehaviorClause`.
 
-`isSameClause(clause, left, right, options)` is true if the two texts mean the same. It is for a comparison of a schema with a database, which gives an expression in another form than the schema has it. It accepts only a clause that gives a node or a list of nodes, so `name` and `opt_interval` are type errors.
+The comment of each definition has an example text. Some details:
+
+- `where` and `whereOrCurrentOf` take the word `WHERE` and give the condition as an `Expression`. `orderBy` takes the words `ORDER BY` and gives the list of its items.
+- `nameList` takes a list without parentheses, such as `a, b`.
+- `qualifiedName` takes at most three names, such as `database.app.users`.
+- `relationOptions` takes the word `WITH`, such as `WITH (fillfactor = 70)`.
+- `typeName` does not accept `users.id%TYPE`.
+- `insertTarget` accepts an alias, but its node holds only the name, because the alias is a field of the `insert` node.
+- A definition can give more than one kind. For example, `select` gives `select`, `values` or `setOperation`, and `conflictTarget` gives `conflictTarget` or `conflictConstraint`.
+
+Each node kind that the definitions and the statements of this entry point can give is the root of the AST of at least one definition, or an item of its list. The exception is `mergeDoNothing`, which has no grammar rule of its own. `mergeWhenClause` is the smallest definition that holds it. A test fails if another node kind has no definition.
+
+`isSameAst(left, right, definition, options)` is true if the two texts mean the same. It is for a comparison of a schema with a database, which gives an expression in another form than the schema has it. It accepts only a definition that gives a node or a list of nodes, so `qualifiedName` and `intervalFields` are type errors.
 
 ```ts
-import { clauses, isSameClause, parseClause } from 'open-grammar/postgres/query';
+import { ast, isSameAst, parseAst } from 'open-grammar/postgres/query';
 
-parseClause(clauses.a_expr, "lower(email) <> 'x'").ast; // { kind: 'binaryExpression', operator: ['<>'], ... }
-parseClause(clauses.Typename, 'timestamp(3) with time zone').ast; // { kind: 'typeName', name: ['timestamptz'], ... }
-parseClause(clauses.expr_list, 'lower(a), (a + b)').ast; // [{ kind: 'functionCall', ... }, { kind: 'binaryExpression', ... }]
+parseAst("lower(email) <> 'x'", ast.expression).ast; // { kind: 'binaryExpression', operator: ['<>'], ... }
+parseAst('timestamp(3) with time zone', ast.typeName).ast; // { kind: 'typeName', name: ['timestamptz'], ... }
+parseAst('lower(a), (a + b)', ast.expressionList).ast; // [{ kind: 'functionCall', ... }, { kind: 'binaryExpression', ... }]
 
-isSameClause(clauses.a_expr, "status in ('a', 'b')", "(status = ANY (ARRAY['a'::text, 'b'::text]))"); // true
-isSameClause(clauses.a_expr, "'2026-01-01'", "'2026-01-01'::date", { type: 'date' }); // true
-isSameClause(clauses.a_expr, "email <> 'x'", "((email)::text <> 'x'::text)", { columnTypes: { email: 'varchar(255)' } }); // true
-isSameClause(clauses.Typename, 'int', 'integer'); // true
+isSameAst("status in ('a', 'b')", "(status = ANY (ARRAY['a'::text, 'b'::text]))", ast.expression); // true
+isSameAst("'2026-01-01'", "'2026-01-01'::date", ast.expression, { type: 'date' }); // true
+isSameAst("email <> 'x'", "((email)::text <> 'x'::text)", ast.expression, { columnTypes: { email: 'varchar(255)' } }); // true
+isSameAst('int', 'integer', ast.typeName); // true
 ```
 
 These differences do not count:
@@ -249,24 +260,24 @@ These differences do not count:
 - A cast of the whole expression to `options.type`, the type of the column that owns it. A cast of a column to its own type, when `options.columnTypes` gives that type.
 - The name of `options.table` before a column, the alias that Postgres adds to a column or a function call in a subquery, and the alias `name_1` that it gives a table of a subquery.
 - The old and the new name of a column of `options.renamedColumns`, because Postgres renames a column in the expressions that use it.
-- For `index_elem`, an option and its default: `name` is `name ASC NULLS LAST`, and `name DESC` is `name DESC NULLS FIRST`.
+- For `indexElement`, an option and its default: `name` is `name ASC NULLS LAST`, and `name DESC` is `name DESC NULLS FIRST`.
 
 The comparison does not evaluate anything: `1 + 2` and `3` are different, and so are `a + b` and `b + a`. A text with an error is equal only to the same text.
 
-`isSameNode(left, right, options)` compares two nodes that the caller already has, with the rules and the options of `isSameClause`. A node can come from `parseClause`, from a statement of `createQueryDocument` or from `walk`, for example the `expression` of two columns of an index.
+`isSameNode(left, right, options)` compares two nodes that the caller already has, with the rules and the options of `isSameAst`. A node can come from `parseAst`, from `parse` or from `walk`, for example the `expression` of two columns of an index.
 
 ```ts
-import { clauses, isSameNode, parseClause } from 'open-grammar/postgres/query';
+import { ast, isSameNode, parseAst } from 'open-grammar/postgres/query';
 
-const left = parseClause(clauses.index_elem, 'lower(email)').ast!.expression!;
-const right = parseClause(clauses.index_elem, 'lower((email)::text) DESC').ast!.expression!;
+const left = parseAst('lower(email)', ast.indexElement).ast!.expression!;
+const right = parseAst('lower((email)::text) DESC', ast.indexElement).ast!.expression!;
 isSameNode(left, right, { columnTypes: { email: 'varchar' } }); // true
 isSameNode(left, right); // false: without the type of the column, the cast counts
 ```
 
-A new clause is one line in `clauseRules` of `dialects/postgres/grammar/changes/clauses.ts` and one line in `clauses` of `src/query/clauses.ts`. After the change, run `npm run generate -- postgres`. A test fails if the two lists differ. A clause for a rule that the query statements already use costs two states of the tables in most cases. The most expensive ones are `func_expr_common_subexpr`, which costs 32 states, and `subquery_Op`, which costs 11. A clause for another rule adds the rules below it too: `TableConstraint` costs 137 states. All tables of the entry point have 3,272 states.
+A new definition is one line in `startRules` of `dialects/postgres/grammar/changes/start-rules.ts` and one constant in `dialects/postgres/src/query/ast.ts`. After the change, run `npm run generate -- postgres`. A test fails if the start tokens of the two files differ. A definition for a rule that the query statements already use costs two states of the tables in most cases. The most expensive one of these is `operator`, which costs 11 states. A definition for another rule adds the rules below it too: `tableConstraint` costs 137 states. All tables of the entry point have 3,199 states.
 
-The tables of this entry point hold only these statement kinds and the clauses, and `npm run generate -- postgres` builds them (see `dialects.md`). The parse runs the grammar checks of the rules that these statements reach, so the entry point rejects what Postgres rejects. A statement with an error has the first error as Postgres reports it, and its CST has an `error` root, because this entry point has no error recovery. A statement of another kind is a syntax error, `syntax error at or near "<word>"`. The word is the first token of the statement, but a `CREATE` or `WITH` statement fails at the first token that no view or query allows, for example `table` in `create table t (a int)`.
+The tables of this entry point hold only these statement kinds and the rules of the definitions, and `npm run generate -- postgres` builds them (see `dialects.md`). The parse runs the grammar checks of the rules that these statements reach, so the entry point rejects what Postgres rejects. A statement with an error has the first error as Postgres reports it, and its CST has an `error` root, because this entry point has no error recovery. A statement of another kind is a syntax error, `syntax error at or near "<word>"`. The word is the first token of the statement, but a `CREATE` or `WITH` statement fails at the first token that no view or query allows, for example `table` in `create table t (a int)`.
 
 ### Names of a text
 
@@ -295,10 +306,10 @@ A consumer can write its own logic from these parts:
 - `applyEdits(source, edits)` replaces the range of each `TextEdit` (`start`, `end`, `text`) with its text. The edits can come in any order. Two insertions at one offset keep their order. Edits that overlap throw an error.
 
 ```ts
-import { applyEdits, clauses, parseClause, tokenize, walk } from 'open-grammar/postgres/query';
+import { applyEdits, ast, parseAst, tokenize, walk } from 'open-grammar/postgres/query';
 
 const columns: string[][] = [];
-walk(parseClause(clauses.a_expr, 'a + t.b * f(c)').ast!, { columnReference: (node) => void columns.push([...node.name]) });
+walk(parseAst('a + t.b * f(c)', ast.expression).ast!, { columnReference: (node) => void columns.push([...node.name]) });
 columns; // [['a'], ['t', 'b'], ['c']]
 
 const source = "select  'two  spaces'  ,  1";
@@ -331,7 +342,7 @@ if (isSameQuery(left, right, { schema }) === true) skipCheck(); // skips the che
 ```
 
 - `options.schema` gives the tables with their columns in order. The comparison needs it for `*` and for a column without a qualifier in a query with more than one relation.
-- These rewrites of Postgres make no difference: `*` as the list of columns, the relation before the name of a column, the name of every output column as its alias, the expression in place of a number or an output name in `GROUP BY` and `ORDER BY`, the casts that Postgres adds, a schema of the search path, and the rewrites of `isSameClause`.
+- These rewrites of Postgres make no difference: `*` as the list of columns, the relation before the name of a column, the name of every output column as its alias, the expression in place of a number or an output name in `GROUP BY` and `ORDER BY`, the casts that Postgres adds, a schema of the search path, and the rewrites of `isSameAst`.
 - A cast that only one side has makes no difference, unless it is the whole expression of an output column. So `where age::text = '5'` is equal to `where age = '5'`.
 - Two texts of one date or time are equal. A text without a time zone is equal to a text with the same date and time in any time zone, because Postgres stores the time zone of the session.
 - The result is `null` if a text has a syntax error or is no single query, if a name cannot be resolved, and for the forms that Postgres stores in a way that the comparison does not build: `NATURAL JOIN`, `*` over `JOIN ... USING`, a column alias list of a table, `SIMILAR TO` and a locking clause.
@@ -340,8 +351,8 @@ The entry point has no completion, no knowledge, no highlighting, no schema and 
 
 | Entry point | Raw | gzip -9 | brotli -q 11 | Of it, the tables (brotli) |
 | --- | ---: | ---: | ---: | ---: |
-| `open-grammar/postgres` | 1,037,250 | 212,576 | 175,513 | 76,675 |
-| `open-grammar/postgres/query` | 383,625 | 99,206 | 84,287 | 36,870 |
+| `open-grammar/postgres` | 1,037,500 | 212,568 | 175,393 | 76,675 |
+| `open-grammar/postgres/query` | 379,196 | 98,832 | 83,720 | 36,213 |
 
 The view statements cost 1,148 bytes brotli of the query entry point.
 

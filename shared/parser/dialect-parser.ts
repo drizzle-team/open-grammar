@@ -255,10 +255,10 @@ export class ParseRunner {
 	}
 
 	/**
-	 * Parses the whole source as one clause, not as statements. `mode` is the token that starts the alternative of the
-	 * start rule for the clause, such as `MODE_TYPE_NAME` of Postgres for one type name.
+	 * Parses the whole source in one parse, without a split into statements. `mode` is the token that starts an
+	 * alternative of the start rule, such as `MODE_TYPE_NAME` of Postgres for one type name.
 	 */
-	parseClause(source: string, mode: string): ParsedStatement {
+	parseWhole(source: string, mode?: string): ParsedStatement {
 		const lexed = this.dialect.tokenize(source);
 		const input: SplitText = { tokens: lexed.tokens, lexicalErrors: lexed.errors, ranges: [{ start: 0, end: lexed.tokens.length }] };
 		return this.parseStatement(source, input, 0, 0, 0, mode).statement;

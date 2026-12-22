@@ -487,13 +487,7 @@ function buildFunctionTable(ctx: BuildContext, node: CstNode, table: CstNode, is
 	}
 	return createNode<RowsFrom>(node, {
 		kind: 'rowsFrom',
-		functions: childrenOfKind(rowsFrom, 'rowsfrom_item').map((item) =>
-			createNode<RowsFromItem>(item, {
-				kind: 'rowsFromItem',
-				function: buildFunctionExpression(ctx, childOf(item, 'func_expr_windowless')),
-				columnDefinitions: buildFunctionColumns(ctx, findChild(childOf(item, 'opt_col_def_list'), 'TableFuncElementList')),
-			}),
-		),
+		functions: childrenOfKind(rowsFrom, 'rowsfrom_item').map((item) => buildRowsFromItem(ctx, item)),
 		hasOrdinality,
 		isLateral,
 		alias,
@@ -501,17 +495,26 @@ function buildFunctionTable(ctx: BuildContext, node: CstNode, table: CstNode, is
 	});
 }
 
+/** Builds a rowsfrom_item. */
+export function buildRowsFromItem(ctx: BuildContext, node: CstNode): RowsFromItem {
+	return createNode<RowsFromItem>(node, {
+		kind: 'rowsFromItem',
+		function: buildFunctionExpression(ctx, childOf(node, 'func_expr_windowless')),
+		columnDefinitions: buildFunctionColumns(ctx, findChild(childOf(node, 'opt_col_def_list'), 'TableFuncElementList')),
+	});
+}
+
+/** Builds an xml_namespace_el. */
+export function buildXmlNamespace(ctx: BuildContext, node: CstNode): XmlNamespace {
+	const label = findChild(node, 'ColLabel');
+	return createNode<XmlNamespace>(node, { kind: 'xmlNamespace', name: label === null ? null : wordOf(ctx.source, label), uri: buildExpression(ctx, childOf(node, 'b_expr')) });
+}
+
 function buildXmlTable(ctx: BuildContext, node: CstNode, table: CstNode, isLateral: boolean): XmlTable {
 	const namespaces = findChild(table, 'xml_namespace_list');
 	return createNode<XmlTable>(node, {
 		kind: 'xmlTable',
-		namespaces:
-			namespaces === null
-				? []
-				: childrenOfKind(namespaces, 'xml_namespace_el').map((item) => {
-						const label = findChild(item, 'ColLabel');
-						return createNode<XmlNamespace>(item, { kind: 'xmlNamespace', name: label === null ? null : wordOf(ctx.source, label), uri: buildExpression(ctx, childOf(item, 'b_expr')) });
-					}),
+		namespaces: namespaces === null ? [] : childrenOfKind(namespaces, 'xml_namespace_el').map((item) => buildXmlNamespace(ctx, item)),
 		rowExpression: buildExpression(ctx, childOf(table, 'c_expr')),
 		document: buildXmlPassing(ctx, childOf(table, 'xmlexists_argument')),
 		columns: childrenOfKind(childOf(table, 'xmltable_column_list'), 'xmltable_column_el').map((item) => buildXmlTableColumn(ctx, item)),

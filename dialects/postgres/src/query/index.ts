@@ -1,16 +1,8 @@
-import { ParseRunner } from '../../../../shared/parser/dialect-parser.ts';
-import { grammarOf } from '../../../../shared/parser/parser.ts';
-import type { ParsedStatement } from '../../../../shared/parser/types.ts';
-import { createParseDocument, type ParseDocument } from '../../../../shared/document/parse-document.ts';
-import { createAstBuilder } from '../ast/builder.ts';
-import { buildSelectStatement } from '../ast/build/queries.ts';
-import { buildCreateMaterializedView, buildCreateView } from '../ast/build/views.ts';
-import type { SelectStatement } from '../ast/types/queries.ts';
-import type { CreateMaterializedView, CreateView } from '../ast/types/tables.ts';
 import type { SchemaDescription } from '../../../../shared/names/index.ts';
-import { clauses, normalize, parseClause, type NormalizeContext } from './clauses.ts';
-import { queryDialect } from './dialect.ts';
+import { expression, indexElement } from './ast.ts';
+import { normalize, type NormalizeContext } from './compare.ts';
 import { namesIn, type TextNames } from './names.ts';
+import { parse, parseAst } from './parse.ts';
 import { isSameTree, resolvedQuery } from './resolve.ts';
 
 export type * from '../../../../shared/parser/types.ts';
@@ -21,31 +13,14 @@ export type * from '../ast/types/options.ts';
 export type * from '../ast/types/queries.ts';
 export type { CreateMaterializedView, CreateView, RelationPersistence } from '../ast/types/tables.ts';
 export { AstBuildError } from '../../../../shared/ast/errors.ts';
-export { clauses, isSameClause, isSameNode, parseClause, type Clause, type ParsedClause, type SameClauseOptions } from './clauses.ts';
+export * as ast from './ast.ts';
+export { isSameAst, isSameNode, type SameAstOptions } from './compare.ts';
+export type { AstDefinition } from './definition.ts';
+export { parse, parseAst, type ParsedAst, type QueryStatement } from './parse.ts';
 export { tokenize, tokenValue } from '../lexer.ts';
 export { childrenOf, walk, type KindVisitor, type NodeLike, type NodeOfKind, type NodePath, type VisitFunction, type VisitResult, type Visitor } from '../utils/ast.ts';
 export { applyEdits, type TextEdit } from '../../../../shared/ast/edits.ts';
 export * as utils from '../utils/index.ts';
-
-/** A statement that the query entry point parses: a query, a CREATE VIEW or a CREATE MATERIALIZED VIEW. */
-export type QueryStatement = SelectStatement | CreateView | CreateMaterializedView;
-
-/**
- * One SQL text of queries and view definitions. A statement of another kind is a syntax error.
- * A statement with an error has the first error as Postgres reports it, and its CST has an `error` root.
- */
-export interface QueryDocument extends ParseDocument<QueryStatement> {}
-
-const grammar = grammarOf(queryDialect.tables);
-const astBuilder = createAstBuilder(queryDialect.tables, { SelectStmt: buildSelectStatement, ViewStmt: buildCreateView, CreateMatViewStmt: buildCreateMaterializedView });
-
-// The builders of the entry point build only these three statement kinds.
-const buildQueryAst = (source: string, statement: ParsedStatement): QueryStatement => astBuilder.build(source, statement) as QueryStatement;
-
-/** Parses SQL that holds queries and view definitions, for example the definition of a view. */
-export function createQueryDocument(source: string): QueryDocument {
-	return createParseDocument(new ParseRunner(queryDialect, grammar), buildQueryAst, source);
-}
 
 export type { TextNames } from './names.ts';
 
@@ -60,11 +35,11 @@ export type { TextNames } from './names.ts';
 export function readNames(kind: 'query' | 'expression', source: string): TextNames | null {
 	try {
 		if (kind === 'expression') {
-			const ast = parseClause(clauses.a_expr, source).ast ?? parseClause(clauses.index_elem, source).ast;
-			return ast === null ? null : namesIn(ast);
+			const node = parseAst(source, expression).ast ?? parseAst(source, indexElement).ast;
+			return node === null ? null : namesIn(node);
 		}
-		const document = createQueryDocument(source);
-		return document.errors.length > 0 || document.statements.length !== 1 ? null : namesIn(document.ast(0));
+		const { ast } = parse(source);
+		return ast === null ? null : namesIn(ast);
 	} catch {
 		return null;
 	}
@@ -93,10 +68,8 @@ export interface SameQueryOptions {
  */
 export function isSameQuery(left: string, right: string, options: SameQueryOptions = {}): boolean | null {
 	const treeOf = (source: string): unknown | null => {
-		const document = createQueryDocument(source);
-		if (document.errors.length > 0 || document.statements.length !== 1) return null;
-		const statement = document.ast(0);
-		if (statement.kind === 'createView' || statement.kind === 'createMaterializedView') return null;
+		const statement = parse(source).ast;
+		if (statement === null || statement.kind === 'createView' || statement.kind === 'createMaterializedView') return null;
 		const resolved = resolvedQuery(statement, options.schema);
 		if (resolved === null) return null;
 		const context: NormalizeContext = { columnTypes: {}, table: undefined, renamedColumns: {}, tablesByAlias: new Map() };

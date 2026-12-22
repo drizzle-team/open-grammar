@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createRandom } from '../kit/random.ts';
-import type { ParseError } from '../../shared/parser/types.ts';
 import { buildAst } from '../../dialects/postgres/src/ast/index.ts';
-import { parse } from '../../dialects/postgres/src/dialect.ts';
-import { AstBuildError, createQueryDocument, type QueryStatement } from '../../dialects/postgres/src/query/index.ts';
+import { parse as parsePostgres } from '../../dialects/postgres/src/dialect.ts';
+import { parse } from '../../dialects/postgres/src/query/index.ts';
 import { compareQuerySubset } from './conformance/query-subset.ts';
 import { corpusPath, readJson, type CorpusEntry } from './conformance/report.ts';
 
@@ -66,60 +65,46 @@ const viewDefinitions = [
 	'create unlogged materialized view m as select 1 with data',
 ];
 
-/** The first error of each statement, as plain data. */
-function firstErrors(statements: readonly { readonly errors: readonly ParseError[] }[]): unknown[] {
-	return statements.map((statement) => statement.errors[0] ?? null);
-}
-
-test('the document gives the source, the statements, the errors and a cached AST', () => {
-	const document = createQueryDocument('select 1; select from where; create view v as select 2');
-	assert.equal(document.source, 'select 1; select from where; create view v as select 2');
-	assert.equal(document.statements.length, 3);
-	assert.deepEqual(
-		document.errors.map((error) => [error.message, error.start, error.statement]),
-		[['syntax error at or near "where"', 22, 1]],
-	);
-	const first = document.ast(0);
-	assert.equal(first.kind, 'select');
-	assert.equal(document.ast(document.statements[0]), first);
-	assert.equal(document.ast(2).kind, 'createView');
-	assert.throws(() => document.ast(1), AstBuildError);
-	assert.throws(() => document.ast(3), RangeError);
+test('parse gives the CST, the AST and the errors of one statement, also with a semicolon after it', () => {
+	const source = '; create view v as select 2; -- end';
+	const { cst, ast, errors } = parse(source);
+	assert.equal(cst.kind, 'parse_toplevel');
+	assert.equal(ast?.kind, 'createView');
+	assert.deepEqual([ast.start, ast.end], [2, 27]);
+	assert.deepEqual(errors, []);
 });
 
-test('an update parses the new text and drops the old statements and ASTs', () => {
-	const document = createQueryDocument('select 1');
-	const oldStatement = document.statements[0];
-	const oldAst = document.ast(0);
-	document.update('select 1');
-	assert.equal(document.ast(0), oldAst);
-	document.update('select 2; table t');
-	assert.equal(document.source, 'select 2; table t');
-	assert.equal(document.statements.length, 2);
-	assert.notEqual(document.ast(0), oldAst);
-	assert.throws(() => document.ast(oldStatement), RangeError);
-	assert.equal(document.ast(1).kind, 'select');
+test('a text without a statement has no error and no AST', () => {
+	for (const source of ['', ' -- comment', ';', ' ; ; ']) {
+		const { cst, ast, errors } = parse(source);
+		assert.deepEqual([cst.kind, ast, errors], ['parse_toplevel', null, []], source);
+	}
 });
 
-test('a statement with a syntax error has one error, no repair and an error root', () => {
-	const document = createQueryDocument('select a from t where');
-	const [statement] = document.statements;
-	assert.equal(statement.cst.kind, 'error');
-	assert.equal(statement.hasRepair, false);
-	assert.deepEqual(firstErrors(document.statements), [{ kind: 'syntax', message: 'syntax error at end of input', code: '42601', start: 21, end: 21, statement: 0 }]);
-	assert.throws(() => document.ast(0), AstBuildError);
-	assert.throws(() => createQueryDocument(';').ast(0), AstBuildError);
+test('a second statement is an error, and a syntax error in one of the statements comes before it', () => {
+	const { cst, ast, errors } = parse('select 1;; create view v as select 2; select 3');
+	assert.deepEqual([cst.start, cst.end, ast], [0, 46, null]);
+	assert.deepEqual(errors, [{ kind: 'check', message: 'the text has more than one statement', start: 11, end: 36, statement: 2 }]);
+	const invalid = parse('select 1; select from where');
+	assert.deepEqual([invalid.cst.kind, invalid.ast], ['error', null]);
+	assert.deepEqual(invalid.errors, [{ kind: 'syntax', message: 'syntax error at or near "where"', code: '42601', start: 22, end: 27, statement: 1 }]);
+});
+
+test('a statement with a syntax error has one error, no AST and an error root', () => {
+	const { cst, ast, errors } = parse('select a from t where');
+	assert.deepEqual([cst.kind, ast], ['error', null]);
+	assert.deepEqual(errors, [{ kind: 'syntax', message: 'syntax error at end of input', code: '42601', start: 21, end: 21, statement: 0 }]);
 });
 
 test('the view definitions parse and give the AST of the full parser', () => {
 	assert.ok(viewDefinitions.length >= 40);
 	const kinds = new Set<string>();
 	for (const sql of viewDefinitions) {
-		const document = createQueryDocument(sql);
-		assert.deepEqual(document.errors, [], sql);
-		const ast: QueryStatement = document.ast(0);
+		const { ast, errors } = parse(sql);
+		assert.deepEqual(errors, [], sql);
+		assert.ok(ast !== null, sql);
 		kinds.add(ast.kind);
-		assert.deepEqual(ast, buildAst(sql, parse(sql).statements[0]), sql);
+		assert.deepEqual(ast, buildAst(sql, parsePostgres(sql).statements[0]), sql);
 	}
 	assert.deepEqual([...kinds].sort(), ['createMaterializedView', 'createView', 'select', 'setOperation', 'values']);
 });
@@ -142,7 +127,7 @@ test('a statement of another kind is a syntax error at its first keyword', () =>
 	];
 	for (const sql of statements) {
 		const word = sql.split(' ')[0];
-		assert.deepEqual(firstErrors(createQueryDocument(sql).statements), [{ kind: 'syntax', message: `syntax error at or near "${word}"`, code: '42601', start: 0, end: word.length, statement: 0 }], sql);
+		assert.deepEqual(parse(sql).errors, [{ kind: 'syntax', message: `syntax error at or near "${word}"`, code: '42601', start: 0, end: word.length, statement: 0 }], sql);
 	}
 });
 
@@ -157,7 +142,7 @@ test('a CREATE or WITH statement of another kind is a syntax error at the first 
 	];
 	for (const [sql, word] of statements) {
 		const start = sql.indexOf(` ${word}`) + 1;
-		assert.deepEqual(firstErrors(createQueryDocument(sql).statements), [{ kind: 'syntax', message: `syntax error at or near "${word}"`, code: '42601', start, end: start + word.length, statement: 0 }], sql);
+		assert.deepEqual(parse(sql).errors, [{ kind: 'syntax', message: `syntax error at or near "${word}"`, code: '42601', start, end: start + word.length, statement: 0 }], sql);
 	}
 });
 
@@ -177,12 +162,11 @@ test('an error inside a query has the message and the position of the full parse
 		'select * from t, lateral',
 	];
 	for (const sql of statements) {
-		const errors = firstErrors(createQueryDocument(sql).statements);
-		assert.ok(errors.some((error) => error !== null), sql);
-		assert.deepEqual(errors, firstErrors(parse(sql).statements), sql);
+		const { errors } = parse(sql);
+		assert.equal(errors.length, 1, sql);
+		assert.deepEqual(errors, parsePostgres(sql).errors, sql);
 	}
 });
-
 
 test('on a sample of the corpus, the query entry point agrees with the full parser', () => {
 	const entries = readJson<CorpusEntry[]>(corpusPath);

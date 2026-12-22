@@ -13,10 +13,10 @@ A node has no parent link. A visitor gets the parent through the path.
 ## Find all function calls
 
 ```ts
-import { createQueryDocument, utils } from 'open-grammar/postgres/query';
+import { parse, utils } from 'open-grammar/postgres/query';
 
-const document = createQueryDocument('select lower(name), count(*) from users');
-const calls = utils.ast.findAll(document.ast(0), 'functionCall');
+const ast = parse('select lower(name), count(*) from users').ast!;
+const calls = utils.ast.findAll(ast, 'functionCall');
 calls.map((call) => call.name.join('.')); // ['lower', 'count']
 ```
 
@@ -40,7 +40,7 @@ The other helpers: `find(node, kind)`, `some(node, test)`, `nodeAt(node, offset)
 `writesOf(statement)` gives the nodes that make a statement more than a read, in source order. An empty list means a query, SHOW, or EXPLAIN of a statement that it does not run.
 
 ```ts
-utils.ast.writesOf(document.ast(0)).map((node) => node.kind);
+utils.ast.writesOf(ast).map((node) => node.kind);
 // select * from users                                       []
 // with x as (delete from users returning *) select * from x  ['delete']
 // select * into copy from users for update                   ['into', 'lockingClause']
@@ -63,8 +63,8 @@ In `open-grammar/sqlite` and `open-grammar/libsql`, `writesOf` follows the rules
 ## List the tables that a view reads
 
 ```ts
-const view = createQueryDocument('create view active as select u.id from users u join public.orders o using (id)');
-const analysis = utils.names.analyze(view.ast(0), { schema });
+const view = parse('create view active as select u.id from users u join public.orders o using (id)').ast!;
+const analysis = utils.names.analyze(view, { schema });
 analysis.relations().map((usage) => `${usage.schema}.${usage.name} ${usage.access}`);
 // ['public.users read', 'public.orders read']
 ```

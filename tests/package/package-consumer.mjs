@@ -19,7 +19,7 @@ async function isExported(specifier) {
 const document = postgres.createDocument('select a from t');
 const statement = document.statements[0];
 const completion = postgres.createDocument('select a fr');
-const view = query.createQueryDocument('create view v as select 1 from t; create table t (a int)');
+const view = query.parse('create view v as select 1 from t');
 console.log(
 	JSON.stringify({
 		errorCount: document.errors.length,
@@ -29,14 +29,15 @@ console.log(
 		firstSuggestion: completion.suggest(11).suggestions[0]?.label,
 		hasParseWith: typeof core.parseWith === 'function',
 		removedFunctions: ['suggest', 'completeSyntax', 'completeScope', 'readDocument', 'highlightTokens', 'expectedAt', 'buildAst'].filter((name) => name in postgres || name in core),
-		queryAstKind: view.ast(0).kind,
+		queryAstKind: view.ast.kind,
 		sqliteError: sqlite.parse('selec 1').errors[0].message,
 		sqliteTokenCount: sqlite.tokenize('select 1').tokens.length,
 		libsqlDropType: libsql.createDocument('drop function f').ast(0).objectType,
-		queryError: view.errors[0]?.message,
+		queryError: query.parse('create table t (a int)').errors[0].message,
 		removedEntryPoints: (await Promise.all(['open-grammar/postgres/completion', 'open-grammar/postgres/ast', 'open-grammar/core', 'open-grammar/sqlite/libsql', 'open-grammar/mysql', 'open-grammar/duckdb'].map(isExported))).filter(Boolean).length,
 		isUtilsShared: postgres.utils.names.analyze === query.utils.names.analyze && postgres.utils.ast.walk === query.utils.ast.walk,
-		viewReads: query.utils.names.analyze(view.ast(0)).relations().map((usage) => usage.name),
+		expressionKind: query.parseAst('a + 1', query.ast.expression).ast.kind,
+		viewReads: query.utils.names.analyze(view.ast).relations().map((usage) => usage.name),
 		codemirrorMembers: Object.keys(codemirror.sqlEditor(postgres.postgresEditorDialect)).sort(),
 	}),
 );

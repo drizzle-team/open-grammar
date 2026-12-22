@@ -48,12 +48,14 @@ document.highlight(); // one token with its class for each word and each comment
 
 ## Compare
 
-`open-grammar/postgres/query` is a small entry point for a tool that compares a schema with a database. It holds queries, view definitions and single clauses only.
+`open-grammar/postgres/query` is a small entry point for a tool that compares a schema with a database. It parses a query or a view definition, and with a definition of `ast` one part of a statement, such as an expression or a type name.
 
 ```ts
-import { clauses, isSameClause, isSameQuery } from 'open-grammar/postgres/query';
+import { ast, isSameAst, isSameQuery, parse, parseAst } from 'open-grammar/postgres/query';
 
-isSameClause(clauses.a_expr, "status in ('a', 'b')", "(status = ANY (ARRAY['a'::text, 'b'::text]))"); // true
+parse('select id from users').ast; // { kind: 'select', ... }
+parseAst('lower(email)', ast.expression).ast; // { kind: 'functionCall', ... }
+isSameAst("status in ('a', 'b')", "(status = ANY (ARRAY['a'::text, 'b'::text]))", ast.expression); // true
 isSameQuery('select id from users', 'SELECT users.id FROM users'); // true
 ```
 
@@ -77,7 +79,7 @@ const view = new EditorView({
 
 ## Size
 
-A bundle holds only the dialects that it imports. The sizes of a minified bundle, with brotli: `open-grammar/postgres` 176 KB, `open-grammar/postgres/query` 84 KB, `open-grammar/sqlite` 71 KB.
+A bundle holds only the dialects that it imports. The sizes of a minified bundle, with brotli: `open-grammar/postgres` 175 KB, `open-grammar/postgres/query` 84 KB, `open-grammar/sqlite` 71 KB.
 
 ## License
 

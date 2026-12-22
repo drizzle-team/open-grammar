@@ -22,7 +22,7 @@ const knownNames: Readonly<Record<string, readonly string[]>> = {
 	'tests/<dialect>': [
 		'README.md', 'kit.ts', 'parse.test.ts', 'lexer.test.ts', 'token-filter.test.ts', 'split.test.ts', 'checks.test.ts', 'grammar.test.ts', 'ast', 'names.test.ts',
 		'knowledge.test.ts', 'completion.test.ts', 'highlight.test.ts', 'format.test.ts', 'summary.test.ts', 'conformance',
-		'grammar-changes.test.ts', 'query-document.test.ts', 'query-tables.test.ts', 'query-clauses.test.ts', 'query-compare.test.ts', 'fixtures',
+		'grammar-changes.test.ts', 'query-parse.test.ts', 'query-tables.test.ts', 'query-ast.test.ts', 'query-compare.test.ts', 'fixtures',
 	],
 };
 

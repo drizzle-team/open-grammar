@@ -1,0 +1,60 @@
+import { readProductionTexts } from '../../../../shared/ast/cst.ts';
+import { ParseRunner } from '../../../../shared/parser/dialect-parser.ts';
+import type { CstNode, ParseError } from '../../../../shared/parser/types.ts';
+import { createAstBuilder } from '../ast/builder.ts';
+import { buildSelectStatement } from '../ast/build/queries.ts';
+import { buildCreateMaterializedView, buildCreateView } from '../ast/build/views.ts';
+import { nodeAt } from '../ast/cst.ts';
+import type { SelectStatement } from '../ast/types/queries.ts';
+import type { CreateMaterializedView, CreateView } from '../ast/types/tables.ts';
+import type { AstDefinition } from './definition.ts';
+import { queryDialect } from './dialect.ts';
+
+export interface ParsedAst<Result> {
+	/** The AST, or null if the text has an error. It is also null for a text without SQL where the definition or `parse` accepts one, for example an empty text for `ast.where`. */
+	readonly ast: Result | null;
+	/** The root node. Its kind is `error` if the text has a syntax error. */
+	readonly cst: CstNode;
+	/** The first error as Postgres reports it, or no error. For `parse`, a second statement is an error too. */
+	readonly errors: readonly ParseError[];
+}
+
+/** A statement that `parse` accepts: a query, a CREATE VIEW or a CREATE MATERIALIZED VIEW. */
+export type QueryStatement = SelectStatement | CreateView | CreateMaterializedView;
+
+const runner = new ParseRunner(queryDialect);
+const productionTexts = readProductionTexts(queryDialect.tables);
+const statementBuilder = createAstBuilder(queryDialect.tables, { SelectStmt: buildSelectStatement, ViewStmt: buildCreateView, CreateMatViewStmt: buildCreateMaterializedView });
+
+/**
+ * Parses a text that holds what the definition describes and nothing else, for example a column default.
+ *
+ * @example
+ * parseAst("lower(email) <> 'x'", ast.expression).ast?.kind; // 'binaryExpression'
+ */
+export function parseAst<Result>(source: string, definition: AstDefinition<Result>): ParsedAst<Result> {
+	const { cst, errors } = runner.parseWhole(source, definition.mode);
+	return { cst, ast: errors.length > 0 ? null : definition.build({ source, productionTexts, builders: {} }, nodeAt(cst, 1)), errors };
+}
+
+/**
+ * Parses a text that holds one query or one view definition, for example the definition of a view. A semicolon can
+ * follow it. A statement of another kind is a syntax error, and a second statement is an error too. A text without a
+ * statement has no error, and its `ast` is null.
+ *
+ * @example
+ * parse('select id from users').ast?.kind; // 'select'
+ */
+export function parse(source: string): ParsedAst<QueryStatement> {
+	const result = runner.parse(source);
+	const statements = result.statements.filter((statement) => statement.start !== statement.end || statement.errors.length > 0);
+	if (statements.length === 1) {
+		const [{ cst, errors }] = statements;
+		// The statement builder has only the builders of the three statement kinds.
+		return { cst, ast: errors.length > 0 ? null : (statementBuilder.build(source, statements[0]) as QueryStatement), errors };
+	}
+	const { cst } = runner.parseWhole(source);
+	if (statements.length === 0) return { cst, ast: null, errors: [] };
+	const [, { start, end, index }] = statements;
+	return { cst, ast: null, errors: [result.errors[0] ?? { kind: 'check', message: 'the text has more than one statement', start, end, statement: index }] };
+}

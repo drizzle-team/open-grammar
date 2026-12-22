@@ -8,8 +8,8 @@
 
 import type { CstNode, ParsedStatement, ParseError } from '../../../shared/parser/types.ts';
 import { buildAst } from '../../../dialects/postgres/src/ast/index.ts';
-import { parse } from '../../../dialects/postgres/src/dialect.ts';
-import { createQueryDocument } from '../../../dialects/postgres/src/query/index.ts';
+import { parse as parsePostgres } from '../../../dialects/postgres/src/dialect.ts';
+import { parse } from '../../../dialects/postgres/src/query/index.ts';
 import { corpusPath, readJson, type CorpusEntry } from './report.ts';
 
 export const subsetKinds: ReadonlySet<string> = new Set(['SelectStmt', 'ViewStmt', 'CreateMatViewStmt']);
@@ -50,7 +50,13 @@ function errorText(error: ParseError | undefined): string {
 	return JSON.stringify({ kind: error.kind, message: error.message, code: error.code, start: error.start, end: error.end, detail: error.detail, hint: error.hint });
 }
 
-/** Compares the two parsers on each SQL text. The texts are parsed one by one. */
+/** The text of each statement with its terminator, because the query entry point parses one statement at a time. */
+function statementTexts(sql: string): string[] {
+	const { statements } = parsePostgres(sql);
+	return statements.length < 2 ? [sql] : statements.map((statement) => sql.slice(statement.start, statement.terminator?.end ?? statement.end));
+}
+
+/** Compares the two parsers on each statement of the SQL texts. The statements are parsed one by one. */
 export function compareQuerySubset(texts: readonly string[]): SubsetComparison {
 	const comparison: SubsetComparison = {
 		inSubset: 0,
@@ -67,18 +73,13 @@ export function compareQuerySubset(texts: readonly string[]): SubsetComparison {
 	const addDifference = (sql: string, text: string): void => {
 		if (comparison.differences.length < 50) comparison.differences.push(`${JSON.stringify(sql)}: ${text}`);
 	};
-	for (const sql of texts) {
-		const full = parse(sql);
-		const document = createQueryDocument(sql);
-		if (document.statements.length !== full.statements.length) {
-			addDifference(sql, `${document.statements.length} statements against ${full.statements.length}`);
-			continue;
-		}
-		full.statements.forEach((fullStatement, index) => {
-			const statement = document.statements[index];
+	for (const sql of texts.flatMap(statementTexts)) {
+		const full = parsePostgres(sql);
+		const parsed = parse(sql);
+		for (const fullStatement of full.statements) {
 			const kind = statementKind(fullStatement);
 			const fullError = fullStatement.errors[0];
-			const error = statement.errors[0];
+			const error = parsed.errors[0];
 			if (kind === 'empty') {
 				comparison.empty++;
 				if (errorText(error) !== errorText(fullError)) addDifference(sql, `empty statement: ${errorText(error)} against ${errorText(fullError)}`);
@@ -88,7 +89,7 @@ export function compareQuerySubset(texts: readonly string[]): SubsetComparison {
 					addDifference(sql, `${errorText(error)} against ${errorText(fullError)}`);
 				} else if (error !== undefined) {
 					comparison.rejectedWithSameError++;
-				} else if (JSON.stringify(document.ast(statement)) !== JSON.stringify(buildAst(sql, fullStatement))) {
+				} else if (JSON.stringify(parsed.ast) !== JSON.stringify(buildAst(sql, fullStatement))) {
 					addDifference(sql, 'the ASTs differ');
 				} else {
 					comparison.acceptedWithEqualAst++;
@@ -104,14 +105,14 @@ export function compareQuerySubset(texts: readonly string[]): SubsetComparison {
 					comparison.rejectedWithLexicalError++;
 				} else if (error.kind !== 'syntax' || !error.message.startsWith('syntax error at ')) {
 					addDifference(sql, `the statement of the kind ${kind} gets ${errorText(error)}`);
-				} else if (error.start === statement.start) {
+				} else if (error.start === fullStatement.start) {
 					comparison.rejectedAtFirstToken++;
 				} else {
-					const keyword = sql.slice(statement.start).match(/^\w+/)?.[0].toUpperCase() ?? sql[statement.start];
+					const keyword = sql.slice(fullStatement.start).match(/^\w+/)?.[0].toUpperCase() ?? sql[fullStatement.start];
 					comparison.rejectedLater.set(keyword, (comparison.rejectedLater.get(keyword) ?? 0) + 1);
 				}
 			}
-		});
+		}
 	}
 	return comparison;
 }

@@ -76,22 +76,22 @@ export function buildSetClauses(ctx: BuildContext, list: CstNode): SetItem[] {
 	});
 }
 
+/** Builds a returning_option. */
+export function buildReturningAlias(ctx: BuildContext, node: CstNode): ReturningAlias {
+	return createNode<ReturningAlias>(node, {
+		kind: 'returningAlias',
+		row: hasToken(childOf(node, 'returning_option_kind'), 'OLD') ? 'old' : 'new',
+		name: wordOf(ctx.source, childOf(node, 'ColId')),
+	});
+}
+
 /** Builds a returning_clause. An empty clause gives null. */
 export function buildReturning(ctx: BuildContext, node: CstNode): ReturningClause | null {
 	if (node.children.length === 0) return null;
 	const options = findChild(childOf(node, 'returning_with_clause'), 'returning_options');
 	return createNode<ReturningClause>(node, {
 		kind: 'returning',
-		aliases:
-			options === null
-				? []
-				: childrenOfKind(options, 'returning_option').map((option) =>
-						createNode<ReturningAlias>(option, {
-							kind: 'returningAlias',
-							row: hasToken(childOf(option, 'returning_option_kind'), 'OLD') ? 'old' : 'new',
-							name: wordOf(ctx.source, childOf(option, 'ColId')),
-						}),
-					),
+		aliases: options === null ? [] : childrenOfKind(options, 'returning_option').map((option) => buildReturningAlias(ctx, option)),
 		targets: buildTargetList(ctx, childOf(node, 'target_list')),
 	});
 }
@@ -136,29 +136,30 @@ export function buildIndexElement(ctx: BuildContext, node: CstNode): IndexElemen
 	});
 }
 
+/** Builds an opt_conf_expr. An empty target gives null. */
+export function buildConflictTarget(ctx: BuildContext, node: CstNode): ConflictTarget | ConflictConstraint | null {
+	switch (productionOf(ctx, node)) {
+		case '( index_params ) where_clause':
+			return createNode<ConflictTarget>(node, {
+				kind: 'conflictTarget',
+				elements: childrenOfKind(childOf(node, 'index_params'), 'index_elem').map((item) => buildIndexElement(ctx, item)),
+				where: buildWhere(ctx, childOf(node, 'where_clause')),
+			});
+		case 'ON CONSTRAINT name':
+			return createNode<ConflictConstraint>(node, { kind: 'conflictConstraint', name: wordOf(ctx.source, childOf(node, 'name')) });
+	}
+	return null;
+}
+
 /** Builds an opt_on_conflict. An empty clause gives null. */
 export function buildOnConflict(ctx: BuildContext, node: CstNode): OnConflict | null {
 	if (node.children.length === 0) return null;
-	const targetNode = childOf(node, 'opt_conf_expr');
-	let target: ConflictTarget | ConflictConstraint | null = null;
-	switch (productionOf(ctx, targetNode)) {
-		case '( index_params ) where_clause':
-			target = createNode<ConflictTarget>(targetNode, {
-				kind: 'conflictTarget',
-				elements: childrenOfKind(childOf(targetNode, 'index_params'), 'index_elem').map((item) => buildIndexElement(ctx, item)),
-				where: buildWhere(ctx, childOf(targetNode, 'where_clause')),
-			});
-			break;
-		case 'ON CONSTRAINT name':
-			target = createNode<ConflictConstraint>(targetNode, { kind: 'conflictConstraint', name: wordOf(ctx.source, childOf(targetNode, 'name')) });
-			break;
-	}
 	const assignments = findChild(node, 'set_clause_list');
 	const strength = findFilledChild(node, 'opt_for_locking_strength');
 	const where = findChild(node, 'where_clause');
 	return createNode<OnConflict>(node, {
 		kind: 'onConflict',
-		target,
+		target: buildConflictTarget(ctx, childOf(node, 'opt_conf_expr')),
 		action: hasToken(node, 'NOTHING') ? 'nothing' : hasToken(node, 'UPDATE') ? 'update' : 'select',
 		assignments: assignments === null ? [] : buildSetClauses(ctx, assignments),
 		lockingStrength: strength === null ? null : buildLockingStrength(childOf(strength, 'for_locking_strength')),
@@ -166,16 +167,21 @@ export function buildOnConflict(ctx: BuildContext, node: CstNode): OnConflict | 
 	});
 }
 
+/** Builds an insert_target. The node covers the name only, because the alias is a field of the INSERT node. */
+export function buildInsertTarget(ctx: BuildContext, node: CstNode): InsertTarget {
+	const name = childOf(node, 'qualified_name');
+	return createNode<InsertTarget>(name, { kind: 'insertTarget', name: buildQualifiedName(ctx, name) });
+}
+
 export function buildInsert(ctx: BuildContext, node: CstNode): Insert {
 	const target = childOf(node, 'insert_target');
-	const name = childOf(target, 'qualified_name');
 	const alias = findChild(target, 'ColId');
 	const rest = childOf(node, 'insert_rest');
 	const query = findChild(rest, 'SelectStmt');
 	return createNode<Insert>(node, {
 		kind: 'insert',
 		with: buildOptionalWithClause(ctx, childOf(node, 'opt_with_clause')),
-		table: createNode<InsertTarget>(name, { kind: 'insertTarget', name: buildQualifiedName(ctx, name) }),
+		table: buildInsertTarget(ctx, target),
 		alias: alias === null ? null : wordOf(ctx.source, alias),
 		columns: buildInsertColumns(ctx, rest),
 		overriding: buildOverriding(rest),
@@ -210,6 +216,27 @@ export function buildDelete(ctx: BuildContext, node: CstNode): Delete {
 	});
 }
 
+/** Builds a merge_update. */
+export function buildMergeUpdate(ctx: BuildContext, node: CstNode): MergeUpdate {
+	return createNode<MergeUpdate>(node, { kind: 'mergeUpdate', assignments: buildSetClauses(ctx, childOf(node, 'set_clause_list')) });
+}
+
+/** Builds a merge_delete. */
+export function buildMergeDelete(_ctx: BuildContext, node: CstNode): MergeDelete {
+	return createNode<MergeDelete>(node, { kind: 'mergeDelete' });
+}
+
+/** Builds a merge_insert. */
+export function buildMergeInsert(ctx: BuildContext, node: CstNode): MergeInsert {
+	const values = findChild(node, 'merge_values_clause');
+	return createNode<MergeInsert>(node, {
+		kind: 'mergeInsert',
+		columns: buildInsertColumns(ctx, node),
+		overriding: buildOverriding(node),
+		values: values === null ? null : buildExpressionList(ctx, childOf(values, 'expr_list')),
+	});
+}
+
 /** Builds a merge_when_clause. */
 export function buildMergeWhenClause(ctx: BuildContext, node: CstNode): MergeWhenClause {
 	const matched = findChild(node, 'merge_when_tgt_matched');
@@ -220,17 +247,11 @@ export function buildMergeWhenClause(ctx: BuildContext, node: CstNode): MergeWhe
 	if (actionNode.type === 'token') {
 		action = createNode<MergeDoNothing>(actionNode, { kind: 'mergeDoNothing' });
 	} else if (actionNode.kind === 'merge_update') {
-		action = createNode<MergeUpdate>(actionNode, { kind: 'mergeUpdate', assignments: buildSetClauses(ctx, childOf(actionNode, 'set_clause_list')) });
+		action = buildMergeUpdate(ctx, actionNode);
 	} else if (actionNode.kind === 'merge_delete') {
-		action = createNode<MergeDelete>(actionNode, { kind: 'mergeDelete' });
+		action = buildMergeDelete(ctx, actionNode);
 	} else if (actionNode.kind === 'merge_insert') {
-		const values = findChild(actionNode, 'merge_values_clause');
-		action = createNode<MergeInsert>(actionNode, {
-			kind: 'mergeInsert',
-			columns: buildInsertColumns(ctx, actionNode),
-			overriding: buildOverriding(actionNode),
-			values: values === null ? null : buildExpressionList(ctx, childOf(values, 'expr_list')),
-		});
+		action = buildMergeInsert(ctx, actionNode);
 	} else {
 		throw unexpectedNode(actionNode);
 	}

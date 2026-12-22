@@ -90,7 +90,7 @@ In SQLite, only `dialect.ts`, `document.ts`, `format.ts` and `ast/index.ts` load
 - `parse.test.ts`, `lexer.test.ts`, `token-filter.test.ts`, `split.test.ts`, `checks.test.ts`, `grammar.test.ts` (the import and the tables against the upstream generator), `ast/`, `names.test.ts`, `knowledge.test.ts` (what the text shows about the database), `completion.test.ts`, `highlight.test.ts`, `format.test.ts` and `summary.test.ts`.
 - `kit.ts`: what the dialect gives the test kit, as [The test kit](#the-test-kit) describes it.
 - `conformance/`: the comparison with the real database. `run.test.ts` compares the parser with the stored answers, `data.test.ts` checks the stored data, `names.test.ts` compares the name problems, `oracle.ts` writes the answers, and `README.md` describes the data. MySQL and ClickHouse also have `completion.test.ts`, Postgres `mutation.test.ts`, and ClickHouse `trees.test.ts`, which compares the AST with the trees of the database.
-- `grammar-changes.test.ts` builds the grammar with the change sets of `fixtures/`, for Postgres, SQLite and MySQL. Postgres also has `query-document.test.ts` and `query-tables.test.ts`.
+- `grammar-changes.test.ts` builds the grammar with the change sets of `fixtures/`, for Postgres, SQLite and MySQL. Postgres also has `query-parse.test.ts` and `query-tables.test.ts`.
 
 The cases that prove shared code with the SQL of one dialect are in `tests/shared/`. The roles that a dialect does not test in its own directory:
 

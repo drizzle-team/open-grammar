@@ -457,15 +457,17 @@ function buildRow(ctx: BuildContext, node: CstNode): RowConstructor {
 	return createNode<RowConstructor>(node, { kind: 'row', items });
 }
 
+/** Builds a when_clause. */
+export function buildWhenClause(ctx: BuildContext, node: CstNode): WhenClause {
+	const [condition, result] = childrenOfKind(node, 'a_expr');
+	return createNode<WhenClause>(node, { kind: 'whenClause', condition: buildExpression(ctx, condition), result: buildExpression(ctx, result) });
+}
+
 function buildCase(ctx: BuildContext, node: CstNode): CaseExpression {
-	const whenClauses = childrenOfKind(childOf(node, 'when_clause_list'), 'when_clause').map((clause) => {
-		const [condition, result] = childrenOfKind(clause, 'a_expr');
-		return createNode<WhenClause>(clause, { kind: 'whenClause', condition: buildExpression(ctx, condition), result: buildExpression(ctx, result) });
-	});
 	return createNode<CaseExpression>(node, {
 		kind: 'case',
 		argument: buildOptionalExpression(ctx, childOf(node, 'case_arg')),
-		whenClauses,
+		whenClauses: childrenOfKind(childOf(node, 'when_clause_list'), 'when_clause').map((clause) => buildWhenClause(ctx, clause)),
 		defaultResult: buildOptionalExpression(ctx, childOf(node, 'case_default')),
 	});
 }

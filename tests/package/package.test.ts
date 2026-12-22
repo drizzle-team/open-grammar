@@ -33,6 +33,7 @@ test('the entry points load through the package name in plain Node, and the one-
 		queryError: 'syntax error at or near "table"',
 		removedEntryPoints: 0,
 		isUtilsShared: true,
+		expressionKind: 'binaryExpression',
 		viewReads: ['t'],
 		codemirrorMembers: ['completion', 'completionSource', 'diagnostics', 'extension', 'highlighting', 'inlineSuggestions', 'keymap', 'nameDiagnostics'],
 	});
@@ -94,7 +95,7 @@ function bundledFiles(source: string): string[] | null {
 
 test('a consumer that does not use utils bundles none of it, and a consumer of utils gets no completion code from the query entry point', (context) => {
 	const entry = join(repositoryDir, 'dialects', 'postgres', 'src', 'query', 'index.ts');
-	const plain = bundledFiles(`import { createQueryDocument } from ${JSON.stringify(entry)};\nconsole.log(createQueryDocument('select 1').ast(0).kind);\n`);
+	const plain = bundledFiles(`import { parse } from ${JSON.stringify(entry)};\nconsole.log(parse('select 1').ast.kind);\n`);
 	if (plain === null) {
 		context.skip('esbuild is not available');
 		return;
@@ -104,7 +105,7 @@ test('a consumer that does not use utils bundles none of it, and a consumer of u
 		plain.filter((file) => file.startsWith('dialects/postgres/src/utils/') || ['shared/ast/walk.ts', 'shared/ast/cst-walk.ts'].includes(file) || file.startsWith('shared/names/') || file === 'dialects/postgres/src/utils/names.ts'),
 		[],
 	);
-	const withUtils = bundledFiles(`import { createQueryDocument, utils } from ${JSON.stringify(entry)};\nutils.ast.walk(createQueryDocument('select 1').ast(0), {});\n`) ?? [];
+	const withUtils = bundledFiles(`import { parse, utils } from ${JSON.stringify(entry)};\nutils.ast.walk(parse('select 1').ast, {});\n`) ?? [];
 	assert.ok(withUtils.includes('shared/ast/walk.ts'), withUtils.join(', '));
 	assert.deepEqual(
 		withUtils.filter((file) => /^dialects\/postgres\/src\/(completion\/|highlight\.ts|document\.ts|generated\/tables\.ts|ast\/statements\/)|^shared\/(completion\/|knowledge\/|problems\/|highlight\.ts|document\/sql-document\.ts)|^shared\/parser\/(recovery|expected)\.ts/.test(file)),

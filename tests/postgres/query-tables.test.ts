@@ -15,7 +15,7 @@ import { queryChecks } from '../../dialects/postgres/src/checks/queries.ts';
 import { nestedListKinds } from '../../dialects/postgres/src/ast/cst.ts';
 import { tables as postgresTables } from '../../dialects/postgres/src/generated/tables.ts';
 import { tables as queryTables } from '../../dialects/postgres/src/query/generated/tables.ts';
-import { clauses } from '../../dialects/postgres/src/query/index.ts';
+import { ast } from '../../dialects/postgres/src/query/index.ts';
 import { checkedProductions } from '../../dialects/postgres/src/checks/index.ts';
 
 const skip = existsSync(bisonPath) ? false : `Bison is not installed at ${bisonPath}. Set BISON to the path of Bison 3.8.2.`;
@@ -82,9 +82,9 @@ test('the query dialect has exactly the checks of the rules that its tables hold
 	assert.deepEqual(queryChecks.map(key).sort(), checkedProductions.filter((production) => queryRules.has(production.rule)).map(key).sort());
 });
 
-test('the clauses of parseClause are the start rules of the query tables, each with its start token', () => {
-	const starts = productionsByRule(queryTables).get('parse_toplevel')!.filter((production) => production.includes(': MODE_'));
-	assert.deepEqual(Object.entries(clauses).map(([rule, { mode }]) => `parse_toplevel: ${mode} ${rule}`).sort(), starts.sort());
+test('the start tokens of the query tables are the start tokens of the definitions', () => {
+	const starts = productionsByRule(queryTables).get('parse_toplevel')!.flatMap((production) => production.match(/MODE_\w+/) ?? []);
+	assert.deepEqual(Object.values(ast).map(({ mode }) => mode).sort(), starts.sort());
 });
 
 /** The list rules that nest once per item, as `childrenOfKind` must know them. */
@@ -137,7 +137,7 @@ test('the query statements give the same actions and gotos as Bison on the restr
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
-	// gram.y has no start token for the clauses of parseClause, so the comparison takes the grammar without them.
+	// gram.y has no start token for the other definitions of `ast`, so the comparison takes the grammar without them.
 	const { automaton, tables } = buildTables(compileGrammar(queryStatements).grammar);
 	assert.deepEqual(compareWithBisonReport(automaton, tables, xml), []);
 });
