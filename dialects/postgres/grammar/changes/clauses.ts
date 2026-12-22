@@ -1,17 +1,59 @@
 import { addAlternatives, sequence, token } from '../../../../generator/rules.ts';
-import { a_expr, index_elem, parse_toplevel, TableConstraint } from '../postgres.ts';
+import * as rules from '../postgres.ts';
 
-/** The start token of the parse of one expression, as `MODE_TYPE_NAME` is the start token of the parse of one type name. */
-export const MODE_EXPRESSION = token('MODE_EXPRESSION');
+/** The rules that a parse can start at. `Typename` is not here, because `gram.y` has the start token `MODE_TYPE_NAME` for it. */
+const clauseRules = [
+	'a_expr',
+	'any_name',
+	'any_operator',
+	'b_expr',
+	'c_expr',
+	'columnList',
+	'def_arg',
+	'expr_list',
+	'from_list',
+	'func_application',
+	'func_expr_windowless',
+	'func_type',
+	'index_elem',
+	'indirection',
+	'json_behavior_clause_opt',
+	'json_format_clause_opt',
+	'json_on_error_clause_opt',
+	'json_passing_clause_opt',
+	'json_returning_clause_opt',
+	'json_value_expr',
+	'name',
+	'name_list',
+	'NumericOnly',
+	'opt_column_list',
+	'opt_indirection',
+	'opt_interval',
+	'opt_name_list',
+	'opt_reloptions',
+	'opt_with_clause',
+	'OptTableSpace',
+	'PreparableStmt',
+	'qual_Op',
+	'qualified_name',
+	'relation_expr',
+	'reloptions',
+	'returning_clause',
+	'Sconst',
+	'select_with_parens',
+	'set_clause_list',
+	'SimpleTypename',
+	'sort_clause',
+	'sortby_list',
+	'subquery_Op',
+	'table_access_method_clause',
+	'table_ref',
+	'TableConstraint',
+	'target_list',
+	'where_clause',
+	'window_specification',
+	'xmlexists_argument',
+] as const;
 
-export const expressionClause = addAlternatives(parse_toplevel, sequence(MODE_EXPRESSION, a_expr));
-
-/** The start token of the parse of one column of an index. */
-export const MODE_INDEX_ELEMENT = token('MODE_INDEX_ELEMENT');
-
-export const indexElementClause = addAlternatives(parse_toplevel, sequence(MODE_INDEX_ELEMENT, index_elem));
-
-/** The start token of the parse of one constraint of a table. */
-export const MODE_TABLE_CONSTRAINT = token('MODE_TABLE_CONSTRAINT');
-
-export const tableConstraintClause = addAlternatives(parse_toplevel, sequence(MODE_TABLE_CONSTRAINT, TableConstraint));
+/** Each rule gets a start token with its name, for example `MODE_a_expr` for `a_expr`. */
+export const clauseStarts = addAlternatives(rules.parse_toplevel, ...clauseRules.map((ruleName) => sequence(token(`MODE_${ruleName}`), rules[ruleName])));

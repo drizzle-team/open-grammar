@@ -51,10 +51,10 @@ document.highlight(); // one token with its class for each word and each comment
 `open-grammar/postgres/query` is a small entry point for a tool that compares a schema with a database. It holds queries, view definitions and single clauses only.
 
 ```ts
-import { compareQueries, isSameClause } from 'open-grammar/postgres/query';
+import { clauses, isSameClause, isSameQuery } from 'open-grammar/postgres/query';
 
-isSameClause('a_expr', "status in ('a', 'b')", "(status = ANY (ARRAY['a'::text, 'b'::text]))"); // true
-compareQueries('select id from users', 'SELECT users.id FROM users'); // 'same'
+isSameClause(clauses.a_expr, "status in ('a', 'b')", "(status = ANY (ARRAY['a'::text, 'b'::text]))"); // true
+isSameQuery('select id from users', 'SELECT users.id FROM users'); // true
 ```
 
 ## Editor
@@ -77,7 +77,7 @@ const view = new EditorView({
 
 ## Size
 
-A bundle holds only the dialects that it imports. The sizes of a minified bundle, with brotli: `open-grammar/postgres` 176 KB, `open-grammar/postgres/query` 80 KB, `open-grammar/sqlite` 71 KB.
+A bundle holds only the dialects that it imports. The sizes of a minified bundle, with brotli: `open-grammar/postgres` 176 KB, `open-grammar/postgres/query` 82 KB, `open-grammar/sqlite` 71 KB.
 
 ## License
 

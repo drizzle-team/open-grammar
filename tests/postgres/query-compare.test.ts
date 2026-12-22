@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
-import { compareQueries, type SchemaDescription } from '../../dialects/postgres/src/query/index.ts';
+import { isSameQuery, type SchemaDescription } from '../../dialects/postgres/src/query/index.ts';
 
 const tables = `
 	create table users (id integer primary key, name text, email varchar(255), age integer, created_at timestamptz, is_active boolean, tags text[], data jsonb);
@@ -100,7 +100,7 @@ const unknownQueries = [
 	'select id, name from users where id = 1 for update',
 ];
 
-test('compareQueries sees through the form in which Postgres stores the query of a view', async () => {
+test('isSameQuery sees through the form in which Postgres stores the query of a view', async () => {
 	const database = new PGlite();
 	await database.exec(tables);
 	const failures: string[] = [];
@@ -113,14 +113,14 @@ test('compareQueries sees through the form in which Postgres stores the query of
 		}
 		const stored = (await database.query<{ text: string }>("select pg_get_viewdef('v'::regclass, true) as text")).rows[0].text;
 		await database.exec('drop view v');
-		const result = compareQueries(query, stored, { schema });
-		if (result !== (unknownQueries.includes(query) ? 'unknown' : 'same')) failures.push(`${result}: ${query}\n  stored: ${stored.replace(/\s+/g, ' ')}`);
+		const result = isSameQuery(query, stored, { schema });
+		if (result !== (unknownQueries.includes(query) ? null : true)) failures.push(`${result}: ${query}\n  stored: ${stored.replace(/\s+/g, ' ')}`);
 	}
 	await database.close();
 	assert.deepEqual(failures, []);
 });
 
-test('compareQueries keeps queries with another meaning apart', () => {
+test('isSameQuery keeps queries with another meaning apart', () => {
 	const pairs = [
 		['select * from users where id > 100', 'SELECT id, name, email, age, created_at, is_active, tags, data FROM users WHERE id > 101'],
 		['select * from users', 'SELECT id, name FROM users'],
@@ -131,20 +131,20 @@ test('compareQueries keeps queries with another meaning apart', () => {
 		["select id from users where created_at > '2026-01-01'", "SELECT id FROM users WHERE created_at > '2026-01-02 00:00:00+00'::timestamp with time zone"],
 		['select id from users union select user_id from orders', 'SELECT users.id FROM users UNION ALL SELECT orders.user_id AS id FROM orders'],
 	];
-	for (const [left, right] of pairs) assert.equal(compareQueries(left, right, { schema }), 'different', left);
+	for (const [left, right] of pairs) assert.equal(isSameQuery(left, right, { schema }), false, left);
 });
 
-test('compareQueries gives unknown when a name or a text cannot be read', () => {
-	assert.equal(compareQueries('select * from users', 'SELECT id FROM users'), 'unknown');
-	assert.equal(compareQueries('select id from users, orders', 'SELECT users.id FROM users, orders'), 'unknown');
-	assert.equal(compareQueries('select id from users where', 'SELECT id FROM users', { schema }), 'unknown');
-	assert.equal(compareQueries('select 1; select 2', 'SELECT 1', { schema }), 'unknown');
-	assert.equal(compareQueries('create view v as select 1', 'SELECT 1', { schema }), 'unknown');
+test('isSameQuery gives null when a name or a text cannot be read', () => {
+	assert.equal(isSameQuery('select * from users', 'SELECT id FROM users'), null);
+	assert.equal(isSameQuery('select id from users, orders', 'SELECT users.id FROM users, orders'), null);
+	assert.equal(isSameQuery('select id from users where', 'SELECT id FROM users', { schema }), null);
+	assert.equal(isSameQuery('select 1; select 2', 'SELECT 1', { schema }), null);
+	assert.equal(isSameQuery('create view v as select 1', 'SELECT 1', { schema }), null);
 });
 
-test('compareQueries compares two spellings of one time by the time', () => {
+test('isSameQuery compares two spellings of one time by the time', () => {
 	const query = (text: string) => `select id from users where created_at > '${text}'`;
-	assert.equal(compareQueries(query('2026-01-01 00:00:00+00'), query('2026-01-01 02:00:00+02')), 'same');
-	assert.equal(compareQueries(query('2026-01-01'), query('2026-01-01 00:00:00+02')), 'same');
-	assert.equal(compareQueries(query('2026-01-01 00:00:00+00'), query('2026-01-01 00:00:00+02')), 'different');
+	assert.equal(isSameQuery(query('2026-01-01 00:00:00+00'), query('2026-01-01 02:00:00+02')), true);
+	assert.equal(isSameQuery(query('2026-01-01'), query('2026-01-01 00:00:00+02')), true);
+	assert.equal(isSameQuery(query('2026-01-01 00:00:00+00'), query('2026-01-01 00:00:00+02')), false);
 });

@@ -15,6 +15,7 @@ import { queryChecks } from '../../dialects/postgres/src/checks/queries.ts';
 import { nestedListKinds } from '../../dialects/postgres/src/ast/cst.ts';
 import { tables as postgresTables } from '../../dialects/postgres/src/generated/tables.ts';
 import { tables as queryTables } from '../../dialects/postgres/src/query/generated/tables.ts';
+import { clauses } from '../../dialects/postgres/src/query/index.ts';
 import { checkedProductions } from '../../dialects/postgres/src/checks/index.ts';
 
 const skip = existsSync(bisonPath) ? false : `Bison is not installed at ${bisonPath}. Set BISON to the path of Bison 3.8.2.`;
@@ -79,6 +80,11 @@ test('the query dialect has exactly the checks of the rules that its tables hold
 	const queryRules = new Set(queryTables.symbolNames.slice(queryTables.terminalCount));
 	const key = (production: { readonly rule: string; readonly alternative: number }): string => `${production.rule}:${production.alternative}`;
 	assert.deepEqual(queryChecks.map(key).sort(), checkedProductions.filter((production) => queryRules.has(production.rule)).map(key).sort());
+});
+
+test('the clauses of parseClause are the start rules of the query tables, each with its start token', () => {
+	const starts = productionsByRule(queryTables).get('parse_toplevel')!.filter((production) => production.includes(': MODE_'));
+	assert.deepEqual(Object.entries(clauses).map(([rule, { mode }]) => `parse_toplevel: ${mode} ${rule}`).sort(), starts.sort());
 });
 
 /** The list rules that nest once per item, as `childrenOfKind` must know them. */

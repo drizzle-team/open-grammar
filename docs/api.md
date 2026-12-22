@@ -173,7 +173,7 @@ Against the regression scripts of Postgres (`node dialects/postgres/tools/names.
 ## Entry points
 
 - `open-grammar/postgres`: `createDocument`, `createDocumentWith`, `postgresEditorDialect` for the editor extension (see [codemirror.md](codemirror.md#the-dialect)), all public types, `AstBuildError` and `AstNotImplementedError`, `createPostgresDialect` and `postgresDialect`, `parse` and `tokenize` for Postgres SQL, the token helper `tokenValue`, and `highlightFragment`. A consumer needs `tokenize` and `tokenValue` for the text of a token.
-- `open-grammar/postgres/query`: `createQueryDocument` for queries and view definitions, `parseClause` and `isSameClause` for one expression or one type name, `isSameNode` for two nodes, `compareQueries` for two queries, `readNames` for the names that a text uses, `walk` and `childrenOf` for the nodes of a tree, `tokenize` and `tokenValue` for the tokens of a text, `applyEdits` for changes of a text, `utils` with `utils.ast`, the core types, the AST types of these statements and `AstBuildError`. See below.
+- `open-grammar/postgres/query`: `createQueryDocument` for queries and view definitions, `parseClause` and `isSameClause` for one clause of `clauses`, for example an expression or a type name, `isSameNode` for two nodes, `isSameQuery` for two queries, `readNames` for the names that a text uses, `walk` and `childrenOf` for the nodes of a tree, `tokenize` and `tokenValue` for the tokens of a text, `applyEdits` for changes of a text, `utils` with `utils.ast`, the core types, the AST types of these statements and `AstBuildError`. See below.
 - `open-grammar/sqlite`: `createDocument` for SQLite SQL, all public types of the document, `parse`, `tokenize` and `format` for SQLite SQL, with the results of the same shape as for Postgres, the core types, the AST types of SQLite, `utils` with `utils.ast`, `AstBuildError`, `AstNotImplementedError`, `sqliteEditorDialect` for the editor extension, and `sqliteDialect` for `parseWith`. See below.
 - `open-grammar/mysql`: `createDocument` for MySQL SQL, all public types of the document, `parse`, `tokenize` and `format` for MySQL SQL, the core types, the AST types of MySQL, `utils` with `utils.ast`, `AstBuildError`, `AstNotImplementedError`, `mysqlEditorDialect` and `createMysqlEditorDialect` for the editor extension, and `mysqlDialect` and `createMysqlDialect` for `parseWith`. See below.
 - `open-grammar/libsql`: the same as `open-grammar/sqlite` for libSQL SQL, with the AST types of libSQL, `libsqlEditorDialect` and `libsqlDialect`. See below.
@@ -206,20 +206,32 @@ document.errors[0].message; // 'syntax error at end of input'
 
 ### Clauses
 
-`parseClause(clause, source)` parses a text that holds one clause and nothing else. A clause has the name of its rule in `gram.y`: `a_expr` is an expression, `Typename` is a type name, `index_elem` is a column of an index with its options, and `TableConstraint` is a constraint as `pg_get_constraintdef` gives it, such as `CHECK ((a > 0)) NOT VALID`. The result has `ast` (null if the text has an error), `cst` and `errors`.
+`parseClause(clause, source)` parses a text that holds one clause and nothing else. The clause is a member of the object `clauses`, and its key is the name of its rule in `gram.y`. The result has `ast`, `cst` and `errors`, and the clause gives the type of `ast`. `ast` is null if the text has an error. A clause that can have no text, for example `where_clause`, accepts an empty text. Its `ast` is then null, an empty list or, for `opt_interval` and `json_behavior_clause_opt`, an object without values, and `errors` is empty.
 
-`isSameClause(clause, left, right, options)` is true if the two texts mean the same. It is for a comparison of a schema with a database, which gives an expression in another form than the schema has it.
+The clauses are:
+
+- Expressions: `a_expr`, `b_expr`, `c_expr`, `expr_list`, `func_application`, `func_expr_windowless`, `indirection`, `opt_indirection`, `window_specification`, `xmlexists_argument`.
+- Types and literals: `Typename`, `SimpleTypename`, `func_type`, `opt_interval`, `Sconst`, `NumericOnly`.
+- Names and operators: `name`, `name_list`, `opt_name_list`, `any_name`, `qualified_name`, `columnList`, `opt_column_list`, `any_operator`, `qual_Op`, `subquery_Op`.
+- Parts of a query: `select_with_parens`, `PreparableStmt`, `opt_with_clause`, `target_list`, `from_list`, `table_ref`, `relation_expr`, `where_clause`, `sort_clause`, `sortby_list`, `set_clause_list`, `returning_clause`.
+- Parts of a table, an index or a view: `index_elem`, `TableConstraint`, `def_arg`, `reloptions`, `opt_reloptions`, `OptTableSpace`, `table_access_method_clause`.
+- Parts of a JSON function: `json_value_expr`, `json_format_clause_opt`, `json_returning_clause_opt`, `json_passing_clause_opt`, `json_on_error_clause_opt`, `json_behavior_clause_opt`.
+
+The comment of each member of `clauses` has an example text.
+
+`isSameClause(clause, left, right, options)` is true if the two texts mean the same. It is for a comparison of a schema with a database, which gives an expression in another form than the schema has it. It accepts only a clause that gives a node or a list of nodes, so `name` and `opt_interval` are type errors.
 
 ```ts
-import { isSameClause, parseClause } from 'open-grammar/postgres/query';
+import { clauses, isSameClause, parseClause } from 'open-grammar/postgres/query';
 
-parseClause('a_expr', "lower(email) <> 'x'").ast; // { kind: 'binaryExpression', operator: ['<>'], ... }
-parseClause('Typename', 'timestamp(3) with time zone').ast; // { kind: 'typeName', name: ['timestamptz'], ... }
+parseClause(clauses.a_expr, "lower(email) <> 'x'").ast; // { kind: 'binaryExpression', operator: ['<>'], ... }
+parseClause(clauses.Typename, 'timestamp(3) with time zone').ast; // { kind: 'typeName', name: ['timestamptz'], ... }
+parseClause(clauses.expr_list, 'lower(a), (a + b)').ast; // [{ kind: 'functionCall', ... }, { kind: 'binaryExpression', ... }]
 
-isSameClause('a_expr', "status in ('a', 'b')", "(status = ANY (ARRAY['a'::text, 'b'::text]))"); // true
-isSameClause('a_expr', "'2026-01-01'", "'2026-01-01'::date", { type: 'date' }); // true
-isSameClause('a_expr', "email <> 'x'", "((email)::text <> 'x'::text)", { columnTypes: { email: 'varchar(255)' } }); // true
-isSameClause('Typename', 'int', 'integer'); // true
+isSameClause(clauses.a_expr, "status in ('a', 'b')", "(status = ANY (ARRAY['a'::text, 'b'::text]))"); // true
+isSameClause(clauses.a_expr, "'2026-01-01'", "'2026-01-01'::date", { type: 'date' }); // true
+isSameClause(clauses.a_expr, "email <> 'x'", "((email)::text <> 'x'::text)", { columnTypes: { email: 'varchar(255)' } }); // true
+isSameClause(clauses.Typename, 'int', 'integer'); // true
 ```
 
 These differences do not count:
@@ -238,15 +250,15 @@ The comparison does not evaluate anything: `1 + 2` and `3` are different, and so
 `isSameNode(left, right, options)` compares two nodes that the caller already has, with the rules and the options of `isSameClause`. A node can come from `parseClause`, from a statement of `createQueryDocument` or from `walk`, for example the `expression` of two columns of an index.
 
 ```ts
-import { isSameNode, parseClause } from 'open-grammar/postgres/query';
+import { clauses, isSameNode, parseClause } from 'open-grammar/postgres/query';
 
-const left = parseClause('index_elem', 'lower(email)').ast!.expression!;
-const right = parseClause('index_elem', 'lower((email)::text) DESC').ast!.expression!;
+const left = parseClause(clauses.index_elem, 'lower(email)').ast!.expression!;
+const right = parseClause(clauses.index_elem, 'lower((email)::text) DESC').ast!.expression!;
 isSameNode(left, right, { columnTypes: { email: 'varchar' } }); // true
 isSameNode(left, right); // false: without the type of the column, the cast counts
 ```
 
-A new clause is one alternative of the start rule in `dialects/postgres/grammar/changes/clauses.ts` and one entry in `src/query/clauses.ts`. A clause for a rule that the query statements already use costs two states of the tables. A clause for another rule adds the rules below it too: `TableConstraint` costs 144 states.
+A new clause is one line in `clauseRules` of `dialects/postgres/grammar/changes/clauses.ts` and one line in `clauses` of `src/query/clauses.ts`. After the change, run `npm run generate -- postgres`. A test fails if the two lists differ. A clause for a rule that the query statements already use costs two states of the tables in most cases. The most expensive one is `subquery_Op`, which costs 11 states. A clause for another rule adds the rules below it too: `TableConstraint` costs 144 states. All tables of the entry point have 3,136 states.
 
 The tables of this entry point hold only these statement kinds and the clauses, and `npm run generate -- postgres` builds them (see `dialects.md`). The parse runs the grammar checks of the rules that these statements reach, so the entry point rejects what Postgres rejects. A statement with an error has the first error as Postgres reports it, and its CST has an `error` root, because this entry point has no error recovery. A statement of another kind is a syntax error, `syntax error at or near "<word>"`. The word is the first token of the statement, but a `CREATE` or `WITH` statement fails at the first token that no view or query allows, for example `table` in `create table t (a int)`.
 
@@ -264,7 +276,7 @@ readNames('expression', "nextval('seq') + price")?.sequences; // ['seq']
 
 - `relations`: the relations of FROM clauses and the type names. A CTE is no relation.
 - `columns`: the column references, the fields of a row, the plain columns of an index and the columns of `JOIN ... USING`.
-- `sequences`: the texts of the first argument of `nextval`, `currval` and `setval`, and of a literal with a cast to `regclass`.
+- `sequences`: the texts of the first argument of `nextval`, `currval` and `setval`, and of a literal with a cast to `regclass`. Each text is in the list one time.
 - The result is null for a text with a syntax error.
 
 ### Nodes, tokens and edits
@@ -277,10 +289,10 @@ A consumer can write its own logic from these parts:
 - `applyEdits(source, edits)` replaces the range of each `TextEdit` (`start`, `end`, `text`) with its text. The edits can come in any order. Two insertions at one offset keep their order. Edits that overlap throw an error.
 
 ```ts
-import { applyEdits, parseClause, tokenize, walk } from 'open-grammar/postgres/query';
+import { applyEdits, clauses, parseClause, tokenize, walk } from 'open-grammar/postgres/query';
 
 const columns: string[][] = [];
-walk(parseClause('a_expr', 'a + t.b * f(c)').ast!, { columnReference: (node) => void columns.push([...node.name]) });
+walk(parseClause(clauses.a_expr, 'a + t.b * f(c)').ast!, { columnReference: (node) => void columns.push([...node.name]) });
 columns; // [['a'], ['t', 'b'], ['c']]
 
 const source = "select  'two  spaces'  ,  1";
@@ -294,29 +306,36 @@ The AST node types of an entry point are public API. Every node has `kind`, `sta
 
 ### Queries of views
 
-`compareQueries(left, right, options)` compares two queries by meaning. It is for the query of a view as the schema has it and as `pg_get_viewdef` gives it. The result is `'same'`, `'different'` or `'unknown'`.
+`isSameQuery(left, right, options)` compares two queries by meaning. It is for the query of a view as the schema has it and as `pg_get_viewdef` gives it. The result is `true` for the same meaning, `false` for a difference, and `null` if the comparison cannot tell.
 
 ```ts
-import { compareQueries, type SchemaDescription } from 'open-grammar/postgres/query';
+import { isSameQuery, type SchemaDescription } from 'open-grammar/postgres/query';
 
 const schema: SchemaDescription = { schemas: [{ name: 'public', relations: [{ name: 'users', kind: 'table', columns: [{ name: 'id' }, { name: 'name' }] }] }] };
-compareQueries('select * from users', 'SELECT id, name FROM users', { schema }); // 'same'
-compareQueries('select * from users', 'SELECT id FROM users', { schema }); // 'different'
-compareQueries('select * from users', 'SELECT id FROM users'); // 'unknown'
+isSameQuery('select * from users', 'SELECT id, name FROM users', { schema }); // true
+isSameQuery('select * from users', 'SELECT id FROM users', { schema }); // false
+isSameQuery('select * from users', 'SELECT id FROM users'); // null
+```
+
+A caller must decide what `null` means for it. `null` is falsy, so `if (!isSameQuery(left, right))` treats a query that the comparison cannot read as a difference. Write the comparison with `true` or `false` instead:
+
+```ts
+if (isSameQuery(left, right, { schema }) !== false) keepView(); // keeps the view unless a difference is known
+if (isSameQuery(left, right, { schema }) === true) skipCheck(); // skips the check only if the queries are known to be the same
 ```
 
 - `options.schema` gives the tables with their columns in order. The comparison needs it for `*` and for a column without a qualifier in a query with more than one relation.
 - These rewrites of Postgres make no difference: `*` as the list of columns, the relation before the name of a column, the name of every output column as its alias, the expression in place of a number or an output name in `GROUP BY` and `ORDER BY`, the casts that Postgres adds, a schema of the search path, and the rewrites of `isSameClause`.
 - A cast that only one side has makes no difference, unless it is the whole expression of an output column. So `where age::text = '5'` is equal to `where age = '5'`.
 - Two texts of one date or time are equal. A text without a time zone is equal to a text with the same date and time in any time zone, because Postgres stores the time zone of the session.
-- The result is `'unknown'` if a text has a syntax error or is no single query, if a name cannot be resolved, and for the forms that Postgres stores in a way that the comparison does not build: `NATURAL JOIN`, `*` over `JOIN ... USING`, a column alias list of a table, `SIMILAR TO` and a locking clause. A consumer must treat `'unknown'` as no answer.
+- The result is `null` if a text has a syntax error or is no single query, if a name cannot be resolved, and for the forms that Postgres stores in a way that the comparison does not build: `NATURAL JOIN`, `*` over `JOIN ... USING`, a column alias list of a table, `SIMILAR TO` and a locking clause.
 
 The entry point has no completion, no knowledge, no highlighting, no schema and no expected set. Its bundle holds no code of these, no recovery and no other statement family. The sizes with esbuild (`--bundle --minify --format=esm --target=es2022`), measured with `node tools/measure-entry.ts`:
 
 | Entry point | Raw | gzip -9 | brotli -q 11 | Of it, the tables (brotli) |
 | --- | ---: | ---: | ---: | ---: |
 | `open-grammar/postgres` | 1,037,250 | 212,576 | 175,513 | 76,675 |
-| `open-grammar/postgres/query` | 366,071 | 93,627 | 79,591 | 33,960 |
+| `open-grammar/postgres/query` | 375,314 | 96,577 | 82,302 | 35,312 |
 
 The view statements cost 1,148 bytes brotli of the query entry point.
 

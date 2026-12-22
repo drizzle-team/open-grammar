@@ -3,46 +3,167 @@ import { ParseRunner } from '../../../../shared/parser/dialect-parser.ts';
 import { grammarOf } from '../../../../shared/parser/parser.ts';
 import type { CstNode, ParseError } from '../../../../shared/parser/types.ts';
 import { buildTableConstraint } from '../ast/build/columns.ts';
-import { buildIndexElement } from '../ast/build/dml.ts';
-import { buildExpression } from '../ast/build/expressions.ts';
-import { buildTypeName } from '../ast/build/type-names.ts';
+import { buildIndexElement, buildReturning, buildSetClauses } from '../ast/build/dml.ts';
+import { buildExpression, buildExpressionList, buildIndirectionSteps, buildStringLiteral } from '../ast/build/expressions.ts';
+import {
+	buildFunctionExpression,
+	buildJsonBehaviorClause,
+	buildJsonInput,
+	buildJsonOnError,
+	buildJsonPassing,
+	buildJsonReturning,
+	buildOptionalJsonFormat,
+	buildSortClause,
+	buildSortList,
+	buildWindowSpecification,
+	buildXmlPassing,
+} from '../ast/build/functions.ts';
+import { buildNameList, buildOperatorName, buildOptionalNameList, buildQualifiedName } from '../ast/build/names.ts';
+import { buildDefinitionArgument, buildNumericOnly, buildRelationOptions } from '../ast/build/options.ts';
+import {
+	buildFromList,
+	buildOptionalWithClause,
+	buildPreparableStatement,
+	buildRelationExpression,
+	buildSelectStatement,
+	buildTableReference,
+	buildTargetList,
+	buildWhere,
+} from '../ast/build/queries.ts';
+import { buildOptionalColumns, buildOptionalRelationOptions, buildTableAccessMethod, buildTablespace } from '../ast/build/relations.ts';
+import { buildFunctionType, buildInterval, buildSimpleTypeName, buildTypeName } from '../ast/build/type-names.ts';
 import { nodeAt, type BuildContext } from '../ast/cst.ts';
-import type { Expression, TypeName } from '../ast/types/expressions.ts';
 import type { AstNode } from '../ast/types/nodes.ts';
-import type { IndexElement } from '../ast/types/queries.ts';
-import type { TableConstraint } from '../ast/types/tables.ts';
 import { queryDialect } from './dialect.ts';
 import { momentOf } from './resolve.ts';
 
-/** The node that each clause gives. A clause has the name of its rule in `gram.y`. */
-export interface ClauseNodes {
-	/** An expression, as `pg_get_expr` gives a column default, the condition of a check or the predicate of an index. */
-	readonly a_expr: Expression;
-	/** A type name, such as `numeric(10, 2)[]`. */
-	readonly Typename: TypeName;
-	/** A column of an index with its options, such as `lower(email) DESC NULLS LAST`. */
-	readonly index_elem: IndexElement;
-	/** A constraint of a table as `pg_get_constraintdef` gives it, such as `CHECK ((a > 0)) NOT VALID`. */
-	readonly TableConstraint: TableConstraint;
+declare const clauseBrand: unique symbol;
+
+/** A part of a statement that `parseClause` can parse on its own. `Result` is the type of its AST. The values are the members of `clauses`. */
+export interface Clause<Result> {
+	/** The start token of the parse. */
+	readonly mode: string;
+	readonly build: (ctx: BuildContext, node: CstNode) => Result;
+	/** Only the type has this field. It stops a caller from writing a clause by hand. */
+	readonly [clauseBrand]: true;
 }
 
-export type ClauseName = keyof ClauseNodes;
+const defineClause = <Result>(mode: string, build: Clause<Result>['build']): Clause<Result> => ({ mode, build }) as Clause<Result>;
 
-export interface ParsedClause<C extends ClauseName = ClauseName> {
-	/** The AST of the clause, or null if the text has an error. */
-	readonly ast: ClauseNodes[C] | null;
+/** The clauses by the names of their rules in `gram.y`. */
+export const clauses = {
+	/** An expression, as `pg_get_expr` gives a column default or the condition of a check, such as `lower(email) <> 'x'`. */
+	a_expr: defineClause('MODE_a_expr', buildExpression),
+	/** An expression without operators such as `AND`, `IN` and `IS NULL` outside of parentheses, such as `a + 1`. */
+	b_expr: defineClause('MODE_b_expr', buildExpression),
+	/** An expression without an operator outside of parentheses, such as `lower(email)` or `(a + b)`. */
+	c_expr: defineClause('MODE_c_expr', buildExpression),
+	/** A list of expressions, such as `lower(a), (a + b)`. */
+	expr_list: defineClause('MODE_expr_list', buildExpressionList),
+	/** A type name, such as `numeric(10, 2)[]`. */
+	Typename: defineClause('MODE_TYPE_NAME', buildTypeName),
+	/** A type name without array bounds and `SETOF`, such as `numeric(10, 2)`. */
+	SimpleTypename: defineClause('MODE_SimpleTypename', buildSimpleTypeName),
+	/** A type of a function argument or result, such as `users.id%TYPE`. */
+	func_type: defineClause('MODE_func_type', buildFunctionType),
+	/** The fields of an interval type or no text, such as `DAY TO SECOND(3)`. */
+	opt_interval: defineClause('MODE_opt_interval', buildInterval),
+	/** A column of an index with its options, such as `lower(email) DESC NULLS LAST`. */
+	index_elem: defineClause('MODE_index_elem', buildIndexElement),
+	/** A constraint of a table as `pg_get_constraintdef` gives it, such as `CHECK ((a > 0)) NOT VALID`. */
+	TableConstraint: defineClause('MODE_TableConstraint', buildTableConstraint),
+	/** One name, such as `users`. The result is a path with one part. */
+	name: defineClause('MODE_name', buildQualifiedName),
+	/** A list of names, such as `a, b`. */
+	name_list: defineClause('MODE_name_list', buildNameList),
+	/** A list of names in parentheses or no text, such as `(a, b)`. */
+	opt_name_list: defineClause('MODE_opt_name_list', buildOptionalNameList),
+	/** A name with an optional schema, such as `app.email_ops`. */
+	any_name: defineClause('MODE_any_name', buildQualifiedName),
+	/** The name of a relation with an optional schema, such as `app.users`. */
+	qualified_name: defineClause('MODE_qualified_name', buildQualifiedName),
+	/** A list of columns, such as `id, email`. */
+	columnList: defineClause('MODE_columnList', buildNameList),
+	/** A list of columns in parentheses or no text, such as `(id, email)`. */
+	opt_column_list: defineClause('MODE_opt_column_list', buildOptionalColumns),
+	/** An operator with an optional schema, such as `pg_catalog.+`. */
+	any_operator: defineClause('MODE_any_operator', buildOperatorName),
+	/** An operator that is no arithmetic operator and no comparison, or any operator in `OPERATOR()`, such as `OPERATOR(pg_catalog.+)`. */
+	qual_Op: defineClause('MODE_qual_Op', buildOperatorName),
+	/** An operator that can stand before `ANY` or `ALL`, such as `NOT LIKE`. */
+	subquery_Op: defineClause('MODE_subquery_Op', buildOperatorName),
+	/** A string, such as `'a'`. */
+	Sconst: defineClause('MODE_Sconst', buildStringLiteral),
+	/** A number with an optional sign, such as `-1.5`. */
+	NumericOnly: defineClause('MODE_NumericOnly', buildNumericOnly),
+	/** A function call without `FILTER` and `OVER`, such as `count(DISTINCT a)`. */
+	func_application: defineClause('MODE_func_application', buildFunctionExpression),
+	/** A function call without `FILTER` and `OVER`, or a function with its own syntax, such as `COALESCE(a, 0)`. */
+	func_expr_windowless: defineClause('MODE_func_expr_windowless', buildFunctionExpression),
+	/** The fields and subscripts after a value, such as `.address[1]`. */
+	indirection: defineClause('MODE_indirection', buildIndirectionSteps),
+	/** The fields and subscripts after a value or no text, such as `[1:2]`. */
+	opt_indirection: defineClause('MODE_opt_indirection', buildIndirectionSteps),
+	/** A window in parentheses, such as `(PARTITION BY a ORDER BY b)`. */
+	window_specification: defineClause('MODE_window_specification', buildWindowSpecification),
+	/** A query in parentheses, such as `(SELECT 1)`. */
+	select_with_parens: defineClause('MODE_select_with_parens', buildSelectStatement),
+	/** A `SELECT`, `INSERT`, `UPDATE`, `DELETE` or `MERGE` statement, such as `DELETE FROM users`. */
+	PreparableStmt: defineClause('MODE_PreparableStmt', buildPreparableStatement),
+	/** A `WITH` clause or no text, such as `WITH c AS (SELECT 1)`. */
+	opt_with_clause: defineClause('MODE_opt_with_clause', buildOptionalWithClause),
+	/** The output columns of a query, such as `id, lower(email) AS email`. */
+	target_list: defineClause('MODE_target_list', buildTargetList),
+	/** The items of a `FROM` clause, such as `users u, posts`. */
+	from_list: defineClause('MODE_from_list', buildFromList),
+	/** One item of a `FROM` clause, such as `users u JOIN posts p ON p.user_id = u.id`. */
+	table_ref: defineClause('MODE_table_ref', buildTableReference),
+	/** A relation with an optional `ONLY`, such as `ONLY app.users`. */
+	relation_expr: defineClause('MODE_relation_expr', (ctx, node) => buildRelationExpression(ctx, node, null, null)),
+	/** A `WHERE` clause or no text, such as `WHERE a > 0`. */
+	where_clause: defineClause('MODE_where_clause', buildWhere),
+	/** An `ORDER BY` clause, such as `ORDER BY a DESC, b`. */
+	sort_clause: defineClause('MODE_sort_clause', buildSortClause),
+	/** The items of an `ORDER BY` clause, such as `a DESC, b`. */
+	sortby_list: defineClause('MODE_sortby_list', buildSortList),
+	/** The assignments of an `UPDATE` statement, such as `a = 1, (b, c) = (2, 3)`. */
+	set_clause_list: defineClause('MODE_set_clause_list', buildSetClauses),
+	/** A `RETURNING` clause or no text, such as `RETURNING id`. */
+	returning_clause: defineClause('MODE_returning_clause', buildReturning),
+	/** The value of an option, such as `on` or `70`. */
+	def_arg: defineClause('MODE_def_arg', buildDefinitionArgument),
+	/** The options of a relation in parentheses, such as `(fillfactor = 70)`. */
+	reloptions: defineClause('MODE_reloptions', buildRelationOptions),
+	/** A `WITH` clause with options or no text, such as `WITH (security_barrier = true)`. */
+	opt_reloptions: defineClause('MODE_opt_reloptions', buildOptionalRelationOptions),
+	/** A `TABLESPACE` clause or no text, such as `TABLESPACE fast`. */
+	OptTableSpace: defineClause('MODE_OptTableSpace', buildTablespace),
+	/** A `USING` clause with the access method of a table or no text, such as `USING heap`. */
+	table_access_method_clause: defineClause('MODE_table_access_method_clause', buildTableAccessMethod),
+	/** The input of a JSON function, such as `data FORMAT JSON`. */
+	json_value_expr: defineClause('MODE_json_value_expr', buildJsonInput),
+	/** A `FORMAT` clause or no text, such as `FORMAT JSON ENCODING UTF8`. */
+	json_format_clause_opt: defineClause('MODE_json_format_clause_opt', buildOptionalJsonFormat),
+	/** The `RETURNING` clause of a JSON function or no text, such as `RETURNING jsonb`. */
+	json_returning_clause_opt: defineClause('MODE_json_returning_clause_opt', buildJsonReturning),
+	/** The `PASSING` clause of a JSON function or no text, such as `PASSING a AS x`. */
+	json_passing_clause_opt: defineClause('MODE_json_passing_clause_opt', buildJsonPassing),
+	/** An `ON ERROR` clause or no text, such as `NULL ON ERROR`. */
+	json_on_error_clause_opt: defineClause('MODE_json_on_error_clause_opt', buildJsonOnError),
+	/** The `ON EMPTY` and `ON ERROR` clauses or no text, such as `NULL ON EMPTY ERROR ON ERROR`. */
+	json_behavior_clause_opt: defineClause('MODE_json_behavior_clause_opt', buildJsonBehaviorClause),
+	/** The `PASSING` clause of `XMLEXISTS`, such as `PASSING BY REF data`. */
+	xmlexists_argument: defineClause('MODE_xmlexists_argument', buildXmlPassing),
+};
+
+export interface ParsedClause<Result> {
+	/** The AST of the clause, or null if the text has an error. It is also null for a clause such as `where_clause` that can have no text and has none. */
+	readonly ast: Result | null;
 	/** The root node. Its kind is `error` if the text has a syntax error. */
 	readonly cst: CstNode;
 	/** The first error as Postgres reports it, or no error. */
 	readonly errors: readonly ParseError[];
 }
-
-const clauses: { readonly [C in ClauseName]: { readonly mode: string; readonly build: (ctx: BuildContext, node: CstNode) => ClauseNodes[C] } } = {
-	a_expr: { mode: 'MODE_EXPRESSION', build: buildExpression },
-	Typename: { mode: 'MODE_TYPE_NAME', build: buildTypeName },
-	index_elem: { mode: 'MODE_INDEX_ELEMENT', build: buildIndexElement },
-	TableConstraint: { mode: 'MODE_TABLE_CONSTRAINT', build: buildTableConstraint },
-};
 
 const runner = new ParseRunner(queryDialect, grammarOf(queryDialect.tables));
 const productionTexts = readProductionTexts(queryDialect.tables);
@@ -51,12 +172,11 @@ const productionTexts = readProductionTexts(queryDialect.tables);
  * Parses a text that holds one clause and nothing else, for example a column default.
  *
  * @example
- * parseClause('a_expr', "lower(email) <> 'x'").ast?.kind; // 'binaryExpression'
+ * parseClause(clauses.a_expr, "lower(email) <> 'x'").ast?.kind; // 'binaryExpression'
  */
-export function parseClause<C extends ClauseName>(clause: C, source: string): ParsedClause<C> {
-	const { mode, build } = clauses[clause];
-	const { cst, errors } = runner.parseClause(source, mode);
-	const ast = errors.length > 0 ? null : build({ source, productionTexts, builders: {} }, nodeAt(cst, 1));
+export function parseClause<Result>(clause: Clause<Result>, source: string): ParsedClause<Result> {
+	const { cst, errors } = runner.parseClause(source, clause.mode);
+	const ast = errors.length > 0 ? null : clause.build({ source, productionTexts, builders: {} }, nodeAt(cst, 1));
 	return { ast, cst, errors };
 }
 
@@ -122,7 +242,7 @@ function canonicalLiteral(literal: Plain, type: Plain): Plain {
 	if (change !== null) return { ...literal, value: isArray ? mapArrayText(value, change) : change(value) };
 	if (name !== undefined && numberTypes.has(name) && !isArray) {
 		// Postgres stores an integer outside the range of int4, and a negative number, as a string with a cast.
-		const number = parseClause('a_expr', literal.value as string).ast as Plain | null;
+		const number = parseClause(clauses.a_expr, literal.value as string).ast as Plain | null;
 		return number !== null && (number.kind === 'integerLiteral' || number.kind === 'numericLiteral') ? { ...literal, kind: number.kind, value: number.value } : literal;
 	}
 	return literal;
@@ -186,7 +306,7 @@ const targetName = (expression: Plain): string | null => {
 
 function parseType(text: string | undefined): Plain | null {
 	if (text === undefined) return null;
-	const { ast } = parseClause('Typename', text);
+	const { ast } = parseClause(clauses.Typename, text);
 	return ast === null ? null : (normalize(ast, { columnTypes: {}, table: undefined, renamedColumns: {}, tablesByAlias: new Map() }) as Plain);
 }
 
@@ -293,23 +413,26 @@ export function normalize(value: unknown, context: NormalizeContext): unknown {
  * True if the two texts of one clause mean the same, for example the default of a column as the schema has it and as
  * `pg_get_expr` gives it. Parentheses, the case of keywords, the spelling of a type and the casts that Postgres adds
  * make no difference. A literal with a cast is equal to the literal without it, so a change of only the type of a
- * literal is not seen. A text with an error is equal only to the same text.
+ * literal is not seen. A text with an error is equal only to the same text. The clause must give a node or a list of
+ * nodes. Two lists are equal if they have equal nodes in the same order.
  *
  * @example
- * isSameClause('a_expr', "email <> 'x' and age in (1, 2)", "(((email)::text <> 'x'::text) AND (age = ANY (ARRAY[1, 2])))", { columnTypes: { email: 'varchar(255)' } }); // true
- * isSameClause('Typename', 'int', 'integer'); // true
+ * isSameClause(clauses.a_expr, "email <> 'x' and age in (1, 2)", "(((email)::text <> 'x'::text) AND (age = ANY (ARRAY[1, 2])))", { columnTypes: { email: 'varchar(255)' } }); // true
+ * isSameClause(clauses.Typename, 'int', 'integer'); // true
  */
-export function isSameClause(clause: ClauseName, left: string, right: string, options: SameClauseOptions = {}): boolean {
-	const astOf = (source: string): ClauseNodes[ClauseName] | null => {
+export function isSameClause(clause: Clause<AstNode | readonly AstNode[] | null>, left: string, right: string, options: SameClauseOptions = {}): boolean {
+	/** The AST, which is null for a clause without text, or undefined for a text with an error. */
+	const astOf = (source: string): AstNode | readonly AstNode[] | null | undefined => {
 		try {
-			return parseClause(clause, source).ast;
+			const { ast, errors } = parseClause(clause, source);
+			return errors.length > 0 ? undefined : ast;
 		} catch {
-			return null;
+			return undefined;
 		}
 	};
 	const leftAst = astOf(left);
 	const rightAst = astOf(right);
-	return leftAst === null || rightAst === null ? left.trim() === right.trim() : isSameNode(leftAst, rightAst, options);
+	return leftAst === undefined || rightAst === undefined ? left.trim() === right.trim() : hasSameMeaning(leftAst, rightAst, options);
 }
 
 /**
@@ -317,18 +440,22 @@ export function isSameClause(clause: ClauseName, left: string, right: string, op
  * statement or from `walk`, for example the `expression` of two columns of an index.
  *
  * @example
- * isSameNode(parseClause('a_expr', 'a in (1, 2)').ast!, parseClause('a_expr', '(a = ANY (ARRAY[1, 2]))').ast!); // true
+ * isSameNode(parseClause(clauses.a_expr, 'a in (1, 2)').ast!, parseClause(clauses.a_expr, '(a = ANY (ARRAY[1, 2]))').ast!); // true
  */
 export function isSameNode(left: AstNode, right: AstNode, options: SameClauseOptions = {}): boolean {
+	return hasSameMeaning(left, right, options);
+}
+
+function hasSameMeaning(left: AstNode | readonly AstNode[] | null, right: AstNode | readonly AstNode[] | null, options: SameClauseOptions): boolean {
 	const type = parseType(options.type);
 	const columnTypes = Object.fromEntries(Object.entries(options.columnTypes ?? {}).map(([name, text]) => [name, parseType(text)]));
-	const keyOf = (node: AstNode): string => {
+	const keyOf = (ast: AstNode | readonly AstNode[] | null): string => {
 		const context: NormalizeContext = { columnTypes, table: options.table, renamedColumns: options.renamedColumns ?? {}, tablesByAlias: new Map() };
-		let tree = normalize(node, context) as Plain;
+		let tree = normalize(ast, context);
 		// A subquery can use a column before the FROM clause that gives the alias, so the aliases need a second walk.
-		if (context.tablesByAlias.size > 0) tree = normalize(tree, context) as Plain;
-		if (type !== null && tree.kind === 'cast' && isSameType(tree.type as Plain, type)) tree = tree.expression as Plain;
-		if (type !== null && tree.kind === 'stringLiteral') tree = canonicalLiteral(tree, type);
+		if (context.tablesByAlias.size > 0) tree = normalize(tree, context);
+		if (type !== null && isPlain(tree) && tree.kind === 'cast' && isSameType(tree.type as Plain, type)) tree = tree.expression;
+		if (type !== null && isPlain(tree) && tree.kind === 'stringLiteral') tree = canonicalLiteral(tree, type);
 		return JSON.stringify(tree);
 	};
 	return keyOf(left) === keyOf(right);

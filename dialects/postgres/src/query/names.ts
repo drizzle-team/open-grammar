@@ -9,7 +9,7 @@ export interface TextNames {
 	readonly relations: string[][];
 	/** The column references, the fields of a row, the plain columns of an index and the columns of `JOIN ... USING`. */
 	readonly columns: string[][];
-	/** The texts of the string literals that name a sequence: the first argument of `nextval`, `currval` and `setval`, and a literal with a cast to `regclass`. */
+	/** The texts of the string literals that name a sequence: the first argument of `nextval`, `currval` and `setval`, and a literal with a cast to `regclass`. Each text is in the list one time. */
 	readonly sequences: string[];
 }
 
@@ -35,13 +35,16 @@ export function namesIn(ast: AstNode): TextNames {
 			...all('indexElement').flatMap((element) => (element.column === null ? [] : [[element.column]])),
 			...all('join').flatMap((join) => join.using.map((name) => [name])),
 		],
+		// The literal of `nextval('seq'::regclass)` is both the argument of the function and a literal with a cast.
 		sequences: [
-			...all('functionCall')
-				.filter((call) => sequenceFunctions.has(call.name.at(-1) ?? ''))
-				.flatMap((call) => literalOf(call.arguments[0])),
-			...all('cast')
-				.filter((cast) => cast.type.name.at(-1) === 'regclass')
-				.flatMap((cast) => literalOf(cast)),
+			...new Set([
+				...all('functionCall')
+					.filter((call) => sequenceFunctions.has(call.name.at(-1) ?? ''))
+					.flatMap((call) => literalOf(call.arguments[0])),
+				...all('cast')
+					.filter((cast) => cast.type.name.at(-1) === 'regclass')
+					.flatMap((cast) => literalOf(cast)),
+			]),
 		],
 	};
 }

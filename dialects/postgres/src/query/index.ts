@@ -8,7 +8,7 @@ import { buildCreateMaterializedView, buildCreateView } from '../ast/build/views
 import type { SelectStatement } from '../ast/types/queries.ts';
 import type { CreateMaterializedView, CreateView } from '../ast/types/tables.ts';
 import type { SchemaDescription } from '../../../../shared/names/index.ts';
-import { normalize, parseClause, type NormalizeContext } from './clauses.ts';
+import { clauses, normalize, parseClause, type NormalizeContext } from './clauses.ts';
 import { queryDialect } from './dialect.ts';
 import { namesIn, type TextNames } from './names.ts';
 import { isSameTree, resolvedQuery } from './resolve.ts';
@@ -21,7 +21,7 @@ export type * from '../ast/types/options.ts';
 export type * from '../ast/types/queries.ts';
 export type { CreateMaterializedView, CreateView, RelationPersistence } from '../ast/types/tables.ts';
 export { AstBuildError } from '../../../../shared/ast/errors.ts';
-export { isSameClause, isSameNode, parseClause, type ClauseName, type ClauseNodes, type ParsedClause, type SameClauseOptions } from './clauses.ts';
+export { clauses, isSameClause, isSameNode, parseClause, type Clause, type ParsedClause, type SameClauseOptions } from './clauses.ts';
 export { tokenize, tokenValue } from '../lexer.ts';
 export { childrenOf, walk, type KindVisitor, type NodeLike, type NodeOfKind, type NodePath, type VisitFunction, type VisitResult, type Visitor } from '../utils/ast.ts';
 export { applyEdits, type TextEdit } from '../../../../shared/ast/edits.ts';
@@ -60,7 +60,7 @@ export type { TextNames } from './names.ts';
 export function readNames(kind: 'query' | 'expression', source: string): TextNames | null {
 	try {
 		if (kind === 'expression') {
-			const ast = parseClause('a_expr', source).ast ?? parseClause('index_elem', source).ast;
+			const ast = parseClause(clauses.a_expr, source).ast ?? parseClause(clauses.index_elem, source).ast;
 			return ast === null ? null : namesIn(ast);
 		}
 		const document = createQueryDocument(source);
@@ -72,22 +72,26 @@ export function readNames(kind: 'query' | 'expression', source: string): TextNam
 
 export type { SchemaColumn, SchemaDescription, SchemaNamespace, SchemaRelation } from '../../../../shared/names/index.ts';
 
-export interface CompareQueriesOptions {
+export interface SameQueryOptions {
 	/** The tables of the database with their columns in order. It gives the columns of `*` and the table of a column without a qualifier. */
 	readonly schema?: SchemaDescription;
 }
 
 /**
- * Compares two queries by meaning, for example the query of a view as the schema has it and as `pg_get_viewdef` gives it.
+ * True if the two queries mean the same, for example the query of a view as the schema has it and as `pg_get_viewdef` gives it.
  * Postgres stores `*` as the list of columns, puts the relation before the name of a column, gives every output column
- * its name and adds casts. These rewrites make no difference. The result is `unknown` if a text has a syntax error or
- * is no single query, or if the schema description does not say what a name means.
+ * its name and adds casts. These rewrites make no difference. The result is null, which means that the comparison cannot
+ * tell, if a text has a syntax error or is no single query, or if the schema description does not say what a name means.
+ * Decide what null means for the caller before you use the result as a condition, because `!isSameQuery(...)` treats null as a difference.
  *
  * @example
- * compareQueries('select * from users', 'SELECT id, name FROM users', { schema }); // 'same'
- * compareQueries('select id from users where id > 1', 'SELECT id FROM users WHERE id > 2'); // 'different'
+ * isSameQuery('select * from users', 'SELECT id, name FROM users', { schema }); // true
+ * isSameQuery('select id from users where id > 1', 'SELECT id FROM users WHERE id > 2'); // false
+ * isSameQuery('select * from users', 'SELECT id FROM users'); // null
+ * const canKeepView = isSameQuery(left, right) !== false; // keeps the view unless a difference is known
+ * const isUnchanged = isSameQuery(left, right) === true; // needs proof that the queries are the same
  */
-export function compareQueries(left: string, right: string, options: CompareQueriesOptions = {}): 'same' | 'different' | 'unknown' {
+export function isSameQuery(left: string, right: string, options: SameQueryOptions = {}): boolean | null {
 	const treeOf = (source: string): unknown | null => {
 		const document = createQueryDocument(source);
 		if (document.errors.length > 0 || document.statements.length !== 1) return null;
@@ -102,6 +106,6 @@ export function compareQueries(left: string, right: string, options: CompareQuer
 	};
 	const leftTree = treeOf(left);
 	const rightTree = treeOf(right);
-	if (leftTree === null || rightTree === null) return 'unknown';
-	return isSameTree(leftTree, rightTree) ? 'same' : 'different';
+	if (leftTree === null || rightTree === null) return null;
+	return isSameTree(leftTree, rightTree);
 }
