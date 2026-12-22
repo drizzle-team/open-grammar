@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
-import { isSameClause, parseClause, readNames, type SameClauseOptions } from '../../dialects/postgres/src/query/index.ts';
+import { applyEdits, childrenOf, isSameClause, isSameNode, parseClause, readNames, tokenize, walk, type SameClauseOptions } from '../../dialects/postgres/src/query/index.ts';
 
 test('parseClause parses one expression or one type name and nothing else', () => {
 	assert.equal(parseClause('a_expr', "lower(email) <> 'x'").ast?.kind, 'binaryExpression');
@@ -171,4 +171,37 @@ test('readNames gives the relations, the columns and the sequences of a text', (
 	assert.deepEqual(readNames('expression', 'email desc')?.columns, [['email']]);
 	assert.equal(readNames('query', 'select from from'), null);
 	assert.equal(readNames('expression', 'a +'), null);
+});
+
+test('walk finds the column references of an expression, and childrenOf gives the children in source order', () => {
+	const expression = parseClause('a_expr', 'a + t.b * f(c)').ast!;
+	const names: string[][] = [];
+	walk(expression, { columnReference: (node) => void names.push([...node.name]) });
+	assert.deepEqual(names, [['a'], ['t', 'b'], ['c']]);
+	assert.deepEqual(childrenOf(expression).map((node) => [node.kind, node.start]), [['columnReference', 0], ['binaryExpression', 4]]);
+});
+
+test('tokenize gives tokens with offsets, so that a caller can collapse the whitespace outside of string literals', () => {
+	const source = "select  'two  spaces'  ,  1";
+	const { tokens } = tokenize(source);
+	assert.deepEqual(tokens.filter((token) => !token.isTrivia).map((token) => source.slice(token.start, token.end)), ['select', "'two  spaces'", ',', '1']);
+	const edits = tokens.filter((token) => token.kind === 'whitespace').map((token) => ({ start: token.start, end: token.end, text: ' ' }));
+	assert.equal(applyEdits(source, edits), "select 'two  spaces' , 1");
+});
+
+test('isSameNode compares the expressions of two columns of an index with the types of the columns', () => {
+	const left = parseClause('index_elem', 'lower(email)').ast!.expression!;
+	const right = parseClause('index_elem', 'lower((email)::text) desc').ast!.expression!;
+	assert.equal(isSameNode(left, right), false);
+	assert.equal(isSameNode(left, right, { columnTypes: { email: 'varchar' } }), true);
+	assert.equal(isSameNode(left, parseClause('index_elem', 'upper(email)').ast!.expression!, { columnTypes: { email: 'varchar' } }), false);
+});
+
+test('applyEdits replaces the ranges of edits in any order and rejects edits that overlap', () => {
+	const source = 'select a from t';
+	assert.equal(applyEdits(source, [{ start: 14, end: 15, text: 'users' }, { start: 7, end: 8, text: 'id' }]), 'select id from users');
+	assert.equal(applyEdits(source, [{ start: 6, end: 6, text: ' x,' }, { start: 6, end: 6, text: ' y,' }, { start: 6, end: 8, text: ' a' }]), 'select x, y, a from t');
+	assert.equal(applyEdits(source, []), source);
+	assert.throws(() => applyEdits(source, [{ start: 0, end: 8, text: '' }, { start: 7, end: 8, text: 'b' }]), { message: 'The edit from 7 to 8 overlaps an edit that ends at 8. Merge the two edits into one edit.' });
+	assert.throws(() => applyEdits(source, [{ start: 10, end: 20, text: '' }]), /outside of the text of length 15/);
 });

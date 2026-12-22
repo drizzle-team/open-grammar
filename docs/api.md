@@ -173,7 +173,7 @@ Against the regression scripts of Postgres (`node dialects/postgres/tools/names.
 ## Entry points
 
 - `open-grammar/postgres`: `createDocument`, `createDocumentWith`, `postgresEditorDialect` for the editor extension (see [codemirror.md](codemirror.md#the-dialect)), all public types, `AstBuildError` and `AstNotImplementedError`, `createPostgresDialect` and `postgresDialect`, `parse` and `tokenize` for Postgres SQL, the token helper `tokenValue`, and `highlightFragment`. A consumer needs `tokenize` and `tokenValue` for the text of a token.
-- `open-grammar/postgres/query`: `createQueryDocument` for queries and view definitions, `parseClause` and `isSameClause` for one expression or one type name, `compareQueries` for two queries, `readNames` for the names that a text uses, the core types, the AST types of these statements, `AstBuildError` and `tokenValue`. See below.
+- `open-grammar/postgres/query`: `createQueryDocument` for queries and view definitions, `parseClause` and `isSameClause` for one expression or one type name, `isSameNode` for two nodes, `compareQueries` for two queries, `readNames` for the names that a text uses, `walk` and `childrenOf` for the nodes of a tree, `tokenize` and `tokenValue` for the tokens of a text, `applyEdits` for changes of a text, `utils` with `utils.ast`, the core types, the AST types of these statements and `AstBuildError`. See below.
 - `open-grammar/sqlite`: `createDocument` for SQLite SQL, all public types of the document, `parse`, `tokenize` and `format` for SQLite SQL, with the results of the same shape as for Postgres, the core types, the AST types of SQLite, `utils` with `utils.ast`, `AstBuildError`, `AstNotImplementedError`, `sqliteEditorDialect` for the editor extension, and `sqliteDialect` for `parseWith`. See below.
 - `open-grammar/mysql`: `createDocument` for MySQL SQL, all public types of the document, `parse`, `tokenize` and `format` for MySQL SQL, the core types, the AST types of MySQL, `utils` with `utils.ast`, `AstBuildError`, `AstNotImplementedError`, `mysqlEditorDialect` and `createMysqlEditorDialect` for the editor extension, and `mysqlDialect` and `createMysqlDialect` for `parseWith`. See below.
 - `open-grammar/libsql`: the same as `open-grammar/sqlite` for libSQL SQL, with the AST types of libSQL, `libsqlEditorDialect` and `libsqlDialect`. See below.
@@ -235,7 +235,18 @@ These differences do not count:
 
 The comparison does not evaluate anything: `1 + 2` and `3` are different, and so are `a + b` and `b + a`. A text with an error is equal only to the same text.
 
-A new clause is one alternative of the start rule in `dialects/postgres/grammar/changes/clauses.ts` and one entry in `src/query/clauses.ts`. Each costs two states of the tables.
+`isSameNode(left, right, options)` compares two nodes that the caller already has, with the rules and the options of `isSameClause`. A node can come from `parseClause`, from a statement of `createQueryDocument` or from `walk`, for example the `expression` of two columns of an index.
+
+```ts
+import { isSameNode, parseClause } from 'open-grammar/postgres/query';
+
+const left = parseClause('index_elem', 'lower(email)').ast!.expression!;
+const right = parseClause('index_elem', 'lower((email)::text) DESC').ast!.expression!;
+isSameNode(left, right, { columnTypes: { email: 'varchar' } }); // true
+isSameNode(left, right); // false: without the type of the column, the cast counts
+```
+
+A new clause is one alternative of the start rule in `dialects/postgres/grammar/changes/clauses.ts` and one entry in `src/query/clauses.ts`. A clause for a rule that the query statements already use costs two states of the tables. A clause for another rule adds the rules below it too: `TableConstraint` costs 144 states.
 
 The tables of this entry point hold only these statement kinds and the clauses, and `npm run generate -- postgres` builds them (see `dialects.md`). The parse runs the grammar checks of the rules that these statements reach, so the entry point rejects what Postgres rejects. A statement with an error has the first error as Postgres reports it, and its CST has an `error` root, because this entry point has no error recovery. A statement of another kind is a syntax error, `syntax error at or near "<word>"`. The word is the first token of the statement, but a `CREATE` or `WITH` statement fails at the first token that no view or query allows, for example `table` in `create table t (a int)`.
 
@@ -255,6 +266,31 @@ readNames('expression', "nextval('seq') + price")?.sequences; // ['seq']
 - `columns`: the column references, the fields of a row, the plain columns of an index and the columns of `JOIN ... USING`.
 - `sequences`: the texts of the first argument of `nextval`, `currval` and `setval`, and of a literal with a cast to `regclass`.
 - The result is null for a text with a syntax error.
+
+### Nodes, tokens and edits
+
+A consumer can write its own logic from these parts:
+
+- `walk(node, visitor)` visits a node and its descendants depth-first in source order. The visitor has a function per node kind, or `{ enter, exit }`, and the types `Visitor`, `NodePath` and `VisitResult` describe it. A function that returns `'skip'` does not visit the children, and `'stop'` ends the walk.
+- `childrenOf(node)` gives the child nodes in source order.
+- `tokenize(source)` splits a text into tokens, as the lexer of Postgres does. Each token has `kind`, `start` and `end`, and whitespace and comments are tokens with `isTrivia: true`. `tokenValue(source, token)` gives the value of a token as the lexer passes it to the grammar, for example the content of a string without quotes and with its escapes applied.
+- `applyEdits(source, edits)` replaces the range of each `TextEdit` (`start`, `end`, `text`) with its text. The edits can come in any order. Two insertions at one offset keep their order. Edits that overlap throw an error.
+
+```ts
+import { applyEdits, parseClause, tokenize, walk } from 'open-grammar/postgres/query';
+
+const columns: string[][] = [];
+walk(parseClause('a_expr', 'a + t.b * f(c)').ast!, { columnReference: (node) => void columns.push([...node.name]) });
+columns; // [['a'], ['t', 'b'], ['c']]
+
+const source = "select  'two  spaces'  ,  1";
+const spaces = tokenize(source).tokens.filter((token) => token.kind === 'whitespace');
+applyEdits(source, spaces.map((token) => ({ start: token.start, end: token.end, text: ' ' }))); // "select 'two  spaces' , 1"
+```
+
+### The AST is public API
+
+The AST node types of an entry point are public API. Every node has `kind`, `start` and `end`, and `start` and `end` are UTF-16 offsets of the text. A change of the shape of a node is a breaking change and follows semver.
 
 ### Queries of views
 

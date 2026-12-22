@@ -8,6 +8,7 @@ import { buildExpression } from '../ast/build/expressions.ts';
 import { buildTypeName } from '../ast/build/type-names.ts';
 import { nodeAt, type BuildContext } from '../ast/cst.ts';
 import type { Expression, TypeName } from '../ast/types/expressions.ts';
+import type { AstNode } from '../ast/types/nodes.ts';
 import type { IndexElement } from '../ast/types/queries.ts';
 import type { TableConstraint } from '../ast/types/tables.ts';
 import { queryDialect } from './dialect.ts';
@@ -299,25 +300,36 @@ export function normalize(value: unknown, context: NormalizeContext): unknown {
  * isSameClause('Typename', 'int', 'integer'); // true
  */
 export function isSameClause(clause: ClauseName, left: string, right: string, options: SameClauseOptions = {}): boolean {
-	const type = parseType(options.type);
-	const columnTypes = Object.fromEntries(Object.entries(options.columnTypes ?? {}).map(([name, text]) => [name, parseType(text)]));
-	const keyOf = (source: string): string | null => {
-		let ast: ClauseNodes[ClauseName] | null;
+	const astOf = (source: string): ClauseNodes[ClauseName] | null => {
 		try {
-			ast = parseClause(clause, source).ast;
+			return parseClause(clause, source).ast;
 		} catch {
 			return null;
 		}
-		if (ast === null) return null;
+	};
+	const leftAst = astOf(left);
+	const rightAst = astOf(right);
+	return leftAst === null || rightAst === null ? left.trim() === right.trim() : isSameNode(leftAst, rightAst, options);
+}
+
+/**
+ * True if the two nodes mean the same, with the rules of `isSameClause`. The nodes can come from `parseClause`, from a
+ * statement or from `walk`, for example the `expression` of two columns of an index.
+ *
+ * @example
+ * isSameNode(parseClause('a_expr', 'a in (1, 2)').ast!, parseClause('a_expr', '(a = ANY (ARRAY[1, 2]))').ast!); // true
+ */
+export function isSameNode(left: AstNode, right: AstNode, options: SameClauseOptions = {}): boolean {
+	const type = parseType(options.type);
+	const columnTypes = Object.fromEntries(Object.entries(options.columnTypes ?? {}).map(([name, text]) => [name, parseType(text)]));
+	const keyOf = (node: AstNode): string => {
 		const context: NormalizeContext = { columnTypes, table: options.table, renamedColumns: options.renamedColumns ?? {}, tablesByAlias: new Map() };
-		let tree = normalize(ast, context) as Plain;
+		let tree = normalize(node, context) as Plain;
 		// A subquery can use a column before the FROM clause that gives the alias, so the aliases need a second walk.
 		if (context.tablesByAlias.size > 0) tree = normalize(tree, context) as Plain;
 		if (type !== null && tree.kind === 'cast' && isSameType(tree.type as Plain, type)) tree = tree.expression as Plain;
 		if (type !== null && tree.kind === 'stringLiteral') tree = canonicalLiteral(tree, type);
 		return JSON.stringify(tree);
 	};
-	const leftKey = keyOf(left);
-	const rightKey = keyOf(right);
-	return leftKey === null || rightKey === null ? left.trim() === right.trim() : leftKey === rightKey;
+	return keyOf(left) === keyOf(right);
 }

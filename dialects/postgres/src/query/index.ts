@@ -21,8 +21,10 @@ export type * from '../ast/types/options.ts';
 export type * from '../ast/types/queries.ts';
 export type { CreateMaterializedView, CreateView, RelationPersistence } from '../ast/types/tables.ts';
 export { AstBuildError } from '../../../../shared/ast/errors.ts';
-export { isSameClause, parseClause, type ClauseName, type ClauseNodes, type ParsedClause, type SameClauseOptions } from './clauses.ts';
-export { tokenValue } from '../lexer.ts';
+export { isSameClause, isSameNode, parseClause, type ClauseName, type ClauseNodes, type ParsedClause, type SameClauseOptions } from './clauses.ts';
+export { tokenize, tokenValue } from '../lexer.ts';
+export { childrenOf, walk, type KindVisitor, type NodeLike, type NodeOfKind, type NodePath, type VisitFunction, type VisitResult, type Visitor } from '../utils/ast.ts';
+export { applyEdits, type TextEdit } from '../../../../shared/ast/edits.ts';
 export * as utils from '../utils/index.ts';
 
 /** A statement that the query entry point parses: a query, a CREATE VIEW or a CREATE MATERIALIZED VIEW. */
