@@ -74,12 +74,10 @@ const startRules = [
 	'UpdateStmt',
 	'ViewStmt',
 	'when_clause',
-	'where_clause',
 	'where_or_current_clause',
 	'window_definition',
 	'window_specification',
 	'xml_namespace_el',
-	'xmlexists_argument',
 	'xmltable_column_el',
 ] as const;
 

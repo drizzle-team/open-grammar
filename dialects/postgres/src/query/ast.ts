@@ -43,7 +43,6 @@ import {
 	buildWindowDefinition,
 	buildWindowFrame,
 	buildWindowSpecification,
-	buildXmlPassing,
 } from '../ast/build/functions.ts';
 import { buildNameList, buildOperatorName, buildQualifiedName, buildQualifiedNameList } from '../ast/build/names.ts';
 import { buildDefinitionArgument, buildDefinitionElement, buildNumericOnly } from '../ast/build/options.ts';
@@ -67,7 +66,6 @@ import {
 	buildTableReference,
 	buildTableSample,
 	buildTargetList,
-	buildWhere,
 	buildXmlNamespace,
 	buildXmlTableColumn,
 } from '../ast/build/queries.ts';
@@ -88,8 +86,6 @@ export const indirection = defineAst('MODE_opt_indirection', buildIndirectionSte
 export const indirectionStep = defineAst('MODE_indirection_el', buildIndirectionStep);
 /** A `WHEN` clause of a `CASE` expression, such as `WHEN a > 0 THEN 'positive'`. */
 export const whenClause = defineAst('MODE_when_clause', buildWhenClause);
-/** The `PASSING` clause of `XMLEXISTS`, such as `PASSING BY REF data`. */
-export const xmlPassing = defineAst('MODE_xmlexists_argument', buildXmlPassing);
 /** A string, such as `'a'`. */
 export const stringLiteral = defineAst('MODE_Sconst', buildStringLiteral);
 /** A number with an optional sign, such as `-1.5`. The result for a number such as `1` is an `integerLiteral`. */
@@ -154,8 +150,6 @@ export const distinct = defineAst('MODE_distinct_clause', buildDistinct);
 export const targetList = defineAst('MODE_target_list', buildTargetList);
 /** An `INTO` clause or no text, such as `INTO TEMPORARY copy`. */
 export const into = defineAst('MODE_into_clause', buildFilled(buildInto));
-/** A `WHERE` clause or no text, such as `WHERE a > 0`. The result is the condition. */
-export const where = defineAst('MODE_where_clause', buildWhere);
 /** The `WHERE` clause of an `UPDATE` or `DELETE` statement or no text, such as `WHERE CURRENT OF c`. */
 export const whereOrCurrentOf = defineAst('MODE_where_or_current_clause', buildWhereOrCurrent);
 /** The items of a `GROUP BY` clause, such as `a, ROLLUP (b, c)`. */

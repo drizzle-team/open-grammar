@@ -213,7 +213,7 @@ The grammar rules turn a text into a CST. An AST node is written by hand, and it
 
 The definitions are:
 
-- Expressions: `expression`, `expressionList`, `stringLiteral`, `numericLiteral`, `indirection`, `indirectionStep`, `whenClause`, `xmlPassing`.
+- Expressions: `expression`, `expressionList`, `stringLiteral`, `numericLiteral`, `indirection`, `indirectionStep`, `whenClause`.
 - Functions and windows: `functionExpression`, `functionArgument`, `labeledExpressionList`, `windowSpecification`, `windowDefinition`, `over`, `windowFrame`, `frameBound`.
 - Types: `typeName`, `intervalFields`.
 - Names and operators: `qualifiedName`, `qualifiedNameList`, `nameList`, `operator`, `qualifiedOperator`.
@@ -226,7 +226,7 @@ The definitions are:
 
 The comment of each definition has an example text. Some details:
 
-- `where` and `whereOrCurrentOf` take the word `WHERE` and give the condition as an `Expression`. `orderBy` takes the words `ORDER BY` and gives the list of its items.
+- `whereOrCurrentOf` takes the word `WHERE` and gives the condition as an `Expression`, or a `currentOf` node. The condition of a `WHERE` clause without the word is an `expression`. `orderBy` takes the words `ORDER BY` and gives the list of its items.
 - `nameList` takes a list without parentheses, such as `a, b`.
 - `qualifiedName` takes at most three names, such as `database.app.users`.
 - `relationOptions` takes the word `WITH`, such as `WITH (fillfactor = 70)`.
@@ -352,7 +352,7 @@ The entry point has no completion, no knowledge, no highlighting, no schema and 
 | Entry point | Raw | gzip -9 | brotli -q 11 | Of it, the tables (brotli) |
 | --- | ---: | ---: | ---: | ---: |
 | `open-grammar/postgres` | 1,037,500 | 212,568 | 175,393 | 76,675 |
-| `open-grammar/postgres/query` | 379,196 | 98,832 | 83,720 | 36,213 |
+| `open-grammar/postgres/query` | 378,814 | 98,809 | 83,750 | 36,213 |
 
 The view statements cost 1,148 bytes brotli of the query entry point.
 

@@ -11,7 +11,7 @@ import type { AstDefinition } from './definition.ts';
 import { queryDialect } from './dialect.ts';
 
 export interface ParsedAst<Result> {
-	/** The AST, or null if the text has an error. It is also null for a text without SQL where the definition or `parse` accepts one, for example an empty text for `ast.where`. */
+	/** The AST, or null if the text has an error. It is also null for a text without SQL where the definition or `parse` accepts one, for example an empty text for `ast.with`. */
 	readonly ast: Result | null;
 	/** The root node. Its kind is `error` if the text has a syntax error. */
 	readonly cst: CstNode;
