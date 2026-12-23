@@ -70,7 +70,8 @@ test('every rule of the query tables has the productions of gram.y in the same o
 	const full = productionsByRule(postgresTables);
 	const differences: string[] = [];
 	for (const [rule, productions] of productionsByRule(queryTables)) {
-		if (rule === 'stmt' || rule === 'toplevel_stmt' || rule === 'parse_toplevel') continue;
+		// `gram.y` has no rule for `CURRENT OF c`, so only the query tables have `current_of_clause`.
+		if (rule === 'stmt' || rule === 'toplevel_stmt' || rule === 'parse_toplevel' || rule === 'current_of_clause') continue;
 		if (productions.join('\n') !== full.get(rule)?.join('\n')) differences.push(rule);
 	}
 	assert.deepEqual(differences, []);

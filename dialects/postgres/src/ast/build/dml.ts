@@ -96,11 +96,14 @@ export function buildReturning(ctx: BuildContext, node: CstNode): ReturningClaus
 	});
 }
 
+/** Builds a `CURRENT OF` condition from the node that has the cursor name as a child. */
+export function buildCurrentOf(ctx: BuildContext, node: CstNode): CurrentOf {
+	return createNode<CurrentOf>(node, { kind: 'currentOf', cursorName: wordOf(ctx.source, childOf(node, 'cursor_name')) });
+}
+
 /** Builds a where_or_current_clause. */
 export function buildWhereOrCurrent(ctx: BuildContext, node: CstNode): Expression | CurrentOf | null {
-	const cursor = findChild(node, 'cursor_name');
-	if (cursor !== null) return createNode<CurrentOf>(node, { kind: 'currentOf', cursorName: wordOf(ctx.source, cursor) });
-	return buildWhere(ctx, node);
+	return findChild(node, 'cursor_name') === null ? buildWhere(ctx, node) : buildCurrentOf(ctx, node);
 }
 
 /** Builds an index_elem, as in `ON CONFLICT (...)` and in index definitions. */

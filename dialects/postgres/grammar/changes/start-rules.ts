@@ -1,4 +1,4 @@
-import { addAlternatives, sequence, token } from '../../../../generator/rules.ts';
+import { addAlternatives, rule, sequence, token } from '../../../../generator/rules.ts';
 import * as rules from '../postgres.ts';
 
 /** The rules where a parse can start. `Typename` is not here, because `gram.y` has the start token `MODE_TYPE_NAME` for it. */
@@ -74,12 +74,18 @@ const startRules = [
 	'UpdateStmt',
 	'ViewStmt',
 	'when_clause',
-	'where_or_current_clause',
 	'window_definition',
 	'window_specification',
 	'xml_namespace_el',
 	'xmltable_column_el',
 ] as const;
 
+/** `gram.y` has this text only inside `where_or_current_clause`, so no other rule uses this rule. */
+export const current_of_clause = rule(() => sequence(rules.CURRENT, rules.OF, rules.cursor_name));
+
 /** Each rule gets a start token with its name, for example `MODE_a_expr` for `a_expr`. */
-export const ruleStarts = addAlternatives(rules.parse_toplevel, ...startRules.map((ruleName) => sequence(token(`MODE_${ruleName}`), rules[ruleName])));
+export const ruleStarts = addAlternatives(
+	rules.parse_toplevel,
+	...startRules.map((ruleName) => sequence(token(`MODE_${ruleName}`), rules[ruleName])),
+	sequence(token('MODE_current_of_clause'), current_of_clause),
+);

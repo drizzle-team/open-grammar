@@ -55,7 +55,7 @@ const samples: { readonly [Name in keyof typeof ast]: readonly [source: string, 
 	distinct: ['DISTINCT ON (a)', 'distinct'],
 	targetList: ['id, lower(email) AS email', ['target', 'target']],
 	into: ['INTO TEMPORARY copy', 'into'],
-	whereOrCurrentOf: ['WHERE CURRENT OF c', 'currentOf'],
+	currentOf: ['CURRENT OF c', 'currentOf'],
 	groupByList: ['a, ROLLUP (b, c)', ['columnReference', 'rollup']],
 	orderBy: ['ORDER BY a DESC, b', ['sortItem', 'sortItem']],
 	locking: ['FOR UPDATE OF users NOWAIT', ['lockingClause']],
@@ -194,7 +194,7 @@ test('each node kind of the query entry point is the root of the AST of a defini
 });
 
 test('parseAst accepts an empty text for a definition that can have no text', () => {
-	for (const definition of [ast.with, ast.tablespace, ast.accessMethod, ast.whereOrCurrentOf, ast.over, ast.windowFrame, ast.searchClause, ast.cycleClause, ast.into, ast.onConflict, ast.conflictTarget, ast.returning, ast.jsonFormat, ast.jsonReturning, ast.jsonOnError]) {
+	for (const definition of [ast.with, ast.tablespace, ast.accessMethod, ast.over, ast.windowFrame, ast.searchClause, ast.cycleClause, ast.into, ast.onConflict, ast.conflictTarget, ast.returning, ast.jsonFormat, ast.jsonReturning, ast.jsonOnError]) {
 		const result = parseAst<unknown>('', definition);
 		assert.deepEqual([result.ast, result.errors], [null, []]);
 	}
@@ -212,9 +212,9 @@ test('isSameAst compares lists of nodes and texts without SQL', () => {
 	assert.equal(isSameAst('lower(a), (a + b)', 'LOWER(a), a + b', ast.expressionList), true);
 	assert.equal(isSameAst('a, b', 'b, a', ast.expressionList), false);
 	assert.equal(isSameAst('a, b', 'a', ast.expressionList), false);
-	assert.equal(isSameAst('', '  ', ast.whereOrCurrentOf, { type: 'text' }), true);
-	assert.equal(isSameAst('', 'where a', ast.whereOrCurrentOf), false);
-	assert.equal(isSameAst('', 'where', ast.whereOrCurrentOf), false);
+	assert.equal(isSameAst('', '  ', ast.with, { type: 'text' }), true);
+	assert.equal(isSameAst('', 'with a as (select 1)', ast.with), false);
+	assert.equal(isSameAst('', 'with', ast.with), false);
 });
 
 test('the types reject a definition that is no member of ast and a comparison of a definition that gives no nodes', () => {

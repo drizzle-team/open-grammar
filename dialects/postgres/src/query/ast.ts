@@ -2,6 +2,7 @@ import { buildExclusionElement, buildTableConstraint } from '../ast/build/column
 import {
 	buildAssignmentTarget,
 	buildConflictTarget,
+	buildCurrentOf,
 	buildDelete,
 	buildIndexElement,
 	buildInsert,
@@ -16,7 +17,6 @@ import {
 	buildReturningAlias,
 	buildSetClauses,
 	buildUpdate,
-	buildWhereOrCurrent,
 } from '../ast/build/dml.ts';
 import {
 	buildExpression,
@@ -150,8 +150,8 @@ export const distinct = defineAst('MODE_distinct_clause', buildDistinct);
 export const targetList = defineAst('MODE_target_list', buildTargetList);
 /** An `INTO` clause or no text, such as `INTO TEMPORARY copy`. */
 export const into = defineAst('MODE_into_clause', buildFilled(buildInto));
-/** The `WHERE` clause of an `UPDATE` or `DELETE` statement or no text, such as `WHERE CURRENT OF c`. */
-export const whereOrCurrentOf = defineAst('MODE_where_or_current_clause', buildWhereOrCurrent);
+/** The condition of an `UPDATE` or `DELETE` statement on the row of a cursor, such as `CURRENT OF c`. */
+export const currentOf = defineAst('MODE_current_of_clause', buildCurrentOf);
 /** The items of a `GROUP BY` clause, such as `a, ROLLUP (b, c)`. */
 export const groupByList = defineAst('MODE_group_by_list', buildGroupingElements);
 /** An `ORDER BY` clause, such as `ORDER BY a DESC, b`. */

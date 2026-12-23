@@ -218,15 +218,15 @@ The definitions are:
 - Types: `typeName`, `intervalFields`.
 - Names and operators: `qualifiedName`, `qualifiedNameList`, `nameList`, `operator`, `qualifiedOperator`.
 - Statements: `select`, `insert`, `update`, `delete`, `merge`, `preparableStatement`, `createView`, `createMaterializedView`.
-- Parts of a query: `with`, `commonTableExpression`, `searchClause`, `cycleClause`, `distinct`, `targetList`, `into`, `where`, `groupByList`, `orderBy`, `locking`.
+- Parts of a query: `with`, `commonTableExpression`, `searchClause`, `cycleClause`, `distinct`, `targetList`, `into`, `groupByList`, `orderBy`, `locking`.
 - Items of a `FROM` clause: `fromList`, `fromItem`, `relation`, `alias`, `tableSample`, `functionColumnList`, `rowsFromItem`, `xmlTableColumn`, `xmlNamespace`, `jsonTableColumnList`.
-- Parts of `INSERT`, `UPDATE`, `DELETE` and `MERGE`: `insertTarget`, `assignmentList`, `assignmentTarget`, `whereOrCurrentOf`, `onConflict`, `conflictTarget`, `mergeWhenClause`, `mergeUpdate`, `mergeDelete`, `mergeInsert`, `returning`, `returningAlias`.
+- Parts of `INSERT`, `UPDATE`, `DELETE` and `MERGE`: `insertTarget`, `assignmentList`, `assignmentTarget`, `currentOf`, `onConflict`, `conflictTarget`, `mergeWhenClause`, `mergeUpdate`, `mergeDelete`, `mergeInsert`, `returning`, `returningAlias`.
 - Parts of a table, an index or a view: `indexElement`, `tableConstraint`, `exclusionElement`, `definitionArgument`, `definitionElement`, `relationOptions`, `tablespace`, `accessMethod`.
 - Parts of a JSON function: `jsonInput`, `jsonKeyValue`, `jsonFormat`, `jsonReturning`, `jsonPassing`, `jsonOnError`, `jsonBehaviorClause`.
 
 The comment of each definition has an example text. Some details:
 
-- `whereOrCurrentOf` takes the word `WHERE` and gives the condition as an `Expression`, or a `currentOf` node. The condition of a `WHERE` clause without the word is an `expression`. `orderBy` takes the words `ORDER BY` and gives the list of its items.
+- `currentOf` takes `CURRENT OF c` without the word `WHERE`. Any other condition of a `WHERE` clause is an `expression`, which also has no `WHERE`. `orderBy` takes the words `ORDER BY` and gives the list of its items.
 - `nameList` takes a list without parentheses, such as `a, b`.
 - `qualifiedName` takes at most three names, such as `database.app.users`.
 - `relationOptions` takes the word `WITH`, such as `WITH (fillfactor = 70)`.
@@ -275,7 +275,7 @@ isSameNode(left, right, { columnTypes: { email: 'varchar' } }); // true
 isSameNode(left, right); // false: without the type of the column, the cast counts
 ```
 
-A new definition is one line in `startRules` of `dialects/postgres/grammar/changes/start-rules.ts` and one constant in `dialects/postgres/src/query/ast.ts`. After the change, run `npm run generate -- postgres`. A test fails if the start tokens of the two files differ. A definition for a rule that the query statements already use costs two states of the tables in most cases. The most expensive one of these is `operator`, which costs 11 states. A definition for another rule adds the rules below it too: `tableConstraint` costs 137 states. All tables of the entry point have 3,199 states.
+A new definition is one line in `startRules` of `dialects/postgres/grammar/changes/start-rules.ts` and one constant in `dialects/postgres/src/query/ast.ts`. After the change, run `npm run generate -- postgres`. A test fails if the start tokens of the two files differ. A definition for a rule that the query statements already use costs two states of the tables in most cases. The most expensive one of these is `operator`, which costs 11 states. A definition for another rule adds the rules below it too: `tableConstraint` costs 137 states. All tables of the entry point have 3,198 states.
 
 The tables of this entry point hold only these statement kinds and the rules of the definitions, and `npm run generate -- postgres` builds them (see `dialects.md`). The parse runs the grammar checks of the rules that these statements reach, so the entry point rejects what Postgres rejects. A statement with an error has the first error as Postgres reports it, and its CST has an `error` root, because this entry point has no error recovery. A statement of another kind is a syntax error, `syntax error at or near "<word>"`. The word is the first token of the statement, but a `CREATE` or `WITH` statement fails at the first token that no view or query allows, for example `table` in `create table t (a int)`.
 
@@ -352,7 +352,7 @@ The entry point has no completion, no knowledge, no highlighting, no schema and 
 | Entry point | Raw | gzip -9 | brotli -q 11 | Of it, the tables (brotli) |
 | --- | ---: | ---: | ---: | ---: |
 | `open-grammar/postgres` | 1,037,500 | 212,568 | 175,393 | 76,675 |
-| `open-grammar/postgres/query` | 378,814 | 98,809 | 83,750 | 36,213 |
+| `open-grammar/postgres/query` | 398,153 | 98,681 | 83,478 | 36,213 |
 
 The view statements cost 1,148 bytes brotli of the query entry point.
 
