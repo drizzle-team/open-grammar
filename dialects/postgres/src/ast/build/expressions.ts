@@ -96,8 +96,8 @@ export function buildExpression(ctx: BuildContext, node: CstNode): Expression {
 function skipParentheses(ctx: BuildContext, node: CstNode): CstNode {
 	let current = node;
 	for (;;) {
-		const primary = current.kind === 'c_expr' ? current : (current.kind === 'a_expr' || current.kind === 'b_expr') && current.children.length === 1 ? nodeAt(current, 0) : null;
-		if (primary === null || primary.kind !== 'c_expr' || productionOf(ctx, primary) !== '( a_expr ) opt_indirection' || nodeAt(primary, 3).children.length > 0) return current;
+		const primary = current.kind === 'c_expr' ? current : (current.kind === 'a_expr' || current.kind === 'b_expr') && current.children.length === 1 ? findChild(current, 'c_expr') : null;
+		if (primary === null || productionOf(ctx, primary) !== '( a_expr ) opt_indirection' || nodeAt(primary, 3).children.length > 0) return current;
 		current = nodeAt(primary, 1);
 	}
 }

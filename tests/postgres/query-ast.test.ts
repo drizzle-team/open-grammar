@@ -8,6 +8,7 @@ import { applyEdits, ast, childrenOf, isSameAst, isSameNode, parseAst, readNames
 
 test('parseAst parses one expression or one type name and nothing else', () => {
 	assert.equal(parseAst("lower(email) <> 'x'", ast.expression).ast?.kind, 'binaryExpression');
+	assert.equal(parseAst('default -1', ast.expression).ast?.kind, 'binaryExpression');
 	assert.deepEqual(parseAst('timestamp (3) with time zone', ast.typeName).ast?.name, ['timestamptz']);
 	assert.equal(parseAst('a +', ast.expression).errors[0].message, 'syntax error at end of input');
 	assert.equal(parseAst('1; select 2', ast.expression).errors[0].message, 'syntax error at or near ";"');

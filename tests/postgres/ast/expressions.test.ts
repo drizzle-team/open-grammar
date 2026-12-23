@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { binary, column, expressionData, integer, select, string, target, type } from './helpers.ts';
+import { binary, call, column, expressionData, integer, select, statementData, string, target, type } from './helpers.ts';
 
 const a = column('a');
 const b = column('b');
@@ -150,4 +150,31 @@ test('array and row constructors', () => {
 test('GROUPING and DEFAULT', () => {
 	assert.deepStrictEqual(expressionData('GROUPING(a, b)'), { kind: 'grouping', arguments: [a, b] });
 	assert.deepStrictEqual(expressionData('DEFAULT'), { kind: 'default' });
+});
+
+test('DEFAULT as an operand of an expression', () => {
+	const value = { kind: 'default' };
+	assert.deepStrictEqual(expressionData('DEFAULT - 1'), binary('-', value, integer(1)));
+	assert.deepStrictEqual(expressionData('DEFAULT || a || b'), binary('||', binary('||', value, a), b));
+	assert.deepStrictEqual(expressionData('1 - DEFAULT'), binary('-', integer(1), value));
+	assert.deepStrictEqual(expressionData('DEFAULT AND a'), { kind: 'and', operands: [value, a] });
+	assert.deepStrictEqual(expressionData('DEFAULT OR a'), { kind: 'or', operands: [value, a] });
+	assert.deepStrictEqual(expressionData('a OR DEFAULT'), { kind: 'or', operands: [a, value] });
+	assert.deepStrictEqual(expressionData('(DEFAULT)'), value);
+	assert.deepStrictEqual(expressionData('((DEFAULT)) - 1'), binary('-', value, integer(1)));
+	assert.deepStrictEqual(expressionData('(DEFAULT - 1)'), binary('-', value, integer(1)));
+	assert.deepStrictEqual(expressionData('(DEFAULT) AND a'), { kind: 'and', operands: [value, a] });
+	assert.deepStrictEqual(expressionData('DEFAULT::text'), { kind: 'cast', expression: value, type: type(['text']) });
+	assert.deepStrictEqual(expressionData('DEFAULT::text || a'), binary('||', { kind: 'cast', expression: value, type: type(['text']) }, a));
+	assert.deepStrictEqual(expressionData('f(DEFAULT, DEFAULT - 1)'), call(['f'], [value, binary('-', value, integer(1))]));
+});
+
+test('DEFAULT as a value of INSERT and UPDATE', () => {
+	const insert = statementData('INSERT INTO t VALUES (DEFAULT, DEFAULT - 1)') as { query: { rows: unknown } };
+	assert.deepStrictEqual(insert.query.rows, [[{ kind: 'default' }, binary('-', { kind: 'default' }, integer(1))]]);
+	const update = statementData('UPDATE t SET a = DEFAULT, b = DEFAULT - 1') as { assignments: { value: unknown }[] };
+	assert.deepStrictEqual(
+		update.assignments.map((assignment) => assignment.value),
+		[{ kind: 'default' }, binary('-', { kind: 'default' }, integer(1))],
+	);
 });
