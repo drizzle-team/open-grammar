@@ -3,6 +3,7 @@ import type { CstElement, CstNode } from '../../../../shared/parser/types.ts';
 import {
 	type AlternativeCheck,
 	always,
+	checkColumnQualifiers,
 	type CheckedProduction,
 	checkFunctionName,
 	checkIndirection,
@@ -20,6 +21,7 @@ import {
 	limitPartsOf,
 	none,
 	nonEmpty,
+	reservedName,
 	scannerError,
 	scannerErrorAfter,
 	syntaxError,
@@ -32,7 +34,6 @@ import { type AttributeSupport, attributeBits, attributeNoInherit, attributeNotE
 
 // The grammar checks of the rules that only the statement kinds outside the query dialect reach.
 const duplicateObject = '42710';
-const reservedName = '42939';
 
 /** makeRangeVarFromAnyName: an any_name with more than three parts. */
 function checkAnyName(source: string, node: CstNode, index: number): CheckError | undefined {
@@ -59,17 +60,6 @@ function checkCreateConstraintTrigger(_source: string, node: CstNode, alternativ
 function checkAlterConstraint(_source: string, node: CstNode, alternatives: Int16Array): CheckError | undefined {
 	const spec = nodeAt(node, 3);
 	if (attributeBits(alternatives, spec) & attributeNotValid) return checkError(node, spec, 'constraints cannot be altered to be NOT VALID', featureNotSupported);
-	return undefined;
-}
-
-/** SplitColQualList: at most one COLLATE clause in a ColQualList. */
-function checkColumnQualifiers(alternatives: Int16Array, node: CstNode, index: number): CheckError | undefined {
-	let hasCollate = false;
-	for (const constraint of childrenOfKind(nodeAt(node, index), 'ColConstraint')) {
-		if (alternativeOf(alternatives, constraint) !== 3) continue;
-		if (hasCollate) return checkError(node, constraint, 'multiple COLLATE clauses not allowed', syntaxError);
-		hasCollate = true;
-	}
 	return undefined;
 }
 
@@ -404,19 +394,8 @@ export const statementChecks: readonly CheckedProduction[] = [
 			return undefined;
 		},
 	},
-	{ rule: 'columnDef', alternative: 0, hash: '0e211543b4728f49b2906b6837caf7cacb83955d37bf4757b84eb194c4fcf7d5', helpers: helpers('SplitColQualList'), check: (_source, node, alternatives) => checkColumnQualifiers(alternatives, node, 5) },
 	{ rule: 'columnOptions', alternative: 0, hash: 'b0a1653683ec467e8cb709f2d03c42a4eff959a9c286b213ac5f4e1e714bb1b7', helpers: helpers('SplitColQualList'), check: (_source, node, alternatives) => checkColumnQualifiers(alternatives, node, 1) },
 	{ rule: 'columnOptions', alternative: 1, hash: '84f5030237ca326fb5bb86975720e44f2cb3fb8e53b9cd07a6960836a656004c', helpers: helpers('SplitColQualList'), check: (_source, node, alternatives) => checkColumnQualifiers(alternatives, node, 3) },
-	{
-		rule: 'ColConstraintElem',
-		alternative: 7,
-		hash: 'a852f413108461f82078c1114dea01b9888a34167071ed8aa07eb76322df293e',
-		helpers: none,
-		check: (_source, node, alternatives) => {
-			const when = nodeAt(node, 1);
-			return alternativeOf(alternatives, when) === 0 ? undefined : checkError(node, when, 'for a generated column, GENERATED ALWAYS must be specified', syntaxError);
-		},
-	},
 	{ rule: 'DomainConstraintElem', alternative: 0, hash: '50220c2a0393a1df68bd63380e7ec07fa7ba713f2ec10d24af3de26465af977c', helpers: helpers('processCASbits'), check: attributes(4, 'CHECK', domainCheckSupport) },
 	{ rule: 'DomainConstraintElem', alternative: 1, hash: 'b7e9680770129fe1463afd6fe4b0ccfbcc2fb9b46413cc64ef40fc4f6d0b02c1', helpers: helpers('processCASbits'), check: attributes(2, 'NOT NULL', domainNotNullSupport) },
 	{
@@ -431,19 +410,6 @@ export const statementChecks: readonly CheckedProduction[] = [
 		},
 	},
 	{ rule: 'create_extension_opt_item', alternative: 2, hash: '0bc5c027ce57c52cafe23a1e5d546e4d642248ee16cea83ea5553618697b10b7', helpers: none, check: always('CREATE EXTENSION ... FROM is no longer supported', featureNotSupported, 0) },
-	{
-		rule: 'RowSecurityDefaultPermissive',
-		alternative: 0,
-		hash: 'eb091a67028062b60562ca6d6ea1a38490bd94b080255b5a8c66fc5febf68e1d',
-		helpers: none,
-		check: (source, node) => {
-			const option = wordOf(source, node.children[1]);
-			if (option === 'permissive' || option === 'restrictive') return undefined;
-			return checkError(node, child(node, 1), `unrecognized row security option "${option}"`, syntaxError, {
-				hint: 'Only PERMISSIVE or RESTRICTIVE policies are supported currently.',
-			});
-		},
-	},
 	{ rule: 'CreateTrigStmt', alternative: 1, hash: '7f2e7f5110698e9292dbbe573c597e290727739234a2ecdcccaefe11bfbb96e8', helpers: helpers('processCASbits'), check: checkCreateConstraintTrigger },
 	{
 		rule: 'TriggerEvents',
@@ -496,13 +462,6 @@ export const statementChecks: readonly CheckedProduction[] = [
 	{ rule: 'AlterPublicationStmt', alternative: 4, hash: '0f6d341e4bf03a60dc9c9736defaff72c7028670840147c6fb8d002a9103c7fd', helpers: helpers('preprocess_pubobj_list'), check: (_source, node, alternatives) => checkPublicationObjects(alternatives, node, 4) },
 	{ rule: 'CreateDomainStmt', alternative: 0, hash: 'a4f76cf2e878dbcfd3da5aaacd03d14a2d839bac4f9c7223c60e60ea1241cc35', helpers: helpers('SplitColQualList'), check: (_source, node, alternatives) => checkColumnQualifiers(alternatives, node, 5) },
 	{ rule: 'RoleId', alternative: 0, hash: 'a23404a1abbad364faf651b2c8b5b73841e91761392baebcb031348373e3b205', helpers: none, check: checkRoleId },
-	{
-		rule: 'RoleSpec',
-		alternative: 0,
-		hash: '0e65a406817abfc48ebef64125845aef944cef07ba6e2c0f6edc1ddd9d7ba413',
-		helpers: none,
-		check: (source, node) => (wordOf(source, node) === 'none' ? checkError(node, node, 'role name "none" is reserved', reservedName) : undefined),
-	},
 	{ rule: 'PLpgSQL_Expr', alternative: 0, hash: '84027055a5114ac42d8c1433240c345a3cedf10c2343229d1ad7e6c218bce4a8', helpers: none, check: checkPlpgsqlExpression },
 	{ rule: 'PLAssignStmt', alternative: 0, hash: 'c03a50b7ca9d1c787af35b44bff9d230086330f409df8c7dc614541bb9d9855b', helpers: helpers('check_indirection'), check: (source, node, alternatives) => checkIndirection(alternatives, source, node, nodeAt(node, 1)) },
 ];

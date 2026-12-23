@@ -11,7 +11,45 @@ export type * from '../ast/types/node.ts';
 export type { AstNode } from '../ast/types/nodes.ts';
 export type * from '../ast/types/options.ts';
 export type * from '../ast/types/queries.ts';
-export type { CreateMaterializedView, CreateView, RelationPersistence } from '../ast/types/tables.ts';
+export type { CreatePolicy, RoleSpecification } from '../ast/types/access.ts';
+export type {
+	CheckConstraint,
+	ColumnCheck,
+	ColumnConstraintAttribute,
+	ColumnConstraintClause,
+	ColumnDefault,
+	ColumnDefinition,
+	ColumnForeignKey,
+	ColumnGenerated,
+	ColumnIdentity,
+	ColumnNotNull,
+	ColumnNull,
+	ColumnPrimaryKey,
+	ColumnUnique,
+	ConstraintDeferral,
+	CreateIndex,
+	CreateMaterializedView,
+	CreateView,
+	ExclusionConstraint,
+	ExclusionElement,
+	ForeignKeyConstraint,
+	ForeignKeyMatch,
+	IdentityGeneration,
+	IdentityGenerationOption,
+	NotNullConstraint,
+	PrimaryKeyConstraint,
+	ReferentialAction,
+	RelationPersistence,
+	SequenceCycle,
+	SequenceDataType,
+	SequenceNameOption,
+	SequenceNumberOption,
+	SequenceOption,
+	SequenceOwnedBy,
+	SequencePersistence,
+	TableConstraint,
+	UniqueConstraint,
+} from '../ast/types/tables.ts';
 export { AstBuildError } from '../../../../shared/ast/errors.ts';
 export * as ast from './ast.ts';
 export { isSameAst, isSameNode, type SameAstOptions } from './compare.ts';

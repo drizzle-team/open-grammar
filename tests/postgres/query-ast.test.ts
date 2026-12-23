@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
 import ts from 'typescript';
 import * as definitions from '../../dialects/postgres/src/query/ast.ts';
+import { defineAst, defineAstOfKind } from '../../dialects/postgres/src/query/definition.ts';
 import { applyEdits, ast, childrenOf, isSameAst, isSameNode, parseAst, readNames, tokenize, walk, type SameAstOptions } from '../../dialects/postgres/src/query/index.ts';
 
 test('parseAst parses one expression or one type name and nothing else', () => {
@@ -96,6 +97,29 @@ const samples: { readonly [Name in keyof typeof ast]: readonly [source: string, 
 	jsonPassing: ['PASSING a AS x', ['jsonArgument']],
 	jsonOnError: ['NULL ON ERROR', 'jsonBehavior'],
 	jsonBehaviorClause: ['NULL ON EMPTY ERROR ON ERROR', { onEmpty: 'jsonBehavior', onError: 'jsonBehavior' }],
+	indexElementList: ['lower(email) DESC, id', ['indexElement', 'indexElement']],
+	checkConstraint: ['CONSTRAINT positive CHECK (a > 0)', 'checkConstraint'],
+	uniqueConstraint: ['UNIQUE (a, b)', 'uniqueConstraint'],
+	primaryKeyConstraint: ['PRIMARY KEY (id)', 'primaryKeyConstraint'],
+	foreignKeyConstraint: ['FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE', 'foreignKeyConstraint'],
+	exclusionConstraint: ['EXCLUDE USING gist (room WITH =)', 'exclusionConstraint'],
+	notNullConstraint: ['NOT NULL email', 'notNullConstraint'],
+	columnDefinition: ['id integer DEFAULT 1 NOT NULL', 'columnDefinition'],
+	columnConstraintList: ['NOT NULL DEFAULT 1', ['columnNotNull', 'columnDefault']],
+	columnDefault: ['DEFAULT now()', 'columnDefault'],
+	columnGenerated: ['GENERATED ALWAYS AS (a + b) STORED', 'columnGenerated'],
+	columnIdentity: ['GENERATED ALWAYS AS IDENTITY (START WITH 10)', 'columnIdentity'],
+	columnCheck: ['CHECK (a > 0)', 'columnCheck'],
+	columnForeignKey: ['REFERENCES users (id) ON DELETE CASCADE', 'columnForeignKey'],
+	columnUnique: ['UNIQUE NULLS NOT DISTINCT', 'columnUnique'],
+	columnPrimaryKey: ['PRIMARY KEY', 'columnPrimaryKey'],
+	columnNotNull: ['CONSTRAINT required NOT NULL', 'columnNotNull'],
+	columnNull: ['NULL', 'columnNull'],
+	columnConstraintAttribute: ['INITIALLY DEFERRED', 'columnConstraintAttribute'],
+	sequenceOptionList: ['START WITH 10 INCREMENT BY 2', ['sequenceNumberOption', 'sequenceNumberOption']],
+	createIndex: ['CREATE INDEX i ON users (lower(email)) WHERE id > 0', 'createIndex'],
+	createPolicy: ['CREATE POLICY p ON users USING (id > 0)', 'createPolicy'],
+	roleList: ['admin, CURRENT_USER', ['roleSpecification', 'roleSpecification']],
 };
 
 function shapeOf(value: unknown): unknown {
@@ -140,15 +164,17 @@ const kindSources: readonly (readonly [name: keyof typeof ast, source: string])[
 	['select', 'SELECT 1'],
 	['select', 'SELECT 1 UNION SELECT 2'],
 	['conflictTarget', 'ON CONSTRAINT a'],
+	['sequenceOptionList', 'AS bigint NO CYCLE LOGGED OWNED BY t.a SEQUENCE NAME s'],
 ];
 
 /** The node kinds that no definition gives, with the reason. */
 const kindsWithoutDefinition: Readonly<Record<string, string>> = {
+	identityGenerationOption: 'Only ALTER COLUMN gives it. The type of a sequence option holds it, but the rule of sequenceOptionList does not.',
 	mergeDoNothing: 'It has no rule of its own. The words DO NOTHING are tokens of the rule of mergeWhenClause.',
 };
 
-/** The kinds of all nodes that the result of a definition or a statement of the query entry point can hold, read from the types. */
-function nodeKindsOfTypes(): Set<string> {
+/** The types of the query entry point: the type of each definition, by name, and the type of a statement of `parse`. */
+function readTypes(): { readonly checker: ts.TypeChecker; readonly results: ReadonlyMap<string, ts.Type>; readonly statement: ts.Type } {
 	const path = fileURLToPath(new URL('../../dialects/postgres/src/query/index.ts', import.meta.url));
 	const program = ts.createProgram([path], { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.NodeNext, strict: true, allowImportingTsExtensions: true, noEmit: true });
 	const checker = program.getTypeChecker();
@@ -157,6 +183,21 @@ function nodeKindsOfTypes(): Set<string> {
 		const symbol = exported.find((item) => item.name === name)!;
 		return symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
 	};
+	const definitionSymbols = checker.getExportsOfModule(symbolOf('ast'));
+	assert.equal(definitionSymbols.length, Object.keys(ast).length);
+	const resultOf = (definition: ts.Symbol): ts.Type => checker.getTypeOfSymbol(checker.getTypeOfSymbol(definition).getProperty('build')!).getCallSignatures()[0].getReturnType();
+	return {
+		checker,
+		results: new Map(definitionSymbols.map((definition) => [definition.name, resultOf(definition)])),
+		statement: checker.getDeclaredTypeOfSymbol(symbolOf('QueryStatement')),
+	};
+}
+
+const types = readTypes();
+
+/** The kinds of all nodes that the result of a definition or a statement of the query entry point can hold, read from the types. */
+function nodeKindsOfTypes(): Set<string> {
+	const { checker, results, statement } = types;
 	const kinds = new Set<string>();
 	const seen = new Set<ts.Type>();
 	const visit = (type: ts.Type): void => {
@@ -172,13 +213,8 @@ function nodeKindsOfTypes(): Set<string> {
 			}
 		}
 	};
-	visit(checker.getDeclaredTypeOfSymbol(symbolOf('QueryStatement')));
-	const definitionSymbols = checker.getExportsOfModule(symbolOf('ast'));
-	assert.equal(definitionSymbols.length, Object.keys(ast).length);
-	for (const definition of definitionSymbols) {
-		const build = checker.getTypeOfSymbol(checker.getTypeOfSymbol(definition).getProperty('build')!);
-		visit(build.getCallSignatures()[0].getReturnType());
-	}
+	visit(statement);
+	for (const result of results.values()) visit(result);
 	return kinds;
 }
 
@@ -194,12 +230,226 @@ test('each node kind of the query entry point is the root of the AST of a defini
 	assert.deepEqual([...kinds].filter((kind) => !roots.has(kind)).sort(), Object.keys(kindsWithoutDefinition).sort());
 });
 
+/** The fields for which `fields` has no entry. A flag and a word of a fixed set are not in the list, because they are no text of their own. */
+const fieldsWithoutDefinition: Readonly<Record<string, readonly string[]>> = {
+	stringLiteral: ['value'],
+	numericLiteral: ['value'],
+	typeName: ['arrayBounds', 'name'],
+	windowSpecification: ['referenceName'],
+	windowDefinition: ['name'],
+	select: ['windows'],
+	returning: ['aliases'],
+	insert: ['alias', 'columns'],
+	alias: ['name'],
+	merge: ['whenClauses'],
+	createView: ['options'],
+	createMaterializedView: ['accessMethod', 'options', 'tablespace'],
+	createIndex: ['accessMethod', 'name', 'options', 'tablespace'],
+	createPolicy: ['name'],
+	searchClause: ['sequenceColumn'],
+	cycleClause: ['markColumn', 'pathColumn'],
+	commonTableExpression: ['name'],
+	currentOf: ['cursorName'],
+	xmlTableColumn: ['name'],
+	xmlNamespace: ['name'],
+	assignmentTarget: ['name'],
+	mergeWhenClause: ['action'],
+	mergeInsert: ['columns'],
+	returningAlias: ['name'],
+	indexElement: ['column', 'operatorClassOptions'],
+	checkConstraint: ['name'],
+	uniqueConstraint: ['existingIndex', 'indexTablespace', 'name', 'options'],
+	primaryKeyConstraint: ['existingIndex', 'indexTablespace', 'name', 'options'],
+	foreignKeyConstraint: ['name', 'periodColumn', 'referencedPeriodColumn'],
+	exclusionConstraint: ['accessMethod', 'elements', 'indexTablespace', 'name', 'options'],
+	notNullConstraint: ['column', 'name'],
+	columnDefinition: ['compression', 'name', 'options', 'storage'],
+	columnDefault: ['name'],
+	columnGenerated: ['name'],
+	columnIdentity: ['name'],
+	columnCheck: ['name'],
+	columnForeignKey: ['name'],
+	columnUnique: ['indexTablespace', 'name', 'options'],
+	columnPrimaryKey: ['indexTablespace', 'name', 'options'],
+	columnNotNull: ['name'],
+	columnNull: ['name'],
+	definitionElement: ['name', 'namespace'],
+	jsonFormat: ['encoding'],
+	with: ['queries'],
+};
+
+test('a definition of one node kind has a definition for each field, apart from the listed fields', () => {
+	const { checker, results } = types;
+	const actual: Record<string, readonly string[]> = {};
+	for (const [name, result] of results) {
+		const nodes = (result.isUnion() ? result.types : [result]).filter((type) => type.getProperty('kind') !== undefined);
+		const kindOf = (type: ts.Type): string => (checker.getTypeOfSymbol(type.getProperty('kind')!) as ts.StringLiteralType).value;
+		// A definition with the name of a kind, such as `select`, has the fields of that kind, also if it gives more kinds.
+		const node = nodes.length === 1 ? nodes[0] : nodes.find((type) => kindOf(type) === name);
+		const fields = Object.keys(ast[name as keyof typeof ast].fields);
+		if (node === undefined) {
+			assert.deepEqual(fields, [], name);
+			continue;
+		}
+		const isWord = (type: ts.Type): boolean => (type.isUnion() ? type.types.every(isWord) : (type.flags & (ts.TypeFlags.Literal | ts.TypeFlags.Null)) !== 0);
+		const missing = node
+			.getProperties()
+			.filter((property) => !isWord(checker.getTypeOfSymbol(property)))
+			.map((property) => property.name)
+			.filter((field) => !['start', 'end', 'cst', ...fields].includes(field));
+		if (missing.length > 0) actual[name] = missing.sort();
+	}
+	assert.deepEqual(actual, fieldsWithoutDefinition);
+});
+
+/** Texts for each definition with fields, which together give a value for each of its fields. */
+const fieldSources: Readonly<Record<string, readonly string[]>> = {
+	whenClause: ['WHEN a > 0 THEN f(b)'],
+	typeName: ['numeric(10, 2)'],
+	windowSpecification: ['(PARTITION BY a, b ORDER BY c DESC ROWS UNBOUNDED PRECEDING)'],
+	windowDefinition: ['w AS (PARTITION BY a)'],
+	windowFrame: ['ROWS BETWEEN 1 PRECEDING AND 2 FOLLOWING'],
+	frameBound: ['a + 1 PRECEDING'],
+	select: ['WITH c AS (SELECT 1) SELECT DISTINCT ON (a) a, b AS x INTO TEMP t FROM c, d WHERE a > 0 GROUP BY a, ROLLUP (b) HAVING count(*) > 1 ORDER BY a DESC, b LIMIT 1 + 1 OFFSET 2 FOR UPDATE OF c NOWAIT'],
+	insert: ['WITH c AS (SELECT 1) INSERT INTO app.users (id) SELECT * FROM c ON CONFLICT (id) DO NOTHING RETURNING id'],
+	update: ['WITH c AS (SELECT 1) UPDATE ONLY users u SET a = 1, (b, d) = (2, 3) FROM c, e WHERE a > 0 RETURNING id'],
+	delete: ['WITH c AS (SELECT 1) DELETE FROM users AS u USING c, e WHERE a > 0 RETURNING id'],
+	merge: ['WITH c AS (SELECT 1) MERGE INTO a AS t USING c JOIN b ON c.id = b.id ON t.id = b.id WHEN MATCHED THEN DELETE RETURNING a'],
+	createView: ['CREATE VIEW app.v (a, b) WITH (security_barrier = true) AS SELECT 1, 2'],
+	createMaterializedView: ['CREATE MATERIALIZED VIEW app.v (a, b) USING heap WITH (fillfactor = 70) TABLESPACE fast AS SELECT 1, 2'],
+	createIndex: ['CREATE INDEX i ON app.users USING gin (lower(email) DESC, id) INCLUDE (a, b) WITH (fillfactor = 70) TABLESPACE fast WHERE a > 0'],
+	createPolicy: ['CREATE POLICY p ON app.users TO admin, CURRENT_USER USING (a > 0) WITH CHECK (b IN (1, 2))'],
+	commonTableExpression: ['c (a, b) AS (DELETE FROM t RETURNING a, b) SEARCH DEPTH FIRST BY a SET o CYCLE a SET m USING p'],
+	searchClause: ['SEARCH DEPTH FIRST BY a, b SET o'],
+	cycleClause: ["CYCLE a, b SET m TO 'y' DEFAULT 'n' USING p"],
+	distinct: ['DISTINCT ON (a, lower(b))'],
+	into: ['INTO TEMPORARY app.copy'],
+	relation: ['app.users AS u TABLESAMPLE system (10)'],
+	alias: ['AS u (a, b)'],
+	tableSample: ['TABLESAMPLE app.system (10, a) REPEATABLE (1 + 1)'],
+	rowsFromItem: ['f(1) AS (a integer, b text)'],
+	xmlTableColumn: ["a integer PATH '@id' DEFAULT 1 + 1"],
+	xmlNamespace: ["'http://example.com' AS x"],
+	insertTarget: ['app.users'],
+	assignmentTarget: ['a.b[1]'],
+	onConflict: ['ON CONFLICT (id) WHERE b DO UPDATE SET a = 1, b = 2 WHERE c > 0'],
+	conflictTarget: ['(lower(a), b) WHERE c > 0'],
+	mergeWhenClause: ['WHEN MATCHED AND a > 0 THEN DELETE'],
+	mergeUpdate: ['UPDATE SET a = 1, b = 2'],
+	mergeInsert: ['INSERT (a, b) VALUES (1, f(2))'],
+	returning: ['RETURNING a, lower(b) AS c'],
+	indexElement: ['lower(email) COLLATE app.c app.text_ops DESC'],
+	checkConstraint: ['CHECK (a > 0)'],
+	uniqueConstraint: ['UNIQUE (a, b) INCLUDE (c, d) WITH (fillfactor = 70)'],
+	primaryKeyConstraint: ['PRIMARY KEY (a, b) INCLUDE (c, d) WITH (fillfactor = 70)'],
+	foreignKeyConstraint: ['FOREIGN KEY (a, b) REFERENCES app.users (c, d) ON DELETE SET NULL (a, b)'],
+	exclusionConstraint: ['EXCLUDE USING gist (a WITH =) INCLUDE (c, d) WITH (fillfactor = 70) WHERE (a > 0)'],
+	exclusionElement: ['lower(a) DESC WITH OPERATOR(pg_catalog.=)'],
+	columnDefinition: ['a numeric(10, 2) COLLATE app.c DEFAULT 1 NOT NULL'],
+	columnDefault: ["DEFAULT 'a' || b"],
+	columnGenerated: ['GENERATED ALWAYS AS (a + b) STORED'],
+	columnIdentity: ['GENERATED ALWAYS AS IDENTITY (START WITH 10 CACHE 5)'],
+	columnCheck: ['CHECK (a > 0)'],
+	columnForeignKey: ['REFERENCES app.users (a, b) ON DELETE SET DEFAULT (c, d)'],
+	definitionElement: ['fillfactor = 70'],
+	jsonInput: ['a || b FORMAT JSON'],
+	jsonKeyValue: ["'id' : a FORMAT JSON"],
+	jsonReturning: ['RETURNING jsonb FORMAT JSON'],
+	jsonOnError: ['DEFAULT 1 + 1 ON ERROR'],
+};
+
+/** The texts of the values that are no node, and of the lists whose clause has more words than the items. */
+const textOfValue = new Map<unknown, (items: string, value: string | readonly string[]) => string>([
+	[ast.nameList, (_items, value) => (value as readonly string[]).join(', ')],
+	[ast.qualifiedName, (_items, value) => (value as readonly string[]).join('.')],
+	[ast.qualifiedOperator, (_items, value) => (value as readonly string[]).join('.')],
+	[ast.orderBy, (items) => `ORDER BY ${items}`],
+]);
+
+function withoutOffsets(value: unknown): unknown {
+	if (Array.isArray(value)) return value.map(withoutOffsets);
+	if (typeof value !== 'object' || value === null) return value;
+	return Object.fromEntries(Object.entries(value).filter(([field]) => !['start', 'end', 'cst'].includes(field)).map(([field, child]) => [field, withoutOffsets(child)]));
+}
+
+test('each entry of fields parses the text of the field and gives the value that the node has', () => {
+	const members = new Set<unknown>(Object.values(ast));
+	assert.deepEqual(Object.keys(fieldSources).sort(), Object.entries(ast).filter(([, { fields }]) => Object.keys(fields).length > 0).map(([name]) => name).sort());
+	for (const [name, sources] of Object.entries(fieldSources)) {
+		const definition = ast[name as keyof typeof ast];
+		const unseen = new Set(Object.keys(definition.fields));
+		for (const source of sources) {
+			// The rule of `relation` is that of UPDATE, which has no TABLESAMPLE. A FROM clause gives the same node with the clause.
+			const parent = parseAst<unknown>(source, name === 'relation' ? ast.fromItem : definition);
+			assert.deepEqual(parent.errors, [], source);
+			for (const [field, entry] of Object.entries(definition.fields)) {
+				assert.ok(members.has(entry), `${name}.fields.${field} is no member of ast.`);
+				const value = (parent.ast as Record<string, unknown>)[field];
+				if (value === null || (Array.isArray(value) && value.length === 0)) continue;
+				unseen.delete(field);
+				const items = [value].flat() as { readonly start: number; readonly end: number }[];
+				const slice = source.slice(items[0].start, items[items.length - 1].end);
+				const text = textOfValue.get(entry)?.(slice, value as string | readonly string[]) ?? slice;
+				const result = parseAst<unknown>(text, entry);
+				assert.deepEqual(result.errors, [], `${name}.fields.${field}: ${text}`);
+				assert.deepEqual(withoutOffsets(result.ast), withoutOffsets(value), `${name}.fields.${field}: ${text}`);
+			}
+		}
+		assert.deepEqual([...unseen], [], `The texts of ${name} give no value for these fields.`);
+	}
+});
+
+test('a definition of one node kind rejects a node of another kind of its rule', () => {
+	const { ast: node, errors } = parseAst(' UNIQUE (a) ', ast.checkConstraint);
+	assert.equal(node, null);
+	assert.deepEqual(errors, [{ kind: 'check', message: 'expected checkConstraint but found uniqueConstraint', start: 1, end: 11, statement: 0 }]);
+	assert.equal(parseAst('COLLATE "C"', ast.columnDefault).errors[0].message, 'expected columnDefault but found no node');
+	assert.equal(parseAst('CHECK (a >)', ast.checkConstraint).errors[0].message, 'syntax error at or near ")"');
+	assert.equal(isSameAst('CHECK (a > 0)', 'check ((a > 0))', ast.checkConstraint), true);
+});
+
+test('the fields of a definition are the definitions of the texts that a schema has', () => {
+	assert.equal(ast.select.fields.where, ast.expression);
+	assert.equal(ast.select.fields.orderBy, ast.orderBy);
+	assert.equal(ast.select.fields.targets, ast.targetList);
+	const column = parseAst('total numeric(10, 2) GENERATED ALWAYS AS (price * 2) STORED', ast.columnDefinition).ast!;
+	assert.deepEqual(column.constraints.map((constraint) => constraint.kind), ['columnGenerated']);
+	assert.equal(parseAst('now()', ast.columnDefault.fields.expression).ast?.kind, 'functionCall');
+	assert.equal(parseAst('price * 2', ast.columnGenerated.fields.expression).ast?.kind, 'binaryExpression');
+	assert.equal(parseAst('a > 0', ast.checkConstraint.fields.expression).ast?.kind, 'binaryExpression');
+	assert.equal(parseAst('a > 0', ast.createIndex.fields.where).ast?.kind, 'binaryExpression');
+	assert.equal(parseAst('a > 0', ast.createPolicy.fields.using).ast?.kind, 'binaryExpression');
+	assert.equal(parseAst('a > 0', ast.createPolicy.fields.withCheck).ast?.kind, 'binaryExpression');
+	assert.equal(parseAst('CREATE POLICY p ON t AS other', ast.createPolicy).errors[0].message, 'unrecognized row security option "other"');
+	assert.equal(parseAst('a int GENERATED BY DEFAULT AS (b)', ast.columnDefinition).errors[0].message, 'for a generated column, GENERATED ALWAYS must be specified');
+});
+
+test('the types reject an entry of fields that does not fit the node', () => {
+	const { build } = ast.checkConstraint;
+	const { build: buildView } = ast.createView;
+	defineAst('MODE_TableConstraint', build, { expression: ast.expression });
+	// @ts-expect-error The node has no field with this name.
+	defineAst('MODE_TableConstraint', build, { condition: ast.expression });
+	// @ts-expect-error The field holds an expression, and the definition gives a type name.
+	defineAst('MODE_TableConstraint', build, { expression: ast.typeName });
+	// @ts-expect-error The field holds one expression, and the definition gives a list.
+	defineAst('MODE_TableConstraint', build, { expression: ast.expressionList });
+	// @ts-expect-error The field holds a list, and the definition gives one option.
+	defineAst('MODE_ViewStmt', buildView, { options: ast.definitionElement });
+	// @ts-expect-error The field is never null, and the definition gives null for an empty text.
+	defineAst('MODE_IndexStmt', ast.createIndex.build, { accessMethod: ast.accessMethod });
+	// @ts-expect-error Another node kind of the rule has the field.
+	defineAstOfKind('MODE_TableConstraint', ast.tableConstraint.build, 'checkConstraint', { columns: ast.nameList });
+	// @ts-expect-error A definition of many node kinds has no fields.
+	assert.equal(ast.expression.fields.left, undefined);
+});
+
 test('parseAst accepts an empty text for a definition that can have no text', () => {
 	for (const definition of [ast.with, ast.tablespace, ast.accessMethod, ast.over, ast.windowFrame, ast.searchClause, ast.cycleClause, ast.into, ast.onConflict, ast.conflictTarget, ast.returning, ast.jsonFormat, ast.jsonReturning, ast.jsonOnError]) {
 		const result = parseAst<unknown>('', definition);
 		assert.deepEqual([result.ast, result.errors], [null, []]);
 	}
-	for (const definition of [ast.indirection, ast.relationOptions, ast.jsonPassing]) assert.deepEqual(parseAst<unknown>('', definition).ast, []);
+	for (const definition of [ast.indirection, ast.relationOptions, ast.jsonPassing, ast.columnConstraintList]) assert.deepEqual(parseAst<unknown>('', definition).ast, []);
 	assert.equal(parseAst('', ast.nameList).errors[0].message, 'syntax error at end of input');
 	assert.equal(parseAst('', ast.orderBy).errors[0].message, 'syntax error at end of input');
 });

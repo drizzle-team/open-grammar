@@ -15,7 +15,7 @@ export interface ParsedAst<Result> {
 	readonly ast: Result | null;
 	/** The root node. Its kind is `error` if the text has a syntax error. */
 	readonly cst: CstNode;
-	/** The first error as Postgres reports it, or no error. For `parse`, a second statement is an error too. */
+	/** The first error as Postgres reports it, or no error. For `parse`, a second statement is an error too. For a definition of one node kind, a node of another kind is an error too. */
 	readonly errors: readonly ParseError[];
 }
 
@@ -34,7 +34,14 @@ const statementBuilder = createAstBuilder(queryDialect.tables, { SelectStmt: bui
  */
 export function parseAst<Result>(source: string, definition: AstDefinition<Result>): ParsedAst<Result> {
 	const { cst, errors } = runner.parseWhole(source, definition.mode);
-	return { cst, ast: errors.length > 0 ? null : definition.build({ source, productionTexts, builders: {} }, nodeAt(cst, 1)), errors };
+	if (errors.length > 0) return { cst, ast: null, errors };
+	const node = nodeAt(cst, 1);
+	const result = definition.build({ source, productionTexts, builders: {} }, node);
+	const { kind } = definition;
+	if (kind === undefined) return { cst, ast: result, errors };
+	const found = (result as { readonly kind: string } | null)?.kind;
+	if (found === kind) return { cst, ast: result, errors };
+	return { cst, ast: null, errors: [{ kind: 'check', message: `expected ${kind} but found ${found ?? 'no node'}`, start: node.start, end: node.end, statement: 0 }] };
 }
 
 /**

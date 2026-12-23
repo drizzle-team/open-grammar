@@ -85,7 +85,8 @@ test('the query dialect has exactly the checks of the rules that its tables hold
 
 test('the start tokens of the query tables are the start tokens of the definitions', () => {
 	const starts = productionsByRule(queryTables).get('parse_toplevel')!.flatMap((production) => production.match(/MODE_\w+/) ?? []);
-	assert.deepEqual(Object.values(ast).map(({ mode }) => mode).sort(), starts.sort());
+	// The definitions of the node kinds of one rule have the same start token.
+	assert.deepEqual([...new Set(Object.values(ast).map(({ mode }) => mode))].sort(), starts.sort());
 });
 
 /** The list rules that nest once per item, as `childrenOfKind` must know them. */

@@ -55,6 +55,7 @@ import { ast, isSameAst, isSameQuery, parse, parseAst } from 'open-grammar/postg
 
 parse('select id from users').ast; // { kind: 'select', ... }
 parseAst('lower(email)', ast.expression).ast; // { kind: 'functionCall', ... }
+parseAst('id > 0', ast.createIndex.fields.where).ast; // { kind: 'binaryExpression', ... }
 isSameAst("status in ('a', 'b')", "(status = ANY (ARRAY['a'::text, 'b'::text]))", ast.expression); // true
 isSameQuery('select id from users', 'SELECT users.id FROM users'); // true
 ```
@@ -79,7 +80,7 @@ const view = new EditorView({
 
 ## Size
 
-A bundle holds only the dialects that it imports. The sizes of a minified bundle, with brotli: `open-grammar/postgres` 175 KB, `open-grammar/postgres/query` 84 KB, `open-grammar/sqlite` 71 KB.
+A bundle holds only the dialects that it imports. The sizes of a minified bundle, with brotli: `open-grammar/postgres` 175 KB, `open-grammar/postgres/query` 89 KB, `open-grammar/sqlite` 71 KB.
 
 ## License
 

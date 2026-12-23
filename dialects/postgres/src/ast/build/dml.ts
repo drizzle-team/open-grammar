@@ -139,13 +139,18 @@ export function buildIndexElement(ctx: BuildContext, node: CstNode): IndexElemen
 	});
 }
 
+/** Builds an index_params or index_including_params. */
+export function buildIndexElementList(ctx: BuildContext, node: CstNode): IndexElement[] {
+	return childrenOfKind(node, 'index_elem').map((item) => buildIndexElement(ctx, item));
+}
+
 /** Builds an opt_conf_expr. An empty target gives null. */
 export function buildConflictTarget(ctx: BuildContext, node: CstNode): ConflictTarget | ConflictConstraint | null {
 	switch (productionOf(ctx, node)) {
 		case '( index_params ) where_clause':
 			return createNode<ConflictTarget>(node, {
 				kind: 'conflictTarget',
-				elements: childrenOfKind(childOf(node, 'index_params'), 'index_elem').map((item) => buildIndexElement(ctx, item)),
+				elements: buildIndexElementList(ctx, childOf(node, 'index_params')),
 				where: buildWhere(ctx, childOf(node, 'where_clause')),
 			});
 		case 'ON CONSTRAINT name':

@@ -1,9 +1,9 @@
 import type { CstNode } from '../../../../../shared/parser/types.ts';
-import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
+import { wordOf, type BuildContext } from '../cst.ts';
 import { childOf, createNode, findChild, hasToken } from '../../../../../shared/ast/cst.ts';
 import type { CreateIndex } from '../types/tables.ts';
 import { buildAccessMethod, buildNullsDistinct } from './columns.ts';
-import { buildIndexElement } from './dml.ts';
+import { buildIndexElementList } from './dml.ts';
 import { buildWhere } from './queries.ts';
 import { buildOptionalRelationOptions, buildTablespace } from './relations.ts';
 import { buildRelationName } from './tables.ts';
@@ -22,8 +22,8 @@ export function buildCreateIndex(ctx: BuildContext, node: CstNode): CreateIndex 
 		table: relation.name,
 		isOnly: relation.isOnly,
 		accessMethod: buildAccessMethod(ctx, childOf(node, 'access_method_clause')),
-		elements: childrenOfKind(childOf(node, 'index_params'), 'index_elem').map((item) => buildIndexElement(ctx, item)),
-		include: include === null ? [] : childrenOfKind(include, 'index_elem').map((item) => buildIndexElement(ctx, item)),
+		elements: buildIndexElementList(ctx, childOf(node, 'index_params')),
+		include: include === null ? [] : buildIndexElementList(ctx, include),
 		areNullsDistinct: buildNullsDistinct(childOf(node, 'opt_unique_null_treatment')),
 		options: buildOptionalRelationOptions(ctx, childOf(node, 'opt_reloptions')),
 		tablespace: buildTablespace(ctx, childOf(node, 'OptTableSpace')),

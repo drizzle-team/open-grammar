@@ -142,19 +142,20 @@ export function buildColumnConstraints(ctx: BuildContext, node: CstNode): Column
 	const constraints: ColumnConstraintClause[] = [];
 	let collation: ColumnConstraints['collation'] = null;
 	for (const item of childrenOfKind(node, 'ColConstraint')) {
-		if (hasToken(item, 'COLLATE')) {
-			collation = buildQualifiedName(ctx, childOf(item, 'any_name'));
-			continue;
-		}
-		const first = nodeAt(item, hasToken(item, 'CONSTRAINT') ? 2 : 0);
-		if (first.kind === 'ConstraintAttr') {
-			constraints.push(buildConstraintAttribute(first));
-		} else {
-			const name = findChild(item, 'name');
-			constraints.push(buildColumnConstraintElement(ctx, item, first, name === null ? null : wordOf(ctx.source, name)));
-		}
+		const constraint = buildColumnConstraint(ctx, item);
+		if (constraint === null) collation = buildQualifiedName(ctx, childOf(item, 'any_name'));
+		else constraints.push(constraint);
 	}
 	return { constraints, collation };
+}
+
+/** Builds a ColConstraint. The result is null for a COLLATE clause, which is no constraint. */
+export function buildColumnConstraint(ctx: BuildContext, node: CstNode): ColumnConstraintClause | null {
+	if (hasToken(node, 'COLLATE')) return null;
+	const first = nodeAt(node, hasToken(node, 'CONSTRAINT') ? 2 : 0);
+	if (first.kind === 'ConstraintAttr') return buildConstraintAttribute(first);
+	const name = findChild(node, 'name');
+	return buildColumnConstraintElement(ctx, node, first, name === null ? null : wordOf(ctx.source, name));
 }
 
 function buildConstraintAttribute(node: CstNode): ColumnConstraintAttribute {

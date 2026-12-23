@@ -209,7 +209,7 @@ parse('select id from users where').errors[0].message; // 'syntax error at end o
 
 The grammar rules turn a text into a CST. An AST node is written by hand, and its definition says how the node comes from a text: the definition names the rule where the parse starts and the function that builds the AST node from the CST node of that rule. The object `ast` holds all definitions. A key is the `kind` of the node, or the name of the SQL part if the part is a list or has no node of its own.
 
-`parseAst(source, definition)` parses a text that holds what the definition describes and nothing else. The result has `ast`, `cst` and `errors`, and the definition gives the type of `ast`. `ast` is null if the text has an error. A definition whose comment says "or no text", for example `ast.where`, accepts an empty text. The `ast` of an empty text is null, an empty list or, for `intervalFields` and `jsonBehaviorClause`, an object without values, and `errors` is empty.
+`parseAst(source, definition)` parses a text that holds what the definition describes and nothing else. The result has `ast`, `cst` and `errors`, and the definition gives the type of `ast`. `ast` is null if the text has an error. A definition whose comment says "or no text", for example `ast.with`, accepts an empty text. The `ast` of an empty text is null, an empty list or, for `intervalFields` and `jsonBehaviorClause`, an object without values, and `errors` is empty.
 
 The definitions are:
 
@@ -217,11 +217,13 @@ The definitions are:
 - Functions and windows: `functionExpression`, `functionArgument`, `labeledExpressionList`, `windowSpecification`, `windowDefinition`, `over`, `windowFrame`, `frameBound`.
 - Types: `typeName`, `intervalFields`.
 - Names and operators: `qualifiedName`, `qualifiedNameList`, `nameList`, `operator`, `qualifiedOperator`.
-- Statements: `select`, `insert`, `update`, `delete`, `merge`, `preparableStatement`, `createView`, `createMaterializedView`.
+- Statements: `select`, `insert`, `update`, `delete`, `merge`, `preparableStatement`, `createView`, `createMaterializedView`, `createIndex`, `createPolicy`.
 - Parts of a query: `with`, `commonTableExpression`, `searchClause`, `cycleClause`, `distinct`, `targetList`, `into`, `groupByList`, `orderBy`, `locking`.
 - Items of a `FROM` clause: `fromList`, `fromItem`, `relation`, `alias`, `tableSample`, `functionColumnList`, `rowsFromItem`, `xmlTableColumn`, `xmlNamespace`, `jsonTableColumnList`.
 - Parts of `INSERT`, `UPDATE`, `DELETE` and `MERGE`: `insertTarget`, `assignmentList`, `assignmentTarget`, `currentOf`, `onConflict`, `conflictTarget`, `mergeWhenClause`, `mergeUpdate`, `mergeDelete`, `mergeInsert`, `returning`, `returningAlias`.
-- Parts of a table, an index or a view: `indexElement`, `tableConstraint`, `exclusionElement`, `definitionArgument`, `definitionElement`, `relationOptions`, `tablespace`, `accessMethod`.
+- Constraints of a table: `tableConstraint`, `checkConstraint`, `uniqueConstraint`, `primaryKeyConstraint`, `foreignKeyConstraint`, `exclusionConstraint`, `notNullConstraint`, `exclusionElement`.
+- Columns of a table: `columnDefinition`, `columnConstraintList`, `columnDefault`, `columnGenerated`, `columnIdentity`, `columnCheck`, `columnForeignKey`, `columnUnique`, `columnPrimaryKey`, `columnNotNull`, `columnNull`, `columnConstraintAttribute`, `sequenceOptionList`.
+- Parts of an index, a policy or a view: `indexElement`, `indexElementList`, `roleList`, `definitionArgument`, `definitionElement`, `relationOptions`, `tablespace`, `accessMethod`.
 - Parts of a JSON function: `jsonInput`, `jsonKeyValue`, `jsonFormat`, `jsonReturning`, `jsonPassing`, `jsonOnError`, `jsonBehaviorClause`.
 
 The comment of each definition has an example text. Some details:
@@ -234,7 +236,11 @@ The comment of each definition has an example text. Some details:
 - `insertTarget` accepts an alias, but its node holds only the name, because the alias is a field of the `insert` node.
 - A definition can give more than one kind. For example, `select` gives `select`, `values` or `setOperation`, and `conflictTarget` gives `conflictTarget` or `conflictConstraint`.
 
-Each node kind that the definitions and the statements of this entry point can give is the root of the AST of at least one definition, or an item of its list. The exception is `mergeDoNothing`, which has no grammar rule of its own. `mergeWhenClause` is the smallest definition that holds it. A test fails if another node kind has no definition.
+- `tableConstraint` accepts a constraint of any kind. The definition of one kind, such as `checkConstraint`, accepts only that kind. Another kind gives `ast: null` and an error of the kind `check`, for example `expected checkConstraint but found uniqueConstraint`. The definitions of the column constraints, such as `columnDefault`, work in the same way.
+- `columnConstraintList` skips a `COLLATE` clause, because the collation is a field of the `columnDefinition` node.
+- `sequenceOptionList` takes a list without parentheses, such as `START WITH 10 CACHE 5`.
+
+Each node kind that the definitions and the statements of this entry point can give is the root of the AST of at least one definition, or an item of its list. There are two exceptions. `mergeDoNothing` has no grammar rule of its own, and `mergeWhenClause` is the smallest definition that holds it. `identityGenerationOption` is a member of the type of a sequence option, but only `ALTER COLUMN` gives it. A test fails if another node kind has no definition.
 
 `isSameAst(left, right, definition, options)` is true if the two texts mean the same. It is for a comparison of a schema with a database, which gives an expression in another form than the schema has it. It accepts only a definition that gives a node or a list of nodes, so `qualifiedName` and `intervalFields` are type errors.
 
@@ -275,7 +281,32 @@ isSameNode(left, right, { columnTypes: { email: 'varchar' } }); // true
 isSameNode(left, right); // false: without the type of the column, the cast counts
 ```
 
-A new definition is one line in `startRules` of `dialects/postgres/grammar/changes/start-rules.ts` and one constant in `dialects/postgres/src/query/ast.ts`. After the change, run `npm run generate -- postgres`. A test fails if the start tokens of the two files differ. A definition for a rule that the query statements already use costs two states of the tables in most cases. The most expensive one of these is `operator`, which costs 11 states. A definition for another rule adds the rules below it too: `tableConstraint` costs 137 states. All tables of the entry point have 3,198 states.
+#### Fields of a definition
+
+A definition of one node kind has the object `fields`, which holds the definitions of the fields of the node. An entry is a member of `ast` under a second name: `ast.select.fields.where` is the same object as `ast.expression`. A consumer can then say which part of a statement a text is.
+
+```ts
+parseAst('id > 0', ast.createIndex.fields.where).ast; // { kind: 'binaryExpression', ... }
+isSameAst("status in ('a', 'b')", "(status = ANY (ARRAY['a'::text, 'b'::text]))", ast.checkConstraint.fields.expression); // true
+```
+
+| Text of a schema | Definition |
+| --- | --- |
+| The default of a column | `ast.columnDefault.fields.expression` |
+| The expression of a generated column | `ast.columnGenerated.fields.expression` |
+| The type of a column | `ast.columnDefinition.fields.type` |
+| The condition of a check | `ast.checkConstraint.fields.expression` |
+| The columns and the predicate of an index | `ast.createIndex.fields.elements` and `ast.createIndex.fields.where` |
+| The conditions of a policy | `ast.createPolicy.fields.using` and `ast.createPolicy.fields.withCheck` |
+
+- An entry parses the value of the field, so `where` takes `id > 0` without the word `WHERE`. An entry whose own definition starts with a keyword needs that keyword: `ast.select.fields.orderBy` is `ast.orderBy` and takes `ORDER BY id`. The other definitions of this form are `with`, `distinct`, `into`, `locking`, `returning`, `onConflict`, `searchClause`, `cycleClause`, `tableSample` and `jsonFormat`. A field with options, a tablespace or an access method has no entry, because `relationOptions`, `tablespace` and `accessMethod` take a keyword that is no part of the node.
+- `fields` is empty for a definition that gives a list, a value or a node of many kinds, such as `expression` and `tableConstraint`. A definition with the name of a kind has the fields of that kind, also if it can give other kinds: `ast.select.fields` has the fields of the `select` node, and `ast.conflictTarget.fields` those of the `conflictTarget` node.
+- A field without an entry has no definition that parses its text. Most of these fields are single names, flags and words of a fixed set. The lists without a definition are `with.queries`, `select.windows`, the `columns` of `insert` and `mergeInsert`, `merge.whenClauses`, `returning.aliases`, `exclusionConstraint.elements`, `columnDefinition.options` and `indexElement.operatorClassOptions`.
+- The `where` entry of `update` and `delete` does not accept `CURRENT OF c`. `ast.currentOf` parses that condition.
+
+#### Adding a definition
+
+A new definition is one line in `startRules` of `dialects/postgres/grammar/changes/start-rules.ts` and one constant in `dialects/postgres/src/query/ast.ts`, after the definitions of its fields. After the change, run `npm run generate -- postgres`. A test fails if the start tokens of the two files differ. A definition for a rule that the query statements already use costs two states of the tables in most cases. The most expensive one of these is `operator`, which costs 11 states. A definition for another rule adds the rules below it too: `tableConstraint` costs 137 states, the definitions of a column 127, `createPolicy` with `roleList` 45 and `createIndex` 43. All tables of the entry point have 3,415 states.
 
 The tables of this entry point hold only these statement kinds and the rules of the definitions, and `npm run generate -- postgres` builds them (see `dialects.md`). The parse runs the grammar checks of the rules that these statements reach, so the entry point rejects what Postgres rejects. A statement with an error has the first error as Postgres reports it, and its CST has an `error` root, because this entry point has no error recovery. A statement of another kind is a syntax error, `syntax error at or near "<word>"`. The word is the first token of the statement, but a `CREATE` or `WITH` statement fails at the first token that no view or query allows, for example `table` in `create table t (a int)`.
 
@@ -347,12 +378,12 @@ if (isSameQuery(left, right, { schema }) === true) skipCheck(); // skips the che
 - Two texts of one date or time are equal. A text without a time zone is equal to a text with the same date and time in any time zone, because Postgres stores the time zone of the session.
 - The result is `null` if a text has a syntax error or is no single query, if a name cannot be resolved, and for the forms that Postgres stores in a way that the comparison does not build: `NATURAL JOIN`, `*` over `JOIN ... USING`, a column alias list of a table, `SIMILAR TO` and a locking clause.
 
-The entry point has no completion, no knowledge, no highlighting, no schema and no expected set. Its bundle holds no code of these, no recovery and no other statement family. The sizes with esbuild (`--bundle --minify --format=esm --target=es2022`), measured with `node tools/measure-entry.ts`:
+The entry point has no completion, no knowledge, no highlighting, no schema and no expected set. Its bundle holds no code of these and no recovery. Of the other statements, it holds only what the definitions need. The sizes with esbuild (`--bundle --minify --format=esm --target=es2022`), measured with `node tools/measure-entry.ts`:
 
 | Entry point | Raw | gzip -9 | brotli -q 11 | Of it, the tables (brotli) |
 | --- | ---: | ---: | ---: | ---: |
-| `open-grammar/postgres` | 1,037,500 | 212,568 | 175,393 | 76,675 |
-| `open-grammar/postgres/query` | 398,153 | 98,681 | 83,478 | 36,213 |
+| `open-grammar/postgres` | 1,037,553 | 212,592 | 175,396 | 76,658 |
+| `open-grammar/postgres/query` | 422,194 | 105,656 | 89,272 | 39,307 |
 
 The view statements cost 1,148 bytes brotli of the query entry point.
 

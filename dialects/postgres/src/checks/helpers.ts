@@ -7,6 +7,7 @@ import { tokensOf } from '../../../../shared/ast/cst.ts';
 export const syntaxError = '42601';
 export const featureNotSupported = '0A000';
 export const invalidParameterValue = '22023';
+export const reservedName = '42939';
 
 export interface ErrorExtras {
 	readonly detail?: string;
@@ -204,4 +205,15 @@ export function createChecks(tables: Tables, productions: readonly CheckedProduc
 		};
 	}
 	return result;
+}
+
+/** SplitColQualList: at most one COLLATE clause in a ColQualList. */
+export function checkColumnQualifiers(alternatives: Int16Array, node: CstNode, index: number): CheckError | undefined {
+	let hasCollate = false;
+	for (const constraint of childrenOfKind(nodeAt(node, index), 'ColConstraint')) {
+		if (alternativeOf(alternatives, constraint) !== 3) continue;
+		if (hasCollate) return checkError(node, constraint, 'multiple COLLATE clauses not allowed', syntaxError);
+		hasCollate = true;
+	}
+	return undefined;
 }

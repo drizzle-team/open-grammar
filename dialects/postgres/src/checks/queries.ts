@@ -5,6 +5,7 @@ import { firstToken } from '../../../../shared/ast/cst.ts';
 import { constraintChecks } from './constraints.ts';
 import {
 	always,
+	checkColumnQualifiers,
 	checkError,
 	checkFunctionName,
 	checkIndirection,
@@ -20,6 +21,7 @@ import {
 	limitPartsOf,
 	none,
 	nonEmpty,
+	reservedName,
 	syntaxError,
 } from './helpers.ts';
 
@@ -347,4 +349,35 @@ export const queryChecks: readonly CheckedProduction[] = [
 	},
 	{ rule: 'func_name', alternative: 1, hash: '4fe220e55d17913a00a9ec002e949ff79a34f065da83065e4b921e5cb6bb7114', helpers: helpers('check_func_name'), check: checkFunctionName },
 	{ rule: 'AexprConst', alternative: 6, hash: '6ca2428b176a0ac7438776233669435c1fc6d2c17cd90150ec1eac7f72e92485', helpers: none, check: checkTypeModifierConstant },
+	{ rule: 'columnDef', alternative: 0, hash: '0e211543b4728f49b2906b6837caf7cacb83955d37bf4757b84eb194c4fcf7d5', helpers: helpers('SplitColQualList'), check: (_source, node, alternatives) => checkColumnQualifiers(alternatives, node, 5) },
+	{
+		rule: 'ColConstraintElem',
+		alternative: 7,
+		hash: 'a852f413108461f82078c1114dea01b9888a34167071ed8aa07eb76322df293e',
+		helpers: none,
+		check: (_source, node, alternatives) => {
+			const when = nodeAt(node, 1);
+			return alternativeOf(alternatives, when) === 0 ? undefined : checkError(node, when, 'for a generated column, GENERATED ALWAYS must be specified', syntaxError);
+		},
+	},
+	{
+		rule: 'RowSecurityDefaultPermissive',
+		alternative: 0,
+		hash: 'eb091a67028062b60562ca6d6ea1a38490bd94b080255b5a8c66fc5febf68e1d',
+		helpers: none,
+		check: (source, node) => {
+			const option = wordOf(source, node.children[1]);
+			if (option === 'permissive' || option === 'restrictive') return undefined;
+			return checkError(node, child(node, 1), `unrecognized row security option "${option}"`, syntaxError, {
+				hint: 'Only PERMISSIVE or RESTRICTIVE policies are supported currently.',
+			});
+		},
+	},
+	{
+		rule: 'RoleSpec',
+		alternative: 0,
+		hash: '0e65a406817abfc48ebef64125845aef944cef07ba6e2c0f6edc1ddd9d7ba413',
+		helpers: none,
+		check: (source, node) => (wordOf(source, node) === 'none' ? checkError(node, node, 'role name "none" is reserved', reservedName) : undefined),
+	},
 ];
