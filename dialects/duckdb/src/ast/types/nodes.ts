@@ -146,9 +146,6 @@ import type {
 	AlterTable,
 	CheckConstraint,
 	ColumnCheck,
-	ColumnCompression,
-	ColumnConstraint,
-	ColumnConstraintAttribute,
 	ColumnDefault,
 	ColumnDefinition,
 	ColumnForeignKey,
@@ -183,13 +180,13 @@ import type {
 	RenameColumn,
 	RenameConstraint,
 	RenameTable,
-	SequenceOption,
+	SequenceOptions,
 	SetPartitionedBy,
 	SetSchema,
 	SetSortedBy,
 	SetTableOption,
 	SortList,
-	TableElement,
+	TableConstraint,
 	TableLike,
 	TableLikeOption,
 	TriggerReference,
@@ -276,8 +273,6 @@ export type AstNode =
 	| CollateExpression
 	| CollationFor
 	| ColumnCheck
-	| ColumnCompression
-	| ColumnConstraintAttribute
 	| ColumnDefault
 	| ColumnDefinition
 	| ColumnDefinitionItem
@@ -406,7 +401,7 @@ export type AstNode =
 	| Savepoint
 	| ScalarSubquery
 	| Select
-	| SequenceOption
+	| SequenceOptions
 	| SetOperation
 	| SetPartitionedBy
 	| SetSchema
@@ -481,6 +476,6 @@ export interface DuckdbNodes extends DialectNodes {
 	readonly setItem: SetItem;
 	readonly returning: ReturningClause;
 	readonly indexElement: IndexElement;
-	readonly columnConstraint: ColumnConstraint;
-	readonly tableElement: TableElement;
+	readonly columnDefinition: ColumnDefinition;
+	readonly tableConstraint: TableConstraint;
 }

@@ -179,15 +179,15 @@ export function buildCopy(ctx: BuildContext, node: CstNodes['CopyStmt']): Copy {
 		relation: name === null ? null : createNode(name, 'objectName', { name: buildQualifiedName(ctx, name) }),
 		query: query === null ? null : buildSelectStatement(ctx, query),
 		columns: buildColumnList(ctx, findChild(node, 'opt_column_list')),
-		direction: direction === null || hasToken(direction, 'TO') ? 'to' : 'from',
+		isFrom: direction !== null && hasToken(direction, 'FROM'),
 		file: buildCopyFile(ctx, childOf(node, 'copy_file_name')),
 		isProgram: hasToken(childOf(node, 'opt_program'), 'PROGRAM'),
 		options,
 	});
 }
 
-/** `execute_param_clause` of EXECUTE. `name := value` is a named argument. */
-function executeArguments(ctx: BuildContext, node: CstNodes['execute_param_clause']): FunctionArgument[] {
+/** `execute_param_clause` of EXECUTE. `name := value` is a parameter with a name. */
+function executeParameters(ctx: BuildContext, node: CstNodes['execute_param_clause']): FunctionArgument[] {
 	const list = findChild(node, 'execute_param_list');
 	if (list === null) return [];
 	return childrenOfKind(list, 'execute_param_expr').map((item) => {
@@ -202,7 +202,7 @@ export function buildExecute(ctx: BuildContext, node: CstNodes['ExecuteStmt']): 
 	const keyword = node.children.findIndex((child) => child.type === 'token' && child.kind === 'EXECUTE');
 	const clause = childOf(node, 'execute_param_clause');
 	const end = clause.children.length === 0 ? node.children[keyword + 1].end : clause.end;
-	return createNodeAt(node, node.children[keyword].start, end, 'execute', { name: wordOf(ctx, childOf(node, 'name')), arguments: executeArguments(ctx, clause) });
+	return createNodeAt(node, node.children[keyword].start, end, 'execute', { name: wordOf(ctx, childOf(node, 'name')), parameters: executeParameters(ctx, clause) });
 }
 
 /** `explain_option_list`. A keyword as a value is a string in lower case, and `ANALYSE` is `analyze`. */
@@ -237,7 +237,7 @@ export function buildAttach(ctx: BuildContext, node: CstNodes['AttachStmt']): At
 	return createNode(node, 'attach', {
 		path: path.kind === 'Sconst' ? buildString(ctx, path) : path.kind === 'func_expr' ? buildFunctionCall(ctx, path) : buildExpression(ctx, path),
 		alias: alias.children.length === 0 ? null : wordOf(ctx, childOf(alias, 'ColId')),
-		isOrReplace: hasToken(node, 'REPLACE'),
+		hasOrReplace: hasToken(node, 'REPLACE'),
 		hasIfNotExists: hasToken(node, 'EXISTS'),
 		options: buildGenericOptions(ctx, childOf(node, 'opt_attach_options')),
 	});
@@ -293,7 +293,7 @@ export function buildCreateExtensionRepository(ctx: BuildContext, node: CstNodes
 	const keys = prefix === null ? null : findChild(childOf(prefix, 'RepositoryPrefix_optional_RepositoryKeys'), 'RepositoryKeys');
 	return createNode(node, 'createExtensionRepository', {
 		name,
-		isOrReplace: hasToken(node, 'REPLACE'),
+		hasOrReplace: hasToken(node, 'REPLACE'),
 		hasIfNotExists: hasToken(node, 'EXISTS'),
 		prefix: prefix === null ? null : wordOf(ctx, childOf(prefix, 'Sconst')),
 		keys: keys === null ? [] : childrenOfKind(childOf(keys, 'RepositoryKeys_Sconst_list'), 'Sconst').map((item) => wordOf(ctx, item)),
@@ -410,7 +410,7 @@ export function buildTransaction(ctx: BuildContext, node: CstNodes['TransactionS
 	if (hasToken(node, 'COMMIT', 'END_P')) return createNode(node, 'commitTransaction', {});
 	if (hasToken(node, 'ROLLBACK', 'ABORT_P')) return createNode(node, 'rollbackTransaction', {});
 	const type = childOf(node, 'opt_transaction_type');
-	return createNode(node, 'beginTransaction', { accessMode: type.children.length === 0 ? null : hasToken(type, 'ONLY') ? 'readOnly' : 'readWrite' });
+	return createNode(node, 'beginTransaction', { isReadOnly: type.children.length === 0 ? null : hasToken(type, 'ONLY') });
 }
 
 export function buildPrepareTypes(ctx: BuildContext, node: CstNodes['prep_type_clause']): Type[] {

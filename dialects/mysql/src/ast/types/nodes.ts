@@ -134,31 +134,21 @@ import type {
 	RemovePartitioning,
 	RenameColumn,
 	RenameIndex,
-	RenameTo,
+	RenameTable,
 	ReorganizePartition,
 	SecondaryEngineAction,
 	TablespaceAction,
 	Validation,
-	ColumnAutoIncrement,
 	ColumnCheck,
-	ColumnComment,
-	ColumnConstraint,
 	ColumnDefault,
 	ColumnDefinition,
-	ColumnEngineAttribute,
 	ColumnForeignKey,
-	ColumnFormat,
 	ColumnGenerated,
-	ColumnMaskingPolicy,
 	ColumnNotNull,
 	ColumnNull,
-	ColumnOnUpdate,
 	ColumnPrimaryKey,
-	ColumnSecondaryExclusion,
-	ColumnSrid,
-	ColumnStorage,
 	ColumnUnique,
-	ColumnVisibility,
+	TableConstraint,
 	CreateTable,
 	CreateTableAs,
 	CreateTableLike,
@@ -177,7 +167,6 @@ import type {
 	PartitionValues,
 	PrimaryKeyConstraint,
 	SubpartitionDefinition,
-	TableElement,
 	UniqueConstraint,
 } from './tables.ts';
 import type {
@@ -273,13 +262,7 @@ import type {
 	RepeatStatement,
 	Resignal,
 	Return,
-	RoutineComment,
-	RoutineDataAccess,
-	RoutineDeterminism,
-	RoutineLanguage,
-	RoutineLibraries,
 	RoutineParameter,
-	RoutineSecurity,
 	Signal,
 	SignalItem,
 	SqlStateCondition,
@@ -290,7 +273,6 @@ import type {
 	AccountName,
 	AccountOption,
 	AccountRename,
-	AdditionalFactor,
 	AlterUser,
 	AlterUserDefaultRole,
 	CreateMaskingPolicy,
@@ -304,16 +286,13 @@ import type {
 	GrantProxy,
 	GrantRoles,
 	Identification,
-	InitialAuthentication,
 	Privilege,
 	PrivilegeTarget,
 	RenameUser,
-	ReplacePassword,
 	RevokePrivileges,
 	RevokeProxy,
 	RevokeRoles,
 	RoleSelection,
-	SecondaryPassword,
 	SetDefaultRole,
 	SetResourceGroup,
 	SetRole,
@@ -370,7 +349,6 @@ export type AstNode =
 	| AddColumns
 	| AddConstraint
 	| AddPartition
-	| AdditionalFactor
 	| Alias
 	| AliasedArgument
 	| AllColumns
@@ -415,27 +393,17 @@ export type AstNode =
 	| CloneLocal
 	| CoalescePartition
 	| CollateExpression
-	| ColumnAutoIncrement
 	| ColumnCheck
-	| ColumnComment
 	| ColumnDefault
 	| ColumnDefinition
-	| ColumnEngineAttribute
 	| ColumnForeignKey
-	| ColumnFormat
 	| ColumnGenerated
-	| ColumnMaskingPolicy
 	| ColumnNotNull
 	| ColumnNull
-	| ColumnOnUpdate
 	| ColumnPosition
 	| ColumnPrimaryKey
 	| ColumnReference
-	| ColumnSecondaryExclusion
-	| ColumnSrid
-	| ColumnStorage
 	| ColumnUnique
-	| ColumnVisibility
 	| CommitTransaction
 	| CommonTableExpression
 	| ConditionClass
@@ -532,7 +500,6 @@ export type AstNode =
 	| IndexConstraint
 	| IndexElement
 	| IndexHint
-	| InitialAuthentication
 	| Insert
 	| InsertTarget
 	| Install
@@ -597,11 +564,10 @@ export type AstNode =
 	| RenameColumn
 	| RenameIndex
 	| RenameTables
-	| RenameTo
+	| RenameTable
 	| RenameUser
 	| ReorganizePartition
 	| RepeatStatement
-	| ReplacePassword
 	| ReplicationList
 	| ReplicationOption
 	| ResetReplication
@@ -616,19 +582,12 @@ export type AstNode =
 	| RollbackToSavepoint
 	| RollbackTransaction
 	| Rollup
-	| RoutineComment
-	| RoutineDataAccess
-	| RoutineDeterminism
-	| RoutineLanguage
-	| RoutineLibraries
 	| RoutineParameter
-	| RoutineSecurity
 	| RowAlias
 	| RowConstructor
 	| Savepoint
 	| ScalarSubquery
 	| SecondaryEngineAction
-	| SecondaryPassword
 	| Select
 	| ServerCommand
 	| ServerOption
@@ -727,6 +686,6 @@ export interface MysqlNodes extends DialectNodes {
 	readonly setItem: SetItem;
 	readonly returning: never;
 	readonly indexElement: IndexElement;
-	readonly columnConstraint: ColumnConstraint;
-	readonly tableElement: TableElement;
+	readonly columnDefinition: ColumnDefinition;
+	readonly tableConstraint: TableConstraint;
 }

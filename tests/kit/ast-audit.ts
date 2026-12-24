@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { dialects } from '../../dialects/index.ts';
 import { readProductionTexts } from '../../shared/ast/cst.ts';
+import { AstBuildError } from '../../shared/ast/errors.ts';
 import type { NodeField, NodeTable } from '../../shared/ast/node-table.ts';
 import { rightSideOfRule } from '../../shared/parser/tables.ts';
 import type { CstElement, CstNode, CstToken, ParsedStatement } from '../../shared/parser/types.ts';
@@ -220,7 +221,9 @@ export interface AuditExample {
 
 export interface AuditReport {
 	readonly built: number;
-	/** The exceptions of the builders other than a missing builder, by message. */
+	/** The statements that the parser accepts and the server rejects, such as a column with two defaults, by message. */
+	readonly rejected: Map<string, AuditExample[]>;
+	/** The exceptions of the builders other than a missing builder and a rejected statement, by message. */
 	readonly failures: Map<string, AuditExample[]>;
 	readonly mismatchCount: number;
 	readonly mismatches: Map<string, AuditExample[]>;
@@ -238,7 +241,7 @@ function addExample(groups: Map<string, AuditExample[]>, key: string, example: A
 
 /** Builds each statement and checks that its AST keeps the values of the source, has a valid shape and, with `checkKeywords`, ignores no keyword. */
 export function runAstAudit<Options extends object>(kit: AstKit<Options>, texts: readonly KitText<Options>[], checkKeywords: boolean): AuditReport {
-	const report = { built: 0, failures: new Map(), mismatchCount: 0, mismatches: new Map(), shapeErrorCount: 0, shapeErrors: new Map(), keywordCount: 0, ignoredKeywords: new Map() };
+	const report = { built: 0, rejected: new Map(), failures: new Map(), mismatchCount: 0, mismatches: new Map(), shapeErrorCount: 0, shapeErrors: new Map(), keywordCount: 0, ignoredKeywords: new Map() };
 	for (const item of auditStatements(kit, texts)) {
 		const { sql, options } = item.text;
 		const kind = kit.audit.statementKind(item.statement);
@@ -246,7 +249,7 @@ export function runAstAudit<Options extends object>(kit: AstKit<Options>, texts:
 		try {
 			ast = kit.buildAst(sql, item.statement, options);
 		} catch (error) {
-			if (!kit.isNotImplemented(error)) addExample(report.failures, (error as Error).message, { sql, detail: kind });
+			if (!kit.isNotImplemented(error)) addExample(error instanceof AstBuildError ? report.rejected : report.failures, (error as Error).message, { sql, detail: kind });
 			continue;
 		}
 		report.built++;
@@ -353,6 +356,8 @@ function printGroups(groups: Map<string, AuditExample[]>): void {
 
 export function printAuditReport(report: AuditReport): void {
 	console.log(`built: ${report.built}`);
+	console.log(`rejected: ${[...report.rejected.values()].reduce((sum, list) => sum + list.length, 0)}`);
+	printGroups(report.rejected);
 	console.log(`exceptions: ${[...report.failures.values()].reduce((sum, list) => sum + list.length, 0)}`);
 	printGroups(report.failures);
 	console.log(`unexplained mismatches: ${report.mismatchCount}`);

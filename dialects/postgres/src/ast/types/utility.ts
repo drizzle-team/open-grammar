@@ -51,10 +51,9 @@ export interface SetFromCurrent extends NodeBase {
 }
 
 /** `TRANSACTION modes`, or `SESSION CHARACTERISTICS AS TRANSACTION modes` with `isSessionDefault`. */
-export interface SetTransaction extends NodeBase {
+export interface SetTransaction extends NodeBase, TransactionModes {
 	readonly kind: 'setTransaction';
 	readonly isSessionDefault: boolean;
-	readonly modes: readonly TransactionMode[];
 }
 
 /** `TRANSACTION SNAPSHOT 'id'`. */
@@ -84,26 +83,14 @@ export type SettingReset = ResetSetting | ResetAllSettings;
 
 export type IsolationLevel = 'readUncommitted' | 'readCommitted' | 'repeatableRead' | 'serializable';
 
-/** `ISOLATION LEVEL level`. */
-export interface TransactionIsolationLevel extends NodeBase {
-	readonly kind: 'transactionIsolationLevel';
-	readonly level: IsolationLevel;
+/** The modes of a transaction. A field is null if the statement does not give the mode. Postgres accepts a repeated mode. The first one is in the AST. */
+interface TransactionModes {
+	readonly isolationLevel: IsolationLevel | null;
+	/** `READ ONLY` is true and `READ WRITE` is false. */
+	readonly isReadOnly: boolean | null;
+	/** `DEFERRABLE` is true and `NOT DEFERRABLE` is false. */
+	readonly isDeferrable: boolean | null;
 }
-
-/** `READ ONLY` or `READ WRITE`. */
-export interface TransactionAccessMode extends NodeBase {
-	readonly kind: 'transactionAccessMode';
-	readonly isReadOnly: boolean;
-}
-
-/** `DEFERRABLE` or `NOT DEFERRABLE`. */
-export interface TransactionDeferrableMode extends NodeBase {
-	readonly kind: 'transactionDeferrableMode';
-	readonly isDeferrable: boolean;
-}
-
-/** A transaction mode. The list keeps the written order and repeated modes, because Postgres checks them later. */
-export type TransactionMode = TransactionIsolationLevel | TransactionAccessMode | TransactionDeferrableMode;
 
 /** The kind of a database object, as in DROP, COMMENT, RENAME and similar statements. */
 export type ObjectType =
@@ -270,9 +257,7 @@ export interface SetConstraints extends NodeBase {
 }
 
 /** `BEGIN [WORK | TRANSACTION] [modes]` and `START TRANSACTION [modes]`. */
-export interface BeginTransaction extends SharedBeginTransaction {
-	readonly modes: readonly TransactionMode[];
-}
+export interface BeginTransaction extends SharedBeginTransaction, TransactionModes {}
 
 /** `COMMIT` and `END` with `[WORK | TRANSACTION] [AND [NO] CHAIN]`. `AND NO CHAIN` adds nothing. */
 export interface CommitTransaction extends SharedCommitTransaction {

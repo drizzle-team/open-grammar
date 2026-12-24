@@ -1,6 +1,5 @@
 import {
-	buildColumnConstraint,
-	buildColumnConstraints,
+	buildColumnClauses,
 	buildColumnDefinition,
 	buildExclusionElement,
 	buildSequenceOptions,
@@ -85,13 +84,20 @@ import { buildInterval, buildTypeName } from '../ast/build/type-names.ts';
 import { buildCreateMaterializedView, buildCreateView } from '../ast/build/views.ts';
 import type { BuildContext } from '../ast/cst.ts';
 import type { Relation } from '../ast/types/queries.ts';
+import type { ColumnClause } from '../ast/types/tables.ts';
 import type { CstNodes } from '../generated/cst.ts';
-import { defineAst, defineAstOfKind, defineOptionalAst } from './definition.ts';
+import { defineAst, defineAstOfKind, defineListOfKind, defineOptionalAst } from './definition.ts';
 
 const buildRelation = (ctx: BuildContext, node: CstNodes['relation_expr']): Relation => buildRelationExpression(ctx, node, null, null);
+const buildClauseList = (ctx: BuildContext, node: CstNodes['ColQualList']): ColumnClause[] => buildColumnClauses(ctx, node).clauses;
+/** The clause of a text that has only one. The rule is a list, because the attributes of a clause, such as `DEFERRABLE`, are items of their own. */
+const buildOnlyClause = (ctx: BuildContext, node: CstNodes['ColQualList']): ColumnClause | null => {
+	const { clauses, collation } = buildColumnClauses(ctx, node);
+	return clauses.length === 1 && collation === null ? clauses[0] : null;
+};
 
 // Every export of this file is a definition, because the entry point exports the whole file as `ast`.
-// A definition comes after the definitions of its fields.
+// A definition comes after the definitions of its parts.
 
 /** An expression, as `pg_get_expr` gives a column default or the condition of a check, such as `lower(email) <> 'x'`. */
 export const expression = defineAst('MODE_a_expr', buildExpression);
@@ -249,32 +255,44 @@ export const exclusionConstraint = defineAstOfKind('MODE_TableConstraint', build
 export const notNullConstraint = defineAstOfKind('MODE_TableConstraint', buildTableConstraint, 'notNullConstraint');
 /** An element of an `EXCLUDE` constraint, such as `room WITH =`. */
 export const exclusionElement = defineAst('MODE_ExclusionConstraintElem', buildExclusionElement, { element: indexElement, operator: qualifiedOperator });
-/** The constraints of a column or no text, such as `NOT NULL DEFAULT 1`. The list does not hold a `COLLATE` clause, because the collation is a field of the `columnDefinition` node. */
-export const columnConstraintList = defineAst('MODE_ColQualList', (ctx, node) => buildColumnConstraints(ctx, node).constraints);
-/** A column of a `CREATE TABLE` statement, such as `id integer DEFAULT 1 NOT NULL`. */
-export const columnDefinition = defineAst('MODE_columnDef', buildColumnDefinition, { type: typeName, collation: qualifiedName, constraints: columnConstraintList });
 /** The default of a column, such as `DEFAULT now()`. */
-export const columnDefault = defineAstOfKind('MODE_ColConstraint', buildColumnConstraint, 'columnDefault', { expression });
+export const columnDefault = defineAstOfKind('MODE_ColQualList', buildOnlyClause, 'columnDefault', { expression });
 /** The expression of a generated column, such as `GENERATED ALWAYS AS (a + b) STORED`. */
-export const columnGenerated = defineAstOfKind('MODE_ColConstraint', buildColumnConstraint, 'columnGenerated', { expression });
+export const columnGenerated = defineAstOfKind('MODE_ColQualList', buildOnlyClause, 'columnGenerated', { expression });
 /** The options of a sequence without parentheses, such as `START WITH 10 INCREMENT BY 2`. */
-export const sequenceOptionList = defineAst('MODE_SeqOptList', buildSequenceOptions);
+export const sequenceOptions = defineAst('MODE_SeqOptList', buildSequenceOptions, { dataType: typeName, startValue: numericLiteral, restart: numericLiteral, increment: numericLiteral, minValue: numericLiteral, maxValue: numericLiteral, cache: numericLiteral });
 /** The identity of a column, such as `GENERATED ALWAYS AS IDENTITY (START WITH 10)`. */
-export const columnIdentity = defineAstOfKind('MODE_ColConstraint', buildColumnConstraint, 'columnIdentity', { options: sequenceOptionList });
-/** A `CHECK` constraint of a column, such as `CHECK (a > 0)`. */
-export const columnCheck = defineAstOfKind('MODE_ColConstraint', buildColumnConstraint, 'columnCheck', { expression });
-/** A foreign key of a column, such as `REFERENCES users (id) ON DELETE CASCADE`. */
-export const columnForeignKey = defineAstOfKind('MODE_ColConstraint', buildColumnConstraint, 'columnForeignKey', { table: qualifiedName, columns: nameList, onDeleteColumns: nameList });
-/** A `UNIQUE` constraint of a column, such as `UNIQUE NULLS NOT DISTINCT`. */
-export const columnUnique = defineAstOfKind('MODE_ColConstraint', buildColumnConstraint, 'columnUnique', {});
-/** A `PRIMARY KEY` constraint of a column, such as `PRIMARY KEY`. */
-export const columnPrimaryKey = defineAstOfKind('MODE_ColConstraint', buildColumnConstraint, 'columnPrimaryKey', {});
+export const columnIdentity = defineAstOfKind('MODE_ColQualList', buildOnlyClause, 'columnIdentity', { options: sequenceOptions });
 /** A `NOT NULL` constraint of a column, such as `CONSTRAINT required NOT NULL`. */
-export const columnNotNull = defineAstOfKind('MODE_ColConstraint', buildColumnConstraint, 'columnNotNull');
-/** A `NULL` constraint of a column, which is `NULL`. */
-export const columnNull = defineAstOfKind('MODE_ColConstraint', buildColumnConstraint, 'columnNull');
-/** An attribute of the constraint before it, such as `INITIALLY DEFERRED`. */
-export const columnConstraintAttribute = defineAstOfKind('MODE_ColConstraint', buildColumnConstraint, 'columnConstraintAttribute');
+export const columnNotNull = defineAstOfKind('MODE_ColQualList', buildOnlyClause, 'columnNotNull');
+/** A `NULL` clause of a column, which is `NULL`. */
+export const columnNull = defineAstOfKind('MODE_ColQualList', buildOnlyClause, 'columnNull');
+/** A `CHECK` constraint of a column, such as `CHECK (a > 0)`. */
+export const columnCheck = defineAstOfKind('MODE_ColQualList', buildOnlyClause, 'columnCheck', { expression });
+/** The `CHECK` constraints of a column or no text, such as `CHECK (a > 0) CHECK (a < 9)`. */
+export const columnCheckList = defineListOfKind('MODE_ColQualList', buildClauseList, 'columnCheck');
+/** A `PRIMARY KEY` constraint of a column, such as `PRIMARY KEY`. */
+export const columnPrimaryKey = defineAstOfKind('MODE_ColQualList', buildOnlyClause, 'columnPrimaryKey');
+/** A `UNIQUE` constraint of a column, such as `UNIQUE NULLS NOT DISTINCT DEFERRABLE`. */
+export const columnUnique = defineAstOfKind('MODE_ColQualList', buildOnlyClause, 'columnUnique');
+/** A foreign key of a column, such as `REFERENCES users (id) ON DELETE CASCADE`. */
+export const columnForeignKey = defineAstOfKind('MODE_ColQualList', buildOnlyClause, 'columnForeignKey', { table: qualifiedName, columns: nameList, onDeleteColumns: nameList });
+/** The foreign keys of a column or no text, such as `REFERENCES users REFERENCES people`. */
+export const columnForeignKeyList = defineListOfKind('MODE_ColQualList', buildClauseList, 'columnForeignKey');
+/** A column of a `CREATE TABLE` statement, such as `id integer DEFAULT 1 NOT NULL`. */
+export const columnDefinition = defineAst('MODE_columnDef', buildColumnDefinition, {
+	type: typeName,
+	collation: qualifiedName,
+	default: columnDefault,
+	generated: columnGenerated,
+	identity: columnIdentity,
+	notNull: columnNotNull,
+	explicitNull: columnNull,
+	checks: columnCheckList,
+	primaryKey: columnPrimaryKey,
+	unique: columnUnique,
+	references: columnForeignKeyList,
+});
 /** The value of an option, such as `on` or `70`. */
 export const definitionArgument = defineAst('MODE_def_arg', buildDefinitionArgument);
 /** One option of a relation, such as `toast.autovacuum_enabled = false`. */

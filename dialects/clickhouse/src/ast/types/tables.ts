@@ -16,7 +16,28 @@ import type { RefreshClause, SqlSecurity } from './definitions.ts';
  * A column: the name, the type and the attributes. A column of ALTER can leave out the type, and a column of CREATE TABLE
  * with a default can too. The name of a column of a Nested column has its parts with dots, such as `n.a`.
  */
-export interface ColumnDefinition extends SharedColumnDefinition<ClickhouseNodes> {}
+export interface ColumnDefinition extends SharedColumnDefinition<ClickhouseNodes>, ColumnAttributes {
+	readonly default: ColumnDefault | null;
+}
+
+/** The attributes of a column that only ClickHouse has. Of a repeated attribute, the first one is in the AST. */
+interface ColumnAttributes {
+	/** `MATERIALIZED expr`: the server computes the column on insert. */
+	readonly materialized: Expression | null;
+	/** `ALIAS expr`: the server computes the column on read and never stores it. */
+	readonly alias: Expression | null;
+	readonly ephemeral: ColumnEphemeral | null;
+	readonly isAutoIncrement: boolean;
+	readonly comment: string | null;
+	/** `CODEC(Delta, ZSTD(3))`: the compression of the column, as calls or names. */
+	readonly codecs: readonly Expression[];
+	/** `STATISTICS(tdigest, minmax)`. */
+	readonly statistics: readonly Expression[];
+	/** `TTL expr`: when the values of the column expire. */
+	readonly ttl: Expression | null;
+	/** `SETTINGS (name = value, ...)`. */
+	readonly settings: readonly Setting[];
+}
 
 export interface ColumnNull extends SharedColumnNull {}
 export interface ColumnNotNull extends SharedColumnNotNull {}
@@ -25,71 +46,11 @@ export interface ColumnPrimaryKey extends SharedColumnPrimaryKey {}
 /** `DEFAULT expr`. */
 export interface ColumnDefault extends SharedColumnDefault<ClickhouseNodes> {}
 
-/** `MATERIALIZED expr`: a column that the server computes on insert. */
-export interface ColumnMaterialized extends NodeBase {
-	readonly kind: 'columnMaterialized';
-	readonly expression: Expression;
-}
-
-/** `ALIAS expr`: a column that the server computes on read and never stores. */
-export interface ColumnAlias extends NodeBase {
-	readonly kind: 'columnAlias';
-	readonly expression: Expression;
-}
-
 /** `EPHEMERAL [expr]`: a column that an insert can give, which the table never stores. */
 export interface ColumnEphemeral extends NodeBase {
 	readonly kind: 'columnEphemeral';
 	readonly expression: Expression | null;
 }
-
-export interface ColumnAutoIncrement extends NodeBase {
-	readonly kind: 'columnAutoIncrement';
-}
-
-export interface ColumnComment extends NodeBase {
-	readonly kind: 'columnComment';
-	readonly comment: string;
-}
-
-/** `CODEC(Delta, ZSTD(3))`: the compression of the column, as calls or names. */
-export interface ColumnCodec extends NodeBase {
-	readonly kind: 'columnCodec';
-	readonly codecs: readonly Expression[];
-}
-
-/** `STATISTICS(tdigest, minmax)`. */
-export interface ColumnStatistics extends NodeBase {
-	readonly kind: 'columnStatistics';
-	readonly types: readonly Expression[];
-}
-
-/** `TTL expr`: when the values of the column expire. */
-export interface ColumnTtl extends NodeBase {
-	readonly kind: 'columnTtl';
-	readonly expression: Expression;
-}
-
-/** `SETTINGS (name = value, ...)` of a column. */
-export interface ColumnSettings extends NodeBase {
-	readonly kind: 'columnSettings';
-	readonly settings: readonly Setting[];
-}
-
-export type ColumnConstraint =
-	| ColumnNull
-	| ColumnNotNull
-	| ColumnPrimaryKey
-	| ColumnDefault
-	| ColumnMaterialized
-	| ColumnAlias
-	| ColumnEphemeral
-	| ColumnAutoIncrement
-	| ColumnComment
-	| ColumnCodec
-	| ColumnStatistics
-	| ColumnTtl
-	| ColumnSettings;
 
 /** `INDEX name expr [TYPE type(args)] [GRANULARITY n]`, a skipping index. */
 export interface IndexDefinition extends NodeBase {
@@ -157,7 +118,18 @@ export interface ForeignKeyDeclaration extends NodeBase {
 	readonly onUpdate: ReferentialAction;
 }
 
-export type TableElement = ColumnDefinition | IndexDefinition | CheckConstraint | AssumeConstraint | ProjectionDefinition | CodecDeclaration | PrimaryKeyDeclaration | ForeignKeyDeclaration;
+export type TableConstraint = CheckConstraint | AssumeConstraint | PrimaryKeyDeclaration | ForeignKeyDeclaration;
+
+export type TableElement = ColumnDefinition | IndexDefinition | TableConstraint | ProjectionDefinition | CodecDeclaration;
+
+/** The items of the list in brackets of a table, one list for each kind of item. */
+export interface TableElements {
+	readonly columns: readonly ColumnDefinition[];
+	readonly constraints: readonly TableConstraint[];
+	readonly indexes: readonly IndexDefinition[];
+	readonly projections: readonly ProjectionDefinition[];
+	readonly codecs: readonly CodecDeclaration[];
+}
 
 /** `ENGINE [=] name[(args)]`. A missing list differs from an empty one: `Memory` and `Memory()` are both valid. */
 export interface Engine extends NodeBase {
@@ -189,14 +161,13 @@ export interface StorageOrderBy extends NodeBase {
 }
 
 /** An inner table of a TimeSeries table, such as `DATA ENGINE = MergeTree` or `TAGS TO t`. */
-export interface ViewTarget extends NodeBase {
+export interface ViewTarget extends NodeBase, TableElements {
 	readonly kind: 'viewTarget';
 	readonly target: 'data' | 'tags' | 'metrics' | 'samples' | 'recentSamples' | 'timeRanges' | 'metricFamilies';
 	/** The table of `TO name` or of `name`, or null for an inner table. */
 	readonly table: QualifiedName | null;
 	readonly isInner: boolean;
 	readonly uuid: string | null;
-	readonly elements: readonly TableElement[];
 	/** The storage of an inner table: its engine and the clauses after it. */
 	readonly storage: Storage | null;
 }
@@ -301,12 +272,11 @@ export interface ColumnSettingChange extends NodeBase {
 }
 
 /** `ALTER COLUMN c TYPE type [attributes]`. */
-export interface AlterColumnType extends NodeBase {
+export interface AlterColumnType extends NodeBase, ColumnAttributes, Pick<ColumnDefinition, 'collation' | 'default' | 'notNull' | 'explicitNull' | 'primaryKey'> {
 	readonly kind: 'alterColumnType';
 	readonly column: string;
 	readonly hasIfExists: boolean;
 	readonly type: TypeName;
-	readonly constraints: readonly ColumnConstraint[];
 }
 
 /** `RENAME COLUMN [IF EXISTS] a TO b`. */
@@ -469,7 +439,11 @@ export type TableStatement = AlterTable | AlterDatabase;
 
 export type TableNode =
 	| ColumnDefinition
-	| ColumnConstraint
+	| ColumnNull
+	| ColumnNotNull
+	| ColumnPrimaryKey
+	| ColumnDefault
+	| ColumnEphemeral
 	| TableElement
 	| ProjectionQuery
 	| Engine

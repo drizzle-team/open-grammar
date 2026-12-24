@@ -25,20 +25,21 @@ import type { AccountName } from './security.ts';
 export type { ReleaseSavepoint, RollbackToSavepoint, Savepoint };
 
 /**
- * `START TRANSACTION [characteristics]` and `BEGIN [WORK]`, which is START TRANSACTION. `READ WRITE` and `READ ONLY` are the
- * access mode, and null without one.
+ * `START TRANSACTION [characteristics]` and `BEGIN [WORK]`, which is START TRANSACTION. `isReadOnly` is null
+ * without an access mode.
  */
 export interface BeginTransaction extends SharedBeginTransaction {
 	readonly hasConsistentSnapshot: boolean;
-	readonly accessMode: 'readWrite' | 'readOnly' | null;
+	/** `READ ONLY` is true and `READ WRITE` is false. */
+	readonly isReadOnly: boolean | null;
 }
 
 /** The end of a transaction. A missing clause is null, because the variable completion_type decides it. WORK adds nothing. */
 interface TransactionCompletion {
-	/** `AND CHAIN` and `AND NO CHAIN`. */
-	readonly chain: 'chain' | 'noChain' | null;
-	/** `RELEASE` and `NO RELEASE`. */
-	readonly release: 'release' | 'noRelease' | null;
+	/** `AND CHAIN` is true and `AND NO CHAIN` is false. */
+	readonly isChained: boolean | null;
+	/** `RELEASE` is true and `NO RELEASE` is false. */
+	readonly hasRelease: boolean | null;
 }
 
 /** `COMMIT [WORK] [AND [NO] CHAIN] [[NO] RELEASE]`. */
@@ -103,7 +104,7 @@ export interface Prepare extends NodeBase {
 export interface Execute extends NodeBase {
 	readonly kind: 'execute';
 	readonly name: string;
-	readonly variables: readonly UserVariable[];
+	readonly parameters: readonly UserVariable[];
 }
 
 /** `{DEALLOCATE | DROP} PREPARE name`. DROP is DEALLOCATE. */
@@ -170,7 +171,8 @@ export interface SetTransaction extends NodeBase {
 	readonly kind: 'setTransaction';
 	readonly scope: 'global' | 'session' | 'persist' | 'persistOnly' | null;
 	readonly isolationLevel: 'repeatableRead' | 'readCommitted' | 'readUncommitted' | 'serializable' | null;
-	readonly accessMode: 'readWrite' | 'readOnly' | null;
+	/** `READ ONLY` is true and `READ WRITE` is false. */
+	readonly isReadOnly: boolean | null;
 }
 
 /**

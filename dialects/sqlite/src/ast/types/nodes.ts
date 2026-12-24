@@ -73,12 +73,11 @@ import type { Statement } from './statement.ts';
 import type {
 	AddColumn,
 	AddConstraint,
+	AlterColumnNotNull,
 	AlterTable,
 	CheckConstraint,
 	ColumnCheck,
-	ColumnConstraint,
 	ColumnDefault,
-	ColumnDeferral,
 	ColumnDefinition,
 	ColumnForeignKey,
 	ColumnGenerated,
@@ -86,6 +85,7 @@ import type {
 	ColumnNull,
 	ColumnPrimaryKey,
 	ColumnUnique,
+	TableConstraint,
 	CreateIndex,
 	CreateTable,
 	CreateTableAs,
@@ -94,13 +94,10 @@ import type {
 	CreateVirtualTable,
 	DropColumn,
 	DropConstraint,
-	DropNotNull,
 	ForeignKeyConstraint,
 	PrimaryKeyConstraint,
 	RenameColumn,
 	RenameTable,
-	SetNotNull,
-	TableElement,
 	UniqueConstraint,
 } from './tables.ts';
 import type {
@@ -128,6 +125,7 @@ export type AstNode =
 	| AddConstraint
 	| Alias
 	| AllColumns
+	| AlterColumnNotNull
 	| AlterTable
 	| Analyze
 	| AndExpression
@@ -145,7 +143,6 @@ export type AstNode =
 	| CollateExpression
 	| ColumnCheck
 	| ColumnDefault
-	| ColumnDeferral
 	| ColumnDefinition
 	| ColumnForeignKey
 	| ColumnGenerated
@@ -169,7 +166,6 @@ export type AstNode =
 	| Drop
 	| DropColumn
 	| DropConstraint
-	| DropNotNull
 	| ExistsExpression
 	| Explain
 	| ForeignKeyConstraint
@@ -210,7 +206,6 @@ export type AstNode =
 	| Savepoint
 	| ScalarSubquery
 	| Select
-	| SetNotNull
 	| SetOperation
 	| SortItem
 	| SqlValueFunction
@@ -258,6 +253,6 @@ export interface SqliteNodes extends DialectNodes {
 	readonly setItem: SetItem;
 	readonly returning: ReturningClause;
 	readonly indexElement: IndexElement;
-	readonly columnConstraint: ColumnConstraint;
-	readonly tableElement: TableElement;
+	readonly columnDefinition: ColumnDefinition;
+	readonly tableConstraint: TableConstraint;
 }

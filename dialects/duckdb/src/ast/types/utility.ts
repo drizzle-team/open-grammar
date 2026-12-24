@@ -18,7 +18,8 @@ export interface Copy extends NodeBase {
 	readonly relation: ObjectName | null;
 	readonly query: SelectStatement | null;
 	readonly columns: readonly string[];
-	readonly direction: 'from' | 'to';
+	/** True for COPY FROM and false for COPY TO. */
+	readonly isFrom: boolean;
 	/** The file, or null for STDIN and STDOUT. */
 	readonly file: Expression | null;
 	/** True for `PROGRAM`, which only the legacy parser reads. */
@@ -54,7 +55,7 @@ export interface Attach extends NodeBase {
 	readonly kind: 'attach';
 	readonly path: Expression;
 	readonly alias: string | null;
-	readonly isOrReplace: boolean;
+	readonly hasOrReplace: boolean;
 	readonly hasIfNotExists: boolean;
 	readonly options: readonly UtilityOption[];
 }
@@ -101,7 +102,7 @@ export interface CreateExtensionRepository extends NodeBase {
 	readonly kind: 'createExtensionRepository';
 	/** The text of a dotted name, or the name. */
 	readonly name: string;
-	readonly isOrReplace: boolean;
+	readonly hasOrReplace: boolean;
 	readonly hasIfNotExists: boolean;
 	readonly prefix: string | null;
 	readonly keys: readonly string[];
@@ -162,7 +163,8 @@ export interface Vacuum extends NodeBase {
 
 /** `BEGIN`, `START TRANSACTION` with `READ ONLY` or `READ WRITE`. `WORK` and `TRANSACTION` add nothing. */
 export interface BeginTransaction extends SharedBeginTransaction {
-	readonly accessMode: 'readOnly' | 'readWrite' | null;
+	/** `READ ONLY` is true and `READ WRITE` is false. */
+	readonly isReadOnly: boolean | null;
 }
 
 /** `COMMIT` and `END`. */
@@ -175,17 +177,17 @@ export interface RollbackTransaction extends SharedRollbackTransaction {}
 export interface Prepare extends NodeBase {
 	readonly kind: 'prepare';
 	readonly name: string;
-	readonly types: readonly Type[];
+	readonly parameterTypes: readonly Type[];
 	readonly statement: PreparedStatement;
 }
 
 export type PreparedStatement = SelectStatement | Insert | Update | Delete | Copy;
 
-/** `EXECUTE name [(arguments)]`. An argument can have a name: `name := value`. */
+/** `EXECUTE name [(parameters)]`. A parameter can have a name: `name := value`. */
 export interface Execute extends NodeBase {
 	readonly kind: 'execute';
 	readonly name: string;
-	readonly arguments: readonly FunctionArgument[];
+	readonly parameters: readonly FunctionArgument[];
 }
 
 /** `DEALLOCATE [PREPARE] name` and `DEALLOCATE ALL`, which has the name null. */

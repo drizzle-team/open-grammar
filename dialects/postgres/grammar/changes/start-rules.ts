@@ -6,7 +6,6 @@ const startRules = [
 	'a_expr',
 	'alias_clause',
 	'any_operator',
-	'ColConstraint',
 	'ColQualList',
 	'columnDef',
 	'common_table_expr',

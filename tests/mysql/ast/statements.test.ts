@@ -43,8 +43,8 @@ test('DROP names its objects and their type, and DROP INDEX has its table', () =
 });
 
 test('a view has its modifiers, its query and its check option', () => {
-	const view = fields('CREATE OR REPLACE ALGORITHM = MERGE DEFINER = u@h SQL SECURITY INVOKER VIEW v (a) AS SELECT 1 WITH LOCAL CHECK OPTION', 'name', 'columns', 'isOrReplace', 'algorithm', 'definer', 'sqlSecurity', 'checkOption');
-	assert.deepEqual(view, { name: ['v'], columns: ['a'], isOrReplace: true, algorithm: 'merge', definer: account('u', 'h'), sqlSecurity: 'invoker', checkOption: 'local' });
+	const view = fields('CREATE OR REPLACE ALGORITHM = MERGE DEFINER = u@h SQL SECURITY INVOKER VIEW v (a) AS SELECT 1 WITH LOCAL CHECK OPTION', 'name', 'columns', 'hasOrReplace', 'algorithm', 'definer', 'security', 'checkOption');
+	assert.deepEqual(view, { name: ['v'], columns: ['a'], hasOrReplace: true, algorithm: 'merge', definer: account('u', 'h'), security: 'invoker', checkOption: 'local' });
 	assert.deepEqual(fields('ALTER VIEW v AS SELECT 1 WITH CHECK OPTION', 'kind', 'checkOption', 'isJsonDuality'), { kind: 'alterView', checkOption: 'cascaded', isJsonDuality: false });
 });
 
@@ -112,10 +112,7 @@ test('a procedure has its parameters, its characteristics and a body whose names
 		type: { kind: 'typeName', name: 'varchar', length: 10, scale: null, isUnsigned: false, isZerofill: false, characterSet: 'latin1', isBinary: false, values: [], isArray: false },
 		collation: 'latin1_bin',
 	});
-	assert.deepEqual(data(procedure.characteristics), [
-		{ kind: 'routineComment', comment: string('c') },
-		{ kind: 'routineDeterminism', isDeterministic: false },
-	]);
+	assert.deepEqual([data(procedure.comment), procedure.isDeterministic, procedure.dataAccess, procedure.security, procedure.libraries], [string('c'), false, null, null, []]);
 	const body = procedure.body as Block;
 	assert.equal(body.label, 'l');
 	assert.deepEqual(data(body.declarations[0]), { kind: 'declareVariables', names: ['x'], type: data(procedure.parameters[0].type), collation: null, default: { kind: 'localVariable', name: 'a' } });
@@ -129,6 +126,32 @@ test('a procedure has its parameters, its characteristics and a body whose names
 	assert.deepEqual(data(body.statements[2]), { kind: 'labelJump', jump: 'leave', label: 'l' });
 	// A name that the body does not declare is a system variable in SET and a column in a query.
 	assert.deepEqual((data(ast('CREATE PROCEDURE p() SET autocommit = 0')) as { body: { assignments: { variable: unknown }[] } }).body.assignments[0].variable, { kind: 'settingVariable', scope: null, name: ['autocommit'] });
+});
+
+test('the characteristics of a routine are its fields', () => {
+	const characteristics = ['comment', 'language', 'isDeterministic', 'dataAccess', 'security', 'libraries'];
+	assert.deepEqual(fields("ALTER PROCEDURE p SQL SECURITY INVOKER READS SQL DATA COMMENT 'c' LANGUAGE SQL", ...characteristics), {
+		comment: string('c'),
+		language: 'SQL',
+		isDeterministic: null,
+		dataAccess: 'readsSqlData',
+		security: 'invoker',
+		libraries: [],
+	});
+	assert.deepEqual(fields('CREATE FUNCTION f() RETURNS INT DETERMINISTIC LANGUAGE JAVASCRIPT USING (l AS a, d.m) AS $$ return 1 $$', ...characteristics), {
+		comment: null,
+		language: 'JAVASCRIPT',
+		isDeterministic: true,
+		dataAccess: null,
+		security: null,
+		libraries: [
+			{ kind: 'libraryReference', name: ['l'], alias: 'a' },
+			{ kind: 'libraryReference', name: ['d', 'm'], alias: null },
+		],
+	});
+	assert.deepEqual(fields('ALTER PROCEDURE p NO SQL CONTAINS SQL NO SQL', 'dataAccess'), { dataAccess: 'noSql' });
+	assert.deepEqual(fields("CREATE LIBRARY l COMMENT 'c' LANGUAGE JAVASCRIPT AS $$ x $$", 'language', 'comment', 'body'), { language: 'JAVASCRIPT', comment: string('c'), body: string(' x ') });
+	assertSameAst(["ALTER FUNCTION f NO SQL COMMENT 'c'", "ALTER FUNCTION f COMMENT 'c' NO SQL"]);
 });
 
 test('the flow control of a body nests as the text writes it', () => {
@@ -195,10 +218,12 @@ test('accounts, privileges and roles have their parts', () => {
 			{
 				kind: 'userSpecification',
 				account: account('a', '%'),
-				authentication: [
-					{ kind: 'identification', plugin: 'p', password: string('x'), isRandomPassword: false, hash: null },
-					{ kind: 'additionalFactor', identification: { kind: 'identification', plugin: null, password: null, isRandomPassword: true, hash: null } },
-				],
+				identification: { kind: 'identification', plugin: 'p', password: string('x'), isRandomPassword: false, hash: null },
+				additionalFactors: [{ kind: 'identification', plugin: null, password: null, isRandomPassword: true, hash: null }],
+				initialAuthentication: null,
+				currentPassword: null,
+				secondaryPassword: null,
+				factorActions: [],
 			},
 		],
 		defaultRoles: [account('r')],
@@ -208,6 +233,13 @@ test('accounts, privileges and roles have their parts', () => {
 			{ kind: 'accountOption', name: 'account', value: 'lock' },
 		],
 	});
+	const user = (sql: string) => (statementData(sql) as { users: Record<string, unknown>[] }).users[0];
+	const changed = user("ALTER USER u IDENTIFIED BY 'new' REPLACE 'old' RETAIN CURRENT PASSWORD");
+	assert.deepEqual([changed.identification, changed.currentPassword, changed.secondaryPassword], [{ kind: 'identification', plugin: null, password: string('new'), isRandomPassword: false, hash: null }, string('old'), 'retainCurrent']);
+	assert.deepEqual(user('ALTER USER u DROP 2 FACTOR DROP 3 FACTOR').factorActions, [
+		{ kind: 'factorChange', action: 'drop', factor: 2, identification: null },
+		{ kind: 'factorChange', action: 'drop', factor: 3, identification: null },
+	]);
 	assert.deepEqual(statementData('GRANT SELECT (a), ALL PRIVILEGES, backup_admin ON TABLE db.* TO u@h WITH GRANT OPTION'), {
 		kind: 'grantPrivileges',
 		privileges: [
@@ -234,8 +266,9 @@ test('the statements of a session have their parts, and their synonyms give one 
 	assertSameAst(['LOCK TABLE t READ', 'LOCK TABLES t READ']);
 	assertSameAst(['SET a := 1', 'SET a = 1']);
 	assertSameAst(['SET LOCAL a = 1', 'SET SESSION a = 1', 'SET @@session.a = 1', 'SET @@local.a = 1']);
-	assert.deepEqual(fields('START TRANSACTION READ ONLY, WITH CONSISTENT SNAPSHOT', 'hasConsistentSnapshot', 'accessMode'), { hasConsistentSnapshot: true, accessMode: 'readOnly' });
-	assert.deepEqual(fields('ROLLBACK AND NO CHAIN RELEASE', 'chain', 'release'), { chain: 'noChain', release: 'release' });
+	assert.deepEqual(fields('START TRANSACTION READ ONLY, WITH CONSISTENT SNAPSHOT', 'hasConsistentSnapshot', 'isReadOnly'), { hasConsistentSnapshot: true, isReadOnly: true });
+	assert.deepEqual(statementData('EXECUTE p USING @a, @b'), { kind: 'execute', name: 'p', parameters: [{ kind: 'userVariable', name: 'a' }, { kind: 'userVariable', name: 'b' }] });
+	assert.deepEqual(fields('ROLLBACK AND NO CHAIN RELEASE', 'isChained', 'hasRelease'), { isChained: false, hasRelease: true });
 	assert.deepEqual(fields('SET GLOBAL a = 1, @b = 2, PERSIST_ONLY c.d = DEFAULT, NAMES utf8mb4 COLLATE x, sql_mode = ON', 'assignments'), {
 		assignments: [
 			{ kind: 'variableSetting', variable: { kind: 'settingVariable', scope: 'global', name: ['a'] }, value: integer(1) },

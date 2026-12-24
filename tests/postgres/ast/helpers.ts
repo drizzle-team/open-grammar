@@ -68,3 +68,22 @@ export function select(fields: Record<string, unknown> = {}) {
 		...fields,
 	};
 }
+
+/** The options of a sequence. The fields that the caller does not give are null. */
+export function sequenceOptions(fields: Record<string, unknown> = {}) {
+	return {
+		kind: 'sequenceOptions',
+		dataType: null,
+		startValue: null,
+		restart: null,
+		increment: null,
+		minValue: null,
+		maxValue: null,
+		cache: null,
+		isCyclic: null,
+		ownedBy: null,
+		sequenceName: null,
+		persistence: null,
+		...fields,
+	};
+}

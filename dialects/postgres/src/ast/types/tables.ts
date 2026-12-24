@@ -16,6 +16,7 @@ import type {
 	SharedCreateTable,
 	SharedCreateTableAs,
 	SharedCreateView,
+	SharedSequenceOptions,
 } from '../../../../../shared/ast/tables.ts';
 import type { NodeBase, QualifiedName } from './node.ts';
 import type { PostgresNodes } from './nodes.ts';
@@ -27,7 +28,10 @@ export type { ReferentialAction };
 /** `TEMP`, `TEMPORARY`, `LOCAL TEMP` and `GLOBAL TEMP` are all `temporary`. */
 export type RelationPersistence = 'permanent' | 'temporary' | 'unlogged';
 
-/** `name type [STORAGE s] [COMPRESSION c] [OPTIONS (...)] constraints` in CREATE TABLE and ALTER TABLE ADD COLUMN. */
+/**
+ * `name type [STORAGE s] [COMPRESSION c] [OPTIONS (...)] clauses` in CREATE TABLE and ALTER TABLE ADD COLUMN.
+ * Postgres accepts a repeated `NOT NULL`, `NULL` and `UNIQUE`. The first one is in the AST.
+ */
 export interface ColumnDefinition extends SharedColumnDefinition<PostgresNodes> {
 	/** The storage mode as written, such as `plain`. `STORAGE DEFAULT` is `default`. */
 	readonly storage: string | null;
@@ -35,12 +39,15 @@ export interface ColumnDefinition extends SharedColumnDefinition<PostgresNodes> 
 	readonly compression: string | null;
 	/** The foreign-data wrapper options of `OPTIONS (name 'value', ...)`. */
 	readonly options: readonly DefinitionElement[];
-}
-
-/** The result of a ColQualList: its constraints, and the collation that the list can hold. */
-export interface ColumnConstraints {
-	readonly constraints: readonly ColumnConstraintClause[];
-	readonly collation: QualifiedName | null;
+	readonly default: ColumnDefault | null;
+	readonly generated: ColumnGenerated | null;
+	readonly identity: ColumnIdentity | null;
+	readonly notNull: ColumnNotNull | null;
+	readonly explicitNull: ColumnNull | null;
+	readonly checks: readonly ColumnCheck[];
+	readonly primaryKey: ColumnPrimaryKey | null;
+	readonly unique: ColumnUnique | null;
+	readonly references: readonly ColumnForeignKey[];
 }
 
 /** `[CONSTRAINT name] NOT NULL [NO INHERIT]` on a column. */
@@ -55,26 +62,30 @@ export interface ColumnNull extends SharedColumnNull {
 	readonly name: string | null;
 }
 
-/** `[CONSTRAINT name] UNIQUE [NULLS [NOT] DISTINCT] [WITH (...)] [USING INDEX TABLESPACE t]` on a column. */
+/** `[CONSTRAINT name] UNIQUE [NULLS [NOT] DISTINCT] [WITH (...)] [USING INDEX TABLESPACE t] [deferral]` on a column. */
 export interface ColumnUnique extends SharedColumnUnique {
 	readonly name: string | null;
 	/** False for `NULLS NOT DISTINCT`. */
 	readonly areNullsDistinct: boolean;
 	readonly options: readonly DefinitionElement[];
 	readonly indexTablespace: string | null;
+	readonly deferral: ConstraintDeferral;
 }
 
-/** `[CONSTRAINT name] PRIMARY KEY [WITH (...)] [USING INDEX TABLESPACE t]` on a column. */
+/** `[CONSTRAINT name] PRIMARY KEY [WITH (...)] [USING INDEX TABLESPACE t] [deferral]` on a column. */
 export interface ColumnPrimaryKey extends SharedColumnPrimaryKey {
 	readonly name: string | null;
 	readonly options: readonly DefinitionElement[];
 	readonly indexTablespace: string | null;
+	readonly deferral: ConstraintDeferral;
 }
 
-/** `[CONSTRAINT name] CHECK (expression) [NO INHERIT]` on a column. */
+/** `[CONSTRAINT name] CHECK (expression) [NO INHERIT] [[NOT] ENFORCED]` on a column. */
 export interface ColumnCheck extends SharedColumnCheck<PostgresNodes> {
 	/** False for `NO INHERIT`. */
 	readonly isInheritable: boolean;
+	/** False for `NOT ENFORCED`. */
+	readonly isEnforced: boolean;
 }
 
 /** `[CONSTRAINT name] DEFAULT expression` on a column. */
@@ -89,7 +100,7 @@ export interface ColumnIdentity extends NodeBase {
 	readonly kind: 'columnIdentity';
 	readonly name: string | null;
 	readonly generation: IdentityGeneration;
-	readonly options: readonly SequenceOption[];
+	readonly options: SequenceOptions | null;
 }
 
 /** `[CONSTRAINT name] GENERATED ALWAYS AS (expression) [STORED | VIRTUAL]`. A missing kind is `virtual`, as in Postgres. */
@@ -97,25 +108,20 @@ export interface ColumnGenerated extends SharedColumnGenerated<PostgresNodes> {
 	readonly name: string | null;
 }
 
-/** `[CONSTRAINT name] REFERENCES table [(columns)] [MATCH ...] [ON UPDATE ...] [ON DELETE ...]` on a column. */
+/** `[CONSTRAINT name] REFERENCES table [(columns)] [MATCH ...] [ON UPDATE ...] [ON DELETE ...] [deferral] [[NOT] ENFORCED]` on a column. */
 export interface ColumnForeignKey extends SharedColumnForeignKey {
 	readonly name: string | null;
 	readonly columns: readonly string[];
 	readonly match: ForeignKeyMatch;
 	/** The columns of `ON DELETE SET NULL (columns)` and `ON DELETE SET DEFAULT (columns)`. */
 	readonly onDeleteColumns: readonly string[];
+	readonly deferral: ConstraintDeferral;
+	/** False for `NOT ENFORCED`. */
+	readonly isEnforced: boolean;
 }
 
-/**
- * A constraint attribute in a column constraint list, such as `DEFERRABLE` or `NOT ENFORCED`.
- * Postgres attaches it to the constraint before it in a later phase, so it stays a separate item here.
- */
-export interface ColumnConstraintAttribute extends NodeBase {
-	readonly kind: 'columnConstraintAttribute';
-	readonly attribute: 'deferrable' | 'notDeferrable' | 'initiallyDeferred' | 'initiallyImmediate' | 'enforced' | 'notEnforced';
-}
-
-export type ColumnConstraintClause =
+/** A clause of a column, which the column holds in the field of its kind. */
+export type ColumnClause =
 	| ColumnNotNull
 	| ColumnNull
 	| ColumnUnique
@@ -124,12 +130,10 @@ export type ColumnConstraintClause =
 	| ColumnDefault
 	| ColumnIdentity
 	| ColumnGenerated
-	| ColumnForeignKey
-	| ColumnConstraintAttribute;
+	| ColumnForeignKey;
 
 /** `MATCH SIMPLE` and a missing clause are both `simple`. Postgres rejects `MATCH PARTIAL` in the grammar. */
 export type ForeignKeyMatch = 'simple' | 'full';
-
 
 /**
  * The deferral of a constraint. `INITIALLY DEFERRED` implies `DEFERRABLE`. `NOT DEFERRABLE`,
@@ -238,8 +242,6 @@ export interface TableLikeClause extends NodeBase {
 	readonly including: readonly TableLikeOption[];
 }
 
-export type TableElement = ColumnDefinition | TableLikeClause | TableConstraint;
-
 /** `FOR VALUES WITH (MODULUS m, REMAINDER r)`, in either order. */
 export interface HashPartitionBound extends NodeBase {
 	readonly kind: 'hashPartitionBound';
@@ -283,60 +285,11 @@ export interface PartitionSpecification extends NodeBase {
 	readonly elements: readonly PartitionElement[];
 }
 
-/** `AS type` of a sequence. */
-export interface SequenceDataType extends NodeBase {
-	readonly kind: 'sequenceDataType';
-	readonly type: TypeName;
+/** The options of a sequence or of an identity column. */
+export interface SequenceOptions extends SharedSequenceOptions<PostgresNodes, IntegerLiteral | NumericLiteral> {
+	/** `LOGGED` or `UNLOGGED`. */
+	readonly persistence: 'logged' | 'unlogged' | null;
 }
-
-/**
- * A number option of a sequence: `CACHE n`, `INCREMENT [BY] n`, `MAXVALUE n`, `MINVALUE n`, `START [WITH] n` and `RESTART [WITH] n`.
- * `NO MAXVALUE`, `NO MINVALUE` and `RESTART` without a number have a null value.
- */
-export interface SequenceNumberOption extends NodeBase {
-	readonly kind: 'sequenceNumberOption';
-	readonly option: 'cache' | 'increment' | 'maxValue' | 'minValue' | 'start' | 'restart';
-	readonly value: IntegerLiteral | NumericLiteral | null;
-}
-
-/** `CYCLE` or `NO CYCLE`. */
-export interface SequenceCycle extends NodeBase {
-	readonly kind: 'sequenceCycle';
-	readonly isCyclic: boolean;
-}
-
-/** `LOGGED` or `UNLOGGED` in a sequence option list. */
-export interface SequencePersistence extends NodeBase {
-	readonly kind: 'sequencePersistence';
-	readonly persistence: 'logged' | 'unlogged';
-}
-
-/** `OWNED BY table.column`. `OWNED BY NONE` is `['none']`, as in Postgres. */
-export interface SequenceOwnedBy extends NodeBase {
-	readonly kind: 'sequenceOwnedBy';
-	readonly column: QualifiedName;
-}
-
-/** `SEQUENCE NAME name`, which names the sequence of an identity column. */
-export interface SequenceNameOption extends NodeBase {
-	readonly kind: 'sequenceNameOption';
-	readonly name: QualifiedName;
-}
-
-/** `SET GENERATED ALWAYS | BY DEFAULT` in ALTER COLUMN of an identity column. */
-export interface IdentityGenerationOption extends NodeBase {
-	readonly kind: 'identityGenerationOption';
-	readonly generation: IdentityGeneration;
-}
-
-export type SequenceOption =
-	| SequenceDataType
-	| SequenceNumberOption
-	| SequenceCycle
-	| SequencePersistence
-	| SequenceOwnedBy
-	| SequenceNameOption
-	| IdentityGenerationOption;
 
 /** `ON COMMIT DROP | DELETE ROWS | PRESERVE ROWS`. */
 export type OnCommitAction = 'drop' | 'deleteRows' | 'preserveRows';
@@ -346,6 +299,7 @@ export type OnCommitAction = 'drop' | 'deleteRows' | 'preserveRows';
  * `WITHOUT OIDS` adds nothing.
  */
 export interface CreateTable extends SharedCreateTable<PostgresNodes> {
+	readonly likes: readonly TableLikeClause[];
 	readonly persistence: RelationPersistence;
 	/** The type of `OF type`. */
 	readonly ofType: QualifiedName | null;
@@ -392,7 +346,7 @@ export interface CreateMaterializedView extends NodeBase {
  * `WITH CHECK OPTION` is `cascaded`. The query of a recursive view is the query as written.
  */
 export interface CreateView extends SharedCreateView<PostgresNodes> {
-	readonly isOrReplace: boolean;
+	readonly hasOrReplace: boolean;
 	readonly persistence: RelationPersistence;
 	readonly isRecursive: boolean;
 	readonly options: readonly DefinitionElement[];
@@ -447,7 +401,7 @@ export interface CreateSequence extends NodeBase {
 	readonly name: QualifiedName;
 	readonly persistence: RelationPersistence;
 	readonly hasIfNotExists: boolean;
-	readonly options: readonly SequenceOption[];
+	readonly options: SequenceOptions | null;
 }
 
 /** `ALTER SEQUENCE [IF EXISTS] name options`. The forms with ALTER TABLE actions are `alterTable`. */
@@ -455,7 +409,7 @@ export interface AlterSequence extends NodeBase {
 	readonly kind: 'alterSequence';
 	readonly name: QualifiedName;
 	readonly hasIfExists: boolean;
-	readonly options: readonly SequenceOption[];
+	readonly options: SequenceOptions;
 }
 
 export type AlterTableObjectType = 'table' | 'index' | 'sequence' | 'view' | 'materializedView' | 'foreignTable';
@@ -551,14 +505,16 @@ export interface AlterTableAddIdentity extends NodeBase {
 	readonly kind: 'addIdentity';
 	readonly column: string;
 	readonly generation: IdentityGeneration;
-	readonly options: readonly SequenceOption[];
+	readonly options: SequenceOptions | null;
 }
 
 /** `ALTER [COLUMN] c SET sequence option | RESTART [WITH n] | SET GENERATED ...`, one or more. `SET` before an option adds nothing. */
 export interface AlterTableSetIdentity extends NodeBase {
 	readonly kind: 'setIdentity';
 	readonly column: string;
-	readonly options: readonly SequenceOption[];
+	/** The value of `SET GENERATED`, or null. */
+	readonly generation: IdentityGeneration | null;
+	readonly options: SequenceOptions;
 }
 
 /** `ALTER [COLUMN] c DROP IDENTITY [IF EXISTS]`. */

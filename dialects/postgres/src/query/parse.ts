@@ -1,4 +1,5 @@
 import { readProductionTexts } from '../../../../shared/ast/cst.ts';
+import { AstBuildError } from '../../../../shared/ast/errors.ts';
 import { ParseRunner } from '../../../../shared/parser/dialect-parser.ts';
 import type { CstNode, ParseError } from '../../../../shared/parser/types.ts';
 import { createAstBuilder } from '../ast/builder.ts';
@@ -36,12 +37,20 @@ export function parseAst<Result>(source: string, definition: AstDefinition<Resul
 	const { cst, errors } = runner.parseWhole(source, definition.mode);
 	if (errors.length > 0) return { cst, ast: null, errors };
 	const node = nodeAt(cst, 1);
-	const result = definition.build({ source, productionTexts, builders: {} }, node);
+	let result: Result;
+	try {
+		result = definition.build({ source, productionTexts, builders: {} }, node);
+	} catch (error) {
+		// A text that the grammar accepts and the server rejects, such as a repeated DEFAULT, is an error of the text.
+		if (!(error instanceof AstBuildError)) throw error;
+		return { cst, ast: null, errors: [{ kind: 'check', message: error.message, start: node.start, end: node.end, statement: 0 }] };
+	}
 	const { kind } = definition;
 	if (kind === undefined) return { cst, ast: result, errors };
-	const found = (result as { readonly kind: string } | null)?.kind;
-	if (found === kind) return { cst, ast: result, errors };
-	return { cst, ast: null, errors: [{ kind: 'check', message: `expected ${kind} but found ${found ?? 'no node'}`, start: node.start, end: node.end, statement: 0 }] };
+	const nodes = (Array.isArray(result) ? result : [result]) as ({ readonly kind: string } | null)[];
+	const other = nodes.find((item) => item?.kind !== kind);
+	if (other === undefined) return { cst, ast: result, errors };
+	return { cst, ast: null, errors: [{ kind: 'check', message: `expected ${kind} but found ${other?.kind ?? 'no node'}`, start: node.start, end: node.end, statement: 0 }] };
 }
 
 /**

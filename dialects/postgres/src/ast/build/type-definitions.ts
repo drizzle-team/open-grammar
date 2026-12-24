@@ -1,3 +1,5 @@
+import { clausesOfKind, singleClause } from '../../../../../shared/ast/clauses.ts';
+import { AstBuildError } from '../../../../../shared/ast/errors.ts';
 import type { CstNodes } from '../../generated/cst.ts';
 import { childrenOfKind, valueOf, wordOf, type BuildContext } from '../cst.ts';
 import { childOf, createNode, createNodeAt, findChild, findFilledChild, hasToken, matchProduction, tokenAt, unexpectedNode } from '../../../../../shared/ast/cst.ts';
@@ -35,8 +37,8 @@ import type {
 	DropAttribute,
 	RoutineStatement,
 } from '../types/routines.ts';
-import type { CheckConstraint, ColumnNotNull } from '../types/tables.ts';
-import { buildColumnConstraints, buildConstraintAttributes } from './columns.ts';
+import type { CheckConstraint, ColumnClause, ColumnNotNull } from '../types/tables.ts';
+import { buildColumnClauses, buildConstraintAttributes, buildNullability } from './columns.ts';
 import { buildExpression, buildStringLiteral } from './expressions.ts';
 import { buildQualifiedName } from './names.ts';
 import { buildDropBehavior } from './object-types.ts';
@@ -205,15 +207,20 @@ export function buildAlterCollation(ctx: BuildContext, node: CstNodes['AlterColl
 	return createNode<AlterCollationRefreshVersion>(node, { kind: 'alterCollationRefreshVersion', name: buildQualifiedName(ctx, childOf(node, 'any_name')) });
 }
 
+const domainClauses: ReadonlySet<ColumnClause['kind']> = new Set(['columnDefault', 'columnNotNull', 'columnNull', 'columnCheck']);
+
 /** Builds a CreateDomainStmt. `AS` before the type adds nothing. */
 export function buildCreateDomain(ctx: BuildContext, node: CstNodes['CreateDomainStmt']): CreateDomain {
-	const constraints = buildColumnConstraints(ctx, childOf(node, 'ColQualList'));
+	const { clauses, collation } = buildColumnClauses(ctx, childOf(node, 'ColQualList'));
+	if (clauses.some((clause) => !domainClauses.has(clause.kind))) throw new AstBuildError('The statement gives a domain a clause that only a column can have, so it has no AST.');
 	return createNode<CreateDomain>(node, {
 		kind: 'createDomain',
 		name: buildQualifiedName(ctx, childOf(node, 'any_name')),
 		type: buildTypeName(ctx, childOf(node, 'Typename')),
-		collation: constraints.collation,
-		constraints: constraints.constraints,
+		collation,
+		default: singleClause(clauses, 'columnDefault', 'DEFAULT'),
+		...buildNullability(clauses),
+		checks: clausesOfKind(clauses, 'columnCheck'),
 	});
 }
 
@@ -236,7 +243,7 @@ function buildDomainAction(ctx: BuildContext, node: CstNodes['AlterDomainStmt'])
 			const clause = childOf(matched, 'alter_column_default');
 			const value = findChild(clause, 'a_expr');
 			if (value === null) return createNodeAt<DomainDropDefault>(node, actionStart, node.end, { kind: 'domainDropDefault' });
-			return createNodeAt<DomainSetDefault>(node, actionStart, node.end, { kind: 'domainSetDefault', value: buildExpression(ctx, value) });
+			return createNodeAt<DomainSetDefault>(node, actionStart, node.end, { kind: 'domainSetDefault', expression: buildExpression(ctx, value) });
 		}
 		case 'ALTER DOMAIN_P any_name DROP NOT NULL_P':
 			return createNodeAt<DomainDropNotNull>(node, actionStart, node.end, { kind: 'domainDropNotNull' });

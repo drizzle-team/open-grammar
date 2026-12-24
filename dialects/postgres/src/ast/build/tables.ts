@@ -4,7 +4,7 @@ import { childOf, createNode, findChild, findFilledChild, hasToken, unexpectedNo
 import type { Expression } from '../types/expressions.ts';
 import type { QualifiedName } from '../types/node.ts';
 import type { CreateTable, CreateTableAs, OnCommitAction, PartitionElement, PartitionSpecification } from '../types/tables.ts';
-import { buildPartitionBound, buildTableElementList } from './columns.ts';
+import { buildPartitionBound, buildTableElements } from './columns.ts';
 import { buildExpression } from './expressions.ts';
 import { buildFunctionExpression } from './functions.ts';
 import { buildQualifiedName, buildQualifiedNameList } from './names.ts';
@@ -79,7 +79,7 @@ export function buildCreateTable(ctx: BuildContext, node: CstNodes['CreateStmt']
 		ofType: ofType === null ? null : buildQualifiedName(ctx, ofType),
 		partitionOf: isPartition ? buildQualifiedName(ctx, names[1]) : null,
 		partitionBound: bound === null ? null : buildPartitionBound(ctx, bound),
-		elements: buildTableElementList(ctx, elements),
+		...buildTableElements(ctx, elements),
 		inherits: inheritList === null ? [] : buildQualifiedNameList(ctx, inheritList),
 		partitionBy: buildPartitionSpecification(ctx, childOf(node, 'OptPartitionSpec')),
 		accessMethod: buildTableAccessMethod(ctx, childOf(node, 'table_access_method_clause')),

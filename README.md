@@ -55,7 +55,7 @@ import { ast, isSameAst, isSameQuery, parse, parseAst } from 'open-grammar/postg
 
 parse('select id from users').ast; // { kind: 'select', ... }
 parseAst('lower(email)', ast.expression).ast; // { kind: 'functionCall', ... }
-parseAst('id > 0', ast.createIndex.fields.where).ast; // { kind: 'binaryExpression', ... }
+parseAst('id > 0', ast.createIndex.parts.where).ast; // { kind: 'binaryExpression', ... }
 isSameAst("status in ('a', 'b')", "(status = ANY (ARRAY['a'::text, 'b'::text]))", ast.expression); // true
 isSameQuery('select id from users', 'SELECT users.id FROM users'); // true
 ```

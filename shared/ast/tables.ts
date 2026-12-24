@@ -1,14 +1,21 @@
 import type { DialectNodes, NodeBase, QualifiedName } from './node.ts';
 
-/** `name [type] constraints` in CREATE TABLE and ALTER TABLE ADD COLUMN. */
+/**
+ * `name [type] clauses` in CREATE TABLE and ALTER TABLE ADD COLUMN. Each clause has its own field, so the order of the clauses is not
+ * in the AST. A clause that a column can have several times is a list. A dialect adds the fields of its other clauses.
+ */
 export interface SharedColumnDefinition<D extends DialectNodes> extends NodeBase {
 	readonly kind: 'columnDefinition';
 	readonly name: string;
 	/** Null for a column without a type. In Postgres, only a column of a typed table or a partition has no type. */
 	readonly type: D['typeName'] | null;
-	/** The `COLLATE` clause among the constraints. */
+	/** The `COLLATE` clause. */
 	readonly collation: QualifiedName | null;
-	readonly constraints: readonly D['columnConstraint'][];
+	readonly default: SharedColumnDefault<D> | null;
+	readonly notNull: SharedColumnNotNull | null;
+	/** A written `NULL`. It is null for a column without the word, which can hold nulls too. */
+	readonly explicitNull: SharedColumnNull | null;
+	readonly primaryKey: SharedColumnPrimaryKey | null;
 }
 
 /** `NOT NULL` on a column. The name of `CONSTRAINT name` is a field of the dialect. */
@@ -69,12 +76,14 @@ export interface SharedCheckConstraint<D extends DialectNodes> extends NodeBase 
 	readonly expression: D['expression'];
 }
 
-/** `CREATE TABLE [IF NOT EXISTS] name (elements)`. */
+/** `CREATE TABLE [IF NOT EXISTS] name (columns and constraints)`. */
 export interface SharedCreateTable<D extends DialectNodes> extends NodeBase {
 	readonly kind: 'createTable';
 	readonly name: QualifiedName;
 	readonly hasIfNotExists: boolean;
-	readonly elements: readonly D['tableElement'][];
+	readonly columns: readonly D['columnDefinition'][];
+	/** The constraints that are items of the table. The constraints of a column are fields of the column. */
+	readonly constraints: readonly D['tableConstraint'][];
 }
 
 /** `CREATE TABLE [IF NOT EXISTS] name AS query`. */
@@ -91,6 +100,31 @@ export interface SharedCreateView<D extends DialectNodes> extends NodeBase {
 	readonly name: QualifiedName;
 	readonly columns: readonly string[];
 	readonly query: D['selectStatement'];
+}
+
+/**
+ * The options of a sequence or of an identity column. A field is null if the statement does not give the option.
+ */
+export interface SharedSequenceOptions<D extends DialectNodes, Value> extends NodeBase {
+	readonly kind: 'sequenceOptions';
+	/** The type of `AS type`. */
+	readonly dataType: D['typeName'] | null;
+	/** The number of `START [WITH]`. The name is not `start`, because each node has its offset in `start`. */
+	readonly startValue: Value | null;
+	/** `RESTART` without a number is `start`, because the sequence restarts at its start value. */
+	readonly restart: Value | 'start' | null;
+	readonly increment: Value | null;
+	/** `NO MINVALUE` is `none`. */
+	readonly minValue: Value | 'none' | null;
+	/** `NO MAXVALUE` is `none`. */
+	readonly maxValue: Value | 'none' | null;
+	readonly cache: Value | null;
+	/** `CYCLE` is true and `NO CYCLE` is false. */
+	readonly isCyclic: boolean | null;
+	/** The column of `OWNED BY table.column`. `OWNED BY NONE` is `['none']`, as in Postgres. */
+	readonly ownedBy: QualifiedName | null;
+	/** The name of `SEQUENCE NAME name`, which names the sequence of an identity column. */
+	readonly sequenceName: QualifiedName | null;
 }
 
 /** `CREATE [UNIQUE] INDEX name ON table (elements)`. IF NOT EXISTS and WHERE are fields of the dialect. */

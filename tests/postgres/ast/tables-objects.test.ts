@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { assertSameAst, binary, call, column, integer, relation, select, statementData, target, type } from './helpers.ts';
+import { AstBuildError } from '../../../dialects/postgres/src/ast/index.ts';
+import { assertSameAst, ast, binary, call, column, integer, relation, select, sequenceOptions, statementData, target, type } from './helpers.ts';
 
 const option = (name: string, value: unknown) => ({ kind: 'definitionElement', namespace: null, name, value });
-const number = (optionName: string, value: unknown) => ({ kind: 'sequenceNumberOption', option: optionName, value });
 const selectOne = select({ targets: [target(integer(1))] });
 const selectFromU = select({ targets: [target({ kind: 'allColumns', qualifier: [] })], from: [relation(['u'])] });
 
@@ -56,7 +56,7 @@ test('CREATE VIEW with every clause', () => {
 	assert.deepStrictEqual(statementData('CREATE OR REPLACE TEMP VIEW s.v (a, b) WITH (security_barrier) AS SELECT 1 WITH LOCAL CHECK OPTION'), {
 		kind: 'createView',
 		name: ['s', 'v'],
-		isOrReplace: true,
+		hasOrReplace: true,
 		persistence: 'temporary',
 		isRecursive: false,
 		columns: ['a', 'b'],
@@ -67,7 +67,7 @@ test('CREATE VIEW with every clause', () => {
 	assert.deepStrictEqual(statementData('CREATE OR REPLACE RECURSIVE VIEW v (n) AS SELECT 1'), {
 		kind: 'createView',
 		name: ['v'],
-		isOrReplace: true,
+		hasOrReplace: true,
 		persistence: 'permanent',
 		isRecursive: true,
 		columns: ['n'],
@@ -115,32 +115,49 @@ test('CREATE TABLE AS', () => {
 });
 
 test('CREATE SEQUENCE with every option', () => {
-	const sql = 'CREATE UNLOGGED SEQUENCE IF NOT EXISTS s.q AS smallint INCREMENT 2 MINVALUE -10 NO MINVALUE MAXVALUE 1.5 NO MAXVALUE START 3 RESTART CACHE 4 CYCLE NO CYCLE OWNED BY t.a LOGGED UNLOGGED SEQUENCE NAME s.n';
-	assert.deepStrictEqual(statementData(sql), {
-		kind: 'createSequence',
+	const sequence = (persistence: string, options: unknown) => ({ kind: 'createSequence', name: ['q'], persistence, hasIfNotExists: false, options });
+	assert.deepStrictEqual(statementData('CREATE UNLOGGED SEQUENCE IF NOT EXISTS s.q AS smallint INCREMENT 2 MINVALUE -10 MAXVALUE 1.5 START 3 RESTART CACHE 4 CYCLE OWNED BY t.a LOGGED SEQUENCE NAME s.n'), {
+		...sequence('unlogged', sequenceOptions({
+			dataType: type(['int2']),
+			increment: integer(2),
+			minValue: integer(-10),
+			maxValue: { kind: 'numericLiteral', value: '1.5' },
+			startValue: integer(3),
+			restart: 'start',
+			cache: integer(4),
+			isCyclic: true,
+			ownedBy: ['t', 'a'],
+			persistence: 'logged',
+			sequenceName: ['s', 'n'],
+		})),
 		name: ['s', 'q'],
-		persistence: 'unlogged',
 		hasIfNotExists: true,
-		options: [
-			{ kind: 'sequenceDataType', type: type(['int2']) },
-			number('increment', integer(2)),
-			number('minValue', integer(-10)),
-			number('minValue', null),
-			number('maxValue', { kind: 'numericLiteral', value: '1.5' }),
-			number('maxValue', null),
-			number('start', integer(3)),
-			number('restart', null),
-			number('cache', integer(4)),
-			{ kind: 'sequenceCycle', isCyclic: true },
-			{ kind: 'sequenceCycle', isCyclic: false },
-			{ kind: 'sequenceOwnedBy', column: ['t', 'a'] },
-			{ kind: 'sequencePersistence', persistence: 'logged' },
-			{ kind: 'sequencePersistence', persistence: 'unlogged' },
-			{ kind: 'sequenceNameOption', name: ['s', 'n'] },
-		],
 	});
-	assert.deepStrictEqual(statementData('CREATE SEQUENCE q'), { kind: 'createSequence', name: ['q'], persistence: 'permanent', hasIfNotExists: false, options: [] });
-	assertSameAst(['CREATE TEMP SEQUENCE q INCREMENT BY 2 START WITH 1', 'CREATE TEMPORARY SEQUENCE q INCREMENT 2 START 1']);
+	assert.deepStrictEqual(
+		statementData('CREATE SEQUENCE q NO MINVALUE NO MAXVALUE NO CYCLE UNLOGGED'),
+		sequence('permanent', sequenceOptions({ minValue: 'none', maxValue: 'none', isCyclic: false, persistence: 'unlogged' })),
+	);
+	assert.deepStrictEqual(statementData('CREATE SEQUENCE q'), sequence('permanent', null));
+	assertSameAst(['CREATE TEMP SEQUENCE q INCREMENT BY 2 START WITH 1', 'CREATE TEMPORARY SEQUENCE q START 1 INCREMENT 2']);
+});
+
+test('a repeated sequence option has no AST, and the error names it', () => {
+	const repeats: [string, string][] = [
+		['AS int AS int', 'AS'],
+		['START 1 START 1', 'START'],
+		['INCREMENT 1 INCREMENT BY 2', 'INCREMENT'],
+		['MINVALUE 1 NO MINVALUE', 'MINVALUE'],
+		['NO MAXVALUE MAXVALUE 1', 'MAXVALUE'],
+		['CACHE 1 CACHE 2', 'CACHE'],
+		['CYCLE NO CYCLE', 'CYCLE'],
+		['OWNED BY t.a OWNED BY NONE', 'OWNED BY'],
+		['SEQUENCE NAME a SEQUENCE NAME b', 'SEQUENCE NAME'],
+		['LOGGED UNLOGGED', 'LOGGED'],
+	];
+	for (const [options, words] of repeats) {
+		assert.throws(() => ast(`CREATE SEQUENCE q ${options}`), new AstBuildError(`The statement repeats ${words}, which the server rejects, so it has no AST.`), options);
+	}
+	assert.throws(() => ast('ALTER SEQUENCE q RESTART RESTART WITH 5'), AstBuildError);
 });
 
 test('ALTER SEQUENCE', () => {
@@ -148,7 +165,7 @@ test('ALTER SEQUENCE', () => {
 		kind: 'alterSequence',
 		name: ['s', 'q'],
 		hasIfExists: true,
-		options: [number('restart', integer(5)), { kind: 'sequenceOwnedBy', column: ['none'] }],
+		options: sequenceOptions({ restart: integer(5), ownedBy: ['none'] }),
 	});
 	assertSameAst(['ALTER SEQUENCE q RESTART WITH 5', 'ALTER SEQUENCE q RESTART 5']);
 });

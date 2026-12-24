@@ -8,6 +8,7 @@ import type { Expression, LocalVariable } from '../types/expressions.ts';
 import type {
 	Block,
 	ConditionalBranch,
+	CreateProcedure,
 	Declaration,
 	EventSchedule,
 	EventStatus,
@@ -15,7 +16,6 @@ import type {
 	ProgramDefinitionStatement,
 	ProgramStatement,
 	ProgramText,
-	RoutineCharacteristic,
 	RoutineParameter,
 	SignalItem,
 } from '../types/programs.ts';
@@ -43,42 +43,61 @@ function buildParameters(ctx: BuildContext, node: CstNodes['function_parameter_l
 		});
 }
 
-function buildCharacteristic(ctx: BuildContext, node: CstNodes['routine_characteristic' | 'library_option']): RoutineCharacteristic {
-	const words = wordsOf(node);
-	switch (words[0]) {
-		case 'COMMENT':
-			return createNodeOf(node, { kind: 'routineComment', comment: buildStringConstant(ctx, nodeOf(node, 'string_constant')) });
-		case 'LANGUAGE': {
-			const name = findNode(node, 'identifier');
-			return createNodeOf(node, { kind: 'routineLanguage', language: name === null ? tokenPartsOf(node)[1].kind : nameOf(ctx, name) });
-		}
-		case 'DETERMINISTIC':
-			return createNodeOf(node, { kind: 'routineDeterminism', isDeterministic: findNode(node, 'not_keyword') === null });
-		case 'CONTAINS':
-			return createNodeOf(node, { kind: 'routineDataAccess', access: 'containsSql' });
-		case 'NO':
-			return createNodeOf(node, { kind: 'routineDataAccess', access: 'noSql' });
-		case 'READS':
-			return createNodeOf(node, { kind: 'routineDataAccess', access: 'readsSqlData' });
-		case 'MODIFIES':
-			return createNodeOf(node, { kind: 'routineDataAccess', access: 'modifiesSqlData' });
-		case 'SQL':
-			return createNodeOf(node, { kind: 'routineSecurity', security: words.includes('DEFINER') ? 'definer' : 'invoker' });
-		case 'USING':
-			return createNodeOf(node, {
-				kind: 'routineLibraries',
-				libraries: nodePartsOf(node, 'library_reference').map((library) => {
+type RoutineCharacteristics = Pick<CreateProcedure, 'comment' | 'language' | 'isDeterministic' | 'dataAccess' | 'security' | 'libraries'>;
+
+function buildCharacteristics(ctx: BuildContext, nodes: readonly CstNodes['routine_characteristic' | 'library_option'][]): RoutineCharacteristics {
+	const fields: { -readonly [Name in keyof RoutineCharacteristics]: RoutineCharacteristics[Name] | null } = {
+		comment: null,
+		language: null,
+		isDeterministic: null,
+		dataAccess: null,
+		security: null,
+		libraries: null,
+	};
+	for (const node of nodes) {
+		const words = wordsOf(node);
+		switch (words[0]) {
+			case 'COMMENT':
+				fields.comment ??= buildStringConstant(ctx, nodeOf(node, 'string_constant'));
+				break;
+			case 'LANGUAGE': {
+				const name = findNode(node, 'identifier');
+				fields.language ??= name === null ? tokenPartsOf(node)[1].kind : nameOf(ctx, name);
+				break;
+			}
+			case 'CONTAINS':
+				fields.dataAccess ??= 'containsSql';
+				break;
+			case 'NO':
+				fields.dataAccess ??= 'noSql';
+				break;
+			case 'READS':
+				fields.dataAccess ??= 'readsSqlData';
+				break;
+			case 'MODIFIES':
+				fields.dataAccess ??= 'modifiesSqlData';
+				break;
+			case 'SQL':
+				fields.security ??= words.includes('DEFINER') ? 'definer' : 'invoker';
+				break;
+			case 'USING':
+				fields.libraries ??= nodePartsOf(node, 'library_reference').map((library) => {
 					const alias = findNode(library, 'identifier');
 					return createNodeOf(library, { kind: 'libraryReference', name: qualifiedNameOf(ctx, nodeOf(library, 'qualified_name')), alias: alias === null ? null : nameOf(ctx, alias) });
-				}),
-			});
+				});
+				break;
+			default: {
+				const isNegated = findNode(node, 'not_keyword') !== null;
+				if (!isNegated && words[0] !== 'DETERMINISTIC') throw unexpectedNode(node);
+				fields.isDeterministic ??= !isNegated;
+			}
+		}
 	}
-	if (findNode(node, 'not_keyword') !== null) return createNodeOf(node, { kind: 'routineDeterminism', isDeterministic: false });
-	throw unexpectedNode(node);
+	return { ...fields, libraries: fields.libraries ?? [] };
 }
 
-function buildCharacteristics(ctx: BuildContext, node: CstNodes['routine_characteristic_list'] | null): RoutineCharacteristic[] {
-	return node === null ? [] : nodePartsOf(node, 'routine_characteristic').map((item) => buildCharacteristic(ctx, item));
+function buildCharacteristicList(ctx: BuildContext, node: CstNodes['routine_characteristic_list'] | null): RoutineCharacteristics {
+	return buildCharacteristics(ctx, node === null ? [] : nodePartsOf(node, 'routine_characteristic'));
 }
 
 /** The text of a program in another language, or the bytes of a library. */
@@ -274,7 +293,7 @@ function buildCreateProcedure(ctx: BuildContext, node: CstNodes['create_procedur
 		hasIfNotExists: hasIfNotExistsOf(node),
 		name: qualifiedNameOf(ctx, nodeOf(node, 'qualified_name')),
 		parameters,
-		characteristics: buildCharacteristics(ctx, findNode(tail, 'routine_characteristic_list')),
+		...buildCharacteristicList(ctx, findNode(tail, 'routine_characteristic_list')),
 		body: buildRoutineBody(withNames(ctx, parameters.map((parameter) => parameter.name)), nodeOf(tail, 'routine_body')),
 	});
 }
@@ -308,7 +327,7 @@ function buildCreateFunction(ctx: BuildContext, node: CstNodes['create_function'
 		parameters,
 		returnType: type,
 		returnCollation: collation,
-		characteristics: buildCharacteristics(ctx, findNode(tail, 'routine_characteristic_list')),
+		...buildCharacteristicList(ctx, findNode(tail, 'routine_characteristic_list')),
 		body: buildRoutineBody(withNames(ctx, parameters.map((parameter) => parameter.name)), nodeOf(tail, 'routine_body')),
 	});
 }
@@ -403,15 +422,13 @@ function buildAlterEvent(ctx: BuildContext, node: CstNodes['alter_event']): Prog
 }
 
 function buildCreateLibrary(ctx: BuildContext, node: CstNodes['create_library']): ProgramDefinitionStatement {
+	const { language, comment } = buildCharacteristics(ctx, nodePartsOf(node, 'library_option'));
 	return createNodeOf(node, {
 		kind: 'createLibrary',
 		hasIfNotExists: hasIfNotExistsOf(node),
 		name: qualifiedNameOf(ctx, nodeOf(node, 'qualified_name')),
-		options: nodePartsOf(node, 'library_option').map((option) => {
-			const characteristic = buildCharacteristic(ctx, option);
-			if (characteristic.kind !== 'routineLanguage' && characteristic.kind !== 'routineComment') throw unexpectedNode(option);
-			return characteristic;
-		}),
+		language,
+		comment,
 		body: buildProgramText(ctx, nodeOf(node, 'program_text')),
 	});
 }
@@ -505,7 +522,7 @@ export const programBuilders = {
 			kind: 'alterRoutine',
 			routineType: wordsOf(node).includes('PROCEDURE') ? 'procedure' : 'function',
 			name: qualifiedNameOf(ctx, nodeOf(node, 'qualified_name')),
-			characteristics: buildCharacteristics(ctx, findNode(node, 'routine_characteristic_list')),
+			...buildCharacteristicList(ctx, findNode(node, 'routine_characteristic_list')),
 		}),
 	signal_statement: (ctx: BuildContext, node: CstNodes['signal_statement']) => {
 		const { condition, items } = buildSignalParts(ctx, node);

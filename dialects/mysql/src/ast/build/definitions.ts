@@ -69,11 +69,11 @@ function viewPropertiesOf(ctx: BuildContext, node: CstNodes['create_view_stateme
 		query: buildSelectStatement(ctx, nodeOf(definition, 'select_statement')),
 		algorithm: algorithms[words[words.indexOf('ALGORITHM') + 2]] ?? null,
 		definer: modifiers === null ? null : buildDefiner(ctx, descendantsOf(modifiers, 'definer_clause')[0] ?? null),
-		sqlSecurity: securityIndex < 0 ? null : words[securityIndex + 1] === 'DEFINER' ? ('definer' as const) : ('invoker' as const),
+		security: securityIndex < 0 ? null : words[securityIndex + 1] === 'DEFINER' ? ('definer' as const) : ('invoker' as const),
 		isMaterialized: words.includes('MATERIALIZED'),
 		isJsonDuality: wordsOf(nodeOf(node, 'view_kind')).includes('DUALITY'),
 		checkOption: !definitionWords.includes('OPTION') ? null : definitionWords.includes('LOCAL') ? ('local' as const) : ('cascaded' as const),
-		isOrReplace: words.includes('REPLACE'),
+		hasOrReplace: words.includes('REPLACE'),
 	};
 }
 
@@ -82,8 +82,8 @@ function buildCreateView(ctx: BuildContext, node: CstNodes['create_view_statemen
 }
 
 function buildAlterView(ctx: BuildContext, node: CstNodes['alter_view_statement']): AlterView {
-	const { isOrReplace, ...properties } = viewPropertiesOf(ctx, node);
-	if (isOrReplace) throw unexpectedNode(node);
+	const { hasOrReplace, ...properties } = viewPropertiesOf(ctx, node);
+	if (hasOrReplace) throw unexpectedNode(node);
 	return createNodeOf(node, { kind: 'alterView', ...properties });
 }
 
@@ -269,7 +269,7 @@ function buildCreateSpatialReferenceSystem(ctx: BuildContext, node: CstNodes['cr
 			}),
 		);
 	}
-	return createNodeOf(node, { kind: 'createSpatialReferenceSystem', isOrReplace: wordsOf(node).includes('REPLACE'), hasIfNotExists: hasIfNotExistsOf(node), srid: sridOf(ctx, node), attributes });
+	return createNodeOf(node, { kind: 'createSpatialReferenceSystem', hasOrReplace: wordsOf(node).includes('REPLACE'), hasIfNotExists: hasIfNotExistsOf(node), srid: sridOf(ctx, node), attributes });
 }
 
 /** The CPUs of `vcpu_clause`, a list that nests once per item. */

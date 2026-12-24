@@ -29,7 +29,7 @@ interface ViewProperties {
 	readonly algorithm: 'undefined' | 'merge' | 'temptable' | null;
 	readonly definer: AccountName | null;
 	/** Null when not written. */
-	readonly sqlSecurity: 'definer' | 'invoker' | null;
+	readonly security: 'definer' | 'invoker' | null;
 	/** True for MATERIALIZED of 9.x. */
 	readonly isMaterialized: boolean;
 	/** True for `JSON [RELATIONAL] DUALITY VIEW` of 9.x. RELATIONAL adds nothing. */
@@ -40,7 +40,7 @@ interface ViewProperties {
 
 /** `CREATE [OR REPLACE] [modifiers] VIEW [IF NOT EXISTS] name [(columns)] AS query [WITH CHECK OPTION]`. */
 export interface CreateView extends SharedCreateView<MysqlNodes>, ViewProperties {
-	readonly isOrReplace: boolean;
+	readonly hasOrReplace: boolean;
 	readonly hasIfNotExists: boolean;
 }
 
@@ -185,7 +185,7 @@ export interface SpatialReferenceAttribute extends NodeBase {
 /** `CREATE [OR REPLACE] SPATIAL REFERENCE SYSTEM [IF NOT EXISTS] srid attributes`. */
 export interface CreateSpatialReferenceSystem extends NodeBase {
 	readonly kind: 'createSpatialReferenceSystem';
-	readonly isOrReplace: boolean;
+	readonly hasOrReplace: boolean;
 	readonly hasIfNotExists: boolean;
 	readonly srid: number;
 	readonly attributes: readonly SpatialReferenceAttribute[];

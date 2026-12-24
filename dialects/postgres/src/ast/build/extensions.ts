@@ -1,14 +1,12 @@
 import type { CstNodes } from '../../generated/cst.ts';
 import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
+import { repeatedClause, setOnce } from '../../../../../shared/ast/clauses.ts';
 import { childOf, createNode, hasToken, matchProduction, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { ObjectReference, ObjectType } from '../types/utility.ts';
 import type {
 	AlterExtensionMembers,
 	AlterExtensionUpdate,
 	CreateExtension,
-	ExtensionCascade,
-	ExtensionSchema,
-	ExtensionVersion,
 } from '../types/routines.ts';
 import { buildObjectTypeAnyName, buildObjectTypeName } from './object-types.ts';
 import { buildStatementOperatorClass } from './operators.ts';
@@ -20,35 +18,40 @@ import { buildObjectName } from './utility-objects.ts';
 
 /** Builds a CreateExtensionStmt. `WITH` adds nothing. */
 export function buildCreateExtension(ctx: BuildContext, node: CstNodes['CreateExtensionStmt']): CreateExtension {
+	const fields: { schema: string | null; version: string | null; hasCascade: true | null } = { schema: null, version: null, hasCascade: null };
+	for (const item of childrenOfKind(childOf(node, 'create_extension_opt_list'), 'create_extension_opt_item')) {
+		const { text, matched } = matchProduction(ctx, item);
+		switch (text) {
+			case 'SCHEMA name':
+				setOnce(fields, 'schema', wordOf(ctx.source, childOf(matched, 'name')), 'SCHEMA');
+				break;
+			case 'VERSION_P NonReservedWord_or_Sconst':
+				setOnce(fields, 'version', buildWordOrString(ctx, childOf(matched, 'NonReservedWord_or_Sconst')), 'VERSION');
+				break;
+			case 'CASCADE':
+				setOnce(fields, 'hasCascade', true, 'CASCADE');
+				break;
+			default:
+				throw unexpectedNode(item);
+		}
+	}
 	return createNode<CreateExtension>(node, {
 		kind: 'createExtension',
 		hasIfNotExists: hasToken(node, 'IF_P'),
 		name: wordOf(ctx.source, childOf(node, 'name')),
-		options: childrenOfKind(childOf(node, 'create_extension_opt_list'), 'create_extension_opt_item').map((item) => {
-			const { text, matched } = matchProduction(ctx, item);
-			switch (text) {
-				case 'SCHEMA name':
-					return createNode<ExtensionSchema>(item, { kind: 'extensionSchema', schema: wordOf(ctx.source, childOf(matched, 'name')) });
-				case 'VERSION_P NonReservedWord_or_Sconst':
-					return buildVersion(ctx, item);
-				case 'CASCADE':
-					return createNode<ExtensionCascade>(item, { kind: 'extensionCascade' });
-			}
-			throw unexpectedNode(item);
-		}),
+		...fields,
+		hasCascade: fields.hasCascade ?? false,
 	});
-}
-
-function buildVersion(ctx: BuildContext, node: CstNodes['alter_extension_opt_item' | 'create_extension_opt_item']): ExtensionVersion {
-	return createNode<ExtensionVersion>(node, { kind: 'extensionVersion', version: buildWordOrString(ctx, childOf(node, 'NonReservedWord_or_Sconst')) });
 }
 
 /** Builds an AlterExtensionStmt: `ALTER EXTENSION name UPDATE [TO version]`. */
 export function buildAlterExtension(ctx: BuildContext, node: CstNodes['AlterExtensionStmt']): AlterExtensionUpdate {
+	const versions = childrenOfKind(childOf(node, 'alter_extension_opt_list'), 'alter_extension_opt_item');
+	if (versions.length > 1) throw repeatedClause('TO');
 	return createNode<AlterExtensionUpdate>(node, {
 		kind: 'alterExtensionUpdate',
 		name: wordOf(ctx.source, childOf(node, 'name')),
-		options: childrenOfKind(childOf(node, 'alter_extension_opt_list'), 'alter_extension_opt_item').map((item) => buildVersion(ctx, item)),
+		version: versions.length === 0 ? null : buildWordOrString(ctx, childOf(versions[0], 'NonReservedWord_or_Sconst')),
 	});
 }
 

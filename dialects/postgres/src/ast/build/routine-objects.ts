@@ -122,7 +122,7 @@ export function buildCreateLanguage(ctx: BuildContext, node: CstNodes['CreatePLa
 	const { text, matched } = matchProduction(ctx, node);
 	switch (text) {
 		case 'CREATE opt_or_replace opt_trusted opt_procedural LANGUAGE name':
-			return createNode<CreateExtension>(node, { kind: 'createExtension', hasIfNotExists: hasOrReplace, name, options: [] });
+			return createNode<CreateExtension>(node, { kind: 'createExtension', hasIfNotExists: hasOrReplace, name, schema: null, version: null, hasCascade: false });
 		case 'CREATE opt_or_replace opt_trusted opt_procedural LANGUAGE name HANDLER handler_name opt_inline_handler opt_validator': {
 			const inline = findFilledChild(matched, 'opt_inline_handler');
 			const validator = findFilledChild(matched, 'opt_validator');

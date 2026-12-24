@@ -62,3 +62,55 @@ test('the rows after VALUES of an INSERT are a list of rows', () => {
 	assert.equal(insert.query.kind, 'values');
 	assert.equal(insert.query.rows.length, 2);
 });
+
+test('each clause of a column has its field, and the items of a table are split by their kind', () => {
+	const table = statementData(
+		"CREATE TABLE t (a UInt8 DEFAULT 1 COMMENT 'c' CODEC(Delta, ZSTD) STATISTICS(minmax) TTL d SETTINGS (x = 1), b UInt8 MATERIALIZED a, c UInt8 ALIAS a, d Int8 EPHEMERAL, e Int8 EPHEMERAL 5, f Int32 NOT NULL, g Int32 NULL PRIMARY KEY, h Int32 AUTO_INCREMENT COLLATE utf8, INDEX i a TYPE minmax GRANULARITY 1, CONSTRAINT k CHECK a > 0, CONSTRAINT m ASSUME a > 1, PROJECTION p (SELECT a), FOREIGN KEY (a) REFERENCES u (b)) ENGINE = MergeTree ORDER BY a",
+	) as Record<string, { kind: string; name: string }[]>;
+	const reference = (name: string) => ({ kind: 'columnReference', name: [name] });
+	const integer = (value: number) => ({ kind: 'integerLiteral', value });
+	const emptyColumn = {
+		collation: null,
+		default: null,
+		notNull: null,
+		explicitNull: null,
+		primaryKey: null,
+		materialized: null,
+		alias: null,
+		ephemeral: null,
+		isAutoIncrement: false,
+		comment: null,
+		codecs: [],
+		statistics: [],
+		ttl: null,
+		settings: [],
+	};
+	const written = table.columns.map(({ kind, type, name, ...clauses }: Record<string, unknown>) => {
+		const given = Object.entries(clauses).filter(([field, value]) => JSON.stringify(value) !== JSON.stringify((emptyColumn as Record<string, unknown>)[field]));
+		assert.deepEqual(Object.keys(clauses).sort(), Object.keys(emptyColumn).sort());
+		return [name, Object.fromEntries(given)];
+	});
+	assert.deepEqual(written, [
+		[
+			'a',
+			{
+				default: { kind: 'columnDefault', expression: integer(1) },
+				comment: 'c',
+				codecs: [reference('Delta'), reference('ZSTD')],
+				statistics: [reference('minmax')],
+				ttl: reference('d'),
+				settings: [{ kind: 'setting', name: 'x', value: integer(1) }],
+			},
+		],
+		['b', { materialized: reference('a') }],
+		['c', { alias: reference('a') }],
+		['d', { ephemeral: { kind: 'columnEphemeral', expression: null } }],
+		['e', { ephemeral: { kind: 'columnEphemeral', expression: integer(5) } }],
+		['f', { notNull: { kind: 'columnNotNull' } }],
+		['g', { explicitNull: { kind: 'columnNull' }, primaryKey: { kind: 'columnPrimaryKey' } }],
+		['h', { isAutoIncrement: true, collation: ['utf8'] }],
+	]);
+	assert.deepEqual(table.constraints.map((item) => item.kind), ['checkConstraint', 'assumeConstraint', 'foreignKeyDeclaration']);
+	assert.deepEqual([...table.indexes, ...table.projections].map((item) => item.name), ['i', 'p']);
+	assert.deepEqual(table.codecs, []);
+});

@@ -1,12 +1,12 @@
 import type { CstToken } from '../../../../../shared/parser/types.ts';
 import type { CstNodes } from '../../generated/cst.ts';
+import type { NodeBase } from '../../../../../shared/ast/node.ts';
 import { matchProduction, tokensOf } from '../../../../../shared/ast/cst.ts';
 import { createNodeOf, createNodeOfAt, findNode, isNodePart, isTokenPart, nodeOf, nodePartsOf, partsOf, tokenOf, tokenPartsOf, wordsOf, type BuildContext } from '../cst.ts';
 import { textOf } from '../../../../../shared/ast/cst-walk.ts';
 import type {
 	AccountName,
 	AccountOption,
-	AuthenticationPart,
 	CreateUser,
 	Identification,
 	Privilege,
@@ -87,42 +87,63 @@ function numberOf(ctx: BuildContext, token: CstToken): number {
 	return Number(textOf(ctx.source, token));
 }
 
-function buildAuthenticationPart(ctx: BuildContext, node: CstNodes['authentication_part']): AuthenticationPart {
-	const { text, matched } = matchProduction(ctx, node);
-	switch (text) {
-		case 'identification':
-			return buildIdentification(ctx, matched.children[0]);
-		case 'AND identification':
-			return createNodeOf(node, { kind: 'additionalFactor', identification: buildIdentification(ctx, matched.children[1]) });
-		case 'INITIAL AUTHENTICATION identification':
-			return createNodeOf(node, { kind: 'initialAuthentication', identification: buildIdentification(ctx, matched.children[2]) });
-		case 'REPLACE string_constant':
-			return createNodeOf(node, { kind: 'replacePassword', password: buildStringConstant(ctx, matched.children[1]) });
-		case 'RETAIN CURRENT PASSWORD':
-			return createNodeOf(node, { kind: 'secondaryPassword', action: 'retainCurrent' });
-		case 'DISCARD OLD PASSWORD':
-			return createNodeOf(node, { kind: 'secondaryPassword', action: 'discardOld' });
-		case 'ADD NUM FACTOR identification':
-			return createNodeOf(node, { kind: 'factorChange', action: 'add', factor: numberOf(ctx, matched.children[1]), identification: buildIdentification(ctx, matched.children[3]) });
-		case 'MODIFY NUM FACTOR identification':
-			return createNodeOf(node, { kind: 'factorChange', action: 'modify', factor: numberOf(ctx, matched.children[1]), identification: buildIdentification(ctx, matched.children[3]) });
-		case 'DROP NUM FACTOR':
-			return createNodeOf(node, { kind: 'factorChange', action: 'drop', factor: numberOf(ctx, matched.children[1]), identification: null });
-		case 'NUM FACTOR INITIATE REGISTRATION':
-			return createNodeOf(node, { kind: 'factorRegistration', factor: numberOf(ctx, matched.children[0]), action: 'initiate', challengeResponse: null });
-		case 'NUM FACTOR FINISH REGISTRATION SET CHALLENGE_RESPONSE AS string_constant':
-			return createNodeOf(node, { kind: 'factorRegistration', factor: numberOf(ctx, matched.children[0]), action: 'finish', challengeResponse: buildStringConstant(ctx, matched.children[7]) });
-		case 'NUM FACTOR UNREGISTER':
-			return createNodeOf(node, { kind: 'factorRegistration', factor: numberOf(ctx, matched.children[0]), action: 'unregister', challengeResponse: null });
+/** The authentication of an account. A grammar check rejects a repeat of the clauses that give one value. */
+function buildAuthentication(ctx: BuildContext, list: CstNodes['authentication_list'] | null): Omit<UserSpecification, keyof NodeBase | 'kind' | 'account'> {
+	let identification: Identification | null = null;
+	const additionalFactors: Identification[] = [];
+	let initialAuthentication: Identification | null = null;
+	let currentPassword: UserSpecification['currentPassword'] = null;
+	let secondaryPassword: UserSpecification['secondaryPassword'] = null;
+	const factorActions: UserSpecification['factorActions'][number][] = [];
+	for (const part of list === null ? [] : nodePartsOf(list, 'authentication_part')) {
+		const { text, matched } = matchProduction(ctx, part);
+		switch (text) {
+			case 'identification':
+				identification = buildIdentification(ctx, matched.children[0]);
+				break;
+			case 'AND identification':
+				additionalFactors.push(buildIdentification(ctx, matched.children[1]));
+				break;
+			case 'INITIAL AUTHENTICATION identification':
+				initialAuthentication = buildIdentification(ctx, matched.children[2]);
+				break;
+			case 'REPLACE string_constant':
+				currentPassword = buildStringConstant(ctx, matched.children[1]);
+				break;
+			case 'RETAIN CURRENT PASSWORD':
+				secondaryPassword = 'retainCurrent';
+				break;
+			case 'DISCARD OLD PASSWORD':
+				secondaryPassword = 'discardOld';
+				break;
+			case 'ADD NUM FACTOR identification':
+				factorActions.push(createNodeOf(part, { kind: 'factorChange', action: 'add', factor: numberOf(ctx, matched.children[1]), identification: buildIdentification(ctx, matched.children[3]) }));
+				break;
+			case 'MODIFY NUM FACTOR identification':
+				factorActions.push(createNodeOf(part, { kind: 'factorChange', action: 'modify', factor: numberOf(ctx, matched.children[1]), identification: buildIdentification(ctx, matched.children[3]) }));
+				break;
+			case 'DROP NUM FACTOR':
+				factorActions.push(createNodeOf(part, { kind: 'factorChange', action: 'drop', factor: numberOf(ctx, matched.children[1]), identification: null }));
+				break;
+			case 'NUM FACTOR INITIATE REGISTRATION':
+				factorActions.push(createNodeOf(part, { kind: 'factorRegistration', factor: numberOf(ctx, matched.children[0]), action: 'initiate', challengeResponse: null }));
+				break;
+			case 'NUM FACTOR FINISH REGISTRATION SET CHALLENGE_RESPONSE AS string_constant':
+				factorActions.push(createNodeOf(part, { kind: 'factorRegistration', factor: numberOf(ctx, matched.children[0]), action: 'finish', challengeResponse: buildStringConstant(ctx, matched.children[7]) }));
+				break;
+			case 'NUM FACTOR UNREGISTER':
+				factorActions.push(createNodeOf(part, { kind: 'factorRegistration', factor: numberOf(ctx, matched.children[0]), action: 'unregister', challengeResponse: null }));
+				break;
+		}
 	}
+	return { identification, additionalFactors, initialAuthentication, currentPassword, secondaryPassword, factorActions };
 }
 
 function buildUserSpecification(ctx: BuildContext, node: CstNodes['user_specification']): UserSpecification {
-	const list = findNode(node, 'authentication_list');
 	return createNodeOf(node, {
 		kind: 'userSpecification',
 		account: buildAccountName(ctx, nodeOf(node, 'account_name')),
-		authentication: list === null ? [] : nodePartsOf(list, 'authentication_part').map((part) => buildAuthenticationPart(ctx, part)),
+		...buildAuthentication(ctx, findNode(node, 'authentication_list')),
 	});
 }
 
@@ -211,7 +232,7 @@ function buildAlterUser(ctx: BuildContext, node: CstNodes['alter_user']): Securi
 		// `ALTER USER USER() ...` changes the account of the session.
 		const user = tokenPartsOf(node)[2];
 		const account = createNodeOf(user, { kind: 'accountName', user: null, host: null });
-		const specification = createNodeOfAt(node, user.start, list.end, { kind: 'userSpecification', account, authentication: nodePartsOf(list, 'authentication_part').map((part) => buildAuthenticationPart(ctx, part)) });
+		const specification = createNodeOfAt(node, user.start, list.end, { kind: 'userSpecification', account, ...buildAuthentication(ctx, list) });
 		return createNodeOf(node, { kind: 'alterUser', hasIfExists, users: [specification], tlsRequirement: null, options: [] });
 	}
 	const { tlsRequirement, options } = buildAccountOptions(ctx, findNode(node, 'account_options'));

@@ -1,5 +1,6 @@
 import type { CstElement, CstToken } from '../../../../../shared/parser/types.ts';
 import type { CstNodes } from '../../generated/cst.ts';
+import { clausesOfKind, firstClause } from '../../../../../shared/ast/clauses.ts';
 import { createNodeAt, matchProduction, tokensOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import { createNodeOf, createNodeOfAt, endOfParts, findNode, isNodePart, isTokenPart, nodeOf, nodePartsOf, partsOf, tokenPartsOf, wordsOf, type BuildContext } from '../cst.ts';
 import { textOf } from '../../../../../shared/ast/cst-walk.ts';
@@ -13,10 +14,8 @@ import type {
 	ColumnPosition,
 	CreateIndex,
 	PartitionMaintenance,
-	ColumnConstraint,
+	ColumnClause,
 	ColumnDefinition,
-	ColumnFormat,
-	ColumnStorage,
 	CreateTable,
 	CreateTableAs,
 	CreateTableLike,
@@ -28,7 +27,6 @@ import type {
 	PartitionMethod,
 	ReferentialAction,
 	TableConstraint,
-	TableElement,
 } from '../types/tables.ts';
 import { buildBinaryValue, buildColumnReference, buildConstant, buildExpression, buildNumber } from './expressions.ts';
 import { buildStringConstant, buildStringToken, encodingNameOf, nameListOf, nameOf, nameOfToken, qualifiedNameOf } from './names.ts';
@@ -253,12 +251,12 @@ function actionsOf(actions: readonly CstNodes['on_action_clause'][]): { onUpdate
 	return result;
 }
 
-function isConstraintOf<K extends ColumnConstraint['kind']>(constraint: ColumnConstraint, kind: K): constraint is Extract<ColumnConstraint, { readonly kind: K }> {
-	return constraint.kind === kind;
+function isClauseOf<K extends ColumnClause['kind']>(clause: ColumnClause, kind: K): clause is Extract<ColumnClause, { readonly kind: K }> {
+	return clause.kind === kind;
 }
 
-const columnFormats = { FIXED: 'fixed', DYNAMIC: 'dynamic', DEFAULT: 'default' } as const satisfies Record<string, ColumnFormat['format']>;
-const columnStorages = { DISK: 'disk', MEMORY: 'memory', DEFAULT: 'default' } as const satisfies Record<string, ColumnStorage['storage']>;
+const columnFormats = { FIXED: 'fixed', DYNAMIC: 'dynamic', DEFAULT: 'default' } as const satisfies Record<string, ColumnDefinition['format']>;
+const columnStorages = { DISK: 'disk', MEMORY: 'memory', DEFAULT: 'default' } as const satisfies Record<string, ColumnDefinition['storage']>;
 
 function constraintNameOf(ctx: BuildContext, node: CstNodes['column_attribute' | 'table_constraint']): string | null {
 	const constraint = findNode(node, 'constraint_name');
@@ -267,15 +265,26 @@ function constraintNameOf(ctx: BuildContext, node: CstNodes['column_attribute' |
 }
 
 /** The attributes of a column. An attribute that changes the one before it, such as ENFORCED, replaces that one with a wider range. */
-function buildColumnAttributes(ctx: BuildContext, list: CstNodes['column_attribute_list'] | null): { constraints: ColumnConstraint[]; collation: string[] | null } {
-	const constraints: ColumnConstraint[] = [];
+function buildColumnAttributes(ctx: BuildContext, list: CstNodes['column_attribute_list'] | null): Omit<ColumnDefinition, 'kind' | 'start' | 'end' | 'cst' | 'name' | 'type'> {
+	const clauses: ColumnClause[] = [];
 	let collation: string[] | null = null;
-	const replaceLast = <K extends ColumnConstraint['kind']>(kind: K, attribute: CstNodes['column_attribute'], change: (constraint: Extract<ColumnConstraint, { readonly kind: K }>) => Extract<ColumnConstraint, { readonly kind: K }>): void => {
-		for (let index = constraints.length - 1; index >= 0; index--) {
-			const constraint = constraints[index];
-			if (!isConstraintOf(constraint, kind)) continue;
-			const changed = change(constraint);
-			constraints[index] = createNodeAt<Extract<ColumnConstraint, { readonly kind: K }>>(changed.cst, changed.start, attribute.end, changed);
+	let isAutoIncrement = false;
+	let comment: ColumnDefinition['comment'] = null;
+	let format: ColumnDefinition['format'] = null;
+	let storage: ColumnDefinition['storage'] = null;
+	let engineAttribute: ColumnDefinition['engineAttribute'] = null;
+	let secondaryEngineAttribute: ColumnDefinition['secondaryEngineAttribute'] = null;
+	let isVisible: boolean | null = null;
+	let onUpdate: ColumnDefinition['onUpdate'] = null;
+	let srid: ColumnDefinition['srid'] = null;
+	let maskingPolicy: string | null = null;
+	let isInSecondaryEngine = true;
+	const replaceLast = <K extends ColumnClause['kind']>(kind: K, attribute: CstNodes['column_attribute'], change: (clause: Extract<ColumnClause, { readonly kind: K }>) => Extract<ColumnClause, { readonly kind: K }>): void => {
+		for (let index = clauses.length - 1; index >= 0; index--) {
+			const clause = clauses[index];
+			if (!isClauseOf(clause, kind)) continue;
+			const changed = change(clause);
+			clauses[index] = createNodeAt<Extract<ColumnClause, { readonly kind: K }>>(changed.cst, changed.start, attribute.end, changed);
 			return;
 		}
 		throw unexpectedNode(attribute);
@@ -284,10 +293,10 @@ function buildColumnAttributes(ctx: BuildContext, list: CstNodes['column_attribu
 		const { text, matched } = matchProduction(ctx, attribute);
 		switch (text) {
 			case 'not_keyword NULL':
-				constraints.push(createNodeOf(attribute, { kind: 'columnNotNull' }));
+				clauses.push(createNodeOf(attribute, { kind: 'columnNotNull' }));
 				break;
 			case 'not_keyword SECONDARY':
-				constraints.push(createNodeOf(attribute, { kind: 'columnSecondaryExclusion' }));
+				isInSecondaryEngine = false;
 				break;
 			case 'not_keyword ENFORCED':
 				replaceLast('columnCheck', attribute, (check) => ({ ...check, isEnforced: false }));
@@ -296,18 +305,18 @@ function buildColumnAttributes(ctx: BuildContext, list: CstNodes['column_attribu
 				replaceLast('columnCheck', attribute, (check) => ({ ...check, isEnforced: true }));
 				break;
 			case 'NULL':
-				constraints.push(createNodeOf(attribute, { kind: 'columnNull' }));
+				clauses.push(createNodeOf(attribute, { kind: 'columnNull' }));
 				break;
 			case 'DEFAULT default_value': {
 				const value = matched.children[1].children[0];
 				const fields = value.kind === 'current_time_value' ? { expression: buildCurrentTime(ctx, value), isExpression: false } : buildLiteralDefault(ctx, value);
-				constraints.push(createNodeOf(attribute, { kind: 'columnDefault', ...fields }));
+				clauses.push(createNodeOf(attribute, { kind: 'columnDefault', ...fields }));
 				break;
 			}
 			case 'on_action_clause': {
 				const clause = matched.children[0];
 				const time = findNode(clause, 'current_time_value');
-				if (time !== null) constraints.push(createNodeOf(attribute, { kind: 'columnOnUpdate', expression: buildCurrentTime(ctx, time) }));
+				if (time !== null) onUpdate ??= buildCurrentTime(ctx, time);
 				else {
 					const action = referentialActionOf(clause);
 					const isDelete = tokenPartsOf(clause)[1].kind === 'DELETE';
@@ -316,21 +325,22 @@ function buildColumnAttributes(ctx: BuildContext, list: CstNodes['column_attribu
 				break;
 			}
 			case 'AUTO_INCREMENT':
-				constraints.push(createNodeOf(attribute, { kind: 'columnAutoIncrement' }));
+				isAutoIncrement = true;
 				break;
 			case 'SERIAL DEFAULT VALUE':
 				// The manual: SERIAL DEFAULT VALUE is an alias for NOT NULL AUTO_INCREMENT UNIQUE.
-				constraints.push(createNodeOf(attribute, { kind: 'columnNotNull' }), createNodeOf(attribute, { kind: 'columnAutoIncrement' }), createNodeOf(attribute, { kind: 'columnUnique' }));
+				clauses.push(createNodeOf(attribute, { kind: 'columnNotNull' }), createNodeOf(attribute, { kind: 'columnUnique' }));
+				isAutoIncrement = true;
 				break;
 			case 'UNIQUE':
 			case 'UNIQUE KEY':
-				constraints.push(createNodeOf(attribute, { kind: 'columnUnique' }));
+				clauses.push(createNodeOf(attribute, { kind: 'columnUnique' }));
 				break;
 			case 'column_attribute_optional_PRIMARY KEY':
-				constraints.push(createNodeOf(attribute, { kind: 'columnPrimaryKey' }));
+				clauses.push(createNodeOf(attribute, { kind: 'columnPrimaryKey' }));
 				break;
 			case 'COMMENT string_constant':
-				constraints.push(createNodeOf(attribute, { kind: 'columnComment', comment: buildStringConstant(ctx, matched.children[1]) }));
+				comment ??= buildStringConstant(ctx, matched.children[1]);
 				break;
 			case 'COLLATE encoding_name':
 				collation = [encodingNameOf(ctx, matched.children[1])];
@@ -338,25 +348,27 @@ function buildColumnAttributes(ctx: BuildContext, list: CstNodes['column_attribu
 			case 'COLUMN_FORMAT FIXED':
 			case 'COLUMN_FORMAT DYNAMIC':
 			case 'COLUMN_FORMAT DEFAULT':
-				constraints.push(createNodeOf(attribute, { kind: 'columnFormat', format: columnFormats[matched.children[1].kind] }));
+				format ??= columnFormats[matched.children[1].kind];
 				break;
 			case 'ENGINE_ATTRIBUTE column_attribute_optional_equals_sign string_constant':
+				engineAttribute ??= buildStringConstant(ctx, matched.children[2]);
+				break;
 			case 'SECONDARY_ENGINE_ATTRIBUTE column_attribute_optional_equals_sign string_constant':
-				constraints.push(createNodeOf(attribute, { kind: 'columnEngineAttribute', isSecondary: matched.children[0].kind === 'SECONDARY_ENGINE_ATTRIBUTE', value: buildStringConstant(ctx, matched.children[2]) }));
+				secondaryEngineAttribute ??= buildStringConstant(ctx, matched.children[2]);
 				break;
 			case 'STORAGE DISK':
 			case 'STORAGE MEMORY':
 			case 'STORAGE DEFAULT':
-				constraints.push(createNodeOf(attribute, { kind: 'columnStorage', storage: columnStorages[matched.children[1].kind] }));
+				storage ??= columnStorages[matched.children[1].kind];
 				break;
 			case 'VISIBLE':
 			case 'INVISIBLE':
-				constraints.push(createNodeOf(attribute, { kind: 'columnVisibility', isVisible: text === 'VISIBLE' }));
+				isVisible ??= text === 'VISIBLE';
 				break;
 			case 'references_clause': {
 				const clause = matched.children[0];
 				const keys = findNode(clause, 'key_part_list');
-				constraints.push(
+				clauses.push(
 					createNodeOf(attribute, {
 						kind: 'columnForeignKey',
 						table: qualifiedNameOf(ctx, nodeOf(clause, 'qualified_name')),
@@ -369,35 +381,55 @@ function buildColumnAttributes(ctx: BuildContext, list: CstNodes['column_attribu
 				break;
 			}
 			case 'column_attribute_optional_constraint_name CHECK ( expression )':
-				constraints.push(createNodeOf(attribute, { kind: 'columnCheck', name: constraintNameOf(ctx, attribute), expression: buildExpression(ctx, matched.children[3]), isEnforced: true }));
+				clauses.push(createNodeOf(attribute, { kind: 'columnCheck', name: constraintNameOf(ctx, attribute), expression: buildExpression(ctx, matched.children[3]), isEnforced: true }));
 				break;
 			case 'column_attribute_optional_GENERATED_ALWAYS AS ( expression )':
-				constraints.push(createNodeOf(attribute, { kind: 'columnGenerated', expression: buildExpression(ctx, matched.children[3]), storage: 'virtual' }));
+				clauses.push(createNodeOf(attribute, { kind: 'columnGenerated', expression: buildExpression(ctx, matched.children[3]), storage: 'virtual' }));
 				break;
 			case 'VIRTUAL':
 			case 'STORED':
 				replaceLast('columnGenerated', attribute, (generated) => ({ ...generated, storage: text === 'STORED' ? 'stored' : 'virtual' }));
 				break;
 			case 'SRID NUM':
-				constraints.push(createNodeOf(attribute, { kind: 'columnSrid', srid: buildNumber(ctx, matched.children[1], matched.children[1], false) }));
+				srid ??= buildNumber(ctx, matched.children[1], matched.children[1], false);
 				break;
 			case 'SRID HEX_NUMBER': {
-				const srid = buildBinaryValue(ctx, matched.children[1], [matched.children[1]]);
-				if (srid.kind === 'bitValueLiteral') throw unexpectedNode(attribute);
-				constraints.push(createNodeOf(attribute, { kind: 'columnSrid', srid }));
+				const value = buildBinaryValue(ctx, matched.children[1], [matched.children[1]]);
+				if (value.kind === 'bitValueLiteral') throw unexpectedNode(attribute);
+				srid ??= value;
 				break;
 			}
 			case 'MASKING POLICY identifier':
-				constraints.push(createNodeOf(attribute, { kind: 'columnMaskingPolicy', policy: nameOf(ctx, matched.children[2]) }));
+				maskingPolicy ??= nameOf(ctx, matched.children[2]);
 				break;
 		}
 	}
-	return { constraints, collation };
+	return {
+		collation,
+		default: firstClause(clauses, 'columnDefault'),
+		generated: firstClause(clauses, 'columnGenerated'),
+		notNull: firstClause(clauses, 'columnNotNull'),
+		explicitNull: firstClause(clauses, 'columnNull'),
+		checks: clausesOfKind(clauses, 'columnCheck'),
+		primaryKey: firstClause(clauses, 'columnPrimaryKey'),
+		unique: firstClause(clauses, 'columnUnique'),
+		references: clausesOfKind(clauses, 'columnForeignKey'),
+		isAutoIncrement,
+		comment,
+		format,
+		storage,
+		engineAttribute,
+		secondaryEngineAttribute,
+		isVisible,
+		onUpdate,
+		srid,
+		maskingPolicy,
+		isInSecondaryEngine,
+	};
 }
 
 export function buildColumnDefinition(ctx: BuildContext, node: CstNodes['column_definition']): ColumnDefinition {
-	const { constraints, collation } = buildColumnAttributes(ctx, findNode(node, 'column_attribute_list'));
-	return createNodeOf(node, { kind: 'columnDefinition', name: nameOf(ctx, nodeOf(node, 'identifier')), type: buildDataType(ctx, nodeOf(node, 'data_type')), collation, constraints });
+	return createNodeOf(node, { kind: 'columnDefinition', name: nameOf(ctx, nodeOf(node, 'identifier')), type: buildDataType(ctx, nodeOf(node, 'data_type')), ...buildColumnAttributes(ctx, findNode(node, 'column_attribute_list')) });
 }
 
 /** The index method and the options of an index. `TYPE` is `USING`, and of several methods, the last decides. */
@@ -469,11 +501,15 @@ function buildTableConstraint(ctx: BuildContext, node: CstNodes['table_constrain
 	throw unexpectedNode(node);
 }
 
-function buildTableElements(ctx: BuildContext, node: CstNodes['table_element_list' | 'alter_table_command'] | null): TableElement[] {
-	return (node === null ? [] : nodePartsOf(node, 'table_element')).map((element) => {
+function buildTableElements(ctx: BuildContext, node: CstNodes['table_element_list' | 'alter_table_command'] | null): { columns: ColumnDefinition[]; constraints: TableConstraint[] } {
+	const columns: ColumnDefinition[] = [];
+	const constraints: TableConstraint[] = [];
+	for (const element of node === null ? [] : nodePartsOf(node, 'table_element')) {
 		const child = element.children[0];
-		return child.kind === 'column_definition' ? buildColumnDefinition(ctx, child) : buildTableConstraint(ctx, child);
-	});
+		if (child.kind === 'column_definition') columns.push(buildColumnDefinition(ctx, child));
+		else constraints.push(buildTableConstraint(ctx, child));
+	}
+	return { columns, constraints };
 }
 
 function buildPartitionMethod(ctx: BuildContext, node: CstNodes['partition_method' | 'hash_partition_method']): PartitionMethod {
@@ -539,6 +575,24 @@ function buildPartitionClause(ctx: BuildContext, node: CstNodes['partition_claus
 	});
 }
 
+type TableOptions = Pick<CreateTable, 'engine' | 'characterSet' | 'collation' | 'comment' | 'autoIncrement' | 'options'>;
+
+function buildTableOptions(ctx: BuildContext, node: CstNodes['definition_option_list'] | null): TableOptions {
+	const options: DefinitionOption[] = [];
+	const fields: { -readonly [Name in keyof TableOptions]: TableOptions[Name] } = { engine: null, characterSet: null, collation: null, comment: null, autoIncrement: null, options };
+	for (const option of buildDefinitionOptions(ctx, node)) {
+		const { name, value } = option;
+		const word = value?.kind === 'optionWord' ? value.word : value?.kind === 'stringLiteral' ? value.value : null;
+		if (name === 'engine' && word !== null) fields.engine ??= word;
+		else if (name === 'characterSet' && word !== null) fields.characterSet ??= word;
+		else if (name === 'collate' && word !== null) fields.collation ??= word;
+		else if (name === 'comment' && value?.kind === 'stringLiteral') fields.comment ??= value;
+		else if (name === 'autoIncrement' && (value?.kind === 'integerLiteral' || value?.kind === 'numericLiteral')) fields.autoIncrement ??= value;
+		else options.push(option);
+	}
+	return fields;
+}
+
 export function buildCreateTable(ctx: BuildContext, node: CstNodes['create_table_statement']): CreateTable | CreateTableAs | CreateTableLike {
 	const head = tokenPartsOf(node).map((token) => token.kind);
 	const body = nodeOf(node, 'create_table_body');
@@ -553,8 +607,8 @@ export function buildCreateTable(ctx: BuildContext, node: CstNodes['create_table
 	const fields = {
 		...properties,
 		isExternal: head.includes('EXTERNAL'),
-		elements: buildTableElements(ctx, findNode(body, 'table_element_list')),
-		options: buildDefinitionOptions(ctx, findNode(body, 'definition_option_list')),
+		...buildTableElements(ctx, findNode(body, 'table_element_list')),
+		...buildTableOptions(ctx, findNode(body, 'definition_option_list')),
 		partitionBy: partitioning === null ? null : buildPartitionClause(ctx, partitioning),
 	};
 	const query = findNode(body, 'table_query');
@@ -674,7 +728,7 @@ function buildAlterCommand(ctx: BuildContext, node: CstNodes['alter_table_comman
 		case 'ADD alter_table_command_optional_COLUMN column_definition alter_table_command_optional_column_position':
 			return createNodeOf(node, { kind: 'addColumn', column: buildColumnDefinition(ctx, matched.children[2]), position: buildColumnPosition(ctx, node) });
 		case 'ADD alter_table_command_optional_COLUMN ( alter_table_command_table_element_list )':
-			return createNodeOf(node, { kind: 'addColumns', elements: buildTableElements(ctx, matched) });
+			return createNodeOf(node, { kind: 'addColumns', ...buildTableElements(ctx, matched) });
 		case 'ADD table_constraint':
 			return createNodeOf(node, { kind: 'addConstraint', constraint: buildTableConstraint(ctx, matched.children[1]) });
 		case 'DROP CHECK identifier':
@@ -747,7 +801,7 @@ function buildAlterCommand(ctx: BuildContext, node: CstNodes['alter_table_comman
 		case 'RENAME KEY identifier TO identifier':
 			return createNodeOf(node, { kind: 'renameIndex', name: nameOf(ctx, matched.children[2]), newName: nameOf(ctx, matched.children[4]) });
 		case 'RENAME alter_table_command_optional_choice qualified_name':
-			return createNodeOf(node, { kind: 'renameTo', newName: qualifiedNameOf(ctx, matched.children[2]) });
+			return createNodeOf(node, { kind: 'renameTable', newName: qualifiedNameOf(ctx, matched.children[2]) });
 		case 'WITH VALIDATION':
 		case 'WITHOUT VALIDATION':
 			return createNodeOf(node, { kind: 'validation', isValidated: matched.children[0].kind === 'WITH' });

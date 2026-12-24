@@ -8,8 +8,7 @@ const selectStatement = ['select', 'setOperation'] as const;
 const fromItem = ['arrayJoin', 'functionSource', 'join', 'nestedTables', 'relation', 'subquerySource'] as const;
 const groupingElement = ['aliasedExpression', 'allColumns', 'and', 'arrayComparison', 'arrayElement', 'arrayLiteral', 'atTimeZone', 'between', 'binaryExpression', 'booleanLiteral', 'booleanTest', 'case', 'cast', 'columnReference', 'columnsMatcher', 'conditional', 'distinctFrom', 'exists', 'extract', 'functionCall', 'groupingFunction', 'groupingSets', 'inExpression', 'inList', 'inSubquery', 'integerLiteral', 'interval', 'lambda', 'like', 'not', 'nullLiteral', 'nullTest', 'numericLiteral', 'or', 'orderedKey', 'queryParameter', 'row', 'scalarSubquery', 'similarTo', 'stringLiteral', 'subcolumn', 'subqueryComparison', 'systemVariable', 'trim', 'tupleElement', 'tupleExpansion', 'typedLiteral', 'unaryExpression'] as const;
 const functionArgument = ['aliasedExpression', 'allColumns', 'and', 'arrayComparison', 'arrayElement', 'arrayLiteral', 'atTimeZone', 'between', 'binaryExpression', 'booleanLiteral', 'booleanTest', 'case', 'cast', 'columnReference', 'columnsMatcher', 'conditional', 'distinctFrom', 'exists', 'extract', 'functionCall', 'inExpression', 'inList', 'inSubquery', 'integerLiteral', 'interval', 'lambda', 'like', 'not', 'nullLiteral', 'nullTest', 'numericLiteral', 'or', 'orderedKey', 'queryParameter', 'row', 'scalarSubquery', 'settingsArgument', 'similarTo', 'stringLiteral', 'subcolumn', 'subqueryComparison', 'systemVariable', 'trim', 'tupleElement', 'tupleExpansion', 'typedLiteral', 'unaryExpression'] as const;
-const columnConstraint = ['columnAlias', 'columnAutoIncrement', 'columnCodec', 'columnComment', 'columnDefault', 'columnEphemeral', 'columnMaterialized', 'columnNotNull', 'columnNull', 'columnPrimaryKey', 'columnSettings', 'columnStatistics', 'columnTtl'] as const;
-const tableElement = ['assumeConstraint', 'checkConstraint', 'codecDeclaration', 'columnDefinition', 'foreignKeyDeclaration', 'indexDefinition', 'primaryKeyDeclaration', 'projectionDefinition'] as const;
+const tableConstraint = ['assumeConstraint', 'checkConstraint', 'foreignKeyDeclaration', 'primaryKeyDeclaration'] as const;
 
 export const nodeTable = {
 	accessName: {
@@ -50,7 +49,20 @@ export const nodeTable = {
 		column: { values: ['string'] },
 		hasIfExists: { values: ['boolean'] },
 		type: { kinds: ['typeName'] },
-		constraints: { kinds: columnConstraint, listDepth: 1 },
+		materialized: { kinds: expression, canBeNull: true },
+		alias: { kinds: expression, canBeNull: true },
+		ephemeral: { kinds: ['columnEphemeral'], canBeNull: true },
+		isAutoIncrement: { values: ['boolean'] },
+		comment: { values: ['string'], canBeNull: true },
+		codecs: { kinds: expression, listDepth: 1 },
+		statistics: { kinds: expression, listDepth: 1 },
+		ttl: { kinds: expression, canBeNull: true },
+		settings: { kinds: ['setting'], listDepth: 1 },
+		collation: { values: ['string'], listDepth: 1, canBeNull: true },
+		default: { kinds: ['columnDefault'], canBeNull: true },
+		notNull: { kinds: ['columnNotNull'], canBeNull: true },
+		explicitNull: { kinds: ['columnNull'], canBeNull: true },
+		primaryKey: { kinds: ['columnPrimaryKey'], canBeNull: true },
 	},
 	alterDatabase: {
 		name: { values: ['string'] },
@@ -174,30 +186,29 @@ export const nodeTable = {
 		column: { values: ['string'], listDepth: 1 },
 		codecs: { kinds: expression, listDepth: 1 },
 	},
-	columnAlias: {
-		expression: { kinds: expression },
-	},
-	columnAutoIncrement: {},
-	columnCodec: {
-		codecs: { kinds: expression, listDepth: 1 },
-	},
-	columnComment: {
-		comment: { values: ['string'] },
-	},
 	columnDefault: {
 		expression: { kinds: expression },
 	},
 	columnDefinition: {
+		default: { kinds: ['columnDefault'], canBeNull: true },
 		name: { values: ['string'] },
 		type: { kinds: ['typeName'], canBeNull: true },
 		collation: { values: ['string'], listDepth: 1, canBeNull: true },
-		constraints: { kinds: columnConstraint, listDepth: 1 },
+		notNull: { kinds: ['columnNotNull'], canBeNull: true },
+		explicitNull: { kinds: ['columnNull'], canBeNull: true },
+		primaryKey: { kinds: ['columnPrimaryKey'], canBeNull: true },
+		materialized: { kinds: expression, canBeNull: true },
+		alias: { kinds: expression, canBeNull: true },
+		ephemeral: { kinds: ['columnEphemeral'], canBeNull: true },
+		isAutoIncrement: { values: ['boolean'] },
+		comment: { values: ['string'], canBeNull: true },
+		codecs: { kinds: expression, listDepth: 1 },
+		statistics: { kinds: expression, listDepth: 1 },
+		ttl: { kinds: expression, canBeNull: true },
+		settings: { kinds: ['setting'], listDepth: 1 },
 	},
 	columnEphemeral: {
 		expression: { kinds: expression, canBeNull: true },
-	},
-	columnMaterialized: {
-		expression: { kinds: expression },
 	},
 	columnNotNull: {},
 	columnNull: {},
@@ -217,15 +228,6 @@ export const nodeTable = {
 		hasIfExists: { values: ['boolean'] },
 		settings: { kinds: ['setting'], listDepth: 1 },
 		resets: { values: ['string'], listDepth: 1 },
-	},
-	columnSettings: {
-		settings: { kinds: ['setting'], listDepth: 1 },
-	},
-	columnStatistics: {
-		types: { kinds: expression, listDepth: 1 },
-	},
-	columnTtl: {
-		expression: { kinds: expression },
 	},
 	columnsApply: {
 		function: { kinds: expression },
@@ -334,13 +336,17 @@ export const nodeTable = {
 		body: { kinds: expression },
 	},
 	createTable: {
+		columns: { kinds: ['columnDefinition'], listDepth: 1 },
+		constraints: { kinds: tableConstraint, listDepth: 1 },
 		likeTable: { values: ['string'], listDepth: 1, canBeNull: true },
 		function: { kinds: ['functionCall'], canBeNull: true },
 		isClone: { values: ['boolean'] },
 		path: { values: ['string'], canBeNull: true },
 		name: { values: ['string'], listDepth: 1 },
 		hasIfNotExists: { values: ['boolean'] },
-		elements: { kinds: tableElement, listDepth: 1 },
+		indexes: { kinds: ['indexDefinition'], listDepth: 1 },
+		projections: { kinds: ['projectionDefinition'], listDepth: 1 },
+		codecs: { kinds: ['codecDeclaration'], listDepth: 1 },
 		isTemporary: { values: ['boolean'] },
 		storage: { kinds: ['storage'], canBeNull: true },
 		sqlSecurity: { kinds: ['sqlSecurity'], canBeNull: true },
@@ -350,11 +356,15 @@ export const nodeTable = {
 		cluster: { values: ['string'], canBeNull: true },
 	},
 	createTableAs: {
-		elements: { kinds: tableElement, listDepth: 1 },
 		isEmpty: { values: ['boolean'] },
 		name: { values: ['string'], listDepth: 1 },
 		hasIfNotExists: { values: ['boolean'] },
 		query: { kinds: selectStatement },
+		columns: { kinds: ['columnDefinition'], listDepth: 1 },
+		constraints: { kinds: tableConstraint, listDepth: 1 },
+		indexes: { kinds: ['indexDefinition'], listDepth: 1 },
+		projections: { kinds: ['projectionDefinition'], listDepth: 1 },
+		codecs: { kinds: ['codecDeclaration'], listDepth: 1 },
 		isTemporary: { values: ['boolean'] },
 		storage: { kinds: ['storage'], canBeNull: true },
 		sqlSecurity: { kinds: ['sqlSecurity'], canBeNull: true },
@@ -370,7 +380,7 @@ export const nodeTable = {
 		refresh: { kinds: ['refreshClause'], canBeNull: true },
 		to: { values: ['string'], listDepth: 1, canBeNull: true },
 		innerUuid: { values: ['string'], canBeNull: true },
-		elements: { kinds: tableElement, listDepth: 1 },
+		elements: { kinds: ['assumeConstraint', 'checkConstraint', 'codecDeclaration', 'columnDefinition', 'foreignKeyDeclaration', 'indexDefinition', 'primaryKeyDeclaration', 'projectionDefinition'], listDepth: 1 },
 		storage: { kinds: ['storage'], canBeNull: true },
 		population: { words: ['empty', 'populate'], canBeNull: true },
 		sqlSecurity: { kinds: ['sqlSecurity'], canBeNull: true },
@@ -1221,8 +1231,12 @@ export const nodeTable = {
 		table: { values: ['string'], listDepth: 1, canBeNull: true },
 		isInner: { values: ['boolean'] },
 		uuid: { values: ['string'], canBeNull: true },
-		elements: { kinds: tableElement, listDepth: 1 },
 		storage: { kinds: ['storage'], canBeNull: true },
+		columns: { kinds: ['columnDefinition'], listDepth: 1 },
+		constraints: { kinds: tableConstraint, listDepth: 1 },
+		indexes: { kinds: ['indexDefinition'], listDepth: 1 },
+		projections: { kinds: ['projectionDefinition'], listDepth: 1 },
+		codecs: { kinds: ['codecDeclaration'], listDepth: 1 },
 	},
 	watermark: {
 		column: { kinds: expression },

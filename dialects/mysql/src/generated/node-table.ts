@@ -8,8 +8,7 @@ const explainableStatement = ['delete', 'insert', 'parenthesizedQuery', 'select'
 const fromItem = ['join', 'jsonTable', 'relation', 'subquerySource'] as const;
 const groupingElement = ['allColumns', 'and', 'between', 'binaryExpression', 'bitValueLiteral', 'booleanLiteral', 'booleanTest', 'case', 'cast', 'collate', 'columnReference', 'convertUsing', 'cube', 'default', 'emptyGroupingSet', 'exists', 'extract', 'fullTextMatch', 'functionCall', 'getFormat', 'groupingSets', 'hexadecimalLiteral', 'inList', 'inSubquery', 'integerLiteral', 'interval', 'jsonDualityObject', 'jsonValue', 'like', 'localVariable', 'memberOf', 'not', 'nullLiteral', 'nullTest', 'numericLiteral', 'odbcEscape', 'or', 'parameter', 'regexpMatch', 'rollup', 'row', 'scalarSubquery', 'soundsLike', 'stringLiteral', 'subqueryComparison', 'systemVariable', 'temporalLiteral', 'timestampAdd', 'timestampDiff', 'trim', 'unaryExpression', 'userVariable', 'variableAssignment'] as const;
 const functionArgument = ['aliasedArgument', 'allColumns', 'and', 'between', 'binaryExpression', 'bitValueLiteral', 'booleanLiteral', 'booleanTest', 'case', 'cast', 'collate', 'columnReference', 'convertUsing', 'default', 'exists', 'extract', 'fullTextMatch', 'functionCall', 'getFormat', 'hexadecimalLiteral', 'inList', 'inSubquery', 'integerLiteral', 'interval', 'jsonDualityObject', 'jsonValue', 'like', 'localVariable', 'memberOf', 'not', 'nullLiteral', 'nullTest', 'numericLiteral', 'odbcEscape', 'or', 'parameter', 'regexpMatch', 'row', 'scalarSubquery', 'soundsLike', 'stringLiteral', 'subqueryComparison', 'systemVariable', 'temporalLiteral', 'timestampAdd', 'timestampDiff', 'trim', 'typedArgument', 'unaryExpression', 'userVariable', 'variableAssignment'] as const;
-const columnConstraint = ['columnAutoIncrement', 'columnCheck', 'columnComment', 'columnDefault', 'columnEngineAttribute', 'columnForeignKey', 'columnFormat', 'columnGenerated', 'columnMaskingPolicy', 'columnNotNull', 'columnNull', 'columnOnUpdate', 'columnPrimaryKey', 'columnSecondaryExclusion', 'columnSrid', 'columnStorage', 'columnUnique', 'columnVisibility'] as const;
-const tableElement = ['checkConstraint', 'columnDefinition', 'foreignKeyConstraint', 'indexConstraint', 'primaryKeyConstraint', 'uniqueConstraint'] as const;
+const tableConstraint = ['checkConstraint', 'foreignKeyConstraint', 'indexConstraint', 'primaryKeyConstraint', 'uniqueConstraint'] as const;
 
 export const nodeTable = {
 	accountName: {
@@ -29,18 +28,16 @@ export const nodeTable = {
 		position: { kinds: ['columnPosition'], canBeNull: true },
 	},
 	addColumns: {
-		elements: { kinds: tableElement, listDepth: 1 },
+		columns: { kinds: ['columnDefinition'], listDepth: 1 },
+		constraints: { kinds: tableConstraint, listDepth: 1 },
 	},
 	addConstraint: {
-		constraint: { kinds: ['checkConstraint', 'foreignKeyConstraint', 'indexConstraint', 'primaryKeyConstraint', 'uniqueConstraint'] },
+		constraint: { kinds: tableConstraint },
 	},
 	addPartition: {
 		partitions: { kinds: ['partitionDefinition'], listDepth: 1 },
 		count: { values: ['number'], canBeNull: true },
 		isLocal: { values: ['boolean'] },
-	},
-	additionalFactor: {
-		identification: { kinds: ['identification'] },
 	},
 	alias: {
 		columns: { values: ['string'], listDepth: 1 },
@@ -109,7 +106,12 @@ export const nodeTable = {
 	alterRoutine: {
 		routineType: { words: ['function', 'procedure'] },
 		name: { values: ['string'], listDepth: 1 },
-		characteristics: { kinds: ['routineComment', 'routineDataAccess', 'routineDeterminism', 'routineLanguage', 'routineLibraries', 'routineSecurity'], listDepth: 1 },
+		comment: { kinds: ['stringLiteral'], canBeNull: true },
+		language: { values: ['string'], canBeNull: true },
+		isDeterministic: { values: ['boolean'], canBeNull: true },
+		dataAccess: { words: ['containsSql', 'modifiesSqlData', 'noSql', 'readsSqlData'], canBeNull: true },
+		security: { words: ['definer', 'invoker'], canBeNull: true },
+		libraries: { kinds: ['libraryReference'], listDepth: 1 },
 	},
 	alterServer: {
 		name: { values: ['string'] },
@@ -117,7 +119,7 @@ export const nodeTable = {
 	},
 	alterTable: {
 		name: { values: ['string'], listDepth: 1 },
-		actions: { kinds: ['addColumn', 'addColumns', 'addConstraint', 'addPartition', 'alterColumnAttribute', 'alterConstraint', 'alterIndex', 'alterKeys', 'alterOrderBy', 'changeColumn', 'coalescePartition', 'convertCharacterSet', 'definitionOption', 'dropColumn', 'dropConstraint', 'dropPartition', 'exchangePartition', 'forceRebuild', 'modifyColumn', 'partitionBy', 'partitionMaintenance', 'removePartitioning', 'renameColumn', 'renameIndex', 'renameTo', 'reorganizePartition', 'secondaryEngineAction', 'tablespaceAction', 'validation'], listDepth: 1 },
+		actions: { kinds: ['addColumn', 'addColumns', 'addConstraint', 'addPartition', 'alterColumnAttribute', 'alterConstraint', 'alterIndex', 'alterKeys', 'alterOrderBy', 'changeColumn', 'coalescePartition', 'convertCharacterSet', 'definitionOption', 'dropColumn', 'dropConstraint', 'dropPartition', 'exchangePartition', 'forceRebuild', 'modifyColumn', 'partitionBy', 'partitionMaintenance', 'removePartitioning', 'renameColumn', 'renameIndex', 'renameTable', 'reorganizePartition', 'secondaryEngineAction', 'tablespaceAction', 'validation'], listDepth: 1 },
 	},
 	alterTablespace: {
 		isUndo: { values: ['boolean'] },
@@ -144,7 +146,7 @@ export const nodeTable = {
 		query: { kinds: selectStatement },
 		algorithm: { words: ['merge', 'temptable', 'undefined'], canBeNull: true },
 		definer: { kinds: ['accountName'], canBeNull: true },
-		sqlSecurity: { words: ['definer', 'invoker'], canBeNull: true },
+		security: { words: ['definer', 'invoker'], canBeNull: true },
 		isMaterialized: { values: ['boolean'] },
 		isJsonDuality: { values: ['boolean'] },
 		checkOption: { words: ['cascaded', 'local'], canBeNull: true },
@@ -162,7 +164,7 @@ export const nodeTable = {
 	},
 	beginTransaction: {
 		hasConsistentSnapshot: { values: ['boolean'] },
-		accessMode: { words: ['readOnly', 'readWrite'], canBeNull: true },
+		isReadOnly: { values: ['boolean'], canBeNull: true },
 	},
 	between: {
 		expression: { kinds: expression },
@@ -255,14 +257,10 @@ export const nodeTable = {
 		expression: { kinds: expression },
 		collation: { values: ['string'], listDepth: 1 },
 	},
-	columnAutoIncrement: {},
 	columnCheck: {
 		isEnforced: { values: ['boolean'] },
 		name: { values: ['string'], canBeNull: true },
 		expression: { kinds: expression },
-	},
-	columnComment: {
-		comment: { kinds: ['stringLiteral'] },
 	},
 	columnDefault: {
 		isExpression: { values: ['boolean'] },
@@ -270,13 +268,27 @@ export const nodeTable = {
 	},
 	columnDefinition: {
 		type: { kinds: ['typeName'] },
+		default: { kinds: ['columnDefault'], canBeNull: true },
+		generated: { kinds: ['columnGenerated'], canBeNull: true },
+		checks: { kinds: ['columnCheck'], listDepth: 1 },
+		unique: { kinds: ['columnUnique'], canBeNull: true },
+		references: { kinds: ['columnForeignKey'], listDepth: 1 },
+		isAutoIncrement: { values: ['boolean'] },
+		comment: { kinds: ['stringLiteral'], canBeNull: true },
+		format: { words: ['default', 'dynamic', 'fixed'], canBeNull: true },
+		storage: { words: ['default', 'disk', 'memory'], canBeNull: true },
+		engineAttribute: { kinds: ['stringLiteral'], canBeNull: true },
+		secondaryEngineAttribute: { kinds: ['stringLiteral'], canBeNull: true },
+		isVisible: { values: ['boolean'], canBeNull: true },
+		onUpdate: { kinds: ['functionCall'], canBeNull: true },
+		srid: { kinds: ['hexadecimalLiteral', 'integerLiteral', 'numericLiteral'], canBeNull: true },
+		maskingPolicy: { values: ['string'], canBeNull: true },
+		isInSecondaryEngine: { values: ['boolean'] },
 		name: { values: ['string'] },
 		collation: { values: ['string'], listDepth: 1, canBeNull: true },
-		constraints: { kinds: columnConstraint, listDepth: 1 },
-	},
-	columnEngineAttribute: {
-		isSecondary: { values: ['boolean'] },
-		value: { kinds: ['stringLiteral'] },
+		notNull: { kinds: ['columnNotNull'], canBeNull: true },
+		explicitNull: { kinds: ['columnNull'], canBeNull: true },
+		primaryKey: { kinds: ['columnPrimaryKey'], canBeNull: true },
 	},
 	columnForeignKey: {
 		columns: { kinds: ['indexElement'], listDepth: 1 },
@@ -285,21 +297,12 @@ export const nodeTable = {
 		onUpdate: { words: ['cascade', 'noAction', 'restrict', 'setDefault', 'setNull'] },
 		onDelete: { words: ['cascade', 'noAction', 'restrict', 'setDefault', 'setNull'] },
 	},
-	columnFormat: {
-		format: { words: ['default', 'dynamic', 'fixed'] },
-	},
 	columnGenerated: {
 		expression: { kinds: expression },
 		storage: { words: ['stored', 'virtual'] },
 	},
-	columnMaskingPolicy: {
-		policy: { values: ['string'] },
-	},
 	columnNotNull: {},
 	columnNull: {},
-	columnOnUpdate: {
-		expression: { kinds: ['functionCall'] },
-	},
 	columnPosition: {
 		after: { values: ['string'], canBeNull: true },
 	},
@@ -307,20 +310,10 @@ export const nodeTable = {
 	columnReference: {
 		name: { values: ['string'], listDepth: 1 },
 	},
-	columnSecondaryExclusion: {},
-	columnSrid: {
-		srid: { kinds: ['hexadecimalLiteral', 'integerLiteral', 'numericLiteral'] },
-	},
-	columnStorage: {
-		storage: { words: ['default', 'disk', 'memory'] },
-	},
 	columnUnique: {},
-	columnVisibility: {
-		isVisible: { values: ['boolean'] },
-	},
 	commitTransaction: {
-		chain: { words: ['chain', 'noChain'], canBeNull: true },
-		release: { words: ['noRelease', 'release'], canBeNull: true },
+		isChained: { values: ['boolean'], canBeNull: true },
+		hasRelease: { values: ['boolean'], canBeNull: true },
 	},
 	commonTableExpression: {
 		name: { values: ['string'] },
@@ -375,7 +368,8 @@ export const nodeTable = {
 	createLibrary: {
 		hasIfNotExists: { values: ['boolean'] },
 		name: { values: ['string'], listDepth: 1 },
-		options: { kinds: ['routineComment', 'routineLanguage'], listDepth: 1 },
+		language: { values: ['string'], canBeNull: true },
+		comment: { kinds: ['stringLiteral'], canBeNull: true },
 		body: { kinds: ['bitValueLiteral', 'hexadecimalLiteral', 'stringLiteral'] },
 	},
 	createLoadableFunction: {
@@ -396,8 +390,13 @@ export const nodeTable = {
 		hasIfNotExists: { values: ['boolean'] },
 		name: { values: ['string'], listDepth: 1 },
 		parameters: { kinds: ['routineParameter'], listDepth: 1 },
-		characteristics: { kinds: ['routineComment', 'routineDataAccess', 'routineDeterminism', 'routineLanguage', 'routineLibraries', 'routineSecurity'], listDepth: 1 },
 		body: { kinds: ['alterDatabase', 'alterEvent', 'alterInstance', 'alterLibrary', 'alterResourceGroup', 'alterRoutine', 'alterServer', 'alterTable', 'alterTablespace', 'alterUser', 'alterUserDefaultRole', 'alterView', 'beginTransaction', 'binlog', 'bitValueLiteral', 'block', 'cacheIndex', 'call', 'caseStatement', 'changeReplication', 'cloneInstance', 'cloneLocal', 'commitTransaction', 'createDatabase', 'createEvent', 'createIndex', 'createLibrary', 'createLoadableFunction', 'createMaskingPolicy', 'createProcedure', 'createResourceGroup', 'createRole', 'createServer', 'createSpatialReferenceSystem', 'createStoredFunction', 'createTable', 'createTableAs', 'createTableLike', 'createTablespace', 'createTrigger', 'createUser', 'createView', 'cursorStatement', 'deallocate', 'delete', 'describe', 'doExpressions', 'drop', 'dropAccount', 'dropIndex', 'dropSpatialReferenceSystem', 'execute', 'explain', 'explainConnection', 'fetchCursor', 'flush', 'flushTables', 'getDiagnostics', 'grantPrivileges', 'grantProxy', 'grantRoles', 'groupReplication', 'handlerClose', 'handlerOpen', 'handlerRead', 'help', 'hexadecimalLiteral', 'ifStatement', 'importTable', 'insert', 'install', 'kill', 'labelJump', 'loadData', 'loadIndex', 'lockInstance', 'lockTables', 'logfileGroup', 'loopStatement', 'maintenance', 'parenthesizedQuery', 'prepare', 'purgeBinaryLogs', 'releaseSavepoint', 'renameTables', 'renameUser', 'repeatStatement', 'resetPersist', 'resetReplication', 'resignal', 'return', 'revokePrivileges', 'revokeProxy', 'revokeRoles', 'rollbackToSavepoint', 'rollbackTransaction', 'savepoint', 'select', 'serverCommand', 'setDefaultRole', 'setOperation', 'setPassword', 'setResourceGroup', 'setRole', 'setTransaction', 'setVariables', 'show', 'showCreate', 'showDiagnostics', 'showEngine', 'showGrants', 'showLogEvents', 'showProfile', 'signal', 'startReplica', 'stopReplica', 'stringLiteral', 'truncate', 'uninstall', 'unlock', 'update', 'use', 'values', 'whileStatement', 'xa'] },
+		comment: { kinds: ['stringLiteral'], canBeNull: true },
+		language: { values: ['string'], canBeNull: true },
+		isDeterministic: { values: ['boolean'], canBeNull: true },
+		dataAccess: { words: ['containsSql', 'modifiesSqlData', 'noSql', 'readsSqlData'], canBeNull: true },
+		security: { words: ['definer', 'invoker'], canBeNull: true },
+		libraries: { kinds: ['libraryReference'], listDepth: 1 },
 	},
 	createResourceGroup: {
 		groupType: { words: ['system', 'user'] },
@@ -416,7 +415,7 @@ export const nodeTable = {
 		options: { kinds: ['serverOption'], listDepth: 1 },
 	},
 	createSpatialReferenceSystem: {
-		isOrReplace: { values: ['boolean'] },
+		hasOrReplace: { values: ['boolean'] },
 		hasIfNotExists: { values: ['boolean'] },
 		srid: { values: ['number'] },
 		attributes: { kinds: ['spatialReferenceAttribute'], listDepth: 1 },
@@ -428,21 +427,32 @@ export const nodeTable = {
 		parameters: { kinds: ['routineParameter'], listDepth: 1 },
 		returnType: { kinds: ['typeName'] },
 		returnCollation: { values: ['string'], canBeNull: true },
-		characteristics: { kinds: ['routineComment', 'routineDataAccess', 'routineDeterminism', 'routineLanguage', 'routineLibraries', 'routineSecurity'], listDepth: 1 },
 		body: { kinds: ['alterDatabase', 'alterEvent', 'alterInstance', 'alterLibrary', 'alterResourceGroup', 'alterRoutine', 'alterServer', 'alterTable', 'alterTablespace', 'alterUser', 'alterUserDefaultRole', 'alterView', 'beginTransaction', 'binlog', 'bitValueLiteral', 'block', 'cacheIndex', 'call', 'caseStatement', 'changeReplication', 'cloneInstance', 'cloneLocal', 'commitTransaction', 'createDatabase', 'createEvent', 'createIndex', 'createLibrary', 'createLoadableFunction', 'createMaskingPolicy', 'createProcedure', 'createResourceGroup', 'createRole', 'createServer', 'createSpatialReferenceSystem', 'createStoredFunction', 'createTable', 'createTableAs', 'createTableLike', 'createTablespace', 'createTrigger', 'createUser', 'createView', 'cursorStatement', 'deallocate', 'delete', 'describe', 'doExpressions', 'drop', 'dropAccount', 'dropIndex', 'dropSpatialReferenceSystem', 'execute', 'explain', 'explainConnection', 'fetchCursor', 'flush', 'flushTables', 'getDiagnostics', 'grantPrivileges', 'grantProxy', 'grantRoles', 'groupReplication', 'handlerClose', 'handlerOpen', 'handlerRead', 'help', 'hexadecimalLiteral', 'ifStatement', 'importTable', 'insert', 'install', 'kill', 'labelJump', 'loadData', 'loadIndex', 'lockInstance', 'lockTables', 'logfileGroup', 'loopStatement', 'maintenance', 'parenthesizedQuery', 'prepare', 'purgeBinaryLogs', 'releaseSavepoint', 'renameTables', 'renameUser', 'repeatStatement', 'resetPersist', 'resetReplication', 'resignal', 'return', 'revokePrivileges', 'revokeProxy', 'revokeRoles', 'rollbackToSavepoint', 'rollbackTransaction', 'savepoint', 'select', 'serverCommand', 'setDefaultRole', 'setOperation', 'setPassword', 'setResourceGroup', 'setRole', 'setTransaction', 'setVariables', 'show', 'showCreate', 'showDiagnostics', 'showEngine', 'showGrants', 'showLogEvents', 'showProfile', 'signal', 'startReplica', 'stopReplica', 'stringLiteral', 'truncate', 'uninstall', 'unlock', 'update', 'use', 'values', 'whileStatement', 'xa'] },
+		comment: { kinds: ['stringLiteral'], canBeNull: true },
+		language: { values: ['string'], canBeNull: true },
+		isDeterministic: { values: ['boolean'], canBeNull: true },
+		dataAccess: { words: ['containsSql', 'modifiesSqlData', 'noSql', 'readsSqlData'], canBeNull: true },
+		security: { words: ['definer', 'invoker'], canBeNull: true },
+		libraries: { kinds: ['libraryReference'], listDepth: 1 },
 	},
 	createTable: {
-		options: { kinds: ['definitionOption'], listDepth: 1 },
 		partitionBy: { kinds: ['partitionBy'], canBeNull: true },
 		name: { values: ['string'], listDepth: 1 },
 		hasIfNotExists: { values: ['boolean'] },
-		elements: { kinds: tableElement, listDepth: 1 },
+		columns: { kinds: ['columnDefinition'], listDepth: 1 },
+		constraints: { kinds: tableConstraint, listDepth: 1 },
 		isTemporary: { values: ['boolean'] },
 		isExternal: { values: ['boolean'] },
+		engine: { values: ['string'], canBeNull: true },
+		characterSet: { values: ['string'], canBeNull: true },
+		collation: { values: ['string'], canBeNull: true },
+		comment: { kinds: ['stringLiteral'], canBeNull: true },
+		autoIncrement: { kinds: ['integerLiteral', 'numericLiteral'], canBeNull: true },
+		options: { kinds: ['definitionOption'], listDepth: 1 },
 	},
 	createTableAs: {
-		elements: { kinds: tableElement, listDepth: 1 },
-		options: { kinds: ['definitionOption'], listDepth: 1 },
+		columns: { kinds: ['columnDefinition'], listDepth: 1 },
+		constraints: { kinds: tableConstraint, listDepth: 1 },
 		partitionBy: { kinds: ['partitionBy'], canBeNull: true },
 		duplicates: { words: ['ignore', 'replace'], canBeNull: true },
 		name: { values: ['string'], listDepth: 1 },
@@ -450,6 +460,12 @@ export const nodeTable = {
 		query: { kinds: selectStatement },
 		isTemporary: { values: ['boolean'] },
 		isExternal: { values: ['boolean'] },
+		engine: { values: ['string'], canBeNull: true },
+		characterSet: { values: ['string'], canBeNull: true },
+		collation: { values: ['string'], canBeNull: true },
+		comment: { kinds: ['stringLiteral'], canBeNull: true },
+		autoIncrement: { kinds: ['integerLiteral', 'numericLiteral'], canBeNull: true },
+		options: { kinds: ['definitionOption'], listDepth: 1 },
 	},
 	createTableLike: {
 		isTemporary: { values: ['boolean'] },
@@ -481,14 +497,14 @@ export const nodeTable = {
 		options: { kinds: ['accountOption'], listDepth: 1 },
 	},
 	createView: {
-		isOrReplace: { values: ['boolean'] },
+		hasOrReplace: { values: ['boolean'] },
 		hasIfNotExists: { values: ['boolean'] },
 		name: { values: ['string'], listDepth: 1 },
 		columns: { values: ['string'], listDepth: 1 },
 		query: { kinds: selectStatement },
 		algorithm: { words: ['merge', 'temptable', 'undefined'], canBeNull: true },
 		definer: { kinds: ['accountName'], canBeNull: true },
-		sqlSecurity: { words: ['definer', 'invoker'], canBeNull: true },
+		security: { words: ['definer', 'invoker'], canBeNull: true },
 		isMaterialized: { values: ['boolean'] },
 		isJsonDuality: { values: ['boolean'] },
 		checkOption: { words: ['cascaded', 'local'], canBeNull: true },
@@ -608,7 +624,7 @@ export const nodeTable = {
 	},
 	execute: {
 		name: { values: ['string'] },
-		variables: { kinds: ['userVariable'], listDepth: 1 },
+		parameters: { kinds: ['userVariable'], listDepth: 1 },
 	},
 	exists: {
 		query: { kinds: selectStatement },
@@ -817,9 +833,6 @@ export const nodeTable = {
 		action: { words: ['force', 'ignore', 'use'] },
 		scope: { words: ['groupBy', 'join', 'orderBy'], canBeNull: true },
 		indexes: { values: ['string'], listDepth: 1 },
-	},
-	initialAuthentication: {
-		identification: { kinds: ['identification'] },
 	},
 	insert: {
 		isReplace: { values: ['boolean'] },
@@ -1126,11 +1139,11 @@ export const nodeTable = {
 		name: { values: ['string'] },
 		newName: { values: ['string'] },
 	},
+	renameTable: {
+		newName: { values: ['string'], listDepth: 1 },
+	},
 	renameTables: {
 		renames: { kinds: ['tableRename'], listDepth: 1 },
-	},
-	renameTo: {
-		newName: { values: ['string'], listDepth: 1 },
 	},
 	renameUser: {
 		renames: { kinds: ['accountRename'], listDepth: 1 },
@@ -1144,9 +1157,6 @@ export const nodeTable = {
 		label: { values: ['string'], canBeNull: true },
 		statements: { kinds: ['alterDatabase', 'alterEvent', 'alterInstance', 'alterLibrary', 'alterResourceGroup', 'alterRoutine', 'alterServer', 'alterTable', 'alterTablespace', 'alterUser', 'alterUserDefaultRole', 'alterView', 'beginTransaction', 'binlog', 'block', 'cacheIndex', 'call', 'caseStatement', 'changeReplication', 'cloneInstance', 'cloneLocal', 'commitTransaction', 'createDatabase', 'createEvent', 'createIndex', 'createLibrary', 'createLoadableFunction', 'createMaskingPolicy', 'createProcedure', 'createResourceGroup', 'createRole', 'createServer', 'createSpatialReferenceSystem', 'createStoredFunction', 'createTable', 'createTableAs', 'createTableLike', 'createTablespace', 'createTrigger', 'createUser', 'createView', 'cursorStatement', 'deallocate', 'delete', 'describe', 'doExpressions', 'drop', 'dropAccount', 'dropIndex', 'dropSpatialReferenceSystem', 'execute', 'explain', 'explainConnection', 'fetchCursor', 'flush', 'flushTables', 'getDiagnostics', 'grantPrivileges', 'grantProxy', 'grantRoles', 'groupReplication', 'handlerClose', 'handlerOpen', 'handlerRead', 'help', 'ifStatement', 'importTable', 'insert', 'install', 'kill', 'labelJump', 'loadData', 'loadIndex', 'lockInstance', 'lockTables', 'logfileGroup', 'loopStatement', 'maintenance', 'parenthesizedQuery', 'prepare', 'purgeBinaryLogs', 'releaseSavepoint', 'renameTables', 'renameUser', 'repeatStatement', 'resetPersist', 'resetReplication', 'resignal', 'return', 'revokePrivileges', 'revokeProxy', 'revokeRoles', 'rollbackToSavepoint', 'rollbackTransaction', 'savepoint', 'select', 'serverCommand', 'setDefaultRole', 'setOperation', 'setPassword', 'setResourceGroup', 'setRole', 'setTransaction', 'setVariables', 'show', 'showCreate', 'showDiagnostics', 'showEngine', 'showGrants', 'showLogEvents', 'showProfile', 'signal', 'startReplica', 'stopReplica', 'truncate', 'uninstall', 'unlock', 'update', 'use', 'values', 'whileStatement', 'xa'], listDepth: 1 },
 		condition: { kinds: expression },
-	},
-	replacePassword: {
-		password: { kinds: ['stringLiteral'] },
 	},
 	replicationList: {
 		items: { kinds: ['databasePair', 'integerLiteral', 'objectName', 'stringLiteral'], listDepth: 1 },
@@ -1202,35 +1212,17 @@ export const nodeTable = {
 		name: { values: ['string'] },
 	},
 	rollbackTransaction: {
-		chain: { words: ['chain', 'noChain'], canBeNull: true },
-		release: { words: ['noRelease', 'release'], canBeNull: true },
+		isChained: { values: ['boolean'], canBeNull: true },
+		hasRelease: { values: ['boolean'], canBeNull: true },
 	},
 	rollup: {
 		items: { kinds: expression, listDepth: 1 },
-	},
-	routineComment: {
-		comment: { kinds: ['stringLiteral'] },
-	},
-	routineDataAccess: {
-		access: { words: ['containsSql', 'modifiesSqlData', 'noSql', 'readsSqlData'] },
-	},
-	routineDeterminism: {
-		isDeterministic: { values: ['boolean'] },
-	},
-	routineLanguage: {
-		language: { values: ['string'] },
-	},
-	routineLibraries: {
-		libraries: { kinds: ['libraryReference'], listDepth: 1 },
 	},
 	routineParameter: {
 		mode: { words: ['in', 'inOut', 'out'], canBeNull: true },
 		name: { values: ['string'] },
 		type: { kinds: ['typeName'] },
 		collation: { values: ['string'], canBeNull: true },
-	},
-	routineSecurity: {
-		security: { words: ['definer', 'invoker'] },
 	},
 	row: {
 		items: { kinds: expression, listDepth: 1 },
@@ -1248,9 +1240,6 @@ export const nodeTable = {
 	secondaryEngineAction: {
 		action: { words: ['load', 'unload'] },
 		partitions: { values: ['string'], listDepth: 1 },
-	},
-	secondaryPassword: {
-		action: { words: ['discardOld', 'retainCurrent'] },
 	},
 	select: {
 		hint: { values: ['string'], canBeNull: true },
@@ -1318,7 +1307,7 @@ export const nodeTable = {
 	setTransaction: {
 		scope: { words: ['global', 'persist', 'persistOnly', 'session'], canBeNull: true },
 		isolationLevel: { words: ['readCommitted', 'readUncommitted', 'repeatableRead', 'serializable'], canBeNull: true },
-		accessMode: { words: ['readOnly', 'readWrite'], canBeNull: true },
+		isReadOnly: { values: ['boolean'], canBeNull: true },
 	},
 	setVariables: {
 		assignments: { kinds: ['setCharacterSet', 'setNames', 'variableSetting'], listDepth: 1 },
@@ -1535,7 +1524,12 @@ export const nodeTable = {
 	},
 	userSpecification: {
 		account: { kinds: ['accountName'] },
-		authentication: { kinds: ['additionalFactor', 'factorChange', 'factorRegistration', 'identification', 'initialAuthentication', 'replacePassword', 'secondaryPassword'], listDepth: 1 },
+		identification: { kinds: ['identification'], canBeNull: true },
+		additionalFactors: { kinds: ['identification'], listDepth: 1 },
+		initialAuthentication: { kinds: ['identification'], canBeNull: true },
+		currentPassword: { kinds: ['stringLiteral'], canBeNull: true },
+		secondaryPassword: { words: ['discardOld', 'retainCurrent'], canBeNull: true },
+		factorActions: { kinds: ['factorChange', 'factorRegistration'], listDepth: 1 },
 	},
 	userVariable: {
 		name: { values: ['string'] },

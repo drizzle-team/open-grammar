@@ -40,17 +40,16 @@ test('spellings of one setting give one AST', () => {
 	assertSameAst(['SET SESSION AUTHORIZATION DEFAULT', 'SET session_authorization TO DEFAULT']);
 });
 
-test('SET TRANSACTION and SESSION CHARACTERISTICS keep the modes in order', () => {
-	const modes = [
-		{ kind: 'transactionIsolationLevel', level: 'repeatableRead' },
-		{ kind: 'transactionAccessMode', isReadOnly: false },
-		{ kind: 'transactionDeferrableMode', isDeferrable: false },
-	];
-	assert.deepStrictEqual(statementData('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ WRITE NOT DEFERRABLE'), set({ kind: 'setTransaction', isSessionDefault: false, modes }));
+test('SET TRANSACTION and SESSION CHARACTERISTICS have the modes as fields', () => {
+	assert.deepStrictEqual(
+		statementData('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ WRITE NOT DEFERRABLE'),
+		set({ kind: 'setTransaction', isSessionDefault: false, isolationLevel: 'repeatableRead', isReadOnly: false, isDeferrable: false }),
+	);
 	assert.deepStrictEqual(
 		statementData('SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL READ UNCOMMITTED'),
-		set({ kind: 'setTransaction', isSessionDefault: true, modes: [{ kind: 'transactionIsolationLevel', level: 'readUncommitted' }] }),
+		set({ kind: 'setTransaction', isSessionDefault: true, isolationLevel: 'readUncommitted', isReadOnly: null, isDeferrable: null }),
 	);
+	assertSameAst(['SET TRANSACTION READ ONLY, DEFERRABLE', 'SET TRANSACTION DEFERRABLE, READ ONLY']);
 });
 
 test('RESET, SHOW and ALTER SYSTEM', () => {
@@ -76,12 +75,11 @@ test('SET CONSTRAINTS', () => {
 test('transaction statements', () => {
 	assert.deepStrictEqual(statementData('BEGIN ISOLATION LEVEL SERIALIZABLE, READ ONLY DEFERRABLE'), {
 		kind: 'beginTransaction',
-		modes: [
-			{ kind: 'transactionIsolationLevel', level: 'serializable' },
-			{ kind: 'transactionAccessMode', isReadOnly: true },
-			{ kind: 'transactionDeferrableMode', isDeferrable: true },
-		],
+		isolationLevel: 'serializable',
+		isReadOnly: true,
+		isDeferrable: true,
 	});
+	assert.deepStrictEqual(statementData('BEGIN READ ONLY, READ ONLY, READ WRITE'), { kind: 'beginTransaction', isolationLevel: null, isReadOnly: true, isDeferrable: null });
 	assert.deepStrictEqual(statementData('COMMIT AND CHAIN'), { kind: 'commitTransaction', isChained: true });
 	assert.deepStrictEqual(statementData('ROLLBACK'), { kind: 'rollbackTransaction', isChained: false });
 	assert.deepStrictEqual(statementData('SAVEPOINT s'), { kind: 'savepoint', name: 's' });

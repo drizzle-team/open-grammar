@@ -43,7 +43,7 @@ function buildWith(source: string, statement: ParsedStatement, mode: LexicalMode
 	const node = findChild(root, 'statement');
 	if (node !== null) return buildStatementNode(ctx, node);
 	// BEGIN [WORK] starts a transaction only at the top level, so it is a production of the start rule.
-	if (root.children.some((child) => child.type === 'token' && child.kind === 'BEGIN')) return createNodeOf(root, { kind: 'beginTransaction', hasConsistentSnapshot: false, accessMode: null });
+	if (root.children.some((child) => child.type === 'token' && child.kind === 'BEGIN')) return createNodeOf(root, { kind: 'beginTransaction', hasConsistentSnapshot: false, isReadOnly: null });
 	throw new AstBuildError('The statement is empty, so it has no AST.');
 }
 

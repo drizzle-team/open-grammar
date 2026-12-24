@@ -245,7 +245,7 @@ function foreignKeyNames(node: AstNode): NamedRelation[] {
 		const columns = node.referencedColumns.flatMap((name, index) => (places[index] === undefined ? [] : [{ name, start: places[index][0].start, end: places[index][places[index].length - 1].end, message: foreignKeyColumn(name) }]));
 		return relationAt(node, node.referencedTable).map((relation) => ({ ...relation, columns }));
 	}
-	if (node.kind === 'columnDefinition') return node.constraints.flatMap(foreignKeyNames);
+	if (node.kind === 'columnDefinition') return node.references.flatMap(foreignKeyNames);
 	return [];
 }
 
@@ -330,9 +330,9 @@ function createTableNames(statement: Extract<Statement, { kind: 'createTable' | 
 	const list: NamedRelation[] = [];
 	let index = 1;
 	if (statement.partitionOf !== null) list.push(...relationAt(statement, statement.partitionOf, index++));
-	for (const element of statement.elements) {
-		if (element.kind === 'tableLike') list.push(...relationAt(element, element.table).map((relation) => ({ ...relation, canBeType: true })));
-		else list.push(...foreignKeyNames(element));
+	for (const item of [...statement.columns, ...statement.constraints, ...statement.likes].sort((left, right) => left.start - right.start)) {
+		if (item.kind === 'tableLike') list.push(...relationAt(item, item.table).map((relation) => ({ ...relation, canBeType: true })));
+		else list.push(...foreignKeyNames(item));
 	}
 	const inheritTokens = ruleTokens(statement, 'qualified_name').slice(-statement.inherits.length);
 	statement.inherits.forEach((name, position) => {
@@ -343,14 +343,15 @@ function createTableNames(statement: Extract<Statement, { kind: 'createTable' | 
 }
 
 function sequenceOwnerNames(node: Extract<Statement, { kind: 'createSequence' | 'alterSequence' }>): NamedRelation[] {
-	return node.options.flatMap((option) => {
-		if (option.kind !== 'sequenceOwnedBy' || option.column.length < 2) return [];
-		const relation = option.column.slice(0, -1);
-		const column = option.column[option.column.length - 1];
-		const tokens = ruleTokens(option, 'any_name')[0] ?? [];
-		const last = tokens[tokens.length - 1];
-		return [{ name: relation, tokens: tokens.slice(0, -2), columns: last === undefined ? [] : [{ name: column, start: last.start, end: last.end, message: columnOfRelation(column, relation) }] }];
-	});
+	if (node.options === null) return [];
+	const { ownedBy } = node.options;
+	const option = findAll(cstOf(node.options), 'SeqOptElem').find((item) => item.children[0].kind === 'OWNED');
+	if (ownedBy === null || ownedBy.length < 2 || option === undefined) return [];
+	const relation = ownedBy.slice(0, -1);
+	const column = ownedBy[ownedBy.length - 1];
+	const tokens = tokensOf(option).slice(2);
+	const last = tokens[tokens.length - 1];
+	return [{ name: relation, tokens: tokens.slice(0, -2), columns: [{ name: column, start: last.start, end: last.end, message: columnOfRelation(column, relation) }] }];
 }
 
 /**

@@ -229,16 +229,14 @@ function alterTableNames(statement: Extract<Statement, { kind: 'alterTable' }>):
 function createTableNames(statement: Extract<Statement, { kind: 'createTable' }>): StatementNames {
 	if (statement.hasIfNotExists) return noNames;
 	// The keys name columns of the new table, which the text defines.
-	const own = keyNames(statement.elements.flatMap((element) => (element.kind === 'columnDefinition' || element.kind === 'checkConstraint' ? [] : element.columns)));
+	const own = keyNames(statement.constraints.flatMap((constraint) => (constraint.kind === 'checkConstraint' ? [] : constraint.columns)));
 	const table: NamedRelation = { name: statement.name, tokens: nameTokens(statement) ?? [], columns: own.columns, expressions: own.expressions, expressionMessage: functionalIndexMessage };
-	const engine = statement.options.find((option) => option.name.toLowerCase() === 'engine');
-	const engineName = engine?.value?.kind === 'optionWord' ? engine.value.word : engine?.value?.kind === 'stringLiteral' ? engine.value.value : undefined;
-	if (statement.isTemporary || (engine !== undefined && engineName?.toLowerCase() !== 'innodb')) return relations(table);
+	if (statement.isTemporary || (statement.engine !== null && statement.engine.toLowerCase() !== 'innodb')) return relations(table);
 	const list: NamedRelation[] = [table];
-	for (const element of statement.elements) {
-		if (element.kind !== 'foreignKeyConstraint') continue;
-		const referenced = element.referencedTable;
-		list.push({ name: referenced, tokens: nameTokens(element) ?? [], message: () => problem('HY000', `Failed to open the referenced table '${referenced[referenced.length - 1]}'`) });
+	for (const constraint of statement.constraints) {
+		if (constraint.kind !== 'foreignKeyConstraint') continue;
+		const referenced = constraint.referencedTable;
+		list.push({ name: referenced, tokens: nameTokens(constraint) ?? [], message: () => problem('HY000', `Failed to open the referenced table '${referenced[referenced.length - 1]}'`) });
 	}
 	return relations(...list);
 }

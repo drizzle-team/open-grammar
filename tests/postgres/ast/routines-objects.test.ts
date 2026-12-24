@@ -149,7 +149,7 @@ test('CREATE LANGUAGE, and its form without HANDLER as CREATE EXTENSION', () => 
 	assertSameAst(['CREATE LANGUAGE l HANDLER h NO VALIDATOR', 'CREATE LANGUAGE l HANDLER h', 'CREATE PROCEDURAL LANGUAGE l HANDLER h']);
 	assert.equal((statementData('CREATE LANGUAGE l HANDLER h') as { validator: unknown }).validator, null);
 	assertSameAst(['CREATE OR REPLACE TRUSTED LANGUAGE plpgsql', 'CREATE EXTENSION IF NOT EXISTS plpgsql']);
-	assert.deepStrictEqual(statementData('CREATE LANGUAGE plpgsql'), { kind: 'createExtension', hasIfNotExists: false, name: 'plpgsql', options: [] });
+	assert.deepStrictEqual(statementData('CREATE LANGUAGE plpgsql'), { kind: 'createExtension', hasIfNotExists: false, name: 'plpgsql', schema: null, version: null, hasCascade: false });
 });
 
 test('CREATE CONVERSION and CREATE ACCESS METHOD', () => {
@@ -166,21 +166,29 @@ test('CREATE CONVERSION and CREATE ACCESS METHOD', () => {
 	assert.equal((statementData('CREATE ACCESS METHOD m TYPE TABLE HANDLER h') as { accessMethodType: string }).accessMethodType, 'table');
 });
 
-test('CREATE EXTENSION and ALTER EXTENSION UPDATE keep the options in order', () => {
+test('CREATE EXTENSION and ALTER EXTENSION UPDATE have the options as fields', () => {
 	assert.deepStrictEqual(statementData("CREATE EXTENSION IF NOT EXISTS e WITH SCHEMA s VERSION '1.0' CASCADE"), {
 		kind: 'createExtension',
 		hasIfNotExists: true,
 		name: 'e',
-		options: [
-			{ kind: 'extensionSchema', schema: 's' },
-			{ kind: 'extensionVersion', version: '1.0' },
-			{ kind: 'extensionCascade' },
-		],
+		schema: 's',
+		version: '1.0',
+		hasCascade: true,
 	});
 	assertSameAst(["CREATE EXTENSION e WITH VERSION '1'", "CREATE EXTENSION e VERSION '1'"]);
 	assertSameAst(['CREATE EXTENSION e VERSION v1', "CREATE EXTENSION e VERSION 'v1'"]);
-	assert.deepStrictEqual(statementData("ALTER EXTENSION e UPDATE TO '2.0'"), { kind: 'alterExtensionUpdate', name: 'e', options: [{ kind: 'extensionVersion', version: '2.0' }] });
-	assert.deepStrictEqual(statementData('ALTER EXTENSION e UPDATE'), { kind: 'alterExtensionUpdate', name: 'e', options: [] });
+	assert.deepStrictEqual(statementData("ALTER EXTENSION e UPDATE TO '2.0'"), { kind: 'alterExtensionUpdate', name: 'e', version: '2.0' });
+	assert.deepStrictEqual(statementData('ALTER EXTENSION e UPDATE'), { kind: 'alterExtensionUpdate', name: 'e', version: null });
+	assert.deepStrictEqual(statementData('CREATE EXTENSION e'), { kind: 'createExtension', hasIfNotExists: false, name: 'e', schema: null, version: null, hasCascade: false });
+	assertSameAst(['CREATE EXTENSION e CASCADE SCHEMA s', 'CREATE EXTENSION e SCHEMA s CASCADE']);
+	for (const [sql, words] of [
+		['CREATE EXTENSION e SCHEMA a SCHEMA b', 'SCHEMA'],
+		["CREATE EXTENSION e VERSION '1' VERSION '2'", 'VERSION'],
+		['CREATE EXTENSION e CASCADE CASCADE', 'CASCADE'],
+		["ALTER EXTENSION e UPDATE TO '1' TO '2'", 'TO'],
+	]) {
+		assert.throws(() => ast(sql), { name: 'AstBuildError', message: `The statement repeats ${words}, which the server rejects, so it has no AST.` });
+	}
 });
 
 test('ALTER EXTENSION ADD and DROP for every object form', () => {

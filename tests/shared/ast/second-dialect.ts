@@ -96,8 +96,8 @@ interface ExampleNodes extends DialectNodes {
 	readonly setItem: SharedAssignment<ExampleNodes>;
 	readonly returning: SharedReturningClause<ExampleNodes>;
 	readonly indexElement: SharedIndexElement<ExampleNodes>;
-	readonly columnConstraint: never;
-	readonly tableElement: SharedColumnDefinition<ExampleNodes>;
+	readonly columnDefinition: SharedColumnDefinition<ExampleNodes>;
+	readonly tableConstraint: never;
 }
 
 declare const cst: NodeBase['cst'];

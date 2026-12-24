@@ -1,6 +1,7 @@
 import type { CstNode } from '../../../../../shared/parser/types.ts';
 import type { CstNodes } from '../../generated/cst.ts';
 import { childOf, findChild, findFilledChild, hasToken, isProduction, matchProduction, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import { clausesOfKind, firstClause, singleClause } from '../../../../../shared/ast/clauses.ts';
 import { AstBuildError } from '../../../../../shared/ast/errors.ts';
 import type { NodeOfProduction } from '../../../../../shared/ast/typed-cst.ts';
 import { createNodeOf, createNodeOfAt, type BuildContext, type CommandNode } from '../cst.ts';
@@ -8,7 +9,7 @@ import type { Expression } from '../types/expressions.ts';
 import type {
 	AlterTable,
 	AlterTableAction,
-	ColumnConstraint,
+	ColumnClause,
 	ColumnDefinition,
 	CreateIndex,
 	CreateTable,
@@ -18,7 +19,6 @@ import type {
 	CreateVirtualTable,
 	ReferentialAction,
 	TableConstraint,
-	TableElement,
 	TriggerStep,
 } from '../types/tables.ts';
 import { buildDelete, buildInsert, buildUpdate, optionalConflictAction } from './dml.ts';
@@ -90,13 +90,14 @@ function storageOf(ctx: BuildContext, node: CstNodes['generated']): 'stored' | '
 }
 
 /**
- * A column of CREATE TABLE. `CONSTRAINT name` names the constraint after it. COLLATE is the collation of the column,
- * and the last COLLATE wins.
+ * A column of CREATE TABLE. `CONSTRAINT name` names the clause after it. COLLATE is the collation of the column,
+ * and the last COLLATE wins. SQLite applies a deferral to the last foreign key before it, also to one of an earlier column.
+ * The AST has the deferral only if the foreign key is in the same column.
  */
 export function buildColumn(ctx: BuildContext, cst: CstNode, name: CstNodes['nm'], typeToken: CstNodes['typetoken'], constraintList: CstNodes['carglist']): ColumnDefinition {
 	let named: NodeOfProduction<CstNodes['ccons'], 'CONSTRAINT nm'> | null = null;
 	let collation: readonly string[] | null = null;
-	const constraints: ColumnConstraint[] = [];
+	const clauses: ColumnClause[] = [];
 	for (const item of childNodes(constraintList, 'ccons')) {
 		if (isProduction(ctx, item, 'CONSTRAINT nm')) {
 			named = item;
@@ -106,8 +107,14 @@ export function buildColumn(ctx: BuildContext, cst: CstNode, name: CstNodes['nm'
 			collation = [valueOfToken(ctx, item.children[1])];
 			continue;
 		}
-		const constraint = buildColumnConstraint(ctx, item, named === null ? null : nameOf(ctx, childOf(named, 'nm')));
-		constraints.push(named === null ? constraint : createNodeOfAt(item, named.start, item.end, constraint));
+		if (isProduction(ctx, item, 'defer_subclause')) {
+			const index = clauses.map((clause) => clause.kind).lastIndexOf('columnForeignKey');
+			const foreignKey = clauses[index];
+			if (foreignKey?.kind === 'columnForeignKey') clauses[index] = createNodeOfAt(foreignKey.cst, foreignKey.start, item.end, { ...foreignKey, isDeferred: isDeferred(childOf(item, 'defer_subclause')) });
+		} else {
+			const clause = buildColumnClause(ctx, item, named === null ? null : nameOf(ctx, childOf(named, 'nm')));
+			clauses.push(named === null ? clause : createNodeOfAt(item, named.start, item.end, clause));
+		}
 		named = null;
 	}
 	return createNodeOfAt(cst, name.start, constraintList.children.length > 0 ? constraintList.end : typeToken.children.length > 0 ? typeToken.end : name.end, {
@@ -115,11 +122,18 @@ export function buildColumn(ctx: BuildContext, cst: CstNode, name: CstNodes['nm'
 		name: nameOf(ctx, name),
 		type: buildTypeName(ctx, typeToken),
 		collation,
-		constraints,
+		default: firstClause(clauses, 'columnDefault'),
+		generated: singleClause(clauses, 'columnGenerated', 'GENERATED'),
+		notNull: firstClause(clauses, 'columnNotNull'),
+		explicitNull: firstClause(clauses, 'columnNull'),
+		checks: clausesOfKind(clauses, 'columnCheck'),
+		primaryKey: singleClause(clauses, 'columnPrimaryKey', 'PRIMARY KEY'),
+		unique: firstClause(clauses, 'columnUnique'),
+		references: clausesOfKind(clauses, 'columnForeignKey'),
 	});
 }
 
-function buildColumnConstraint(ctx: BuildContext, item: CstNodes['ccons'], name: string | null): ColumnConstraint {
+function buildColumnClause(ctx: BuildContext, item: CstNodes['ccons'], name: string | null): ColumnClause {
 	const { text: production, matched } = matchProduction(ctx, item);
 	if (production.startsWith('DEFAULT ')) return createNodeOf(item, { kind: 'columnDefault', name, expression: buildDefault(ctx, item) });
 	switch (production) {
@@ -134,7 +148,7 @@ function buildColumnConstraint(ctx: BuildContext, item: CstNodes['ccons'], name:
 				name,
 				direction: hasToken(order, 'DESC') ? 'desc' : hasToken(order, 'ASC') ? 'asc' : null,
 				conflictAction: optionalConflictAction(childOf(matched, 'onconf')),
-				isAutoincrement: findFilledChild(matched, 'autoinc') !== null,
+				isAutoIncrement: findFilledChild(matched, 'autoinc') !== null,
 			});
 		}
 		case 'UNIQUE onconf':
@@ -148,9 +162,8 @@ function buildColumnConstraint(ctx: BuildContext, item: CstNodes['ccons'], name:
 				table: [nameOf(ctx, childOf(matched, 'nm'))],
 				columns: optionalEidList(ctx, childOf(matched, 'eidlist_opt')),
 				...referenceActions(childOf(matched, 'refargs')),
+				isDeferred: false,
 			});
-		case 'defer_subclause':
-			return createNodeOf(item, { kind: 'columnDeferral', isDeferred: isDeferred(childOf(matched, 'defer_subclause')) });
 		case 'GENERATED ALWAYS AS generated':
 		case 'AS generated': {
 			const generated = childOf(matched, 'generated');
@@ -187,7 +200,7 @@ function buildTableConstraint(ctx: BuildContext, item: CstNodes['tcons'], name: 
 				kind: 'primaryKeyConstraint',
 				name,
 				columns: buildIndexElements(ctx, childOf(matched, 'sortlist'), true),
-				isAutoincrement: findFilledChild(matched, 'autoinc') !== null,
+				isAutoIncrement: findFilledChild(matched, 'autoinc') !== null,
 				conflictAction: optionalConflictAction(childOf(matched, 'onconf')),
 			});
 		case 'UNIQUE LP sortlist RP onconf':
@@ -222,17 +235,17 @@ export function buildCreateTable(ctx: BuildContext, node: CommandNode<'create_ta
 	};
 	const query = findChild(args, 'select');
 	if (query !== null) return createNodeOf(node, { kind: 'createTableAs', ...fields, query: buildSelectStatement(ctx, query) });
-	const elements: TableElement[] = levelsOf(childOf(args, 'columnlist')).map((level) => {
+	const columns = levelsOf(childOf(args, 'columnlist')).map((level) => {
 		const head = childOf(level, 'columnname');
 		return buildColumn(ctx, level, childOf(head, 'nm'), childOf(head, 'typetoken'), childOf(level, 'carglist'));
 	});
 	const constraints = findFilledChild(args, 'conslist_opt');
-	if (constraints !== null) elements.push(...buildTableConstraints(ctx, childOf(constraints, 'conslist')));
 	const options = childNodes(childOf(args, 'table_option_set'), 'table_option');
 	return createNodeOf(node, {
 		kind: 'createTable',
 		...fields,
-		elements,
+		columns,
+		constraints: constraints === null ? [] : buildTableConstraints(ctx, childOf(constraints, 'conslist')),
 		hasRowid: !options.some((option) => hasToken(option, 'WITHOUT')),
 		isStrict: options.some((option) => option.children.length === 1),
 	});
@@ -296,9 +309,9 @@ function buildAlterTableAction(ctx: BuildContext, node: AlterNode, start: number
 		case 'ALTER TABLE fullname DROP CONSTRAINT nm':
 			return createNodeOfAt(node, start, node.end, { kind: 'dropConstraint', name: nameOf(ctx, names[0]) });
 		case 'ALTER TABLE fullname ALTER kwcolumn_opt nm DROP NOT NULL':
-			return createNodeOfAt(node, start, node.end, { kind: 'dropNotNull', column: nameOf(ctx, names[0]) });
+			return createNodeOfAt(node, start, node.end, { kind: 'alterColumnNotNull', column: nameOf(ctx, names[0]), isNotNull: false, conflictAction: null });
 		case 'ALTER TABLE fullname ALTER kwcolumn_opt nm SET NOT NULL onconf':
-			return createNodeOfAt(node, start, node.end, { kind: 'setNotNull', column: nameOf(ctx, names[0]), conflictAction: optionalConflictAction(childOf(matched, 'onconf')) });
+			return createNodeOfAt(node, start, node.end, { kind: 'alterColumnNotNull', column: nameOf(ctx, names[0]), isNotNull: true, conflictAction: optionalConflictAction(childOf(matched, 'onconf')) });
 		case 'ALTER TABLE fullname ADD CONSTRAINT nm CHECK LP expr RP onconf':
 		case 'ALTER TABLE fullname ADD CHECK LP expr RP onconf': {
 			const first = matched.children[4];

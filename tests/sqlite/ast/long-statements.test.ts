@@ -29,8 +29,8 @@ test('long lists: targets, ORDER BY, SET, IN, columns, ON CONFLICT clauses and t
 	assert.equal(list.kind === 'inList' && list.values.length, count);
 	// SQLite allows at most 2,000 columns in a table when it runs the statement, but its parser takes more.
 	const table = ast(`create table t (${items.map((item) => `${item} int not null`).join(', ')}, primary key (${items.join(', ')}))`) as CreateTable;
-	assert.equal(table.elements.length, count + 1);
-	assert.equal(table.elements[count].kind === 'primaryKeyConstraint' && table.elements[count].columns.length, count);
+	assert.equal(table.columns.length, count);
+	assert.equal(table.constraints[0].kind === 'primaryKeyConstraint' && table.constraints[0].columns.length, count);
 	const duplicate = createDocument(`create table t (${items.join(', ')}, c5)`);
 	assert.deepEqual(duplicate.errors.map((error) => error.message), ['duplicate column name: c5']);
 	const upserts = Array.from({ length: count }, (_, index) => `on conflict (c${index}) do nothing`).join(' ');

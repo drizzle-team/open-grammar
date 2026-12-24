@@ -12,7 +12,7 @@ export function buildCreateView(ctx: BuildContext, node: CstNodes['ViewStmt']): 
 	return createNode<CreateView>(node, {
 		kind: 'createView',
 		name: buildQualifiedName(ctx, childOf(node, 'qualified_name')),
-		isOrReplace: hasToken(node, 'REPLACE'),
+		hasOrReplace: hasToken(node, 'REPLACE'),
 		persistence: buildPersistence(childOf(node, 'OptTemp')),
 		isRecursive: hasToken(node, 'RECURSIVE'),
 		columns: buildOptionalColumns(ctx, findChild(node, 'opt_column_list') ?? node),

@@ -212,6 +212,7 @@ const normalizations: readonly Normalization[] = [
 /** The keyword tokens that add nothing to the AST of SQLite, by the rule that holds them, with the reason. */
 const keywordsWithoutEffect: KeywordsWithoutEffect = {
 	as: { keywords: ['AS'], reason: 'AS before an alias adds nothing.' },
+	ccons: { keywords: ['UNIQUE'], reason: '`UNIQUE UNIQUE` is `UNIQUE`.' },
 	distinct: { keywords: ['ALL'], reason: '`SELECT ALL` adds nothing.' },
 	sortorder: { keywords: ['ASC'], reason: 'ASC is the default order of ORDER BY.' },
 	joinop: { keywords: ['JOIN_KW'], reason: 'INNER and OUTER add nothing: `LEFT OUTER JOIN` is `LEFT JOIN`.' },

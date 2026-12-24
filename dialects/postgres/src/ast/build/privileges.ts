@@ -1,11 +1,10 @@
 import type { ProductionText } from '../../../../../shared/ast/typed-cst.ts';
 import type { CstNodes } from '../../generated/cst.ts';
 import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
+import { setOnce } from '../../../../../shared/ast/clauses.ts';
 import { childOf, createNode, findChild, hasToken, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type {
 	AlterDefaultPrivileges,
-	DefaultPrivilegesRoles,
-	DefaultPrivilegesSchemas,
 	DefaultPrivilegesTarget,
 	Grant,
 	GrantAllInSchemas,
@@ -213,13 +212,16 @@ export function buildRevokeRole(ctx: BuildContext, node: CstNodes['RevokeRoleStm
 /** Builds an AlterDefaultPrivilegesStmt. `FOR USER` is `FOR ROLE`. */
 export function buildAlterDefaultPrivileges(ctx: BuildContext, node: CstNodes['AlterDefaultPrivilegesStmt']): AlterDefaultPrivileges {
 	const action = childOf(node, 'DefACLAction');
+	const fields: { roles: RoleSpecification[] | null; schemas: string[] | null } = { roles: null, schemas: null };
+	for (const item of childrenOfKind(childOf(node, 'DefACLOptionList'), 'DefACLOption')) {
+		const schemas = findChild(item, 'name_list');
+		if (schemas === null) setOnce(fields, 'roles', buildRoleList(ctx, childOf(item, 'role_list')), 'FOR ROLE');
+		else setOnce(fields, 'schemas', buildNameList(ctx, schemas), 'IN SCHEMA');
+	}
 	return createNode<AlterDefaultPrivileges>(node, {
 		kind: 'alterDefaultPrivileges',
-		options: childrenOfKind(childOf(node, 'DefACLOptionList'), 'DefACLOption').map((item) => {
-			const schemas = findChild(item, 'name_list');
-			if (schemas !== null) return createNode<DefaultPrivilegesSchemas>(item, { kind: 'defaultPrivilegesSchemas', schemas: buildNameList(ctx, schemas) });
-			return createNode<DefaultPrivilegesRoles>(item, { kind: 'defaultPrivilegesRoles', roles: buildRoleList(ctx, childOf(item, 'role_list')) });
-		}),
+		roles: fields.roles ?? [],
+		schemas: fields.schemas ?? [],
 		action: hasToken(action, 'REVOKE') ? buildRevoke(ctx, action) : buildGrant(ctx, action),
 	});
 }

@@ -1,6 +1,7 @@
 import type { CstNodes } from '../../generated/cst.ts';
 import { childrenOfKind, nodeAt, wordOf, type BuildContext } from '../cst.ts';
 import { childOf, createNode, findChild, findFilledChild, hasToken, matchProduction, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import { setOnce } from '../../../../../shared/ast/clauses.ts';
 import { buildStatementNode } from '../builder.ts';
 import type {
 	AlterFunction,
@@ -8,25 +9,13 @@ import type {
 	CreateFunction,
 	DropAggregate,
 	DropFunction,
-	FunctionCost,
-	FunctionCreateOption,
 	FunctionDefinition,
-	FunctionLanguage,
-	FunctionLeakproof,
-	FunctionOption,
-	FunctionParallel,
 	FunctionReturn,
-	FunctionRows,
-	FunctionSecurity,
-	FunctionSetting,
-	FunctionStrictness,
-	FunctionSupport,
-	FunctionTransforms,
-	FunctionVolatility,
-	FunctionWindow,
 	ReturnsTable,
 } from '../types/routines.ts';
+import type { NodeBase } from '../types/node.ts';
 import type { Statement } from '../types/statement.ts';
+import type { SettingChange, SettingReset } from '../types/utility.ts';
 import { buildExpression, buildStringLiteral } from './expressions.ts';
 import { buildQualifiedName } from './names.ts';
 import { buildNumericOnly } from './options.ts';
@@ -49,7 +38,6 @@ export function buildCreateFunction(ctx: BuildContext, node: CstNodes['CreateFun
 	} else if (returnType !== null) {
 		returns = buildFunctionType(ctx, childOf(returnType, 'func_type'));
 	}
-	const options = findFilledChild(node, 'opt_createfunc_opt_list');
 	return createNode<CreateFunction>(node, {
 		kind: 'createFunction',
 		isProcedure: production.includes('PROCEDURE'),
@@ -57,7 +45,7 @@ export function buildCreateFunction(ctx: BuildContext, node: CstNodes['CreateFun
 		name: buildQualifiedName(ctx, childOf(node, 'func_name')),
 		parameters: buildFunctionParameters(ctx, childOf(node, 'func_args_with_defaults')),
 		returns,
-		options: options === null ? [] : childrenOfKind(childOf(options, 'createfunc_opt_list'), 'createfunc_opt_item').map((item) => buildCreateOption(ctx, item)),
+		...buildCreateOptions(ctx, childOf(node, 'opt_createfunc_opt_list')),
 		body: buildRoutineBody(ctx, childOf(node, 'opt_routine_body')),
 	});
 }
@@ -93,63 +81,84 @@ export function buildWordOrString(ctx: BuildContext, node: CstNodes['NonReserved
 	return constant === null ? wordOf(ctx.source, node) : buildStringLiteral(ctx, constant).value;
 }
 
-function buildCreateOption(ctx: BuildContext, node: CstNodes['createfunc_opt_item']): FunctionCreateOption {
-	const { text, matched } = matchProduction(ctx, node);
-	switch (text) {
-		case 'AS func_as': {
-			const strings = childrenOfKind(childOf(matched, 'func_as'), 'Sconst').map((item) => buildStringLiteral(ctx, item).value);
-			return createNode<FunctionDefinition>(node, { kind: 'functionDefinition', definition: strings[0], linkSymbol: strings[1] ?? null });
-		}
-		case 'LANGUAGE NonReservedWord_or_Sconst':
-			return createNode<FunctionLanguage>(node, { kind: 'functionLanguage', language: buildWordOrString(ctx, childOf(matched, 'NonReservedWord_or_Sconst')) });
-		case 'TRANSFORM transform_type_list':
-			return createNode<FunctionTransforms>(node, {
-				kind: 'functionTransforms',
-				types: childrenOfKind(childOf(matched, 'transform_type_list'), 'Typename').map((item) => buildTypeName(ctx, item)),
-			});
-		case 'WINDOW':
-			return createNode<FunctionWindow>(node, { kind: 'functionWindow' });
-		case 'common_func_opt_item':
-			return buildFunctionOption(ctx, nodeAt(matched, 0));
-	}
-	throw unexpectedNode(node);
+type FunctionOptions = Omit<AlterFunction, keyof NodeBase | 'kind' | 'objectType' | 'function'>;
+type CreateOptions = Pick<CreateFunction, keyof FunctionOptions | 'language' | 'transforms' | 'isWindow' | 'definition'>;
+type OptionFields<Options> = { -readonly [Name in keyof Options]: Options[Name] | null } & { settings: (SettingChange | SettingReset)[] };
+
+function createOptionFields(): OptionFields<FunctionOptions> {
+	return { isStrict: null, volatility: null, security: null, isLeakproof: null, cost: null, rows: null, support: null, parallel: null, settings: [] };
 }
 
-/** Builds a common_func_opt_item: an option of both CREATE FUNCTION and ALTER FUNCTION. */
-export function buildFunctionOption(ctx: BuildContext, node: CstNodes['common_func_opt_item']): FunctionOption {
-	const { text: production, matched } = matchProduction(ctx, node);
-	switch (production) {
+function buildCreateOptions(ctx: BuildContext, node: CstNodes['opt_createfunc_opt_list']): CreateOptions {
+	const fields: OptionFields<CreateOptions> = { language: null, transforms: null, isWindow: null, definition: null, ...createOptionFields() };
+	const list = findChild(node, 'createfunc_opt_list');
+	for (const item of list === null ? [] : childrenOfKind(list, 'createfunc_opt_item')) {
+		const { text, matched } = matchProduction(ctx, item);
+		switch (text) {
+			case 'AS func_as': {
+				const strings = childrenOfKind(childOf(matched, 'func_as'), 'Sconst').map((string) => buildStringLiteral(ctx, string).value);
+				setOnce(fields, 'definition', createNode<FunctionDefinition>(item, { kind: 'functionDefinition', definition: strings[0], linkSymbol: strings[1] ?? null }), 'AS');
+				break;
+			}
+			case 'LANGUAGE NonReservedWord_or_Sconst':
+				setOnce(fields, 'language', buildWordOrString(ctx, childOf(matched, 'NonReservedWord_or_Sconst')), 'LANGUAGE');
+				break;
+			case 'TRANSFORM transform_type_list':
+				setOnce(fields, 'transforms', childrenOfKind(childOf(matched, 'transform_type_list'), 'Typename').map((type) => buildTypeName(ctx, type)), 'TRANSFORM');
+				break;
+			case 'WINDOW':
+				setOnce(fields, 'isWindow', true, 'WINDOW');
+				break;
+			case 'common_func_opt_item':
+				readFunctionOption(ctx, nodeAt(matched, 0), fields);
+				break;
+			default:
+				throw unexpectedNode(item);
+		}
+	}
+	return { ...fields, transforms: fields.transforms ?? [], isWindow: fields.isWindow ?? false };
+}
+
+function buildAlterOptions(ctx: BuildContext, node: CstNodes['alterfunc_opt_list']): FunctionOptions {
+	const fields = createOptionFields();
+	for (const item of childrenOfKind(node, 'common_func_opt_item')) readFunctionOption(ctx, item, fields);
+	return fields;
+}
+
+/** Puts a common_func_opt_item into its field. Postgres rejects each repeated option apart from `SET` and `RESET`. */
+function readFunctionOption(ctx: BuildContext, node: CstNodes['common_func_opt_item'], fields: OptionFields<FunctionOptions>): void {
+	const { text, matched } = matchProduction(ctx, node);
+	switch (text) {
 		case 'CALLED ON NULL_P INPUT_P':
-			return createNode<FunctionStrictness>(node, { kind: 'functionStrictness', isStrict: false });
 		case 'RETURNS NULL_P ON NULL_P INPUT_P':
 		case 'STRICT_P':
-			return createNode<FunctionStrictness>(node, { kind: 'functionStrictness', isStrict: true });
+			return setOnce(fields, 'isStrict', text !== 'CALLED ON NULL_P INPUT_P', 'STRICT');
 		case 'IMMUTABLE':
-			return createNode<FunctionVolatility>(node, { kind: 'functionVolatility', volatility: 'immutable' });
+			return setOnce(fields, 'volatility', 'immutable', 'the volatility');
 		case 'STABLE':
-			return createNode<FunctionVolatility>(node, { kind: 'functionVolatility', volatility: 'stable' });
+			return setOnce(fields, 'volatility', 'stable', 'the volatility');
 		case 'VOLATILE':
-			return createNode<FunctionVolatility>(node, { kind: 'functionVolatility', volatility: 'volatile' });
+			return setOnce(fields, 'volatility', 'volatile', 'the volatility');
 		case 'EXTERNAL SECURITY DEFINER':
 		case 'SECURITY DEFINER':
-			return createNode<FunctionSecurity>(node, { kind: 'functionSecurity', isDefiner: true });
+			return setOnce(fields, 'security', 'definer', 'SECURITY');
 		case 'EXTERNAL SECURITY INVOKER':
 		case 'SECURITY INVOKER':
-			return createNode<FunctionSecurity>(node, { kind: 'functionSecurity', isDefiner: false });
+			return setOnce(fields, 'security', 'invoker', 'SECURITY');
 		case 'LEAKPROOF':
-			return createNode<FunctionLeakproof>(node, { kind: 'functionLeakproof', isLeakproof: true });
 		case 'NOT LEAKPROOF':
-			return createNode<FunctionLeakproof>(node, { kind: 'functionLeakproof', isLeakproof: false });
+			return setOnce(fields, 'isLeakproof', text === 'LEAKPROOF', 'LEAKPROOF');
 		case 'COST NumericOnly':
-			return createNode<FunctionCost>(node, { kind: 'functionCost', cost: buildNumericOnly(ctx, childOf(matched, 'NumericOnly')) });
+			return setOnce(fields, 'cost', buildNumericOnly(ctx, childOf(matched, 'NumericOnly')), 'COST');
 		case 'ROWS NumericOnly':
-			return createNode<FunctionRows>(node, { kind: 'functionRows', rows: buildNumericOnly(ctx, childOf(matched, 'NumericOnly')) });
+			return setOnce(fields, 'rows', buildNumericOnly(ctx, childOf(matched, 'NumericOnly')), 'ROWS');
 		case 'SUPPORT any_name':
-			return createNode<FunctionSupport>(node, { kind: 'functionSupport', function: buildQualifiedName(ctx, childOf(matched, 'any_name')) });
+			return setOnce(fields, 'support', buildQualifiedName(ctx, childOf(matched, 'any_name')), 'SUPPORT');
 		case 'FunctionSetResetClause':
-			return createNode<FunctionSetting>(node, { kind: 'functionSetting', setting: buildSetResetClause(ctx, nodeAt(matched, 0)) });
+			fields.settings.push(buildSetResetClause(ctx, nodeAt(matched, 0)));
+			return;
 		case 'PARALLEL ColId':
-			return createNode<FunctionParallel>(node, { kind: 'functionParallel', mode: wordOf(ctx.source, childOf(matched, 'ColId')) });
+			return setOnce(fields, 'parallel', wordOf(ctx.source, childOf(matched, 'ColId')), 'PARALLEL');
 	}
 	throw unexpectedNode(node);
 }
@@ -160,7 +169,7 @@ export function buildAlterFunction(ctx: BuildContext, node: CstNodes['AlterFunct
 		kind: 'alterFunction',
 		objectType: routineObjectType(node),
 		function: buildFunctionSignature(ctx, childOf(node, 'function_with_argtypes')),
-		options: childrenOfKind(childOf(node, 'alterfunc_opt_list'), 'common_func_opt_item').map((item) => buildFunctionOption(ctx, item)),
+		...buildAlterOptions(ctx, childOf(node, 'alterfunc_opt_list')),
 	});
 }
 

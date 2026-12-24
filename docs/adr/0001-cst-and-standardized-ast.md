@@ -14,7 +14,7 @@ The Postgres node types have no tokens, no comments, almost no end offsets and n
 
 ## Consequences
 
-- The design of the AST nodes is hand work. The estimate was about 200 nodes, and the AST has 439 node kinds. It starts from a generated draft of the Postgres node structs, and it must be reviewed for each new Postgres major version.
+- The design of the AST nodes is hand work. The estimate was about 200 nodes, and the AST has 407 node kinds. It starts from a generated draft of the Postgres node structs, and it must be reviewed for each new Postgres major version.
 - The comparison with libpg_query needs a mapper from the AST to the Postgres node shape. The mapper is used only in tests, and it is not built yet, because libpg_query has no release for Postgres 19. Every AST node must therefore keep enough data to derive its Postgres node.
 - A broken statement has only a CST. Features that work on incomplete SQL, such as completion, cannot rely on the AST.
 - The original spelling, comments and whitespace are only in the CST. Each AST node has a link to its CST node.

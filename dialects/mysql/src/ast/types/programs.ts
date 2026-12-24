@@ -15,36 +15,6 @@ export interface RoutineParameter extends NodeBase {
 	readonly collation: string | null;
 }
 
-/** `COMMENT 'text'` of a routine. */
-export interface RoutineComment extends NodeBase {
-	readonly kind: 'routineComment';
-	readonly comment: StringLiteral;
-}
-
-/** `LANGUAGE {SQL | name}`, such as JAVASCRIPT. The name keeps the spelling of the source. */
-export interface RoutineLanguage extends NodeBase {
-	readonly kind: 'routineLanguage';
-	readonly language: string;
-}
-
-/** `DETERMINISTIC` and `NOT DETERMINISTIC`. */
-export interface RoutineDeterminism extends NodeBase {
-	readonly kind: 'routineDeterminism';
-	readonly isDeterministic: boolean;
-}
-
-/** `CONTAINS SQL`, `NO SQL`, `READS SQL DATA` and `MODIFIES SQL DATA`. */
-export interface RoutineDataAccess extends NodeBase {
-	readonly kind: 'routineDataAccess';
-	readonly access: 'containsSql' | 'noSql' | 'readsSqlData' | 'modifiesSqlData';
-}
-
-/** `SQL SECURITY {DEFINER | INVOKER}`. */
-export interface RoutineSecurity extends NodeBase {
-	readonly kind: 'routineSecurity';
-	readonly security: 'definer' | 'invoker';
-}
-
 /** A library of a JavaScript routine with its alias. AS adds nothing. */
 export interface LibraryReference extends NodeBase {
 	readonly kind: 'libraryReference';
@@ -52,14 +22,23 @@ export interface LibraryReference extends NodeBase {
 	readonly alias: string | null;
 }
 
-/** `USING (libraries)` of a JavaScript routine of 9.x. */
-export interface RoutineLibraries extends NodeBase {
-	readonly kind: 'routineLibraries';
+/**
+ * The characteristics of a routine. A field is null, or the list is empty, if the statement does not give the characteristic.
+ * MySQL accepts a repeated characteristic. The first one is in the AST.
+ */
+interface RoutineCharacteristics {
+	readonly comment: StringLiteral | null;
+	/** `LANGUAGE {SQL | name}`, such as JAVASCRIPT. The name keeps the spelling of the source. */
+	readonly language: string | null;
+	/** `DETERMINISTIC` is true and `NOT DETERMINISTIC` is false. */
+	readonly isDeterministic: boolean | null;
+	/** `CONTAINS SQL`, `NO SQL`, `READS SQL DATA` and `MODIFIES SQL DATA`. */
+	readonly dataAccess: 'containsSql' | 'noSql' | 'readsSqlData' | 'modifiesSqlData' | null;
+	/** `SQL SECURITY {DEFINER | INVOKER}`. */
+	readonly security: 'definer' | 'invoker' | null;
+	/** `USING (libraries)` of a JavaScript routine of 9.x. */
 	readonly libraries: readonly LibraryReference[];
 }
-
-/** A characteristic of a routine, in the written order. The list keeps a repeat, and the last one decides. */
-export type RoutineCharacteristic = RoutineComment | RoutineLanguage | RoutineDeterminism | RoutineDataAccess | RoutineSecurity | RoutineLibraries;
 
 /**
  * The text of a program in another language after AS, such as the JavaScript of `AS $$ ... $$`, or the bytes of a library of
@@ -68,18 +47,17 @@ export type RoutineCharacteristic = RoutineComment | RoutineLanguage | RoutineDe
 export type ProgramText = StringLiteral | HexadecimalLiteral | BitValueLiteral;
 
 /** `CREATE [DEFINER = account] PROCEDURE [IF NOT EXISTS] name (parameters) [characteristics] body`. */
-export interface CreateProcedure extends NodeBase {
+export interface CreateProcedure extends NodeBase, RoutineCharacteristics {
 	readonly kind: 'createProcedure';
 	readonly definer: AccountName | null;
 	readonly hasIfNotExists: boolean;
 	readonly name: QualifiedName;
 	readonly parameters: readonly RoutineParameter[];
-	readonly characteristics: readonly RoutineCharacteristic[];
 	readonly body: ProgramStatement | ProgramText;
 }
 
 /** `CREATE [DEFINER = account] FUNCTION [IF NOT EXISTS] name (parameters) RETURNS type [characteristics] body`. */
-export interface CreateFunction extends NodeBase {
+export interface CreateFunction extends NodeBase, RoutineCharacteristics {
 	readonly kind: 'createStoredFunction';
 	readonly definer: AccountName | null;
 	readonly hasIfNotExists: boolean;
@@ -88,7 +66,6 @@ export interface CreateFunction extends NodeBase {
 	readonly returnType: TypeName;
 	/** The COLLATE of the return type, or null. */
 	readonly returnCollation: string | null;
-	readonly characteristics: readonly RoutineCharacteristic[];
 	readonly body: ProgramStatement | ProgramText;
 }
 
@@ -178,8 +155,8 @@ export interface CreateLibrary extends NodeBase {
 	readonly kind: 'createLibrary';
 	readonly hasIfNotExists: boolean;
 	readonly name: QualifiedName;
-	/** LANGUAGE and COMMENT in the written order. */
-	readonly options: readonly (RoutineLanguage | RoutineComment)[];
+	readonly language: string | null;
+	readonly comment: StringLiteral | null;
 	readonly body: ProgramText;
 }
 
@@ -191,11 +168,10 @@ export interface AlterLibrary extends NodeBase {
 }
 
 /** `ALTER {PROCEDURE | FUNCTION} name [characteristics]`. */
-export interface AlterRoutine extends NodeBase {
+export interface AlterRoutine extends NodeBase, RoutineCharacteristics {
 	readonly kind: 'alterRoutine';
 	readonly routineType: 'procedure' | 'function';
 	readonly name: QualifiedName;
-	readonly characteristics: readonly RoutineCharacteristic[];
 }
 
 /** An error number of a condition, such as `1051`. */

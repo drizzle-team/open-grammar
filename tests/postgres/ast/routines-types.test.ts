@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { AstBuildError } from '../../../dialects/postgres/src/ast/index.ts';
 import { ast, assertSameAst, binary, column, integer, statementData, string, type } from './helpers.ts';
 
 const int4 = type(['int4']);
@@ -123,25 +124,30 @@ test('ALTER TYPE on the values of an enum', () => {
 	assert.deepStrictEqual(statementData("ALTER TYPE t RENAME VALUE 'a' TO 'b'"), { kind: 'alterEnumRenameValue', name: ['t'], oldLabel: 'a', newLabel: 'b' });
 });
 
-test('CREATE DOMAIN with a collation and constraints', () => {
+test('CREATE DOMAIN with a collation, a default and constraints', () => {
 	const check = binary('>', column('value'), integer(0));
 	assert.deepStrictEqual(statementData('CREATE DOMAIN s.d AS int COLLATE "C" DEFAULT 1 CONSTRAINT c CHECK (VALUE > 0) NOT NULL'), {
 		kind: 'createDomain',
 		name: ['s', 'd'],
 		type: int4,
 		collation: ['C'],
-		constraints: [
-			{ kind: 'columnDefault', name: null, expression: integer(1) },
-			{ kind: 'columnCheck', name: 'c', expression: check, isInheritable: true },
-			{ kind: 'columnNotNull', name: null, isInheritable: true },
-		],
+		default: { kind: 'columnDefault', name: null, expression: integer(1) },
+		notNull: { kind: 'columnNotNull', name: null, isInheritable: true },
+		explicitNull: null,
+		checks: [{ kind: 'columnCheck', name: 'c', expression: check, isInheritable: true, isEnforced: true }],
 	});
 	assertSameAst(['CREATE DOMAIN d AS int', 'CREATE DOMAIN d int']);
+	assertSameAst(['CREATE DOMAIN d int NOT NULL DEFAULT 1', 'CREATE DOMAIN d int DEFAULT 1 NOT NULL']);
+	const checks = (statementData('CREATE DOMAIN d int NULL CHECK (VALUE > 0) CHECK (VALUE > 0)') as { checks: unknown[] }).checks;
+	assert.equal(checks.length, 2);
+	for (const clauses of ['DEFAULT 1 DEFAULT 1', 'NOT NULL NULL', 'UNIQUE', 'PRIMARY KEY', 'REFERENCES u', 'GENERATED ALWAYS AS (1) STORED', 'GENERATED ALWAYS AS IDENTITY']) {
+		assert.throws(() => ast(`CREATE DOMAIN d int ${clauses}`), AstBuildError, clauses);
+	}
 });
 
 test('every action of ALTER DOMAIN', () => {
 	const action = (sql: string): unknown => (statementData(`ALTER DOMAIN d ${sql}`) as { action: unknown }).action;
-	assert.deepStrictEqual(statementData('ALTER DOMAIN s.d SET DEFAULT 1'), { kind: 'alterDomain', name: ['s', 'd'], action: { kind: 'domainSetDefault', value: integer(1) } });
+	assert.deepStrictEqual(statementData('ALTER DOMAIN s.d SET DEFAULT 1'), { kind: 'alterDomain', name: ['s', 'd'], action: { kind: 'domainSetDefault', expression: integer(1) } });
 	assert.deepStrictEqual(action('DROP DEFAULT'), { kind: 'domainDropDefault' });
 	assert.deepStrictEqual(action('SET NOT NULL'), { kind: 'domainSetNotNull' });
 	assert.deepStrictEqual(action('DROP NOT NULL'), { kind: 'domainDropNotNull' });

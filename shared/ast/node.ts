@@ -51,8 +51,8 @@ export interface DialectNodes {
 	readonly setItem: unknown;
 	readonly returning: unknown;
 	readonly indexElement: unknown;
-	readonly columnConstraint: unknown;
-	readonly tableElement: unknown;
+	readonly columnDefinition: unknown;
+	readonly tableConstraint: unknown;
 }
 
 

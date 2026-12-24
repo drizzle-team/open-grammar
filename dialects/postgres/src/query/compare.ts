@@ -134,6 +134,8 @@ function parseType(text: string | undefined): Plain | null {
 	return ast === null ? null : (normalize(ast, { columnTypes: {}, table: undefined, renamedColumns: {}, tablesByAlias: new Map() }) as Plain);
 }
 
+const sortedByContent = (items: unknown): unknown[] => (items as unknown[]).slice().sort((left, right) => (JSON.stringify(left) < JSON.stringify(right) ? -1 : 1));
+
 /**
  * The tree without positions, in the form that Postgres stores: `IN` as `= ANY (ARRAY[...])`, `BETWEEN` as two
  * comparisons, `LIKE` as its operator, and without the casts, table names and aliases that Postgres adds or removes.
@@ -204,6 +206,9 @@ export function normalize(value: unknown, context: NormalizeContext): unknown {
 				nulls: node.nulls ?? (direction === 'desc' ? 'first' : 'last'),
 			};
 		}
+		case 'columnDefinition':
+			// The order of the clauses of a column changes nothing.
+			return { ...node, checks: sortedByContent(node.checks), references: sortedByContent(node.references) };
 		case 'relation': {
 			// Postgres gives a table of a subquery the alias `name_1` if the name is already in use.
 			const alias = node.alias as Plain | null;

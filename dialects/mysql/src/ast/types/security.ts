@@ -26,30 +26,6 @@ export interface Identification extends NodeBase {
 	readonly hash: StringLiteral | HexadecimalLiteral | BitValueLiteral | null;
 }
 
-/** `AND identification`, the next factor of a multifactor account. */
-export interface AdditionalFactor extends NodeBase {
-	readonly kind: 'additionalFactor';
-	readonly identification: Identification;
-}
-
-/** `INITIAL AUTHENTICATION identification`. */
-export interface InitialAuthentication extends NodeBase {
-	readonly kind: 'initialAuthentication';
-	readonly identification: Identification;
-}
-
-/** `REPLACE 'current password'`. */
-export interface ReplacePassword extends NodeBase {
-	readonly kind: 'replacePassword';
-	readonly password: StringLiteral;
-}
-
-/** `RETAIN CURRENT PASSWORD` and `DISCARD OLD PASSWORD`. */
-export interface SecondaryPassword extends NodeBase {
-	readonly kind: 'secondaryPassword';
-	readonly action: 'retainCurrent' | 'discardOld';
-}
-
 /** `ADD n FACTOR identification`, `MODIFY n FACTOR identification` and `DROP n FACTOR`. */
 export interface FactorChange extends NodeBase {
 	readonly kind: 'factorChange';
@@ -68,20 +44,20 @@ export interface FactorRegistration extends NodeBase {
 	readonly challengeResponse: StringLiteral | null;
 }
 
-export type AuthenticationPart =
-	| Identification
-	| AdditionalFactor
-	| InitialAuthentication
-	| ReplacePassword
-	| SecondaryPassword
-	| FactorChange
-	| FactorRegistration;
-
-/** An account of CREATE USER and ALTER USER with its authentication, in the written order. */
+/** An account of CREATE USER and ALTER USER with its authentication. */
 export interface UserSpecification extends NodeBase {
 	readonly kind: 'userSpecification';
 	readonly account: AccountName;
-	readonly authentication: readonly AuthenticationPart[];
+	readonly identification: Identification | null;
+	/** The factors after `AND`, in the written order. The first item is the second factor. */
+	readonly additionalFactors: readonly Identification[];
+	/** `INITIAL AUTHENTICATION identification`, or null. */
+	readonly initialAuthentication: Identification | null;
+	/** The password of `REPLACE 'current password'`, or null. */
+	readonly currentPassword: StringLiteral | null;
+	/** `RETAIN CURRENT PASSWORD` and `DISCARD OLD PASSWORD`, or null. */
+	readonly secondaryPassword: 'retainCurrent' | 'discardOld' | null;
+	readonly factorActions: readonly (FactorChange | FactorRegistration)[];
 }
 
 /** `CIPHER 'text'`, `ISSUER 'text'` and `SUBJECT 'text'` of REQUIRE. AND between them adds nothing. */

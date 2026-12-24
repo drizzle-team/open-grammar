@@ -11,12 +11,20 @@ function astData(sql: string): unknown {
 	return JSON.parse(JSON.stringify(document.ast(0), (key, item: unknown) => (key === 'start' || key === 'end' ? undefined : item)));
 }
 
-const column = (name: string, type: string | null, constraints: unknown[] = []) => ({
+const column = (name: string, type: string | null, fields: Record<string, unknown> = {}) => ({
 	kind: 'columnDefinition',
 	name,
 	type: type === null ? null : { kind: 'typeName', name: type, modifiers: [] },
 	collation: null,
-	constraints,
+	default: null,
+	generated: null,
+	notNull: null,
+	explicitNull: null,
+	checks: [],
+	primaryKey: null,
+	unique: null,
+	references: [],
+	...fields,
 });
 
 test('each statement that libSQL adds has an AST', () => {
@@ -27,7 +35,8 @@ test('each statement that libSQL adds has an AST', () => {
 		name: ['t'],
 		hasIfNotExists: false,
 		isTemporary: false,
-		elements: [column('a', null)],
+		columns: [column('a', null)],
+		constraints: [],
 		hasRowid: true,
 		isStrict: true,
 		hasRandomRowid: true,
@@ -37,7 +46,8 @@ test('each statement that libSQL adds has an AST', () => {
 		name: ['t'],
 		hasIfNotExists: false,
 		isTemporary: false,
-		elements: [column('a', null)],
+		columns: [column('a', null)],
+		constraints: [],
 		hasRowid: true,
 		isStrict: false,
 		hasRandomRowid: true,
@@ -71,7 +81,7 @@ test('each statement that libSQL adds has an AST', () => {
 	assert.deepEqual(astData('alter table main.t alter column b to c text not null'), {
 		kind: 'alterTable',
 		name: ['main', 't'],
-		actions: [{ kind: 'alterColumn', column: 'b', definition: column('c', 'text', [{ kind: 'columnNotNull', name: null, conflictAction: null }]) }],
+		actions: [{ kind: 'alterColumn', column: 'b', definition: column('c', 'text', { notNull: { kind: 'columnNotNull', name: null, conflictAction: null } }) }],
 	});
 	assert.deepEqual(astData('explain drop function f'), {
 		kind: 'explain',

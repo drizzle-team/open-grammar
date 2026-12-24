@@ -1,6 +1,6 @@
 import type { DialectParser } from '../parser/parse.ts';
 import type { ParsedStatement } from '../parser/types.ts';
-import type { ColumnDefinition, FromItem, FunctionParameter, InsertTarget, Relation, SelectStatement, SetItem, Statement, TableElement, TypeName } from '../ast/dialects.ts';
+import type { ColumnDefinition, CreateTable, FromItem, FunctionParameter, InsertTarget, Relation, SelectStatement, SetItem, Statement, TableConstraint, TableLike, TypeName } from '../ast/dialects.ts';
 import type { QualifiedName } from '../ast/node.ts';
 import type { NodeLike } from '../ast/walk.ts';
 import type { NameRules, SchemaRelation } from '../names/index.ts';
@@ -154,15 +154,19 @@ class AstReader {
 	statement(node: Statement, defaultSchema?: string): void {
 		switch (node.kind) {
 			case 'createTable':
-				this.createTable(node.name, 'table', node.elements, 'inherits' in node ? node.inherits : [], 'partitionOf' in node ? node.partitionOf : null, 'ofType' in node ? node.ofType : null, defaultSchema, !('hasRowid' in node) || node.hasRowid);
+				this.createTable(node.name, 'table', node, 'inherits' in node ? node.inherits : [], 'partitionOf' in node ? node.partitionOf : null, 'ofType' in node ? node.ofType : null, defaultSchema, !('hasRowid' in node) || node.hasRowid);
 				return;
 			case 'createForeignTable':
-				this.createTable(node.name, 'foreign table', node.elements, node.inherits, node.partitionOf, null, defaultSchema);
+				this.createTable(node.name, 'foreign table', node, node.inherits, node.partitionOf, null, defaultSchema);
 				return;
-			case 'createTableAs':
-				// A MySQL CREATE TABLE ... SELECT has the defined columns first, then the columns of the query.
-				this.createFromQuery(node.name, 'table', 'columns' in node ? node.columns : [], node.query, defaultSchema, 'elements' in node ? node.elements.filter((element) => element.kind === 'columnDefinition').map((element) => this.column(element)) : []);
+			case 'createTableAs': {
+				// The columns are names for the columns of the query. In MySQL and ClickHouse they are definitions, which come before the columns of the query.
+				const columns: readonly (string | ColumnDefinition)[] = 'columns' in node ? node.columns : [];
+				const names = columns.filter((column) => typeof column === 'string');
+				const definitions = columns.filter((column) => typeof column !== 'string');
+				this.createFromQuery(node.name, 'table', names, node.query, defaultSchema, definitions.map((column) => this.column(column)));
 				return;
+			}
 			case 'createTableLike': {
 				const target = referenceOf(node.name, defaultSchema);
 				const copy = referenceOf(node.table);
@@ -376,17 +380,16 @@ class AstReader {
 		if (category !== undefined && target !== undefined) this.operations.push({ kind: 'rename', category, target, newName });
 	}
 
-	foreignKeys(elements: readonly TableElement[], columnOwner?: Reference): void {
+	foreignKeys(elements: readonly (ColumnDefinition | TableConstraint)[], columnOwner?: Reference): void {
 		for (const element of elements) {
 			if (element.kind === 'foreignKeyConstraint') {
 				const target = referenceOf(element.referencedTable);
 				if (target !== undefined) this.use(target, element.referencedColumns.flatMap((column) => (typeof column === 'string' ? [column] : column.column === null ? [] : [column.column])));
 			}
 			if (element.kind === 'columnDefinition') {
-				for (const constraint of element.constraints) {
-					if (constraint.kind !== 'columnForeignKey') continue;
-					const target = referenceOf(constraint.table);
-					if (target !== undefined) this.use(target, constraint.columns.flatMap((column) => (typeof column === 'string' ? [column] : column.column === null ? [] : [column.column])));
+				for (const reference of 'references' in element ? element.references : []) {
+					const target = referenceOf(reference.table);
+					if (target !== undefined) this.use(target, reference.columns.flatMap((column) => (typeof column === 'string' ? [column] : column.column === null ? [] : [column.column])));
 				}
 			}
 			if (columnOwner !== undefined) {
@@ -399,7 +402,7 @@ class AstReader {
 	createTable(
 		name: QualifiedName,
 		relationKind: SchemaRelation['kind'],
-		elements: readonly TableElement[],
+		items: Pick<CreateTable, 'columns' | 'constraints'> & { readonly likes?: readonly TableLike[] },
 		inherits: readonly QualifiedName[],
 		partitionOf: QualifiedName | null,
 		ofType: QualifiedName | null,
@@ -415,15 +418,13 @@ class AstReader {
 		}
 		const type = ofType !== null ? referenceOf(ofType) : undefined;
 		if (type !== undefined) columns.push({ copy: type, from: 'type' });
-		for (const element of elements) {
-			if (element.kind === 'columnDefinition') columns.push(this.column(element));
-			if (element.kind === 'tableLike') {
-				const copy = referenceOf(element.table);
-				if (copy !== undefined) columns.push({ copy, from: 'relation' });
-			}
+		for (const item of [...items.columns, ...(items.likes ?? [])].sort((left, right) => left.start - right.start)) {
+			const copy = item.kind === 'tableLike' ? referenceOf(item.table) : undefined;
+			if (item.kind === 'columnDefinition') columns.push(this.column(item));
+			else if (copy !== undefined) columns.push({ copy, from: 'relation' });
 		}
 		this.operations.push({ kind: 'defineRelation', target, relationKind, columns, isComplete: true, ...(hasSystemColumns ? {} : { hasSystemColumns }) });
-		this.foreignKeys(elements);
+		this.foreignKeys([...items.columns, ...items.constraints]);
 	}
 
 	column(definition: ColumnDefinition): ColumnSource {
@@ -510,7 +511,7 @@ class AstReader {
 					this.operations.push({ kind: 'renameColumn', target, name: action.column, newName: action.newName });
 					break;
 				case 'renameTable':
-					this.operations.push({ kind: 'rename', category: 'relation', target, newName: action.newName });
+					this.operations.push({ kind: 'rename', category: 'relation', target, newName: typeof action.newName === 'string' ? action.newName : action.newName[action.newName.length - 1] });
 					break;
 				case 'alterColumnType':
 					this.use(target, [action.column]);
@@ -537,12 +538,12 @@ class AstReader {
 	otherAlterAction(target: Reference, action: AnyNode): void {
 		const definition = action.definition as ColumnDefinition | undefined;
 		switch (action.kind) {
-			case 'addColumns':
-				for (const element of action.elements as readonly TableElement[]) {
-					if (element.kind === 'columnDefinition') this.operations.push({ kind: 'addColumn', target, name: element.name, ...(element.type !== null ? { type: this.textOf(element.type) } : {}) });
-				}
-				this.foreignKeys(action.elements as readonly TableElement[], target);
+			case 'addColumns': {
+				const { columns, constraints } = action as unknown as Pick<CreateTable, 'columns' | 'constraints'>;
+				for (const column of columns) this.operations.push({ kind: 'addColumn', target, name: column.name, ...(column.type !== null ? { type: this.textOf(column.type) } : {}) });
+				this.foreignKeys([...columns, ...constraints], target);
 				return;
+			}
 			case 'changeColumn':
 			case 'modifyColumn': {
 				if (definition === undefined) return;
@@ -550,11 +551,6 @@ class AstReader {
 				this.use(target, [column]);
 				if (this.key(column) !== this.key(definition.name)) this.operations.push({ kind: 'renameColumn', target, name: column, newName: definition.name });
 				if (definition.type !== null) this.operations.push({ kind: 'setColumnType', target, name: definition.name, type: this.textOf(definition.type) });
-				return;
-			}
-			case 'renameTo': {
-				const newName = (action.newName as QualifiedName).at(-1);
-				if (newName !== undefined) this.operations.push({ kind: 'rename', category: 'relation', target, newName });
 				return;
 			}
 		}

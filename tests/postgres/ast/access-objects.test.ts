@@ -192,23 +192,34 @@ test('ALTER SUBSCRIPTION forms', () => {
 	assert.deepStrictEqual(statementData("ALTER SUBSCRIPTION s SKIP (lsn = '0/1')"), subscription({ action: 'skip', options: [option('lsn', string('0/1'))] }));
 });
 
-const wrapperFunction = (role: string, name: string[] | null) => ({ kind: 'foreignDataWrapperFunction', role, function: name });
+const wrapperFunction = (name: string[] | null) => ({ kind: 'foreignDataWrapperFunction', function: name });
 
 test('foreign data wrappers', () => {
 	assert.deepStrictEqual(statementData("CREATE FOREIGN DATA WRAPPER w HANDLER s.h VALIDATOR v NO CONNECTION OPTIONS (a '1')"), {
 		kind: 'createForeignDataWrapper',
 		name: 'w',
-		functions: [wrapperFunction('handler', ['s', 'h']), wrapperFunction('validator', ['v']), wrapperFunction('connection', null)],
+		handler: wrapperFunction(['s', 'h']),
+		validator: wrapperFunction(['v']),
+		connection: wrapperFunction(null),
 		options: [option('a', string('1'))],
 	});
-	assert.deepStrictEqual(statementData('CREATE FOREIGN DATA WRAPPER w'), { kind: 'createForeignDataWrapper', name: 'w', functions: [], options: [] });
+	assert.deepStrictEqual(statementData('CREATE FOREIGN DATA WRAPPER w'), { kind: 'createForeignDataWrapper', name: 'w', handler: null, validator: null, connection: null, options: [] });
 	assert.deepStrictEqual(statementData("ALTER FOREIGN DATA WRAPPER w NO HANDLER CONNECTION c OPTIONS (ADD a '1', DROP b)"), {
 		kind: 'alterForeignDataWrapper',
 		name: 'w',
-		functions: [wrapperFunction('handler', null), wrapperFunction('connection', ['c'])],
+		handler: wrapperFunction(null),
+		validator: null,
+		connection: wrapperFunction(['c']),
 		options: [change('add', 'a', '1'), change('drop', 'b', null)],
 	});
-	assert.deepStrictEqual(statementData('ALTER FOREIGN DATA WRAPPER w NO VALIDATOR'), { kind: 'alterForeignDataWrapper', name: 'w', functions: [wrapperFunction('validator', null)], options: [] });
+	assert.deepStrictEqual(statementData('ALTER FOREIGN DATA WRAPPER w NO VALIDATOR'), { kind: 'alterForeignDataWrapper', name: 'w', handler: null, validator: wrapperFunction(null), connection: null, options: [] });
+	for (const [functions, words] of [
+		['HANDLER a NO HANDLER', 'HANDLER'],
+		['VALIDATOR a VALIDATOR b', 'VALIDATOR'],
+		['NO CONNECTION NO CONNECTION', 'CONNECTION'],
+	]) {
+		assert.throws(() => ast(`CREATE FOREIGN DATA WRAPPER w ${functions}`), { name: 'AstBuildError', message: `The statement repeats ${words}, which the server rejects, so it has no AST.` });
+	}
 	assertSameAst(["ALTER FOREIGN DATA WRAPPER w OPTIONS (a '1')", "ALTER FOREIGN DATA WRAPPER w OPTIONS (ADD a '1')"]);
 });
 
@@ -235,12 +246,14 @@ test('foreign servers', () => {
 });
 
 test('CREATE FOREIGN TABLE with columns and as a partition', () => {
-	const statement = statementData("CREATE FOREIGN TABLE IF NOT EXISTS s.ft (a int OPTIONS (c 'x'), CHECK (a > 0)) INHERITS (p) SERVER v OPTIONS (t 'u')") as { elements: { kind: string }[] };
-	assert.deepStrictEqual({ ...statement, elements: statement.elements.map((element) => element.kind) }, {
+	const statement = statementData("CREATE FOREIGN TABLE IF NOT EXISTS s.ft (a int OPTIONS (c 'x'), CHECK (a > 0)) INHERITS (p) SERVER v OPTIONS (t 'u')") as { columns: { name: string }[]; constraints: { kind: string }[] };
+	assert.deepStrictEqual({ ...statement, columns: statement.columns.map((item) => item.name), constraints: statement.constraints.map((item) => item.kind) }, {
 		kind: 'createForeignTable',
 		name: ['s', 'ft'],
 		hasIfNotExists: true,
-		elements: ['columnDefinition', 'checkConstraint'],
+		columns: ['a'],
+		constraints: ['checkConstraint'],
+		likes: [],
 		inherits: [['p']],
 		partitionOf: null,
 		partitionBound: null,
@@ -248,23 +261,27 @@ test('CREATE FOREIGN TABLE with columns and as a partition', () => {
 		options: [option('t', string('u'))],
 	});
 	const partition = statementData('CREATE FOREIGN TABLE IF NOT EXISTS fp PARTITION OF p (a WITH OPTIONS NOT NULL) FOR VALUES IN (1) SERVER v') as Record<string, unknown>;
-	assert.deepStrictEqual({ ...partition, elements: (partition.elements as unknown[]).length }, {
+	assert.deepStrictEqual({ ...partition, columns: (partition.columns as unknown[]).length }, {
 		kind: 'createForeignTable',
 		name: ['fp'],
 		hasIfNotExists: true,
-		elements: 1,
+		columns: 1,
+		constraints: [],
+		likes: [],
 		inherits: [],
 		partitionOf: ['p'],
 		partitionBound: { kind: 'listPartitionBound', values: [integer(1)] },
 		server: 'v',
 		options: [],
 	});
-	assert.deepStrictEqual((statementData('CREATE FOREIGN TABLE fp PARTITION OF p DEFAULT SERVER v') as { elements: unknown }).elements, []);
+	assert.deepStrictEqual((statementData('CREATE FOREIGN TABLE fp PARTITION OF p DEFAULT SERVER v') as { columns: unknown }).columns, []);
 	assert.deepStrictEqual(statementData('CREATE FOREIGN TABLE ft () SERVER v'), {
 		kind: 'createForeignTable',
 		name: ['ft'],
 		hasIfNotExists: false,
-		elements: [],
+		columns: [],
+		constraints: [],
+		likes: [],
 		inherits: [],
 		partitionOf: null,
 		partitionBound: null,

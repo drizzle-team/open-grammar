@@ -19,7 +19,7 @@ import type { Storage } from '../types/tables.ts';
 import { buildElementExpression, buildExpression, buildExpressionElements, buildFunctionCall, directionOf } from './expressions.ts';
 import { buildNumber, clusterOf, nameOf, nameOrParameterOf, qualifiedNameOf, stringOfToken } from './names.ts';
 import { buildSelectStatement, buildSettingList, buildTableFunction } from './queries.ts';
-import { buildProjectionQuery, buildStorage, buildTableElements } from './tables.ts';
+import { buildProjectionQuery, buildStorage, buildTableElementLists, buildTableElements } from './tables.ts';
 import { buildDataType } from './types.ts';
 import { clausesOf, isName, nameOfItem, parseOneAt, stringOfItem, wordItemsOf, type Phrases } from './words.ts';
 
@@ -110,7 +110,7 @@ export function buildCreateTable(ctx: BuildContext, node: CstNodes['create_table
 	const definition = nodeOf(node, 'table_definition');
 	const sources = descendantsOf(definition, 'create_source');
 	const source = sources[0] ?? null;
-	const elements = buildTableElements(ctx, descendantsOf(definition, 'table_elements')[0] ?? null);
+	const elements = buildTableElementLists(ctx, descendantsOf(definition, 'table_elements')[0] ?? null);
 	const security = descendantsOf(definition, 'sql_security')[0];
 	const common = {
 		mode: createModeOf(node),
@@ -125,7 +125,7 @@ export function buildCreateTable(ctx: BuildContext, node: CstNodes['create_table
 	};
 	const query = source === null ? null : findNode(source, 'select_statement');
 	if (source !== null && query !== null) {
-		return createNodeOf(node, { kind: 'createTableAs', ...common, elements, query: buildSelectStatement(ctx, query), isEmpty: hasPart(source, 'EMPTY') });
+		return createNodeOf(node, { kind: 'createTableAs', ...common, ...elements, query: buildSelectStatement(ctx, query), isEmpty: hasPart(source, 'EMPTY') });
 	}
 	const like = source === null ? null : findNode(source, 'qualified_name');
 	const tableFunction = source === null ? null : findNode(source, 'table_function');
@@ -133,7 +133,7 @@ export function buildCreateTable(ctx: BuildContext, node: CstNodes['create_table
 	return createNodeOf(node, {
 		kind: 'createTable',
 		...common,
-		elements,
+		...elements,
 		likeTable: like === null ? null : qualifiedNameOf(ctx, like),
 		function: tableFunction === null ? null : buildTableFunction(ctx, tableFunction),
 		isClone: source !== null && hasPart(source, 'CLONE'),

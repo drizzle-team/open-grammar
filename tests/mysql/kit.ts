@@ -88,6 +88,19 @@ function stringConstantOf(token: SourceToken): CstNode | undefined {
 	return token.ancestors.find((node) => node.kind === 'string_constant');
 }
 
+/** The last token of a node, such as CHARSET in the option name `DEFAULT CHARSET`. */
+function lastTokenKind(element: CstElement): string {
+	return element.type === 'token' ? element.kind : lastTokenKind(element.children[element.children.length - 1]);
+}
+
+/** True inside an attribute that its column, its library or its table has twice, such as `COMMENT 'a' COMMENT 'b'` or `VISIBLE INVISIBLE`. SERIAL DEFAULT VALUE holds UNIQUE. */
+function isRepeatedAttribute(ancestors: readonly CstNode[]): boolean {
+	const index = ancestors.findIndex((node) => node.kind === 'column_attribute' || node.kind === 'library_option' || (node.kind === 'definition_option' && ancestors.some((parent) => parent.kind === 'create_table_statement')));
+	if (index < 1) return false;
+	const wordOf = (node: CstElement): string => (node.type === 'node' ? (node.kind === 'definition_option' ? lastTokenKind(node.children[0]) : node.children[0].kind) : '').replace('INVISIBLE', 'VISIBLE').replace('SERIAL', 'UNIQUE');
+	return ancestors[index - 1].children.filter((node) => wordOf(node) === wordOf(ancestors[index])).length > 1;
+}
+
 function isNumber(token: SourceToken): boolean {
 	return token.token.kind === 'NUM' || token.token.kind === 'DECIMAL_NUMBER' || token.token.kind === 'FLOAT_NUMBER';
 }
@@ -188,6 +201,12 @@ const normalizations: readonly Normalization[] = [
 		name: 'end label',
 		reason: 'The label after END repeats the label before BEGIN, LOOP, WHILE or REPEAT.',
 		applies: (token) => token.ancestors.some((node) => endLabelRules.test(node.kind)),
+		alternatives: () => [],
+	},
+	{
+		name: 'repeated attribute',
+		reason: 'A column, a library or a table has the first one of a repeated attribute.',
+		applies: (token) => isRepeatedAttribute(token.ancestors),
 		alternatives: () => [],
 	},
 	{
@@ -298,7 +317,7 @@ export const kit: DialectKit<MysqlTextOptions> = {
 		normalizations,
 		keywordsWithoutEffect,
 		// A keyword in an end label is a name that adds nothing.
-		keywordRule: (ancestors) => (ancestors.some((node) => endLabelRules.test(node.kind)) ? null : tableRuleOf(ancestors[ancestors.length - 1].kind)),
+		keywordRule: (ancestors) => (isRepeatedAttribute(ancestors) || ancestors.some((node) => endLabelRules.test(node.kind)) ? null : tableRuleOf(ancestors[ancestors.length - 1].kind)),
 		isStartProduction: (production) => mysqlAstBuilder.hasBuilder(tables.symbolNames[tables.r1[production]]),
 		isListedProduction: (production) => !isWordRule(tables.r1[production]),
 	},

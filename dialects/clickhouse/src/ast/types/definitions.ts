@@ -4,7 +4,7 @@ import type { ObjectName, SharedDrop } from '../../../../../shared/ast/utility.t
 import type { NodeBase, QualifiedName } from '../../../../../shared/ast/node.ts';
 import type { Expression, FunctionCall, Lambda, TypeName } from './expressions.ts';
 import type { ClickhouseNodes } from './nodes.ts';
-import type { ProjectionQuery, Storage, TableElement } from './tables.ts';
+import type { ProjectionQuery, Storage, TableElement, TableElements } from './tables.ts';
 import type { Setting } from './queries.ts';
 import type { Statement } from './statement.ts';
 
@@ -35,7 +35,9 @@ interface TableParts extends CreateParts {
  * `CREATE TABLE name (elements) [storage]`, also without elements when the engine gives the columns, `AS other_table` to
  * copy the structure of a table, `AS table_function(...)`, and `ATTACH TABLE name FROM 'path'`.
  */
-export interface CreateTable extends SharedCreateTable<ClickhouseNodes>, TableParts {
+export interface CreateTable extends SharedCreateTable<ClickhouseNodes>, TableElements, TableParts {
+	readonly columns: TableElements['columns'];
+	readonly constraints: TableElements['constraints'];
 	/** The table of `AS other_table`, whose structure the table copies. */
 	readonly likeTable: QualifiedName | null;
 	/** The table function of `AS f(...)`, which gives the structure and the data. */
@@ -47,8 +49,7 @@ export interface CreateTable extends SharedCreateTable<ClickhouseNodes>, TablePa
 }
 
 /** `CREATE TABLE name [(elements)] [storage] [EMPTY] AS query`. EMPTY creates the table without the rows of the query. */
-export interface CreateTableAs extends SharedCreateTableAs<ClickhouseNodes>, TableParts {
-	readonly elements: readonly TableElement[];
+export interface CreateTableAs extends SharedCreateTableAs<ClickhouseNodes>, TableElements, TableParts {
 	readonly isEmpty: boolean;
 }
 

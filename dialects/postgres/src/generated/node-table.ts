@@ -11,8 +11,7 @@ const groupingElement = ['allColumns', 'and', 'arrayComparison', 'arrayConstruct
 const functionArgument = ['allColumns', 'and', 'arrayComparison', 'arrayConstructor', 'arraySubquery', 'atLocal', 'atTimeZone', 'between', 'binaryExpression', 'bitStringLiteral', 'booleanLiteral', 'booleanTest', 'case', 'cast', 'coalesce', 'collate', 'collationFor', 'columnReference', 'default', 'distinctFrom', 'documentTest', 'exists', 'extract', 'functionCall', 'greatest', 'grouping', 'inList', 'inSubquery', 'indirection', 'integerLiteral', 'jsonArray', 'jsonArrayAggregate', 'jsonArrayQuery', 'jsonExists', 'jsonObject', 'jsonObjectAggregate', 'jsonParse', 'jsonQuery', 'jsonScalar', 'jsonSerialize', 'jsonTest', 'jsonValue', 'least', 'like', 'mergeAction', 'namedArgument', 'normalize', 'normalizedTest', 'not', 'nullIf', 'nullLiteral', 'nullTest', 'numericLiteral', 'or', 'overlaps', 'overlay', 'parameter', 'position', 'row', 'scalarSubquery', 'similarTo', 'sqlValueFunction', 'stringLiteral', 'subqueryComparison', 'substring', 'substringSimilar', 'treat', 'trim', 'unaryExpression', 'xmlConcat', 'xmlElement', 'xmlExists', 'xmlForest', 'xmlParse', 'xmlProcessingInstruction', 'xmlRoot', 'xmlSerialize'] as const;
 const functionExpression = ['cast', 'coalesce', 'collationFor', 'extract', 'functionCall', 'greatest', 'jsonArray', 'jsonArrayAggregate', 'jsonArrayQuery', 'jsonExists', 'jsonObject', 'jsonObjectAggregate', 'jsonParse', 'jsonQuery', 'jsonScalar', 'jsonSerialize', 'jsonValue', 'least', 'mergeAction', 'normalize', 'nullIf', 'overlay', 'position', 'sqlValueFunction', 'substring', 'substringSimilar', 'treat', 'trim', 'xmlConcat', 'xmlElement', 'xmlExists', 'xmlForest', 'xmlParse', 'xmlProcessingInstruction', 'xmlRoot', 'xmlSerialize'] as const;
 const setItem = ['assignment', 'multipleAssignment'] as const;
-const columnConstraint = ['columnCheck', 'columnConstraintAttribute', 'columnDefault', 'columnForeignKey', 'columnGenerated', 'columnIdentity', 'columnNotNull', 'columnNull', 'columnPrimaryKey', 'columnUnique'] as const;
-const tableElement = ['checkConstraint', 'columnDefinition', 'exclusionConstraint', 'foreignKeyConstraint', 'notNullConstraint', 'primaryKeyConstraint', 'tableLike', 'uniqueConstraint'] as const;
+const tableConstraint = ['checkConstraint', 'exclusionConstraint', 'foreignKeyConstraint', 'notNullConstraint', 'primaryKeyConstraint', 'uniqueConstraint'] as const;
 
 export const nodeTable = {
 	addAttribute: {
@@ -24,12 +23,12 @@ export const nodeTable = {
 		column: { kinds: ['columnDefinition'] },
 	},
 	addConstraint: {
-		constraint: { kinds: ['checkConstraint', 'exclusionConstraint', 'foreignKeyConstraint', 'notNullConstraint', 'primaryKeyConstraint', 'uniqueConstraint'] },
+		constraint: { kinds: tableConstraint },
 	},
 	addIdentity: {
 		column: { values: ['string'] },
 		generation: { words: ['always', 'byDefault'] },
-		options: { kinds: ['identityGenerationOption', 'sequenceCycle', 'sequenceDataType', 'sequenceNameOption', 'sequenceNumberOption', 'sequenceOwnedBy', 'sequencePersistence'], listDepth: 1 },
+		options: { kinds: ['sequenceOptions'], canBeNull: true },
 	},
 	aggregateSignature: {
 		name: { values: ['string'], listDepth: 1 },
@@ -98,7 +97,8 @@ export const nodeTable = {
 		setting: { kinds: ['resetAllSettings', 'resetSetting', 'setDefault', 'setFromCurrent', 'setTransaction', 'setTransactionSnapshot', 'setValue'] },
 	},
 	alterDefaultPrivileges: {
-		options: { kinds: ['defaultPrivilegesRoles', 'defaultPrivilegesSchemas'], listDepth: 1 },
+		roles: { kinds: ['roleSpecification'], listDepth: 1 },
+		schemas: { values: ['string'], listDepth: 1 },
 		action: { kinds: ['grant', 'revoke'] },
 	},
 	alterDomain: {
@@ -129,12 +129,14 @@ export const nodeTable = {
 	},
 	alterExtensionUpdate: {
 		name: { values: ['string'] },
-		options: { kinds: ['extensionVersion'], listDepth: 1 },
+		version: { values: ['string'], canBeNull: true },
 	},
 	alterForeignDataWrapper: {
 		name: { values: ['string'] },
-		functions: { kinds: ['foreignDataWrapperFunction'], listDepth: 1 },
 		options: { kinds: ['genericOptionChange'], listDepth: 1 },
+		handler: { kinds: ['foreignDataWrapperFunction'], canBeNull: true },
+		validator: { kinds: ['foreignDataWrapperFunction'], canBeNull: true },
+		connection: { kinds: ['foreignDataWrapperFunction'], canBeNull: true },
 	},
 	alterForeignServer: {
 		name: { values: ['string'] },
@@ -145,7 +147,15 @@ export const nodeTable = {
 	alterFunction: {
 		objectType: { words: ['function', 'procedure', 'routine'] },
 		function: { kinds: ['functionSignature'] },
-		options: { kinds: ['functionCost', 'functionLeakproof', 'functionParallel', 'functionRows', 'functionSecurity', 'functionSetting', 'functionStrictness', 'functionSupport', 'functionVolatility'], listDepth: 1 },
+		isStrict: { values: ['boolean'], canBeNull: true },
+		volatility: { words: ['immutable', 'stable', 'volatile'], canBeNull: true },
+		security: { words: ['definer', 'invoker'], canBeNull: true },
+		isLeakproof: { values: ['boolean'], canBeNull: true },
+		cost: { kinds: ['integerLiteral', 'numericLiteral'], canBeNull: true },
+		rows: { kinds: ['integerLiteral', 'numericLiteral'], canBeNull: true },
+		support: { values: ['string'], listDepth: 1, canBeNull: true },
+		parallel: { values: ['string'], canBeNull: true },
+		settings: { kinds: ['resetAllSettings', 'resetSetting', 'setDefault', 'setFromCurrent', 'setTransaction', 'setTransactionSnapshot', 'setValue'], listDepth: 1 },
 	},
 	alterGenericOptions: {
 		options: { kinds: ['genericOptionChange'], listDepth: 1 },
@@ -203,7 +213,20 @@ export const nodeTable = {
 	alterRole: {
 		role: { kinds: ['roleSpecification'] },
 		memberAction: { words: ['add', 'remove'] },
-		options: { kinds: ['roleConnectionLimit', 'roleFlag', 'roleMembership', 'rolePassword', 'roleSystemId', 'roleValidUntil'], listDepth: 1 },
+		isSuperuser: { values: ['boolean'], canBeNull: true },
+		canCreateDatabase: { values: ['boolean'], canBeNull: true },
+		canCreateRole: { values: ['boolean'], canBeNull: true },
+		canInherit: { values: ['boolean'], canBeNull: true },
+		canLogin: { values: ['boolean'], canBeNull: true },
+		canReplicate: { values: ['boolean'], canBeNull: true },
+		canBypassRowLevelSecurity: { values: ['boolean'], canBeNull: true },
+		password: { kinds: ['nullLiteral', 'stringLiteral'], canBeNull: true },
+		connectionLimit: { values: ['number'], canBeNull: true },
+		validUntil: { values: ['string'], canBeNull: true },
+		members: { kinds: ['roleSpecification'], listDepth: 1 },
+		adminMembers: { kinds: ['roleSpecification'], listDepth: 1 },
+		memberOf: { kinds: ['roleSpecification'], listDepth: 1 },
+		systemId: { values: ['number'], canBeNull: true },
 	},
 	alterRoleSetting: {
 		role: { kinds: ['roleSpecification'], canBeNull: true },
@@ -213,7 +236,7 @@ export const nodeTable = {
 	alterSequence: {
 		name: { values: ['string'], listDepth: 1 },
 		hasIfExists: { values: ['boolean'] },
-		options: { kinds: ['identityGenerationOption', 'sequenceCycle', 'sequenceDataType', 'sequenceNameOption', 'sequenceNumberOption', 'sequenceOwnedBy', 'sequencePersistence'], listDepth: 1 },
+		options: { kinds: ['sequenceOptions'] },
 	},
 	alterStatistics: {
 		name: { values: ['string'], listDepth: 1 },
@@ -313,7 +336,9 @@ export const nodeTable = {
 		bound: { kinds: ['defaultPartitionBound', 'hashPartitionBound', 'listPartitionBound', 'rangePartitionBound'], canBeNull: true },
 	},
 	beginTransaction: {
-		modes: { kinds: ['transactionAccessMode', 'transactionDeferrableMode', 'transactionIsolationLevel'], listDepth: 1 },
+		isolationLevel: { words: ['readCommitted', 'readUncommitted', 'repeatableRead', 'serializable'], canBeNull: true },
+		isReadOnly: { values: ['boolean'], canBeNull: true },
+		isDeferrable: { values: ['boolean'], canBeNull: true },
 	},
 	between: {
 		isSymmetric: { values: ['boolean'] },
@@ -379,11 +404,9 @@ export const nodeTable = {
 	},
 	columnCheck: {
 		isInheritable: { values: ['boolean'] },
+		isEnforced: { values: ['boolean'] },
 		name: { values: ['string'], canBeNull: true },
 		expression: { kinds: expression },
-	},
-	columnConstraintAttribute: {
-		attribute: { words: ['deferrable', 'enforced', 'initiallyDeferred', 'initiallyImmediate', 'notDeferrable', 'notEnforced'] },
 	},
 	columnDefault: {
 		name: { values: ['string'], canBeNull: true },
@@ -393,16 +416,26 @@ export const nodeTable = {
 		storage: { values: ['string'], canBeNull: true },
 		compression: { values: ['string'], canBeNull: true },
 		options: { kinds: ['definitionElement'], listDepth: 1 },
+		default: { kinds: ['columnDefault'], canBeNull: true },
+		generated: { kinds: ['columnGenerated'], canBeNull: true },
+		identity: { kinds: ['columnIdentity'], canBeNull: true },
+		notNull: { kinds: ['columnNotNull'], canBeNull: true },
+		explicitNull: { kinds: ['columnNull'], canBeNull: true },
+		checks: { kinds: ['columnCheck'], listDepth: 1 },
+		primaryKey: { kinds: ['columnPrimaryKey'], canBeNull: true },
+		unique: { kinds: ['columnUnique'], canBeNull: true },
+		references: { kinds: ['columnForeignKey'], listDepth: 1 },
 		name: { values: ['string'] },
 		type: { kinds: ['typeName'], canBeNull: true },
 		collation: { values: ['string'], listDepth: 1, canBeNull: true },
-		constraints: { kinds: columnConstraint, listDepth: 1 },
 	},
 	columnForeignKey: {
 		name: { values: ['string'], canBeNull: true },
 		columns: { values: ['string'], listDepth: 1 },
 		match: { words: ['full', 'simple'] },
 		onDeleteColumns: { values: ['string'], listDepth: 1 },
+		deferral: { words: ['deferrable', 'initiallyDeferred', 'notDeferrable'] },
+		isEnforced: { values: ['boolean'] },
 		table: { values: ['string'], listDepth: 1 },
 		onUpdate: { words: ['cascade', 'noAction', 'restrict', 'setDefault', 'setNull'] },
 		onDelete: { words: ['cascade', 'noAction', 'restrict', 'setDefault', 'setNull'] },
@@ -415,7 +448,7 @@ export const nodeTable = {
 	columnIdentity: {
 		name: { values: ['string'], canBeNull: true },
 		generation: { words: ['always', 'byDefault'] },
-		options: { kinds: ['identityGenerationOption', 'sequenceCycle', 'sequenceDataType', 'sequenceNameOption', 'sequenceNumberOption', 'sequenceOwnedBy', 'sequencePersistence'], listDepth: 1 },
+		options: { kinds: ['sequenceOptions'], canBeNull: true },
 	},
 	columnNotNull: {
 		name: { values: ['string'], canBeNull: true },
@@ -428,6 +461,7 @@ export const nodeTable = {
 		name: { values: ['string'], canBeNull: true },
 		options: { kinds: ['definitionElement'], listDepth: 1 },
 		indexTablespace: { values: ['string'], canBeNull: true },
+		deferral: { words: ['deferrable', 'initiallyDeferred', 'notDeferrable'] },
 	},
 	columnReference: {
 		name: { values: ['string'], listDepth: 1 },
@@ -437,6 +471,7 @@ export const nodeTable = {
 		areNullsDistinct: { values: ['boolean'] },
 		options: { kinds: ['definitionElement'], listDepth: 1 },
 		indexTablespace: { values: ['string'], canBeNull: true },
+		deferral: { words: ['deferrable', 'initiallyDeferred', 'notDeferrable'] },
 	},
 	comment: {
 		objectType: { words: ['accessMethod', 'aggregate', 'attribute', 'cast', 'collation', 'column', 'conversion', 'database', 'domain', 'domainConstraint', 'eventTrigger', 'extension', 'foreignDataWrapper', 'foreignServer', 'foreignTable', 'function', 'index', 'language', 'largeObject', 'materializedView', 'operator', 'operatorClass', 'operatorFamily', 'policy', 'procedure', 'publication', 'role', 'routine', 'rule', 'schema', 'sequence', 'statistics', 'subscription', 'table', 'tableConstraint', 'tablespace', 'textSearchConfiguration', 'textSearchDictionary', 'textSearchParser', 'textSearchTemplate', 'transform', 'trigger', 'type', 'view'] },
@@ -522,7 +557,10 @@ export const nodeTable = {
 		name: { values: ['string'], listDepth: 1 },
 		type: { kinds: ['typeName'] },
 		collation: { values: ['string'], listDepth: 1, canBeNull: true },
-		constraints: { kinds: columnConstraint, listDepth: 1 },
+		default: { kinds: ['columnDefault'], canBeNull: true },
+		notNull: { kinds: ['columnNotNull'], canBeNull: true },
+		explicitNull: { kinds: ['columnNull'], canBeNull: true },
+		checks: { kinds: ['columnCheck'], listDepth: 1 },
 	},
 	createEnumType: {
 		name: { values: ['string'], listDepth: 1 },
@@ -537,12 +575,16 @@ export const nodeTable = {
 	createExtension: {
 		hasIfNotExists: { values: ['boolean'] },
 		name: { values: ['string'] },
-		options: { kinds: ['extensionCascade', 'extensionSchema', 'extensionVersion'], listDepth: 1 },
+		schema: { values: ['string'], canBeNull: true },
+		version: { values: ['string'], canBeNull: true },
+		hasCascade: { values: ['boolean'] },
 	},
 	createForeignDataWrapper: {
 		name: { values: ['string'] },
-		functions: { kinds: ['foreignDataWrapperFunction'], listDepth: 1 },
 		options: { kinds: ['definitionElement'], listDepth: 1 },
+		handler: { kinds: ['foreignDataWrapperFunction'], canBeNull: true },
+		validator: { kinds: ['foreignDataWrapperFunction'], canBeNull: true },
+		connection: { kinds: ['foreignDataWrapperFunction'], canBeNull: true },
 	},
 	createForeignServer: {
 		name: { values: ['string'] },
@@ -555,7 +597,9 @@ export const nodeTable = {
 	createForeignTable: {
 		name: { values: ['string'], listDepth: 1 },
 		hasIfNotExists: { values: ['boolean'] },
-		elements: { kinds: tableElement, listDepth: 1 },
+		columns: { kinds: ['columnDefinition'], listDepth: 1 },
+		constraints: { kinds: tableConstraint, listDepth: 1 },
+		likes: { kinds: ['tableLike'], listDepth: 1 },
 		inherits: { values: ['string'], listDepth: 2 },
 		partitionOf: { values: ['string'], listDepth: 1, canBeNull: true },
 		partitionBound: { kinds: ['defaultPartitionBound', 'hashPartitionBound', 'listPartitionBound', 'rangePartitionBound'], canBeNull: true },
@@ -568,8 +612,20 @@ export const nodeTable = {
 		name: { values: ['string'], listDepth: 1 },
 		parameters: { kinds: ['functionParameter'], listDepth: 1 },
 		returns: { kinds: ['returnsTable', 'typeName'], canBeNull: true },
-		options: { kinds: ['functionCost', 'functionDefinition', 'functionLanguage', 'functionLeakproof', 'functionParallel', 'functionRows', 'functionSecurity', 'functionSetting', 'functionStrictness', 'functionSupport', 'functionTransforms', 'functionVolatility', 'functionWindow'], listDepth: 1 },
+		language: { values: ['string'], canBeNull: true },
+		transforms: { kinds: ['typeName'], listDepth: 1 },
+		isWindow: { values: ['boolean'] },
+		definition: { kinds: ['functionDefinition'], canBeNull: true },
 		body: { kinds: ['atomicBlock', 'functionReturn'], canBeNull: true },
+		isStrict: { values: ['boolean'], canBeNull: true },
+		volatility: { words: ['immutable', 'stable', 'volatile'], canBeNull: true },
+		security: { words: ['definer', 'invoker'], canBeNull: true },
+		isLeakproof: { values: ['boolean'], canBeNull: true },
+		cost: { kinds: ['integerLiteral', 'numericLiteral'], canBeNull: true },
+		rows: { kinds: ['integerLiteral', 'numericLiteral'], canBeNull: true },
+		support: { values: ['string'], listDepth: 1, canBeNull: true },
+		parallel: { values: ['string'], canBeNull: true },
+		settings: { kinds: ['resetAllSettings', 'resetSetting', 'setDefault', 'setFromCurrent', 'setTransaction', 'setTransactionSnapshot', 'setValue'], listDepth: 1 },
 	},
 	createIndex: {
 		hasIfNotExists: { values: ['boolean'] },
@@ -640,7 +696,20 @@ export const nodeTable = {
 	},
 	createRole: {
 		name: { values: ['string'] },
-		options: { kinds: ['roleConnectionLimit', 'roleFlag', 'roleMembership', 'rolePassword', 'roleSystemId', 'roleValidUntil'], listDepth: 1 },
+		isSuperuser: { values: ['boolean'], canBeNull: true },
+		canCreateDatabase: { values: ['boolean'], canBeNull: true },
+		canCreateRole: { values: ['boolean'], canBeNull: true },
+		canInherit: { values: ['boolean'], canBeNull: true },
+		canLogin: { values: ['boolean'], canBeNull: true },
+		canReplicate: { values: ['boolean'], canBeNull: true },
+		canBypassRowLevelSecurity: { values: ['boolean'], canBeNull: true },
+		password: { kinds: ['nullLiteral', 'stringLiteral'], canBeNull: true },
+		connectionLimit: { values: ['number'], canBeNull: true },
+		validUntil: { values: ['string'], canBeNull: true },
+		members: { kinds: ['roleSpecification'], listDepth: 1 },
+		adminMembers: { kinds: ['roleSpecification'], listDepth: 1 },
+		memberOf: { kinds: ['roleSpecification'], listDepth: 1 },
+		systemId: { values: ['number'], canBeNull: true },
 	},
 	createRule: {
 		hasOrReplace: { values: ['boolean'] },
@@ -661,7 +730,7 @@ export const nodeTable = {
 		name: { values: ['string'], listDepth: 1 },
 		persistence: { words: ['permanent', 'temporary', 'unlogged'] },
 		hasIfNotExists: { values: ['boolean'] },
-		options: { kinds: ['identityGenerationOption', 'sequenceCycle', 'sequenceDataType', 'sequenceNameOption', 'sequenceNumberOption', 'sequenceOwnedBy', 'sequencePersistence'], listDepth: 1 },
+		options: { kinds: ['sequenceOptions'], canBeNull: true },
 	},
 	createShellType: {
 		name: { values: ['string'], listDepth: 1 },
@@ -681,6 +750,7 @@ export const nodeTable = {
 		options: { kinds: ['definitionElement'], listDepth: 1 },
 	},
 	createTable: {
+		likes: { kinds: ['tableLike'], listDepth: 1 },
 		persistence: { words: ['permanent', 'temporary', 'unlogged'] },
 		ofType: { values: ['string'], listDepth: 1, canBeNull: true },
 		partitionOf: { values: ['string'], listDepth: 1, canBeNull: true },
@@ -693,7 +763,8 @@ export const nodeTable = {
 		tablespace: { values: ['string'], canBeNull: true },
 		name: { values: ['string'], listDepth: 1 },
 		hasIfNotExists: { values: ['boolean'] },
-		elements: { kinds: tableElement, listDepth: 1 },
+		columns: { kinds: ['columnDefinition'], listDepth: 1 },
+		constraints: { kinds: tableConstraint, listDepth: 1 },
 	},
 	createTableAs: {
 		persistence: { words: ['permanent', 'temporary', 'unlogged'] },
@@ -770,7 +841,7 @@ export const nodeTable = {
 		options: { kinds: ['definitionElement'], listDepth: 1 },
 	},
 	createView: {
-		isOrReplace: { values: ['boolean'] },
+		hasOrReplace: { values: ['boolean'] },
 		persistence: { words: ['permanent', 'temporary', 'unlogged'] },
 		isRecursive: { values: ['boolean'] },
 		options: { kinds: ['definitionElement'], listDepth: 1 },
@@ -807,12 +878,6 @@ export const nodeTable = {
 	},
 	default: {},
 	defaultPartitionBound: {},
-	defaultPrivilegesRoles: {
-		roles: { kinds: ['roleSpecification'], listDepth: 1 },
-	},
-	defaultPrivilegesSchemas: {
-		schemas: { values: ['string'], listDepth: 1 },
-	},
 	defaultPrivilegesTarget: {
 		objectType: { words: ['function', 'largeObject', 'schema', 'sequence', 'table', 'type'] },
 	},
@@ -866,7 +931,7 @@ export const nodeTable = {
 	domainDropDefault: {},
 	domainDropNotNull: {},
 	domainSetDefault: {
-		value: { kinds: expression },
+		expression: { kinds: expression },
 	},
 	domainSetNotNull: {},
 	domainValidateConstraint: {
@@ -991,13 +1056,6 @@ export const nodeTable = {
 		options: { kinds: ['utilityOption'], listDepth: 1 },
 		statement: { kinds: explainableStatement },
 	},
-	extensionCascade: {},
-	extensionSchema: {
-		schema: { values: ['string'] },
-	},
-	extensionVersion: {
-		version: { values: ['string'] },
-	},
 	extract: {
 		field: { values: ['string'] },
 		source: { kinds: expression },
@@ -1012,7 +1070,6 @@ export const nodeTable = {
 		name: { values: ['string'] },
 	},
 	foreignDataWrapperFunction: {
-		role: { words: ['connection', 'handler', 'validator'] },
 		function: { values: ['string'], listDepth: 1, canBeNull: true },
 	},
 	foreignKeyConstraint: {
@@ -1051,21 +1108,9 @@ export const nodeTable = {
 		type: { kinds: ['typeName'] },
 		collation: { values: ['string'], listDepth: 1, canBeNull: true },
 	},
-	functionCost: {
-		cost: { kinds: ['integerLiteral', 'numericLiteral'] },
-	},
 	functionDefinition: {
 		definition: { values: ['string'] },
 		linkSymbol: { values: ['string'], canBeNull: true },
-	},
-	functionLanguage: {
-		language: { values: ['string'] },
-	},
-	functionLeakproof: {
-		isLeakproof: { values: ['boolean'] },
-	},
-	functionParallel: {
-		mode: { values: ['string'] },
 	},
 	functionParameter: {
 		name: { values: ['string'], canBeNull: true },
@@ -1075,15 +1120,6 @@ export const nodeTable = {
 	},
 	functionReturn: {
 		value: { kinds: expression },
-	},
-	functionRows: {
-		rows: { kinds: ['integerLiteral', 'numericLiteral'] },
-	},
-	functionSecurity: {
-		isDefiner: { values: ['boolean'] },
-	},
-	functionSetting: {
-		setting: { kinds: ['resetAllSettings', 'resetSetting', 'setDefault', 'setFromCurrent', 'setTransaction', 'setTransactionSnapshot', 'setValue'] },
 	},
 	functionSignature: {
 		name: { values: ['string'], listDepth: 1 },
@@ -1096,19 +1132,6 @@ export const nodeTable = {
 		function: { kinds: functionExpression },
 		alias: { kinds: ['alias'], canBeNull: true },
 	},
-	functionStrictness: {
-		isStrict: { values: ['boolean'] },
-	},
-	functionSupport: {
-		function: { values: ['string'], listDepth: 1 },
-	},
-	functionTransforms: {
-		types: { kinds: ['typeName'], listDepth: 1 },
-	},
-	functionVolatility: {
-		volatility: { words: ['immutable', 'stable', 'volatile'] },
-	},
-	functionWindow: {},
 	genericOptionChange: {
 		action: { words: ['add', 'drop', 'set'] },
 		name: { values: ['string'] },
@@ -1154,9 +1177,6 @@ export const nodeTable = {
 	hashPartitionBound: {
 		modulus: { values: ['number'] },
 		remainder: { values: ['number'] },
-	},
-	identityGenerationOption: {
-		generation: { words: ['always', 'byDefault'] },
 	},
 	importForeignSchema: {
 		remoteSchema: { values: ['string'] },
@@ -1641,33 +1661,13 @@ export const nodeTable = {
 		grantedBy: { kinds: ['roleSpecification'], canBeNull: true },
 		behavior: { words: ['cascade', 'restrict'] },
 	},
-	roleConnectionLimit: {
-		limit: { values: ['number'] },
-	},
-	roleFlag: {
-		flag: { words: ['bypassRowLevelSecurity', 'createDatabase', 'createRole', 'inherit', 'login', 'replication', 'superuser'] },
-		isEnabled: { values: ['boolean'] },
-	},
 	roleGrantOption: {
 		name: { values: ['string'] },
 		isEnabled: { values: ['boolean'] },
 	},
-	roleMembership: {
-		relation: { words: ['adminMembers', 'memberOf', 'members'] },
-		roles: { kinds: ['roleSpecification'], listDepth: 1 },
-	},
-	rolePassword: {
-		password: { values: ['string'], canBeNull: true },
-	},
 	roleSpecification: {
 		roleType: { words: ['currentRole', 'currentUser', 'name', 'public', 'sessionUser'] },
 		name: { values: ['string'], canBeNull: true },
-	},
-	roleSystemId: {
-		id: { values: ['number'] },
-	},
-	roleValidUntil: {
-		timestamp: { values: ['string'] },
 	},
 	rollbackPrepared: {
 		transactionId: { values: ['string'] },
@@ -1729,24 +1729,18 @@ export const nodeTable = {
 		hasTies: { values: ['boolean'] },
 		locking: { kinds: ['lockingClause'], listDepth: 1 },
 	},
-	sequenceCycle: {
-		isCyclic: { values: ['boolean'] },
-	},
-	sequenceDataType: {
-		type: { kinds: ['typeName'] },
-	},
-	sequenceNameOption: {
-		name: { values: ['string'], listDepth: 1 },
-	},
-	sequenceNumberOption: {
-		option: { words: ['cache', 'increment', 'maxValue', 'minValue', 'restart', 'start'] },
-		value: { kinds: ['integerLiteral', 'numericLiteral'], canBeNull: true },
-	},
-	sequenceOwnedBy: {
-		column: { values: ['string'], listDepth: 1 },
-	},
-	sequencePersistence: {
-		persistence: { words: ['logged', 'unlogged'] },
+	sequenceOptions: {
+		persistence: { words: ['logged', 'unlogged'], canBeNull: true },
+		dataType: { kinds: ['typeName'], canBeNull: true },
+		startValue: { kinds: ['integerLiteral', 'numericLiteral'], canBeNull: true },
+		restart: { kinds: ['integerLiteral', 'numericLiteral'], words: ['start'], canBeNull: true },
+		increment: { kinds: ['integerLiteral', 'numericLiteral'], canBeNull: true },
+		minValue: { kinds: ['integerLiteral', 'numericLiteral'], words: ['none'], canBeNull: true },
+		maxValue: { kinds: ['integerLiteral', 'numericLiteral'], words: ['none'], canBeNull: true },
+		cache: { kinds: ['integerLiteral', 'numericLiteral'], canBeNull: true },
+		isCyclic: { values: ['boolean'], canBeNull: true },
+		ownedBy: { values: ['string'], listDepth: 1, canBeNull: true },
+		sequenceName: { values: ['string'], listDepth: 1, canBeNull: true },
 	},
 	set: {
 		isLocal: { values: ['boolean'] },
@@ -1778,7 +1772,8 @@ export const nodeTable = {
 	},
 	setIdentity: {
 		column: { values: ['string'] },
-		options: { kinds: ['identityGenerationOption', 'sequenceCycle', 'sequenceDataType', 'sequenceNameOption', 'sequenceNumberOption', 'sequenceOwnedBy', 'sequencePersistence'], listDepth: 1 },
+		generation: { words: ['always', 'byDefault'], canBeNull: true },
+		options: { kinds: ['sequenceOptions'] },
 	},
 	setOf: {
 		type: { values: ['string'], listDepth: 1, canBeNull: true },
@@ -1826,7 +1821,9 @@ export const nodeTable = {
 	},
 	setTransaction: {
 		isSessionDefault: { values: ['boolean'] },
-		modes: { kinds: ['transactionAccessMode', 'transactionDeferrableMode', 'transactionIsolationLevel'], listDepth: 1 },
+		isolationLevel: { words: ['readCommitted', 'readUncommitted', 'repeatableRead', 'serializable'], canBeNull: true },
+		isReadOnly: { values: ['boolean'], canBeNull: true },
+		isDeferrable: { values: ['boolean'], canBeNull: true },
 	},
 	setTransactionSnapshot: {
 		snapshot: { values: ['string'] },
@@ -1907,15 +1904,6 @@ export const nodeTable = {
 	target: {
 		expression: { kinds: expression },
 		alias: { values: ['string'], canBeNull: true },
-	},
-	transactionAccessMode: {
-		isReadOnly: { values: ['boolean'] },
-	},
-	transactionDeferrableMode: {
-		isDeferrable: { values: ['boolean'] },
-	},
-	transactionIsolationLevel: {
-		level: { words: ['readCommitted', 'readUncommitted', 'repeatableRead', 'serializable'] },
 	},
 	transformReference: {
 		type: { kinds: ['typeName'] },

@@ -5,7 +5,7 @@ import type { PostgresNodes } from './nodes.ts';
 import type { DefinitionElement } from './options.ts';
 import type { Delete, FunctionColumn, Insert, SelectStatement, Update } from './queries.ts';
 import type { Statement } from './statement.ts';
-import type { CheckConstraint, ColumnConstraintClause, ColumnNotNull, ConstraintDeferral } from './tables.ts';
+import type { CheckConstraint, ColumnCheck, ColumnDefault, ColumnNotNull, ColumnNull, ConstraintDeferral } from './tables.ts';
 import type { CastReference, Notify, ObjectReference, ObjectType, OperatorClassReference, SettingChange, SettingReset, TransformReference } from './utility.ts';
 
 /**
@@ -50,15 +50,6 @@ export interface OperatorSignature extends NodeBase {
 	readonly rightType: TypeName | null;
 }
 
-// Function options. The list keeps the written order and repeated options, because `SET` can repeat
-// and Postgres rejects the other repeats only later.
-
-/** `LANGUAGE name`. `LANGUAGE 'name'` gives the same node. */
-export interface FunctionLanguage extends NodeBase {
-	readonly kind: 'functionLanguage';
-	readonly language: string;
-}
-
 /** `AS 'definition'` or `AS 'object_file', 'link_symbol'`. The definition stays a string. */
 export interface FunctionDefinition extends NodeBase {
 	readonly kind: 'functionDefinition';
@@ -66,81 +57,24 @@ export interface FunctionDefinition extends NodeBase {
 	readonly linkSymbol: string | null;
 }
 
-/** `TRANSFORM FOR TYPE t, ...`. */
-export interface FunctionTransforms extends NodeBase {
-	readonly kind: 'functionTransforms';
-	readonly types: readonly TypeName[];
+/** The options of both CREATE FUNCTION and ALTER FUNCTION. A field is null if the statement does not give the option. */
+interface FunctionOptions {
+	/** `STRICT` and `RETURNS NULL ON NULL INPUT` give true, `CALLED ON NULL INPUT` gives false. */
+	readonly isStrict: boolean | null;
+	readonly volatility: 'immutable' | 'stable' | 'volatile' | null;
+	/** `[EXTERNAL] SECURITY DEFINER` or `[EXTERNAL] SECURITY INVOKER`. */
+	readonly security: 'definer' | 'invoker' | null;
+	/** `LEAKPROOF` is true and `NOT LEAKPROOF` is false. */
+	readonly isLeakproof: boolean | null;
+	readonly cost: IntegerLiteral | NumericLiteral | null;
+	readonly rows: IntegerLiteral | NumericLiteral | null;
+	/** The function of `SUPPORT function`. */
+	readonly support: QualifiedName | null;
+	/** The word of `PARALLEL`. Postgres checks the word later, so any identifier is kept. */
+	readonly parallel: string | null;
+	/** `SET ...` and `RESET ...` for the run time of the function, in the written order. */
+	readonly settings: readonly (SettingChange | SettingReset)[];
 }
-
-/** `WINDOW`. */
-export interface FunctionWindow extends NodeBase {
-	readonly kind: 'functionWindow';
-}
-
-/** `STRICT` and `RETURNS NULL ON NULL INPUT` give `isStrict: true`, `CALLED ON NULL INPUT` gives false. */
-export interface FunctionStrictness extends NodeBase {
-	readonly kind: 'functionStrictness';
-	readonly isStrict: boolean;
-}
-
-export interface FunctionVolatility extends NodeBase {
-	readonly kind: 'functionVolatility';
-	readonly volatility: 'immutable' | 'stable' | 'volatile';
-}
-
-/** `[EXTERNAL] SECURITY DEFINER` or `[EXTERNAL] SECURITY INVOKER`. */
-export interface FunctionSecurity extends NodeBase {
-	readonly kind: 'functionSecurity';
-	readonly isDefiner: boolean;
-}
-
-/** `LEAKPROOF` or `NOT LEAKPROOF`. */
-export interface FunctionLeakproof extends NodeBase {
-	readonly kind: 'functionLeakproof';
-	readonly isLeakproof: boolean;
-}
-
-export interface FunctionCost extends NodeBase {
-	readonly kind: 'functionCost';
-	readonly cost: IntegerLiteral | NumericLiteral;
-}
-
-export interface FunctionRows extends NodeBase {
-	readonly kind: 'functionRows';
-	readonly rows: IntegerLiteral | NumericLiteral;
-}
-
-/** `SUPPORT function`. */
-export interface FunctionSupport extends NodeBase {
-	readonly kind: 'functionSupport';
-	readonly function: QualifiedName;
-}
-
-/** `SET ...` or `RESET ...` for the run time of the function. */
-export interface FunctionSetting extends NodeBase {
-	readonly kind: 'functionSetting';
-	readonly setting: SettingChange | SettingReset;
-}
-
-/** `PARALLEL mode`. Postgres checks the word later, so any identifier is kept. */
-export interface FunctionParallel extends NodeBase {
-	readonly kind: 'functionParallel';
-	readonly mode: string;
-}
-
-/** The options of ALTER FUNCTION. CREATE FUNCTION allows these and `FunctionCreateOption`. */
-export type FunctionOption =
-	| FunctionStrictness
-	| FunctionVolatility
-	| FunctionSecurity
-	| FunctionLeakproof
-	| FunctionCost
-	| FunctionRows
-	| FunctionSupport
-	| FunctionSetting
-	| FunctionParallel;
-
-export type FunctionCreateOption = FunctionOption | FunctionLanguage | FunctionDefinition | FunctionTransforms | FunctionWindow;
 
 /** `RETURN expression` as the body of a function or as a statement in `BEGIN ATOMIC`. */
 export interface FunctionReturn extends NodeBase {
@@ -161,7 +95,7 @@ export interface ReturnsTable extends NodeBase {
 }
 
 /** `CREATE [OR REPLACE] FUNCTION` or `PROCEDURE`. */
-export interface CreateFunction extends NodeBase {
+export interface CreateFunction extends NodeBase, FunctionOptions {
 	readonly kind: 'createFunction';
 	readonly isProcedure: boolean;
 	readonly hasOrReplace: boolean;
@@ -169,17 +103,21 @@ export interface CreateFunction extends NodeBase {
 	readonly parameters: readonly FunctionParameter[];
 	/** Null when there is no `RETURNS` clause. */
 	readonly returns: TypeName | ReturnsTable | null;
-	readonly options: readonly FunctionCreateOption[];
+	/** `LANGUAGE name`. `LANGUAGE 'name'` gives the same name. */
+	readonly language: string | null;
+	/** The types of `TRANSFORM FOR TYPE t, ...`. */
+	readonly transforms: readonly TypeName[];
+	readonly isWindow: boolean;
+	readonly definition: FunctionDefinition | null;
 	/** The SQL-standard body. Null when there is none, for example when the body is a string in `AS`. */
 	readonly body: FunctionReturn | AtomicBlock | null;
 }
 
 /** `ALTER FUNCTION | PROCEDURE | ROUTINE signature options [RESTRICT]`. */
-export interface AlterFunction extends NodeBase {
+export interface AlterFunction extends NodeBase, FunctionOptions {
 	readonly kind: 'alterFunction';
 	readonly objectType: 'function' | 'procedure' | 'routine';
 	readonly function: FunctionSignature;
-	readonly options: readonly FunctionOption[];
 }
 
 /** `DROP FUNCTION | PROCEDURE | ROUTINE [IF EXISTS] signatures [CASCADE | RESTRICT]`. */
@@ -386,19 +324,22 @@ export interface AlterEnumRenameValue extends NodeBase {
 	readonly newLabel: string;
 }
 
-/** `CREATE DOMAIN name [AS] type [COLLATE collation] constraints`. */
+/** `CREATE DOMAIN name [AS] type [COLLATE collation] clauses`. The clauses are those of a column that Postgres accepts for a domain. */
 export interface CreateDomain extends NodeBase {
 	readonly kind: 'createDomain';
 	readonly name: QualifiedName;
 	readonly type: TypeName;
 	readonly collation: QualifiedName | null;
-	readonly constraints: readonly ColumnConstraintClause[];
+	readonly default: ColumnDefault | null;
+	readonly notNull: ColumnNotNull | null;
+	readonly explicitNull: ColumnNull | null;
+	readonly checks: readonly ColumnCheck[];
 }
 
 /** `SET DEFAULT expression` of ALTER DOMAIN. */
 export interface DomainSetDefault extends NodeBase {
 	readonly kind: 'domainSetDefault';
-	readonly value: Expression;
+	readonly expression: Expression;
 }
 
 export interface DomainDropDefault extends NodeBase {
@@ -602,39 +543,24 @@ export interface CreateLanguage extends NodeBase {
 	readonly validator: QualifiedName | null;
 }
 
-/** `SCHEMA name` of CREATE EXTENSION. */
-export interface ExtensionSchema extends NodeBase {
-	readonly kind: 'extensionSchema';
-	readonly schema: string;
-}
-
-/** `VERSION version` of CREATE EXTENSION and `TO version` of ALTER EXTENSION UPDATE. */
-export interface ExtensionVersion extends NodeBase {
-	readonly kind: 'extensionVersion';
-	readonly version: string;
-}
-
-/** `CASCADE` of CREATE EXTENSION. */
-export interface ExtensionCascade extends NodeBase {
-	readonly kind: 'extensionCascade';
-}
-
 /**
  * `CREATE EXTENSION [IF NOT EXISTS] name [WITH] options`. A `CREATE LANGUAGE name` without `HANDLER` gives this node,
- * and its `OR REPLACE` is `IF NOT EXISTS`. The options keep repeats, which Postgres rejects later.
+ * and its `OR REPLACE` is `IF NOT EXISTS`.
  */
 export interface CreateExtension extends NodeBase {
 	readonly kind: 'createExtension';
 	readonly hasIfNotExists: boolean;
 	readonly name: string;
-	readonly options: readonly (ExtensionSchema | ExtensionVersion | ExtensionCascade)[];
+	readonly schema: string | null;
+	readonly version: string | null;
+	readonly hasCascade: boolean;
 }
 
 /** `ALTER EXTENSION name UPDATE [TO version]`. */
 export interface AlterExtensionUpdate extends NodeBase {
 	readonly kind: 'alterExtensionUpdate';
 	readonly name: string;
-	readonly options: readonly ExtensionVersion[];
+	readonly version: string | null;
 }
 
 /** `ALTER EXTENSION name ADD | DROP object_type object`. */

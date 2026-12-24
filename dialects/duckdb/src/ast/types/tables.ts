@@ -5,6 +5,7 @@ import type {
 	SharedColumnDefault,
 	SharedColumnDefinition,
 	SharedColumnGenerated,
+	SharedSequenceOptions,
 	SharedCreateIndex,
 	SharedCreateTable,
 	SharedCreateTableAs,
@@ -47,8 +48,23 @@ export interface SortList extends NodeBase {
 /** The deferral and validation words after a constraint. `INITIALLY DEFERRED` keeps its own word. */
 export type ConstraintAttribute = 'deferrable' | 'notDeferrable' | 'initiallyDeferred' | 'initiallyImmediate' | 'notValid' | 'noInherit';
 
-/** `name type [constraints]`. A column of `name AS (expression)` has no type. */
-export interface ColumnDefinition extends SharedColumnDefinition<DuckdbNodes> {}
+/**
+ * `name type [clauses]`. A column of `name AS (expression)` has no type. DuckDB accepts a repeated `NOT NULL`, `NULL`, `UNIQUE`
+ * and `USING COMPRESSION`. The first one is in the AST.
+ */
+export interface ColumnDefinition extends SharedColumnDefinition<DuckdbNodes> {
+	/** The method of `USING COMPRESSION method`. A name of the clause adds nothing. */
+	readonly compression: string | null;
+	readonly default: ColumnDefault | null;
+	readonly generated: ColumnGenerated | null;
+	readonly identity: ColumnIdentity | null;
+	readonly notNull: ColumnNotNull | null;
+	readonly explicitNull: ColumnNull | null;
+	readonly checks: readonly ColumnCheck[];
+	readonly primaryKey: ColumnPrimaryKey | null;
+	readonly unique: ColumnUnique | null;
+	readonly references: readonly ColumnForeignKey[];
+}
 
 export interface ColumnNotNull extends NodeBase {
 	readonly kind: 'columnNotNull';
@@ -64,12 +80,14 @@ export interface ColumnUnique extends NodeBase {
 	readonly kind: 'columnUnique';
 	readonly name: string | null;
 	readonly options: readonly UtilityOption[];
+	readonly attributes: readonly ConstraintAttribute[];
 }
 
 export interface ColumnPrimaryKey extends NodeBase {
 	readonly kind: 'columnPrimaryKey';
 	readonly name: string | null;
 	readonly options: readonly UtilityOption[];
+	readonly attributes: readonly ConstraintAttribute[];
 }
 
 /** `CHECK (expression)` on a column. `NO INHERIT` after it is `isInheritable: false`. */
@@ -91,8 +109,8 @@ export interface ColumnGenerated extends SharedColumnGenerated<DuckdbNodes> {
 export interface ColumnIdentity extends NodeBase {
 	readonly kind: 'columnIdentity';
 	readonly name: string | null;
-	readonly generated: 'always' | 'byDefault';
-	readonly options: readonly SequenceOption[];
+	readonly generation: 'always' | 'byDefault';
+	readonly options: SequenceOptions | null;
 }
 
 /** `REFERENCES table [(columns)]`. `MATCH SIMPLE` and the missing actions are the defaults. */
@@ -104,23 +122,11 @@ export interface ColumnForeignKey extends NodeBase {
 	readonly match: 'full' | 'partial' | 'simple';
 	readonly onUpdate: ReferentialAction;
 	readonly onDelete: ReferentialAction;
+	readonly attributes: readonly ConstraintAttribute[];
 }
 
-/** `USING COMPRESSION method`. */
-export interface ColumnCompression extends NodeBase {
-	readonly kind: 'columnCompression';
-	readonly name: string | null;
-	readonly method: string;
-}
-
-/** `DEFERRABLE`, `INITIALLY DEFERRED` and the other attributes in the constraints of a column. */
-export interface ColumnConstraintAttribute extends NodeBase {
-	readonly kind: 'columnConstraintAttribute';
-	readonly attribute: ConstraintAttribute;
-}
-
-/** `COLLATE name` among the constraints is the `collation` of the column. */
-export type ColumnConstraint =
+/** A clause of a column, which the column holds in the field of its kind. */
+export type ColumnClause =
 	| ColumnNotNull
 	| ColumnNull
 	| ColumnUnique
@@ -129,9 +135,7 @@ export type ColumnConstraint =
 	| ColumnDefault
 	| ColumnGenerated
 	| ColumnIdentity
-	| ColumnForeignKey
-	| ColumnCompression
-	| ColumnConstraintAttribute;
+	| ColumnForeignKey;
 
 export interface CheckConstraint extends SharedCheckConstraint<DuckdbNodes> {
 	readonly attributes: readonly ConstraintAttribute[];
@@ -185,19 +189,19 @@ export interface TableLike extends NodeBase {
 	readonly options: readonly TableLikeOption[];
 }
 
-export type TableElement = ColumnDefinition | TableConstraint | TableLike;
-
 /** The parts of CREATE TABLE after the name and the columns. `WITHOUT OIDS` and `WITH OIDS` add nothing. */
 export interface TableOptions {
 	readonly persistence: Persistence | null;
-	readonly isOrReplace: boolean;
+	readonly hasOrReplace: boolean;
 	readonly partitionedBy: readonly Expression[];
 	readonly sortedBy: readonly Expression[];
 	readonly options: readonly UtilityOption[];
 	readonly onCommit: 'drop' | 'deleteRows' | 'preserveRows' | null;
 }
 
-export interface CreateTable extends SharedCreateTable<DuckdbNodes>, TableOptions {}
+export interface CreateTable extends SharedCreateTable<DuckdbNodes>, TableOptions {
+	readonly likes: readonly TableLike[];
+}
 
 /** `CREATE TABLE name [(columns)] AS query [WITH [NO] DATA]`. */
 export interface CreateTableAs extends SharedCreateTableAs<DuckdbNodes>, TableOptions {
@@ -219,7 +223,7 @@ export interface CreateTableAsExecute extends NodeBase, TableOptions {
 /** `CREATE [OR REPLACE] [TEMP] [SECURE] [RECURSIVE] VIEW`. */
 export interface CreateView extends SharedCreateView<DuckdbNodes> {
 	readonly persistence: Persistence | null;
-	readonly isOrReplace: boolean;
+	readonly hasOrReplace: boolean;
 	readonly hasIfNotExists: boolean;
 	readonly isRecursive: boolean;
 	readonly isSecure: boolean;
@@ -238,31 +242,23 @@ export interface CreateIndex extends SharedCreateIndex<DuckdbNodes> {
 	readonly where: Expression | null;
 }
 
-/**
- * An option of a sequence. `INCREMENT BY`, `START WITH` and `RESTART WITH` are `increment`, `start` and `restart`.
- * `NO MAXVALUE` and `NO MINVALUE` have a null value. `NO CYCLE` is `noCycle`.
- */
-export interface SequenceOption extends NodeBase {
-	readonly kind: 'sequenceOption';
-	readonly name: 'as' | 'cache' | 'cycle' | 'noCycle' | 'increment' | 'maxValue' | 'minValue' | 'ownedBy' | 'sequenceName' | 'restart' | 'start';
-	/** A number, the type of AS, or the name of OWNED BY and SEQUENCE NAME. */
-	readonly value: Expression | Type | ObjectName | null;
-}
+/** The options of a sequence or of an identity column. */
+export interface SequenceOptions extends SharedSequenceOptions<DuckdbNodes, Expression> {}
 
 export interface CreateSequence extends NodeBase {
 	readonly kind: 'createSequence';
 	readonly name: QualifiedName;
 	readonly persistence: Persistence | null;
-	readonly isOrReplace: boolean;
+	readonly hasOrReplace: boolean;
 	readonly hasIfNotExists: boolean;
-	readonly options: readonly SequenceOption[];
+	readonly options: SequenceOptions | null;
 }
 
 export interface AlterSequence extends NodeBase {
 	readonly kind: 'alterSequence';
 	readonly name: QualifiedName;
 	readonly hasIfExists: boolean;
-	readonly options: readonly SequenceOption[];
+	readonly options: SequenceOptions;
 }
 
 /** `CREATE [OR REPLACE] [TEMP] SCHEMA name [WITH (options)] [statements]`. */
@@ -272,7 +268,7 @@ export interface CreateSchema extends NodeBase {
 	/** The parts of the name before the schema: the catalog, and the parent schemas of a schema in a schema. */
 	readonly qualifier: QualifiedName;
 	readonly hasIfNotExists: boolean;
-	readonly isOrReplace: boolean;
+	readonly hasOrReplace: boolean;
 	readonly isTemporary: boolean;
 	readonly options: readonly UtilityOption[];
 	readonly elements: readonly (CreateTable | CreateIndex | CreateSequence | CreateView)[];
@@ -298,7 +294,7 @@ export interface CreateMacro extends NodeBase {
 	readonly kind: 'createMacro';
 	readonly name: QualifiedName;
 	readonly persistence: Persistence | null;
-	readonly isOrReplace: boolean;
+	readonly hasOrReplace: boolean;
 	readonly hasIfNotExists: boolean;
 	/** True for `AS TABLE`, a macro that gives a table. */
 	readonly isTableMacro: boolean;
@@ -310,7 +306,7 @@ export interface CreateType extends NodeBase {
 	readonly kind: 'createType';
 	readonly name: QualifiedName;
 	readonly persistence: Persistence | null;
-	readonly isOrReplace: boolean;
+	readonly hasOrReplace: boolean;
 	readonly hasIfNotExists: boolean;
 	readonly type: Type;
 }
@@ -320,7 +316,7 @@ export interface CreateSecret extends NodeBase {
 	readonly kind: 'createSecret';
 	readonly name: string | null;
 	readonly persistence: 'temporary' | 'persistent' | null;
-	readonly isOrReplace: boolean;
+	readonly hasOrReplace: boolean;
 	readonly hasIfNotExists: boolean;
 	readonly storage: string | null;
 	readonly options: readonly UtilityOption[];
@@ -347,7 +343,7 @@ export interface TriggerReference extends NodeBase {
 export interface CreateTrigger extends SharedCreateTrigger {
 	readonly name: string;
 	readonly persistence: Persistence | null;
-	readonly isOrReplace: boolean;
+	readonly hasOrReplace: boolean;
 	readonly hasIfNotExists: boolean;
 	readonly timing: 'before' | 'after' | 'insteadOf';
 	readonly event: 'insert' | 'delete' | 'update';
@@ -433,7 +429,7 @@ export interface AlterColumnDefault extends NodeBase {
 	readonly kind: 'alterColumnDefault';
 	readonly column: string;
 	readonly path: readonly string[];
-	readonly value: Expression | null;
+	readonly expression: Expression | null;
 }
 
 /** `ALTER [COLUMN] name SET NOT NULL` and `DROP NOT NULL`. */
@@ -459,9 +455,10 @@ export interface AlterColumnIdentity extends NodeBase {
 	readonly kind: 'alterColumnIdentity';
 	readonly column: string;
 	readonly action: 'add' | 'set' | 'drop';
-	/** The `GENERATED` of ADD and the last `SET GENERATED`, or null. */
-	readonly generated: 'always' | 'byDefault' | null;
-	readonly options: readonly SequenceOption[];
+	/** The `GENERATED` of ADD and `SET GENERATED`, or null. */
+	readonly generation: 'always' | 'byDefault' | null;
+	/** The options, or null for ADD without options and for DROP. */
+	readonly options: SequenceOptions | null;
 	readonly hasIfExists: boolean;
 }
 
@@ -593,7 +590,7 @@ export interface Comment extends NodeBase {
 	readonly objectType: 'table' | 'sequence' | 'function' | 'macro' | 'macroTable' | 'view' | 'database' | 'index' | 'schema' | 'type' | 'column';
 	/** The object. A column has its table before it. */
 	readonly object: ObjectName;
-	readonly value: string | null;
+	readonly comment: string | null;
 }
 
 export type TableStatement =

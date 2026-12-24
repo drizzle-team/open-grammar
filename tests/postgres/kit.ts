@@ -44,8 +44,6 @@ function decimalOf(text: string): string {
 	return BigInt(text.replaceAll('_', '')).toString();
 }
 
-const roleFlagNames: Record<string, string> = { createdb: 'createDatabase', createrole: 'createRole', bypassrls: 'bypassRowLevelSecurity' };
-
 const normalizations: readonly Normalization[] = [
 	{
 		name: 'integer in decimal',
@@ -75,18 +73,24 @@ const normalizations: readonly Normalization[] = [
 		alternatives: (token) => [hexadecimalToBinary(token.value)],
 	},
 	{
-		name: 'role option word as a flag',
-		reason: 'The grammar reads role options such as CREATEDB and NOLOGIN from an identifier. The AST has the flag name and isEnabled.',
+		name: 'role option word as a field',
+		reason: 'The grammar reads role options such as CREATEDB and NOLOGIN from an identifier. The AST has a boolean field for each.',
 		applies: (token) => token.token.kind === 'IDENT' && hasAncestor(token, 'AlterOptRoleElem'),
-		alternatives: (token) => {
-			const word = token.value.startsWith('no') ? token.value.slice(2) : token.value;
-			return [roleFlagNames[word] ?? word];
-		},
+		alternatives: () => [],
 	},
 	{
 		name: 'hash partition bound field',
 		reason: 'MODULUS and REMAINDER are identifiers that the grammar checks. They are the field names of hashPartitionBound.',
 		applies: (token) => hasAncestor(token, 'hash_partbound_elem') && (token.value === 'modulus' || token.value === 'remainder'),
+		alternatives: () => [],
+	},
+	{
+		name: 'second name of NOT NULL',
+		reason: 'Several NOT NULL of a column or a domain are one, which has the first name.',
+		applies: (token, source) => {
+			const list = token.ancestors.find((node) => node.kind === 'ColQualList');
+			return list !== undefined && token.ancestors.some((node) => node.kind === 'ColConstraint') && /not null.*not null/i.test(source.slice(list.start, token.token.end + 9));
+		},
 		alternatives: () => [],
 	},
 	{
@@ -100,6 +104,7 @@ const normalizations: readonly Normalization[] = [
 const keywordsWithoutEffect: KeywordsWithoutEffect = {
 	AlterDatabaseStmt: { keywords: ['SET', 'WITH'], reason: '`ALTER DATABASE d SET TABLESPACE t` is the option tablespace, and WITH adds nothing.' },
 	AlterOptRoleElem: { keywords: ['ENCRYPTED'], reason: '`ENCRYPTED PASSWORD` is `PASSWORD`.' },
+	ConstraintAttr: { keywords: ['DEFERRABLE', 'ENFORCED'], reason: '`INITIALLY DEFERRED` implies DEFERRABLE, and ENFORCED is the default.' },
 	ConstraintAttributeElem: { keywords: ['DEFERRABLE', 'ENFORCED'], reason: '`INITIALLY DEFERRED` implies DEFERRABLE, and ENFORCED is the default.' },
 	DeallocateStmt: { keywords: ['PREPARE'], reason: '`DEALLOCATE PREPARE` is `DEALLOCATE`.' },
 	OptTempTableName: { keywords: ['TABLE'], reason: '`SELECT ... INTO TABLE t` is `INTO t`.' },

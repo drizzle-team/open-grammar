@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { AstBuildError } from '../../../dialects/duckdb/src/index.ts';
 import { assertSameAst, ast, data, integer, string } from './helpers.ts';
 
 function kindOf(sql: string): string {
@@ -78,6 +79,14 @@ test('macros: scalar and table macros with defaults and overloads, and FUNCTION 
 	assertSameAst(['CREATE MACRO m() AS 1', 'CREATE FUNCTION m() AS 1']);
 });
 
+test('COPY, COMMENT, PREPARE and EXECUTE have the field names of Postgres', () => {
+	const from = ast("COPY t FROM 'x.csv'");
+	const to = ast("COPY t TO 'x.csv'");
+	assert.ok(from.kind === 'copy' && from.isFrom && to.kind === 'copy' && !to.isFrom);
+	assert.deepEqual(data(ast("COMMENT ON COLUMN t.a IS 'x'")), { kind: 'comment', objectType: 'column', object: { kind: 'objectName', name: ['t', 'a'] }, comment: 'x' });
+	assert.deepEqual(data(ast('EXECUTE p(1)')), { kind: 'execute', name: 'p', parameters: [integer(1)] });
+});
+
 test('COPY: the old options are the options of the list, and a name without quotes is a file name', () => {
 	assertSameAst(["COPY t TO 'x.csv' (FORMAT csv, HEADER)", "COPY t TO 'x.csv' CSV HEADER"]);
 	const copy = ast("COPY (SELECT 1) TO result.csv (PARTITION_BY (a, b), ORDER_BY (a DESC))");
@@ -104,9 +113,23 @@ test('triggers, secrets, sequences and ATTACH keep their parts', () => {
 	const trigger = ast('CREATE TRIGGER tr BEFORE UPDATE OF a, b ON t REFERENCING NEW TABLE AS n FOR EACH STATEMENT UPDATE t SET a = 1');
 	assert.ok(trigger.kind === 'createTrigger' && trigger.timing === 'before' && trigger.event === 'update' && trigger.columns.length === 2 && trigger.forEach === 'statement' && trigger.referencing[0].isNew && trigger.body.kind === 'update');
 	const secret = ast("CREATE OR REPLACE SECRET IF NOT EXISTS s (TYPE s3, KEY_ID 'k')");
-	assert.ok(secret.kind === 'createSecret' && secret.isOrReplace && secret.hasIfNotExists && secret.options.map((option) => option.name).join() === 'type,key_id');
-	const sequence = ast('CREATE SEQUENCE s NO MAXVALUE NO CYCLE');
-	assert.deepEqual(sequence.kind === 'createSequence' && sequence.options.map((option) => [option.name, option.value]), [['maxValue', null], ['noCycle', null]]);
+	assert.ok(secret.kind === 'createSecret' && secret.hasOrReplace && secret.hasIfNotExists && secret.options.map((option) => option.name).join() === 'type,key_id');
+	const sequence = ast('CREATE SEQUENCE s NO MAXVALUE NO CYCLE START WITH 5 OWNED BY t');
+	const options = sequence.kind === 'createSequence' ? data(sequence.options) : null;
+	assert.deepEqual(options, { kind: 'sequenceOptions', dataType: null, startValue: integer(5), restart: null, increment: null, minValue: null, maxValue: 'none', cache: null, isCyclic: false, ownedBy: ['t'], sequenceName: null });
+	for (const [text, words] of [
+		['AS INTEGER AS BIGINT', 'AS'],
+		['START 1 START 2', 'START'],
+		['INCREMENT 1 INCREMENT 2', 'INCREMENT'],
+		['MINVALUE 1 NO MINVALUE', 'MINVALUE'],
+		['MAXVALUE 1 NO MAXVALUE', 'MAXVALUE'],
+		['CACHE 1 CACHE 2', 'CACHE'],
+		['CYCLE NO CYCLE', 'CYCLE'],
+		['OWNED BY a OWNED BY b', 'OWNED BY'],
+	]) {
+		assert.throws(() => ast(`CREATE SEQUENCE s ${text}`), new AstBuildError(`The statement repeats ${words}, which the server rejects, so it has no AST.`), text);
+	}
+	for (const text of ['SET GENERATED ALWAYS SET GENERATED ALWAYS', 'RESTART RESTART WITH 7']) assert.throws(() => ast(`ALTER TABLE t ALTER a ${text}`), AstBuildError, text);
 	const attach = ast("ATTACH IF NOT EXISTS 'x.db' AS x (TYPE sqlite, READ_ONLY)");
 	assert.ok(attach.kind === 'attach' && attach.alias === 'x' && attach.hasIfNotExists && attach.options.length === 2);
 });

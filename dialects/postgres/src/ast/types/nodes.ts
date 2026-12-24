@@ -24,8 +24,6 @@ import type {
 	CreateTablespace,
 	CreateUserMapping,
 	DatabaseOption,
-	DefaultPrivilegesRoles,
-	DefaultPrivilegesSchemas,
 	DefaultPrivilegesTarget,
 	DropDatabase,
 	DropOwned,
@@ -49,14 +47,8 @@ import type {
 	ReassignOwned,
 	Revoke,
 	RevokeRole,
-	RoleConnectionLimit,
-	RoleFlag,
 	RoleGrantOption,
-	RoleMembership,
-	RolePassword,
 	RoleSpecification,
-	RoleSystemId,
-	RoleValidUntil,
 	SecurityLabel,
 } from './access.ts';
 import type {
@@ -275,25 +267,10 @@ import type {
 	DropOperatorClass,
 	DropTransform,
 	EventTriggerCondition,
-	ExtensionCascade,
-	ExtensionSchema,
-	ExtensionVersion,
-	FunctionCost,
 	FunctionDefinition,
-	FunctionLanguage,
-	FunctionLeakproof,
-	FunctionParallel,
 	FunctionParameter,
 	FunctionReturn,
-	FunctionRows,
-	FunctionSecurity,
-	FunctionSetting,
 	FunctionSignature,
-	FunctionStrictness,
-	FunctionSupport,
-	FunctionTransforms,
-	FunctionVolatility,
-	FunctionWindow,
 	OperatorClassFunction,
 	OperatorClassOperator,
 	OperatorClassStorage,
@@ -344,7 +321,6 @@ import type {
 	AlterTableValidateConstraint,
 	CheckConstraint,
 	ColumnCheck,
-	ColumnConstraintAttribute,
 	ColumnDefault,
 	ColumnDefinition,
 	ColumnForeignKey,
@@ -367,19 +343,13 @@ import type {
 	ForeignKeyConstraint,
 	GenericOptionChange,
 	HashPartitionBound,
-	IdentityGenerationOption,
 	ListPartitionBound,
 	NotNullConstraint,
 	PartitionElement,
 	PartitionSpecification,
 	PrimaryKeyConstraint,
 	RangePartitionBound,
-	SequenceCycle,
-	SequenceDataType,
-	SequenceNameOption,
-	SequenceNumberOption,
-	SequenceOwnedBy,
-	SequencePersistence,
+	SequenceOptions,
 	StatisticsElement,
 	TableLikeClause,
 	UniqueConstraint,
@@ -440,9 +410,6 @@ import type {
 	SetTransactionSnapshot,
 	SetValue,
 	Show,
-	TransactionAccessMode,
-	TransactionDeferrableMode,
-	TransactionIsolationLevel,
 	TransformReference,
 	Truncate,
 	Unlisten,
@@ -456,7 +423,7 @@ import type { DialectNodes } from '../../../../../shared/ast/node.ts';
 import type { Expression, FunctionArgument, FunctionExpression } from './expressions.ts';
 import type { FromItem, GroupingElement, InsertTarget, PreparableStatement, SelectStatement, SetItem } from './queries.ts';
 import type { Statement } from './statement.ts';
-import type { ColumnConstraintClause, TableElement } from './tables.ts';
+import type { TableConstraint } from './tables.ts';
 
 /** Every node type of the Postgres AST. A test checks that each node interface of the type files is in this union. */
 export type AstNode =
@@ -564,7 +531,6 @@ export type AstNode =
 	| CollateExpression
 	| CollationFor
 	| ColumnCheck
-	| ColumnConstraintAttribute
 	| ColumnDefault
 	| ColumnDefinition
 	| ColumnForeignKey
@@ -595,6 +561,7 @@ export type AstNode =
 	| CreateEventTrigger
 	| CreateExtension
 	| CreateForeignDataWrapper
+	| ForeignDataWrapperFunction
 	| CreateForeignServer
 	| CreateForeignTable
 	| CreateFunction
@@ -633,8 +600,6 @@ export type AstNode =
 	| Deallocate
 	| DeclareCursor
 	| DefaultPartitionBound
-	| DefaultPrivilegesRoles
-	| DefaultPrivilegesSchemas
 	| DefaultPrivilegesTarget
 	| DefaultValue
 	| DefinitionElement
@@ -673,34 +638,18 @@ export type AstNode =
 	| Execute
 	| ExistsExpression
 	| Explain
-	| ExtensionCascade
-	| ExtensionSchema
-	| ExtensionVersion
 	| ExtractExpression
 	| Fetch
 	| FieldSelection
-	| ForeignDataWrapperFunction
 	| ForeignKeyConstraint
 	| FrameBound
 	| FunctionCall
 	| FunctionColumn
-	| FunctionCost
 	| FunctionDefinition
-	| FunctionLanguage
-	| FunctionLeakproof
-	| FunctionParallel
 	| FunctionParameter
 	| FunctionReturn
-	| FunctionRows
-	| FunctionSecurity
-	| FunctionSetting
 	| FunctionSignature
 	| FunctionSource
-	| FunctionStrictness
-	| FunctionSupport
-	| FunctionTransforms
-	| FunctionVolatility
-	| FunctionWindow
 	| GenericOptionChange
 	| Grant
 	| GrantAllInSchemas
@@ -712,7 +661,6 @@ export type AstNode =
 	| GroupingExpression
 	| GroupingSets
 	| HashPartitionBound
-	| IdentityGenerationOption
 	| ImportForeignSchema
 	| InList
 	| InSubquery
@@ -815,14 +763,8 @@ export type AstNode =
 	| ReturnsTable
 	| Revoke
 	| RevokeRole
-	| RoleConnectionLimit
-	| RoleFlag
 	| RoleGrantOption
-	| RoleMembership
-	| RolePassword
 	| RoleSpecification
-	| RoleSystemId
-	| RoleValidUntil
 	| RollbackPrepared
 	| RollbackToSavepoint
 	| RollbackTransaction
@@ -835,12 +777,7 @@ export type AstNode =
 	| SearchClause
 	| SecurityLabel
 	| Select
-	| SequenceCycle
-	| SequenceDataType
-	| SequenceNameOption
-	| SequenceNumberOption
-	| SequenceOwnedBy
-	| SequencePersistence
+	| SequenceOptions
 	| SetConstraints
 	| SetDefault
 	| SetFromCurrent
@@ -864,9 +801,6 @@ export type AstNode =
 	| TableLikeClause
 	| TableSample
 	| Target
-	| TransactionAccessMode
-	| TransactionDeferrableMode
-	| TransactionIsolationLevel
 	| TransformReference
 	| TreatExpression
 	| TriggerTransition
@@ -929,6 +863,6 @@ export interface PostgresNodes extends DialectNodes {
 	readonly setItem: SetItem;
 	readonly returning: ReturningClause;
 	readonly indexElement: IndexElement;
-	readonly columnConstraint: ColumnConstraintClause;
-	readonly tableElement: TableElement;
+	readonly columnDefinition: ColumnDefinition;
+	readonly tableConstraint: TableConstraint;
 }

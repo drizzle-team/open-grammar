@@ -1,4 +1,5 @@
 import type { CstNodes } from '../../generated/cst.ts';
+import { clausesOfKind } from '../../../../../shared/ast/clauses.ts';
 import { isProduction, matchProduction, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import { chainOf, createNodeOf, createNodeOfAt, findNode, findToken, hasPart, isNodePart, isTokenPart, itemsOf, nodeAfter, nodeOf, nodePartsOf, partsOf, tokenPartsOf, type BuildContext } from '../cst.ts';
 import type { Expression } from '../types/expressions.ts';
@@ -6,7 +7,7 @@ import type {
 	AlterAction,
 	AlterDatabase,
 	AlterTable,
-	ColumnConstraint,
+	AlterColumnType,
 	ColumnDefinition,
 	ColumnPosition,
 	Engine,
@@ -18,6 +19,7 @@ import type {
 	StatisticsDefinition,
 	Storage,
 	TableElement,
+	TableElements,
 	TtlElement,
 	ViewTarget,
 } from '../types/tables.ts';
@@ -33,69 +35,107 @@ import { buildRefresh, buildSqlSecurity } from './definitions.ts';
 export function buildColumnDeclaration(ctx: BuildContext, node: CstNodes['column_declaration']): ColumnDefinition {
 	const type = findNode(node, 'data_type');
 	const attributes = findNode(node, 'column_attributes');
-	const { constraints, collation } = buildAttributes(ctx, attributes);
-	return createNodeOf(node, { kind: 'columnDefinition', name: columnNameOf(ctx, nodeOf(node, 'column_name')), type: type === null ? null : buildDataType(ctx, type), collation, constraints });
+	return createNodeOf(node, { kind: 'columnDefinition', name: columnNameOf(ctx, nodeOf(node, 'column_name')), type: type === null ? null : buildDataType(ctx, type), ...buildAttributes(ctx, attributes) });
 }
 
-function buildAttributes(ctx: BuildContext, node: CstNodes['column_attributes'] | null): { constraints: ColumnConstraint[]; collation: readonly string[] | null } {
-	const constraints: ColumnConstraint[] = [];
-	let collation: readonly string[] | null = null;
+function buildAttributes(ctx: BuildContext, node: CstNodes['column_attributes'] | null): Omit<AlterColumnType, 'kind' | 'start' | 'end' | 'cst' | 'column' | 'hasIfExists' | 'type'> {
+	let collation: AlterColumnType['collation'] = null;
+	let defaultClause: AlterColumnType['default'] = null;
+	let notNull: AlterColumnType['notNull'] = null;
+	let explicitNull: AlterColumnType['explicitNull'] = null;
+	let primaryKey: AlterColumnType['primaryKey'] = null;
+	let materialized: Expression | null = null;
+	let alias: Expression | null = null;
+	let ephemeral: AlterColumnType['ephemeral'] = null;
+	let isAutoIncrement = false;
+	let comment: string | null = null;
+	let codecs: AlterColumnType['codecs'] | null = null;
+	let statistics: AlterColumnType['statistics'] | null = null;
+	let ttl: Expression | null = null;
+	let settings: AlterColumnType['settings'] | null = null;
 	for (const attribute of itemsOf(node, 'column_attribute')) {
 		const { text, matched } = matchProduction(ctx, attribute);
 		switch (text) {
 			case 'NULL':
-				constraints.push(createNodeOf(attribute, { kind: 'columnNull' }));
+				explicitNull ??= createNodeOf(attribute, { kind: 'columnNull' });
 				break;
 			case 'NOT NULL':
-				constraints.push(createNodeOf(attribute, { kind: 'columnNotNull' }));
+				notNull ??= createNodeOf(attribute, { kind: 'columnNotNull' });
 				break;
 			case 'COLLATE name':
-				collation = [nameOf(ctx, matched.children[1])];
+				collation ??= [nameOf(ctx, matched.children[1])];
 				break;
 			case 'DEFAULT expression':
-				constraints.push(createNodeOf(attribute, { kind: 'columnDefault', expression: buildExpression(ctx, matched.children[1]) }));
+				defaultClause ??= createNodeOf(attribute, { kind: 'columnDefault', expression: buildExpression(ctx, matched.children[1]) });
 				break;
 			case 'MATERIALIZED expression':
-				constraints.push(createNodeOf(attribute, { kind: 'columnMaterialized', expression: buildExpression(ctx, matched.children[1]) }));
+				materialized ??= buildExpression(ctx, matched.children[1]);
 				break;
 			case 'ALIAS expression':
-				constraints.push(createNodeOf(attribute, { kind: 'columnAlias', expression: buildExpression(ctx, matched.children[1]) }));
+				alias ??= buildExpression(ctx, matched.children[1]);
 				break;
 			case 'EPHEMERAL':
-				constraints.push(createNodeOf(attribute, { kind: 'columnEphemeral', expression: null }));
+				ephemeral ??= createNodeOf(attribute, { kind: 'columnEphemeral', expression: null });
 				break;
 			case 'EPHEMERAL expression':
-				constraints.push(createNodeOf(attribute, { kind: 'columnEphemeral', expression: buildExpression(ctx, matched.children[1]) }));
+				ephemeral ??= createNodeOf(attribute, { kind: 'columnEphemeral', expression: buildExpression(ctx, matched.children[1]) });
 				break;
 			case 'AUTO_INCREMENT':
-				constraints.push(createNodeOf(attribute, { kind: 'columnAutoIncrement' }));
+				isAutoIncrement = true;
 				break;
 			case 'COMMENT STRING':
-				constraints.push(createNodeOf(attribute, { kind: 'columnComment', comment: stringOfToken(ctx, matched.children[1]) }));
+				comment ??= stringOfToken(ctx, matched.children[1]);
 				break;
 			case 'CODEC ( element_list )':
-				constraints.push(createNodeOf(attribute, { kind: 'columnCodec', codecs: buildExpressionElements(ctx, matched.children[2]) }));
+				codecs ??= buildExpressionElements(ctx, matched.children[2]);
 				break;
 			case 'STATISTICS ( element_list )':
-				constraints.push(createNodeOf(attribute, { kind: 'columnStatistics', types: buildExpressionElements(ctx, matched.children[2]) }));
+				statistics ??= buildExpressionElements(ctx, matched.children[2]);
 				break;
 			case 'TTL expression':
-				constraints.push(createNodeOf(attribute, { kind: 'columnTtl', expression: buildExpression(ctx, matched.children[1]) }));
+				ttl ??= buildExpression(ctx, matched.children[1]);
 				break;
 			case 'PRIMARY KEY':
-				constraints.push(createNodeOf(attribute, { kind: 'columnPrimaryKey' }));
+				primaryKey ??= createNodeOf(attribute, { kind: 'columnPrimaryKey' });
 				break;
 			case 'SETTINGS_BRACKET ( setting_list )':
-				constraints.push(createNodeOf(attribute, { kind: 'columnSettings', settings: buildSettingList(ctx, matched.children[2]) }));
+				settings ??= buildSettingList(ctx, matched.children[2]);
 				break;
 		}
 	}
-	return { constraints, collation };
+	return {
+		collation,
+		default: defaultClause,
+		materialized,
+		alias,
+		ephemeral,
+		notNull,
+		explicitNull,
+		primaryKey,
+		isAutoIncrement,
+		comment,
+		codecs: codecs ?? [],
+		statistics: statistics ?? [],
+		ttl,
+		settings: settings ?? [],
+	};
 }
 
 /** The elements of the list in brackets of CREATE TABLE. */
 export function buildTableElements(ctx: BuildContext, node: CstNodes['table_elements'] | null): TableElement[] {
 	return itemsOf(node, 'table_element').map((element) => buildTableElement(ctx, element));
+}
+
+/** The elements of the list in brackets, one list for each kind of element. */
+export function buildTableElementLists(ctx: BuildContext, node: CstNodes['table_elements'] | null): TableElements {
+	const elements = buildTableElements(ctx, node);
+	return {
+		columns: clausesOfKind(elements, 'columnDefinition'),
+		constraints: elements.filter((element) => element.kind === 'checkConstraint' || element.kind === 'assumeConstraint' || element.kind === 'primaryKeyDeclaration' || element.kind === 'foreignKeyDeclaration'),
+		indexes: clausesOfKind(elements, 'indexDefinition'),
+		projections: clausesOfKind(elements, 'projectionDefinition'),
+		codecs: clausesOfKind(elements, 'codecDeclaration'),
+	};
 }
 
 function buildTableElement(ctx: BuildContext, node: CstNodes['table_element']): TableElement {
@@ -272,7 +312,7 @@ function buildViewTarget(ctx: BuildContext, clause: CstNodes['storage_clause'], 
 		table: name === null ? null : qualifiedNameOf(ctx, name),
 		isInner: hasPart(clause, 'INNER'),
 		uuid: uuid === null ? null : stringOfToken(ctx, uuid),
-		elements: buildTableElements(ctx, elements),
+		...buildTableElementLists(ctx, elements),
 		storage,
 	});
 }
@@ -413,8 +453,7 @@ function buildAlterCommand(ctx: BuildContext, node: CstNodes['alter_command']): 
 		case 'MATERIALIZE alter_object alter_command_optional_if_exists column_name alter_command_optional_in_partition':
 			return createNodeOf(node, { kind: 'alterElement', action: 'materialize', objectType: alterObjects[matched.children[1].children[0].kind], names: [columnNameOf(ctx, matched.children[3])], hasIfExists, partitions: buildInPartition(ctx, node) });
 		case 'ALTER COLUMN alter_command_optional_if_exists name TYPE data_type alter_command_optional_column_attributes': {
-			const { constraints } = buildAttributes(ctx, findNode(matched, 'column_attributes'));
-			return createNodeOf(node, { kind: 'alterColumnType', column: nameOf(ctx, matched.children[3]), hasIfExists, type: buildDataType(ctx, matched.children[5]), constraints });
+			return createNodeOf(node, { kind: 'alterColumnType', column: nameOf(ctx, matched.children[3]), hasIfExists, type: buildDataType(ctx, matched.children[5]), ...buildAttributes(ctx, findNode(matched, 'column_attributes')) });
 		}
 		case 'RENAME COLUMN alter_command_optional_if_exists column_name TO column_name':
 			return createNodeOf(node, { kind: 'renameColumn', column: columnNameOf(ctx, matched.children[3]), newName: columnNameOf(ctx, matched.children[5]), hasIfExists });

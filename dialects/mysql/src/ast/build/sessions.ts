@@ -28,24 +28,24 @@ import { buildAlias, buildExportOptions, buildLimit } from './queries.ts';
 import { buildAccountName, buildSecuritySet } from './security.ts';
 
 /** The completion of COMMIT and ROLLBACK: `AND [NO] CHAIN` and `[NO] RELEASE`. */
-function completionOf(node: CstNodes['rollback_statement' | 'commit_statement']): { chain: 'chain' | 'noChain' | null; release: 'release' | 'noRelease' | null } {
+function completionOf(node: CstNodes['rollback_statement' | 'commit_statement']): { isChained: boolean | null; hasRelease: boolean | null } {
 	const chain = findNode(node, 'transaction_chain');
 	const release = findNode(node, 'transaction_release');
 	return {
-		chain: chain === null ? null : wordsOf(chain).includes('NO') ? 'noChain' : 'chain',
-		release: release === null ? null : wordsOf(release).includes('NO') ? 'noRelease' : 'release',
+		isChained: chain === null ? null : !wordsOf(chain).includes('NO'),
+		hasRelease: release === null ? null : !wordsOf(release).includes('NO'),
 	};
 }
 
 function buildStartTransaction(ctx: BuildContext, node: CstNodes['start_transaction']): BeginTransaction {
-	let accessMode: BeginTransaction['accessMode'] = null;
+	let isReadOnly: BeginTransaction['isReadOnly'] = null;
 	let hasConsistentSnapshot = false;
 	for (const characteristic of nodePartsOf(node, 'transaction_characteristic')) {
 		const mode = findNode(characteristic, 'transaction_access_mode');
 		if (mode === null) hasConsistentSnapshot = true;
-		else accessMode = wordsOf(mode).includes('ONLY') ? 'readOnly' : 'readWrite';
+		else isReadOnly = wordsOf(mode).includes('ONLY');
 	}
-	return createNodeOf(node, { kind: 'beginTransaction', hasConsistentSnapshot, accessMode });
+	return createNodeOf(node, { kind: 'beginTransaction', hasConsistentSnapshot, isReadOnly });
 }
 
 function buildRollback(ctx: BuildContext, node: CstNodes['rollback_statement']): SessionStatement {
@@ -122,7 +122,7 @@ function buildExecute(ctx: BuildContext, node: CstNodes['execute_statement']): S
 	return createNodeOf(node, {
 		kind: 'execute',
 		name: nameOf(ctx, nodeOf(node, 'identifier')),
-		variables: tokenPartsOf(node)
+		parameters: tokenPartsOf(node)
 			.filter((token) => token.kind === 'USER_VARIABLE')
 			.map((token) => buildUserVariable(ctx, token)),
 	});
@@ -218,13 +218,13 @@ function buildSet(ctx: BuildContext, node: CstNodes['set_statement']): Statement
 	if (words.includes('TRANSACTION')) {
 		const scope = findNode(node, 'variable_scope');
 		let isolationLevel: SetTransaction['isolationLevel'] = null;
-		let accessMode: SetTransaction['accessMode'] = null;
+		let isReadOnly: SetTransaction['isReadOnly'] = null;
 		for (const property of nodePartsOf(node, 'transaction_property')) {
 			const mode = findNode(property, 'transaction_access_mode');
-			if (mode !== null) accessMode = wordsOf(mode).includes('ONLY') ? 'readOnly' : 'readWrite';
+			if (mode !== null) isReadOnly = wordsOf(mode).includes('ONLY');
 			else isolationLevel = isolationLevels[wordsOf(property).find((word) => word in isolationLevels) as string];
 		}
-		return createNodeOf(node, { kind: 'setTransaction', scope: scope === null ? null : scopes[tokenPartsOf(scope)[0].kind], isolationLevel, accessMode });
+		return createNodeOf(node, { kind: 'setTransaction', scope: scope === null ? null : scopes[tokenPartsOf(scope)[0].kind], isolationLevel, isReadOnly });
 	}
 	if (isTokenPart(parts[1], 'PASSWORD')) {
 		const password = nodeOf(node, 'new_password');

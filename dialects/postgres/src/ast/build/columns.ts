@@ -1,13 +1,14 @@
 import type { CstNodes } from '../../generated/cst.ts';
 import { childrenOfKind, integerOf, nodeAt, wordOf, type BuildContext } from '../cst.ts';
-import { childOf, createNode, findChild, findFilledChild, hasToken, matchProduction, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import { clausesOfKind, firstClause, repeatedClause, setOnce, singleClause } from '../../../../../shared/ast/clauses.ts';
+import { AstBuildError } from '../../../../../shared/ast/errors.ts';
+import { childOf, createNode, createNodeAt, findChild, findFilledChild, hasToken, matchProduction, tokenAt, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import type { NodeBase, QualifiedName } from '../types/node.ts';
 import type { DefinitionElement } from '../types/options.ts';
 import type {
 	CheckConstraint,
 	ColumnCheck,
-	ColumnConstraintAttribute,
-	ColumnConstraintClause,
-	ColumnConstraints,
+	ColumnClause,
 	ColumnDefault,
 	ColumnDefinition,
 	ColumnGenerated,
@@ -18,6 +19,7 @@ import type {
 	ColumnForeignKey,
 	ColumnUnique,
 	ConstraintDeferral,
+	CreateTable,
 	DefaultPartitionBound,
 	ExclusionConstraint,
 	ExclusionElement,
@@ -31,15 +33,8 @@ import type {
 	PrimaryKeyConstraint,
 	RangePartitionBound,
 	ReferentialAction,
-	SequenceCycle,
-	SequenceDataType,
-	SequenceNameOption,
-	SequenceNumberOption,
-	SequenceOption,
-	SequenceOwnedBy,
-	SequencePersistence,
+	SequenceOptions,
 	TableConstraint,
-	TableElement,
 	TableLikeClause,
 	TableLikeOption,
 	UniqueConstraint,
@@ -57,7 +52,7 @@ export function buildColumnDefinition(ctx: BuildContext, node: CstNodes['columnD
 	const storage = findFilledChild(node, 'opt_column_storage');
 	const compression = findFilledChild(node, 'opt_column_compression');
 	const options = findFilledChild(node, 'create_generic_options');
-	const { constraints, collation } = buildColumnConstraints(ctx, childOf(node, 'ColQualList'));
+	const { clauses, collation } = buildColumnClauses(ctx, childOf(node, 'ColQualList'));
 	return createNode<ColumnDefinition>(node, {
 		kind: 'columnDefinition',
 		name: wordOf(ctx.source, childOf(node, 'ColId')),
@@ -66,7 +61,14 @@ export function buildColumnDefinition(ctx: BuildContext, node: CstNodes['columnD
 		compression: compression === null ? null : buildKeywordOrName(ctx, nodeAt(compression, 0)),
 		options: options === null ? [] : buildGenericOptions(ctx, childOf(options, 'generic_option_list')),
 		collation,
-		constraints,
+		default: singleClause(clauses, 'columnDefault', 'DEFAULT'),
+		generated: singleClause(clauses, 'columnGenerated', 'GENERATED'),
+		identity: singleClause(clauses, 'columnIdentity', 'GENERATED AS IDENTITY'),
+		...buildNullability(clauses),
+		checks: clausesOfKind(clauses, 'columnCheck'),
+		primaryKey: singleClause(clauses, 'columnPrimaryKey', 'PRIMARY KEY'),
+		unique: firstClause(clauses, 'columnUnique'),
+		references: clausesOfKind(clauses, 'columnForeignKey'),
 	});
 }
 
@@ -88,27 +90,21 @@ export function buildGenericOptions(ctx: BuildContext, list: CstNodes['generic_o
 	);
 }
 
-/** Builds an OptTableElementList, TableElementList, OptTypedTableElementList or TypedTableElementList. */
-export function buildTableElementList(ctx: BuildContext, node: CstNodes['OptTableElementList' | 'OptTypedTableElementList']): TableElement[] {
-	let list: CstNodes['OptTableElementList' | 'TableElementList' | 'OptTypedTableElementList' | 'TypedTableElementList'] | null = node;
-	if (node.kind === 'OptTableElementList') list = findChild(node, 'TableElementList');
-	else if (node.kind === 'OptTypedTableElementList') list = findChild(node, 'TypedTableElementList');
-	if (list === null) return [];
-	if (list.kind !== 'TableElementList' && list.kind !== 'TypedTableElementList') throw unexpectedNode(list);
-	const itemKind = list.kind === 'TableElementList' ? 'TableElement' : 'TypedTableElement';
-	return childrenOfKind(list, itemKind).map((item) => {
+/** Builds the items of an OptTableElementList or OptTypedTableElementList. */
+export function buildTableElements(ctx: BuildContext, node: CstNodes['OptTableElementList' | 'OptTypedTableElementList']): Pick<CreateTable, 'columns' | 'constraints' | 'likes'> {
+	const columns: ColumnDefinition[] = [];
+	const constraints: TableConstraint[] = [];
+	const likes: TableLikeClause[] = [];
+	const list = node.kind === 'OptTableElementList' ? findChild(node, 'TableElementList') : findChild(node, 'TypedTableElementList');
+	const itemKind = node.kind === 'OptTableElementList' ? 'TableElement' : 'TypedTableElement';
+	for (const item of list === null ? [] : childrenOfKind(list, itemKind)) {
 		const element = nodeAt(item, 0);
-		switch (element.kind) {
-			case 'columnDef':
-			case 'columnOptions':
-				return buildColumnDefinition(ctx, element);
-			case 'TableLikeClause':
-				return buildTableLikeClause(ctx, element);
-			case 'TableConstraint':
-				return buildTableConstraint(ctx, element);
-		}
-		throw unexpectedNode(element);
-	});
+		if (element.kind === 'columnDef' || element.kind === 'columnOptions') columns.push(buildColumnDefinition(ctx, element));
+		else if (element.kind === 'TableConstraint') constraints.push(buildTableConstraint(ctx, element));
+		else if (element.kind === 'TableLikeClause') likes.push(buildTableLikeClause(ctx, element));
+		else throw unexpectedNode(element);
+	}
+	return { columns, constraints, likes };
 }
 
 const tableLikeOptions: readonly TableLikeOption[] = ['comments', 'compression', 'constraints', 'defaults', 'generated', 'identity', 'indexes', 'statistics', 'storage'];
@@ -137,74 +133,116 @@ function buildTableLikeClause(ctx: BuildContext, node: CstNodes['TableLikeClause
 	});
 }
 
-/** Builds a ColQualList: the column constraints and the collation of a column or a domain. */
-export function buildColumnConstraints(ctx: BuildContext, node: CstNodes['ColQualList']): ColumnConstraints {
-	const constraints: ColumnConstraintClause[] = [];
-	let collation: ColumnConstraints['collation'] = null;
+/** Builds the clauses of a ColQualList, and its collation. A constraint attribute is part of the clause that it follows. */
+export function buildColumnClauses(ctx: BuildContext, node: CstNodes['ColQualList']): { clauses: ColumnClause[]; collation: QualifiedName | null } {
+	const groups: { clause: CstNodes['ColConstraint']; attributes: CstNodes['ConstraintAttr'][] }[] = [];
+	let collation: QualifiedName | null = null;
 	for (const item of childrenOfKind(node, 'ColConstraint')) {
-		const constraint = buildColumnConstraint(ctx, item);
-		if (constraint === null) collation = buildQualifiedName(ctx, childOf(item, 'any_name'));
-		else constraints.push(constraint);
+		const attribute = findChild(item, 'ConstraintAttr');
+		if (attribute !== null) {
+			const group = groups.at(-1);
+			if (group === undefined) throw misplacedAttribute();
+			group.attributes.push(attribute);
+		} else if (hasToken(item, 'COLLATE')) {
+			collation = buildQualifiedName(ctx, childOf(item, 'any_name'));
+		} else {
+			groups.push({ clause: item, attributes: [] });
+		}
 	}
-	return { constraints, collation };
+	return { clauses: groups.map((group) => buildColumnClause(ctx, group.clause, group.attributes)), collation };
 }
 
-/** Builds a ColConstraint. The result is null for a COLLATE clause, which is no constraint. */
-export function buildColumnConstraint(ctx: BuildContext, node: CstNodes['ColConstraint']): ColumnConstraintClause | null {
-	if (hasToken(node, 'COLLATE')) return null;
-	const first = nodeAt(node, hasToken(node, 'CONSTRAINT') ? 2 : 0);
-	if (first.kind === 'ConstraintAttr') return buildConstraintAttribute(first);
-	const name = findChild(node, 'name');
-	return buildColumnConstraintElement(ctx, node, first, name === null ? null : wordOf(ctx.source, name));
+/** The fields for `NOT NULL` and `NULL`. */
+export function buildNullability(clauses: readonly ColumnClause[]): Pick<ColumnDefinition, 'notNull' | 'explicitNull'> {
+	const notNull = firstClause(clauses, 'columnNotNull');
+	const explicitNull = firstClause(clauses, 'columnNull');
+	if (notNull !== null && explicitNull !== null) throw new AstBuildError('The statement has both NULL and NOT NULL, which the server rejects, so it has no AST.');
+	if (clausesOfKind(clauses, 'columnNotNull').some((clause) => clause.isInheritable !== notNull?.isInheritable)) throw repeatedClause('NOT NULL with and without NO INHERIT');
+	return { notNull, explicitNull };
 }
 
-function buildConstraintAttribute(node: CstNodes['ConstraintAttr']): ColumnConstraintAttribute {
-	const isNegated = hasToken(node, 'NOT');
-	let attribute: ColumnConstraintAttribute['attribute'];
-	if (hasToken(node, 'DEFERRABLE')) attribute = isNegated ? 'notDeferrable' : 'deferrable';
-	else if (hasToken(node, 'DEFERRED')) attribute = 'initiallyDeferred';
-	else if (hasToken(node, 'IMMEDIATE')) attribute = 'initiallyImmediate';
-	else if (hasToken(node, 'ENFORCED')) attribute = isNegated ? 'notEnforced' : 'enforced';
-	else throw unexpectedNode(node);
-	return createNode<ColumnConstraintAttribute>(node, { kind: 'columnConstraintAttribute', attribute });
+function misplacedAttribute(): AstBuildError {
+	return new AstBuildError('The statement has a constraint attribute at a place where the server rejects it, so it has no AST.');
 }
 
-/** Builds a ColConstraintElem. A named constraint takes the range of its ColConstraint. */
-function buildColumnConstraintElement(ctx: BuildContext, cst: CstNodes['ColConstraint'], node: CstNodes['ColConstraintElem'], name: string | null): ColumnConstraintClause {
+/** Reads the attributes after a clause of a column. A null field means that no attribute sets it. */
+function readClauseAttributes(attributes: readonly CstNodes['ConstraintAttr'][]): { deferral: ConstraintDeferral | null; isEnforced: boolean | null } {
+	let isDeferrable: boolean | null = null;
+	let isInitiallyDeferred: boolean | null = null;
+	let isEnforced: boolean | null = null;
+	for (const attribute of attributes) {
+		if (hasToken(attribute, 'DEFERRABLE')) {
+			if (isDeferrable !== null) throw repeatedClause('DEFERRABLE');
+			isDeferrable = !hasToken(attribute, 'NOT');
+		} else if (hasToken(attribute, 'INITIALLY')) {
+			if (isInitiallyDeferred !== null) throw repeatedClause('INITIALLY');
+			isInitiallyDeferred = hasToken(attribute, 'DEFERRED');
+		} else if (hasToken(attribute, 'ENFORCED')) {
+			if (isEnforced !== null) throw repeatedClause('ENFORCED');
+			isEnforced = !hasToken(attribute, 'NOT');
+		} else {
+			throw unexpectedNode(attribute);
+		}
+	}
+	if (isDeferrable === null && isInitiallyDeferred === null) return { deferral: null, isEnforced };
+	if (isDeferrable === false && isInitiallyDeferred) throw misplacedAttribute();
+	return { deferral: isInitiallyDeferred ? 'initiallyDeferred' : isDeferrable ? 'deferrable' : 'notDeferrable', isEnforced };
+}
+
+/** Builds a ColConstraint with the attributes after it. The clause has the range of all of them, with its name. */
+function buildColumnClause(ctx: BuildContext, cst: CstNodes['ColConstraint'], attributeNodes: readonly CstNodes['ConstraintAttr'][]): ColumnClause {
+	const nameNode = findChild(cst, 'name');
+	const name = nameNode === null ? null : wordOf(ctx.source, nameNode);
+	const node = childOf(cst, 'ColConstraintElem');
+	const attributes = readClauseAttributes(attributeNodes);
+	const canDefer = hasToken(node, 'UNIQUE', 'PRIMARY', 'REFERENCES');
+	const canEnforce = hasToken(node, 'CHECK', 'REFERENCES');
+	if ((attributes.deferral !== null && !canDefer) || (attributes.isEnforced !== null && !canEnforce)) throw misplacedAttribute();
+	const deferral = attributes.deferral ?? 'notDeferrable';
+	const isEnforced = attributes.isEnforced ?? true;
+	const end = attributeNodes.at(-1)?.end ?? cst.end;
 	const { text: production, matched } = matchProduction(ctx, node);
 	switch (production) {
 		case 'NOT NULL_P opt_no_inherit':
-			return createNode<ColumnNotNull>(cst, { kind: 'columnNotNull', name, isInheritable: !isNoInherit(node) });
+			return createNodeAt<ColumnNotNull>(cst, cst.start, end, { kind: 'columnNotNull', name, isInheritable: !isNoInherit(node) });
 		case 'NULL_P':
-			return createNode<ColumnNull>(cst, { kind: 'columnNull', name });
+			return createNodeAt<ColumnNull>(cst, cst.start, end, { kind: 'columnNull', name });
 		case 'UNIQUE opt_unique_null_treatment opt_definition OptConsTableSpace':
-			return createNode<ColumnUnique>(cst, {
+			return createNodeAt<ColumnUnique>(cst, cst.start, end, {
 				kind: 'columnUnique',
 				name,
 				areNullsDistinct: buildNullsDistinct(childOf(matched, 'opt_unique_null_treatment')),
 				options: buildOptionalDefinition(ctx, childOf(matched, 'opt_definition')),
 				indexTablespace: buildIndexTablespace(ctx, node),
+				deferral,
 			});
 		case 'PRIMARY KEY opt_definition OptConsTableSpace':
-			return createNode<ColumnPrimaryKey>(cst, {
+			return createNodeAt<ColumnPrimaryKey>(cst, cst.start, end, {
 				kind: 'columnPrimaryKey',
 				name,
 				options: buildOptionalDefinition(ctx, childOf(matched, 'opt_definition')),
 				indexTablespace: buildIndexTablespace(ctx, node),
+				deferral,
 			});
 		case 'CHECK ( a_expr ) opt_no_inherit':
-			return createNode<ColumnCheck>(cst, { kind: 'columnCheck', name, expression: buildExpression(ctx, childOf(matched, 'a_expr')), isInheritable: !isNoInherit(node) });
+			return createNodeAt<ColumnCheck>(cst, cst.start, end, {
+				kind: 'columnCheck',
+				name,
+				expression: buildExpression(ctx, childOf(matched, 'a_expr')),
+				isInheritable: !isNoInherit(node),
+				isEnforced,
+			});
 		case 'DEFAULT b_expr':
-			return createNode<ColumnDefault>(cst, { kind: 'columnDefault', name, expression: buildExpression(ctx, childOf(matched, 'b_expr')) });
+			return createNodeAt<ColumnDefault>(cst, cst.start, end, { kind: 'columnDefault', name, expression: buildExpression(ctx, childOf(matched, 'b_expr')) });
 		case 'GENERATED generated_when AS IDENTITY_P OptParenthesizedSeqOptList':
-			return createNode<ColumnIdentity>(cst, {
+			return createNodeAt<ColumnIdentity>(cst, cst.start, end, {
 				kind: 'columnIdentity',
 				name,
 				generation: buildIdentityGeneration(childOf(matched, 'generated_when')),
-				options: buildSequenceOptions(ctx, childOf(matched, 'OptParenthesizedSeqOptList')),
+				options: buildOptionalSequenceOptions(ctx, childOf(matched, 'OptParenthesizedSeqOptList')),
 			});
 		case 'GENERATED generated_when AS ( a_expr ) opt_virtual_or_stored':
-			return createNode<ColumnGenerated>(cst, {
+			return createNodeAt<ColumnGenerated>(cst, cst.start, end, {
 				kind: 'columnGenerated',
 				name,
 				expression: buildExpression(ctx, childOf(matched, 'a_expr')),
@@ -212,13 +250,15 @@ function buildColumnConstraintElement(ctx: BuildContext, cst: CstNodes['ColConst
 			});
 		case 'REFERENCES qualified_name opt_column_list key_match key_actions': {
 			const actions = buildKeyActions(ctx, childOf(matched, 'key_actions'));
-			return createNode<ColumnForeignKey>(cst, {
+			return createNodeAt<ColumnForeignKey>(cst, cst.start, end, {
 				kind: 'columnForeignKey',
 				name,
 				table: buildQualifiedName(ctx, childOf(matched, 'qualified_name')),
 				columns: buildOptionalColumnList(ctx, childOf(matched, 'opt_column_list')),
 				match: buildKeyMatch(childOf(matched, 'key_match')),
 				...actions,
+				deferral,
+				isEnforced,
 			});
 		}
 	}
@@ -447,48 +487,70 @@ export function buildExclusionElement(ctx: BuildContext, node: CstNodes['Exclusi
 	});
 }
 
-/** Builds an OptSeqOptList, SeqOptList or OptParenthesizedSeqOptList. */
-export function buildSequenceOptions(ctx: BuildContext, node: CstNodes['OptSeqOptList' | 'SeqOptList' | 'OptParenthesizedSeqOptList']): SequenceOption[] {
-	const list = node.kind === 'SeqOptList' ? node : findChild(node, 'SeqOptList');
-	if (list === null) return [];
-	return childrenOfKind(list, 'SeqOptElem').map((item) => buildSequenceOption(ctx, item));
+/** The options of a sequence while the builder reads them. */
+export type SequenceOptionFields = { -readonly [Name in Exclude<keyof SequenceOptions, keyof NodeBase | 'kind'>]: SequenceOptions[Name] };
+
+export function createSequenceOptionFields(): SequenceOptionFields {
+	return {
+		dataType: null,
+		startValue: null,
+		restart: null,
+		increment: null,
+		minValue: null,
+		maxValue: null,
+		cache: null,
+		isCyclic: null,
+		ownedBy: null,
+		sequenceName: null,
+		persistence: null,
+	};
 }
 
-const sequenceNumberOptions: Record<string, SequenceNumberOption['option']> = {
-	CACHE: 'cache',
-	INCREMENT: 'increment',
-	MAXVALUE: 'maxValue',
-	MINVALUE: 'minValue',
-	START: 'start',
-	RESTART: 'restart',
-};
+/** Builds a SeqOptList. */
+export function buildSequenceOptions(ctx: BuildContext, node: CstNodes['SeqOptList']): SequenceOptions {
+	const fields = createSequenceOptionFields();
+	for (const item of childrenOfKind(node, 'SeqOptElem')) readSequenceOption(ctx, item, fields);
+	return createNode<SequenceOptions>(node, { kind: 'sequenceOptions', ...fields });
+}
 
-/** Builds a SeqOptElem. `INCREMENT BY`, `START WITH` and `RESTART WITH` are `INCREMENT`, `START` and `RESTART`. */
-export function buildSequenceOption(ctx: BuildContext, node: CstNodes['SeqOptElem']): SequenceOption {
-	const first = node.children[0];
-	if (first.type !== 'token') throw unexpectedNode(node);
-	switch (first.kind) {
+/** Builds an OptSeqOptList or OptParenthesizedSeqOptList. The result is null without options. */
+export function buildOptionalSequenceOptions(ctx: BuildContext, node: CstNodes['OptSeqOptList' | 'OptParenthesizedSeqOptList']): SequenceOptions | null {
+	const list = findChild(node, 'SeqOptList');
+	return list === null ? null : buildSequenceOptions(ctx, list);
+}
+
+/** Sets the field of a SeqOptElem. Postgres rejects each repeated option, also `CYCLE` after `NO CYCLE`. */
+export function readSequenceOption(ctx: BuildContext, node: CstNodes['SeqOptElem'], fields: SequenceOptionFields): void {
+	const isNo = hasToken(node, 'NO');
+	const number = findChild(node, 'NumericOnly');
+	const value = number === null ? null : buildNumericOnly(ctx, number);
+	const { kind } = tokenAt(node, isNo ? 1 : 0);
+	switch (kind) {
 		case 'AS':
-			return createNode<SequenceDataType>(node, { kind: 'sequenceDataType', type: buildSimpleTypeName(ctx, childOf(node, 'SimpleTypename')) });
+			return setOnce(fields, 'dataType', buildSimpleTypeName(ctx, childOf(node, 'SimpleTypename')), 'AS');
+		case 'START':
+			return setOnce(fields, 'startValue', value, 'START');
+		case 'RESTART':
+			return setOnce(fields, 'restart', value ?? 'start', 'RESTART');
+		case 'INCREMENT':
+			return setOnce(fields, 'increment', value, 'INCREMENT');
+		case 'MINVALUE':
+			return setOnce(fields, 'minValue', value ?? 'none', 'MINVALUE');
+		case 'MAXVALUE':
+			return setOnce(fields, 'maxValue', value ?? 'none', 'MAXVALUE');
+		case 'CACHE':
+			return setOnce(fields, 'cache', value, 'CACHE');
 		case 'CYCLE':
-			return createNode<SequenceCycle>(node, { kind: 'sequenceCycle', isCyclic: true });
-		case 'LOGGED':
-			return createNode<SequencePersistence>(node, { kind: 'sequencePersistence', persistence: 'logged' });
-		case 'UNLOGGED':
-			return createNode<SequencePersistence>(node, { kind: 'sequencePersistence', persistence: 'unlogged' });
+			return setOnce(fields, 'isCyclic', !isNo, 'CYCLE');
 		case 'OWNED':
-			return createNode<SequenceOwnedBy>(node, { kind: 'sequenceOwnedBy', column: buildQualifiedName(ctx, childOf(node, 'any_name')) });
+			return setOnce(fields, 'ownedBy', buildQualifiedName(ctx, childOf(node, 'any_name')), 'OWNED BY');
 		case 'SEQUENCE':
-			return createNode<SequenceNameOption>(node, { kind: 'sequenceNameOption', name: buildQualifiedName(ctx, childOf(node, 'any_name')) });
-		case 'NO': {
-			if (hasToken(node, 'CYCLE')) return createNode<SequenceCycle>(node, { kind: 'sequenceCycle', isCyclic: false });
-			return createNode<SequenceNumberOption>(node, { kind: 'sequenceNumberOption', option: hasToken(node, 'MAXVALUE') ? 'maxValue' : 'minValue', value: null });
-		}
+			return setOnce(fields, 'sequenceName', buildQualifiedName(ctx, childOf(node, 'any_name')), 'SEQUENCE NAME');
+		case 'LOGGED':
+		case 'UNLOGGED':
+			return setOnce(fields, 'persistence', kind === 'LOGGED' ? 'logged' : 'unlogged', 'LOGGED');
 	}
-	const option = sequenceNumberOptions[first.kind];
-	if (option === undefined) throw unexpectedNode(node);
-	const value = findChild(node, 'NumericOnly');
-	return createNode<SequenceNumberOption>(node, { kind: 'sequenceNumberOption', option, value: value === null ? null : buildNumericOnly(ctx, value) });
+	throw unexpectedNode(node);
 }
 
 /** Builds a PartitionBoundSpec. */

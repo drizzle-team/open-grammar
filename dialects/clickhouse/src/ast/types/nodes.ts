@@ -19,7 +19,7 @@ import type { Alias, AssignmentTarget, CommonTableExpression, FromItem, Grouping
 import type { SecurityNode } from './security.ts';
 import type { SessionStatement } from './sessions.ts';
 import type { Parallel, Statement } from './statement.ts';
-import type { ColumnConstraint, TableElement, TableNode } from './tables.ts';
+import type { ColumnDefinition, TableConstraint, TableNode } from './tables.ts';
 
 /** Every node of the ClickHouse AST. */
 export type AstNode = ExpressionNode | QueryNode | TableNode | DefinitionNode | AdministrationNode | SecurityNode | SessionStatement | Parallel;
@@ -52,8 +52,8 @@ export interface ClickhouseNodes extends DialectNodes {
 	readonly setItem: import('./queries.ts').Assignment;
 	readonly returning: never;
 	readonly indexElement: import('./definitions.ts').IndexElement;
-	readonly columnConstraint: ColumnConstraint;
-	readonly tableElement: TableElement;
+	readonly columnDefinition: ColumnDefinition;
+	readonly tableConstraint: TableConstraint;
 }
 
 export type { ColumnTransformer };

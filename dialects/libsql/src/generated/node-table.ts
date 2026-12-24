@@ -7,8 +7,7 @@ const expression = ['allColumns', 'and', 'between', 'binaryExpression', 'blobLit
 const selectStatement = ['select', 'setOperation', 'values'] as const;
 const fromItem = ['functionSource', 'join', 'relation', 'subquerySource'] as const;
 const setItem = ['assignment', 'multipleAssignment'] as const;
-const columnConstraint = ['columnCheck', 'columnDefault', 'columnDeferral', 'columnForeignKey', 'columnGenerated', 'columnNotNull', 'columnNull', 'columnPrimaryKey', 'columnUnique'] as const;
-const tableElement = ['checkConstraint', 'columnDefinition', 'foreignKeyConstraint', 'primaryKeyConstraint', 'uniqueConstraint'] as const;
+const tableConstraint = ['checkConstraint', 'foreignKeyConstraint', 'primaryKeyConstraint', 'uniqueConstraint'] as const;
 
 export const nodeTable = {
 	addColumn: {
@@ -27,8 +26,13 @@ export const nodeTable = {
 		column: { values: ['string'] },
 		definition: { kinds: ['columnDefinition'] },
 	},
+	alterColumnNotNull: {
+		column: { values: ['string'] },
+		isNotNull: { values: ['boolean'] },
+		conflictAction: { words: ['abort', 'fail', 'ignore', 'replace', 'rollback'], canBeNull: true },
+	},
 	alterTable: {
-		actions: { kinds: ['addColumn', 'addConstraint', 'alterColumn', 'dropColumn', 'dropConstraint', 'dropNotNull', 'renameColumn', 'renameTable', 'setNotNull'], listDepth: 1 },
+		actions: { kinds: ['addColumn', 'addConstraint', 'alterColumn', 'alterColumnNotNull', 'dropColumn', 'dropConstraint', 'renameColumn', 'renameTable'], listDepth: 1 },
 		name: { values: ['string'], listDepth: 1 },
 	},
 	analyze: {
@@ -95,18 +99,23 @@ export const nodeTable = {
 		name: { values: ['string'], canBeNull: true },
 		expression: { kinds: expression },
 	},
-	columnDeferral: {
-		isDeferred: { values: ['boolean'] },
-	},
 	columnDefinition: {
+		default: { kinds: ['columnDefault'], canBeNull: true },
+		generated: { kinds: ['columnGenerated'], canBeNull: true },
+		notNull: { kinds: ['columnNotNull'], canBeNull: true },
+		explicitNull: { kinds: ['columnNull'], canBeNull: true },
+		checks: { kinds: ['columnCheck'], listDepth: 1 },
+		primaryKey: { kinds: ['columnPrimaryKey'], canBeNull: true },
+		unique: { kinds: ['columnUnique'], canBeNull: true },
+		references: { kinds: ['columnForeignKey'], listDepth: 1 },
 		name: { values: ['string'] },
 		type: { kinds: ['typeName'], canBeNull: true },
 		collation: { values: ['string'], listDepth: 1, canBeNull: true },
-		constraints: { kinds: columnConstraint, listDepth: 1 },
 	},
 	columnForeignKey: {
 		name: { values: ['string'], canBeNull: true },
 		columns: { values: ['string'], listDepth: 1 },
+		isDeferred: { values: ['boolean'] },
 		table: { values: ['string'], listDepth: 1 },
 		onUpdate: { words: ['cascade', 'noAction', 'restrict', 'setDefault', 'setNull'] },
 		onDelete: { words: ['cascade', 'noAction', 'restrict', 'setDefault', 'setNull'] },
@@ -128,7 +137,7 @@ export const nodeTable = {
 		name: { values: ['string'], canBeNull: true },
 		direction: { words: ['asc', 'desc'], canBeNull: true },
 		conflictAction: { words: ['abort', 'fail', 'ignore', 'replace', 'rollback'], canBeNull: true },
-		isAutoincrement: { values: ['boolean'] },
+		isAutoIncrement: { values: ['boolean'] },
 	},
 	columnReference: {
 		withoutColumn: { words: ['booleanLiteral', 'stringLiteral'], canBeNull: true },
@@ -165,7 +174,8 @@ export const nodeTable = {
 		isStrict: { values: ['boolean'] },
 		name: { values: ['string'], listDepth: 1 },
 		hasIfNotExists: { values: ['boolean'] },
-		elements: { kinds: tableElement, listDepth: 1 },
+		columns: { kinds: ['columnDefinition'], listDepth: 1 },
+		constraints: { kinds: tableConstraint, listDepth: 1 },
 	},
 	createTableAs: {
 		isTemporary: { values: ['boolean'] },
@@ -227,9 +237,6 @@ export const nodeTable = {
 	},
 	dropConstraint: {
 		name: { values: ['string'] },
-	},
-	dropNotNull: {
-		column: { values: ['string'] },
 	},
 	exists: {
 		query: { kinds: selectStatement },
@@ -363,7 +370,7 @@ export const nodeTable = {
 	primaryKeyConstraint: {
 		name: { values: ['string'], canBeNull: true },
 		columns: { kinds: ['indexElement'], listDepth: 1 },
-		isAutoincrement: { values: ['boolean'] },
+		isAutoIncrement: { values: ['boolean'] },
 		conflictAction: { words: ['abort', 'fail', 'ignore', 'replace', 'rollback'], canBeNull: true },
 	},
 	raise: {
@@ -417,10 +424,6 @@ export const nodeTable = {
 		orderBy: { kinds: ['sortItem'], listDepth: 1 },
 		limit: { kinds: expression, canBeNull: true },
 		offset: { kinds: expression, canBeNull: true },
-	},
-	setNotNull: {
-		column: { values: ['string'] },
-		conflictAction: { words: ['abort', 'fail', 'ignore', 'replace', 'rollback'], canBeNull: true },
 	},
 	setOperation: {
 		operator: { words: ['except', 'intersect', 'union'] },

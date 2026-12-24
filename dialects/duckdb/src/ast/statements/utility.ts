@@ -80,7 +80,7 @@ export const utilityBuilders: BuildersByKind = {
 	VacuumStmt: buildVacuum,
 	AnalyzeStmt: buildAnalyze,
 	TransactionStmt: buildTransaction,
-	PrepareStmt: (ctx, node) => createNode(node, 'prepare', { name: wordOf(ctx, childOf(node, 'name')), types: buildPrepareTypes(ctx, childOf(node, 'prep_type_clause')), statement: buildPrepared(ctx, childOf(node, 'PreparableStmt')) }),
+	PrepareStmt: (ctx, node) => createNode(node, 'prepare', { name: wordOf(ctx, childOf(node, 'name')), parameterTypes: buildPrepareTypes(ctx, childOf(node, 'prep_type_clause')), statement: buildPrepared(ctx, childOf(node, 'PreparableStmt')) }),
 	ExecuteStmt: (ctx, node) => (hasToken(node, 'CREATE_P') ? buildCreateTableAsExecute(ctx, node, node) : buildExecute(ctx, node)),
 	DeallocateStmt: buildDeallocate,
 	ExplainStmt: (ctx, node) => {

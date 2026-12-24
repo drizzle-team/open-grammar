@@ -23,8 +23,20 @@ import type { ConflictAction, Delete, IndexElement, Insert, SelectStatement, Upd
 
 export type { ReferentialAction };
 
-/** `name [type] constraints`. A column without a type has the type null. */
-export interface ColumnDefinition extends SharedColumnDefinition<SqliteNodes> {}
+/**
+ * `name [type] clauses`. A column without a type has the type null. SQLite accepts a repeated clause except for `PRIMARY KEY`
+ * and `GENERATED`. The first one is in the AST.
+ */
+export interface ColumnDefinition extends SharedColumnDefinition<SqliteNodes> {
+	readonly default: ColumnDefault | null;
+	readonly generated: ColumnGenerated | null;
+	readonly notNull: ColumnNotNull | null;
+	readonly explicitNull: ColumnNull | null;
+	readonly checks: readonly ColumnCheck[];
+	readonly primaryKey: ColumnPrimaryKey | null;
+	readonly unique: ColumnUnique | null;
+	readonly references: readonly ColumnForeignKey[];
+}
 
 export interface ColumnNotNull extends SharedColumnNotNull {
 	readonly name: string | null;
@@ -41,7 +53,7 @@ export interface ColumnPrimaryKey extends SharedColumnPrimaryKey {
 	/** Null when not written. */
 	readonly direction: 'asc' | 'desc' | null;
 	readonly conflictAction: ConflictAction | null;
-	readonly isAutoincrement: boolean;
+	readonly isAutoIncrement: boolean;
 }
 
 export interface ColumnUnique extends SharedColumnUnique {
@@ -60,22 +72,16 @@ export interface ColumnGenerated extends SharedColumnGenerated<SqliteNodes> {
 	readonly name: string | null;
 }
 
-/** `REFERENCES table [(columns)] [ON UPDATE ...] [ON DELETE ...]`. */
+/** `REFERENCES table [(columns)] [ON UPDATE ...] [ON DELETE ...] [deferral]`. */
 export interface ColumnForeignKey extends SharedColumnForeignKey {
 	readonly name: string | null;
 	readonly columns: readonly string[];
-}
-
-/**
- * `DEFERRABLE ...` and `NOT DEFERRABLE ...` in a column. SQLite applies it to the foreign key before it in the table.
- * Only `DEFERRABLE INITIALLY DEFERRED` defers the check. The other forms check at once.
- */
-export interface ColumnDeferral extends NodeBase {
-	readonly kind: 'columnDeferral';
+	/** True for `DEFERRABLE INITIALLY DEFERRED`. The other forms check at once. */
 	readonly isDeferred: boolean;
 }
 
-export type ColumnConstraint =
+/** A clause of a column, which the column holds in the field of its kind. */
+export type ColumnClause =
 	| ColumnNotNull
 	| ColumnNull
 	| ColumnPrimaryKey
@@ -83,15 +89,14 @@ export type ColumnConstraint =
 	| ColumnCheck
 	| ColumnDefault
 	| ColumnGenerated
-	| ColumnForeignKey
-	| ColumnDeferral;
+	| ColumnForeignKey;
 
 /** `[CONSTRAINT name] PRIMARY KEY (columns) [ON CONFLICT ...]` in a table. */
 export interface PrimaryKeyConstraint extends NodeBase {
 	readonly kind: 'primaryKeyConstraint';
 	readonly name: string | null;
 	readonly columns: readonly IndexElement[];
-	readonly isAutoincrement: boolean;
+	readonly isAutoIncrement: boolean;
 	readonly conflictAction: ConflictAction | null;
 }
 
@@ -121,9 +126,7 @@ export interface ForeignKeyConstraint extends NodeBase {
 
 export type TableConstraint = PrimaryKeyConstraint | UniqueConstraint | CheckConstraint | ForeignKeyConstraint;
 
-export type TableElement = ColumnDefinition | TableConstraint;
-
-/** `CREATE [TEMP] TABLE [IF NOT EXISTS] name (elements) [options]`. */
+/** `CREATE [TEMP] TABLE [IF NOT EXISTS] name (columns and constraints) [options]`. */
 export interface CreateTable extends SharedCreateTable<SqliteNodes> {
 	/** True for `TEMP` and `TEMPORARY`. */
 	readonly isTemporary: boolean;
@@ -226,20 +229,15 @@ export interface DropConstraint extends NodeBase {
 	readonly name: string;
 }
 
-/** `ALTER [COLUMN] name SET NOT NULL [ON CONFLICT action]`. SQLite keeps the action in the schema. */
-export interface SetNotNull extends NodeBase {
-	readonly kind: 'setNotNull';
+/** `ALTER [COLUMN] name SET NOT NULL [ON CONFLICT action]` or `DROP NOT NULL`. SQLite keeps the action in the schema. */
+export interface AlterColumnNotNull extends NodeBase {
+	readonly kind: 'alterColumnNotNull';
 	readonly column: string;
+	readonly isNotNull: boolean;
 	readonly conflictAction: ConflictAction | null;
 }
 
-/** `ALTER [COLUMN] name DROP NOT NULL`. */
-export interface DropNotNull extends NodeBase {
-	readonly kind: 'dropNotNull';
-	readonly column: string;
-}
-
-export type AlterTableAction = RenameTable | AddColumn | DropColumn | RenameColumn | AddConstraint | DropConstraint | SetNotNull | DropNotNull;
+export type AlterTableAction = RenameTable | AddColumn | DropColumn | RenameColumn | AddConstraint | DropConstraint | AlterColumnNotNull;
 
 /** `ALTER TABLE [schema.]table action`. SQLite has one action in a statement, so the list has one item. */
 export interface AlterTable extends NodeBase {

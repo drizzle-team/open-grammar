@@ -1,12 +1,30 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { CreateTable } from '../../../dialects/postgres/src/ast/index.ts';
-import { assertSameAst, ast, binary, call, column, integer, statementData, string, type } from './helpers.ts';
+import { AstBuildError, type CreateTable } from '../../../dialects/postgres/src/ast/index.ts';
+import { assertSameAst, ast, binary, call, column, integer, sequenceOptions, statementData, string, type } from './helpers.ts';
 
 const int4 = type(['int4']);
 
 function columnDefinition(name: string, columnType: unknown, fields: Record<string, unknown> = {}) {
-	return { kind: 'columnDefinition', name, type: columnType, storage: null, compression: null, options: [], collation: null, constraints: [], ...fields };
+	return {
+		kind: 'columnDefinition',
+		name,
+		type: columnType,
+		storage: null,
+		compression: null,
+		options: [],
+		collation: null,
+		default: null,
+		generated: null,
+		identity: null,
+		notNull: null,
+		explicitNull: null,
+		checks: [],
+		primaryKey: null,
+		unique: null,
+		references: [],
+		...fields,
+	};
 }
 
 function createTable(fields: Record<string, unknown> = {}) {
@@ -18,7 +36,9 @@ function createTable(fields: Record<string, unknown> = {}) {
 		ofType: null,
 		partitionOf: null,
 		partitionBound: null,
-		elements: [],
+		columns: [],
+		constraints: [],
+		likes: [],
 		inherits: [],
 		partitionBy: null,
 		accessMethod: null,
@@ -31,14 +51,14 @@ function createTable(fields: Record<string, unknown> = {}) {
 
 const option = (name: string, value: unknown, namespace: string | null = null) => ({ kind: 'definitionElement', namespace, name, value });
 
-/** The elements of `CREATE TABLE t (<text>)`. */
-function elements(text: string): unknown {
-	return (statementData(`CREATE TABLE t (${text})`) as { elements: unknown }).elements;
+/** The constraints of `CREATE TABLE t (<text>)` that are items of the table. */
+function tableConstraints(text: string): unknown {
+	return (statementData(`CREATE TABLE t (${text})`) as { constraints: unknown }).constraints;
 }
 
-/** The constraints of the column `a int <text>`. */
-function columnConstraints(text: string): unknown {
-	return (elements(`a int ${text}`) as { constraints: unknown }[])[0].constraints;
+/** Asserts the fields of the column `a int <text>`. The other fields are empty. */
+function assertColumn(text: string, fields: Record<string, unknown>): void {
+	assert.deepStrictEqual(statementData(`CREATE TABLE t (a int ${text})`), createTable({ columns: [columnDefinition('a', int4, fields)] }));
 }
 
 test('CREATE TABLE with every clause after the element list', () => {
@@ -49,7 +69,7 @@ test('CREATE TABLE with every clause after the element list', () => {
 			name: ['s', 't'],
 			persistence: 'temporary',
 			hasIfNotExists: true,
-			elements: [columnDefinition('a', int4)],
+			columns: [columnDefinition('a', int4)],
 			inherits: [['p'], ['s', 'q']],
 			partitionBy: {
 				kind: 'partitionSpecification',
@@ -81,14 +101,15 @@ test('TEMP, LOCAL and GLOBAL give temporary, and WITHOUT OIDS adds nothing', () 
 });
 
 test('typed tables and partitions', () => {
-	const options = (name: string, constraints: unknown[], fields: Record<string, unknown> = {}) => columnDefinition(name, null, { constraints, ...fields });
 	assert.deepStrictEqual(
 		statementData('CREATE TABLE t OF s.ty (a WITH OPTIONS NOT NULL, b DEFAULT 1, PRIMARY KEY (a))'),
 		createTable({
 			ofType: ['s', 'ty'],
-			elements: [
-				options('a', [{ kind: 'columnNotNull', name: null, isInheritable: true }]),
-				options('b', [{ kind: 'columnDefault', name: null, expression: integer(1) }]),
+			columns: [
+				columnDefinition('a', null, { notNull: { kind: 'columnNotNull', name: null, isInheritable: true } }),
+				columnDefinition('b', null, { default: { kind: 'columnDefault', name: null, expression: integer(1) } }),
+			],
+			constraints: [
 				{
 					kind: 'primaryKeyConstraint',
 					name: null,
@@ -110,7 +131,7 @@ test('typed tables and partitions', () => {
 			hasIfNotExists: true,
 			partitionOf: ['p'],
 			partitionBound: { kind: 'rangePartitionBound', from: [column('minvalue'), integer(1)], to: [integer(10), column('maxvalue')] },
-			elements: [options('a', [], { collation: ['C'] })],
+			columns: [columnDefinition('a', null, { collation: ['C'] })],
 			partitionBy: {
 				kind: 'partitionSpecification',
 				strategy: 'hash',
@@ -145,21 +166,23 @@ test('partition keys', () => {
 
 test('column definitions with storage, compression, options and collation', () => {
 	assert.deepStrictEqual(
-		elements("a text STORAGE external COMPRESSION lz4 OPTIONS (column_name 'x') COLLATE \"C\" NOT NULL, b int[] STORAGE DEFAULT COMPRESSION DEFAULT"),
-		[
+		statementData("CREATE TABLE t (a text STORAGE external COMPRESSION lz4 OPTIONS (column_name 'x') COLLATE \"C\" NOT NULL, b int[] STORAGE DEFAULT COMPRESSION DEFAULT)"),
+		createTable({
+			columns: [
 			columnDefinition('a', type(['text']), {
 				storage: 'external',
 				compression: 'lz4',
 				options: [option('column_name', string('x'))],
 				collation: ['C'],
-				constraints: [{ kind: 'columnNotNull', name: null, isInheritable: true }],
+				notNull: { kind: 'columnNotNull', name: null, isInheritable: true },
 			}),
 			columnDefinition('b', type(['int4'], { arrayBounds: [null] }), { storage: 'default', compression: 'default' }),
-		],
+			],
+		}),
 	);
 });
 
-test('column constraints of every kind', () => {
+test('each clause of a column has its field', () => {
 	const references = (fields: Record<string, unknown>) => ({
 		kind: 'columnForeignKey',
 		name: null,
@@ -169,70 +192,95 @@ test('column constraints of every kind', () => {
 		onUpdate: 'noAction',
 		onDelete: 'noAction',
 		onDeleteColumns: [],
+		deferral: 'notDeferrable',
+		isEnforced: true,
 		...fields,
 	});
-	assert.deepStrictEqual(
-		columnConstraints(
-			"CONSTRAINT nn NOT NULL NO INHERIT NULL CONSTRAINT u UNIQUE NULLS NOT DISTINCT WITH (fillfactor = 90) USING INDEX TABLESPACE ts PRIMARY KEY CHECK (a > 0) NO INHERIT DEFAULT 'x' || 'y' REFERENCES s.u (b) MATCH FULL ON DELETE SET NULL (a) ON UPDATE CASCADE",
-		),
-		[
-			{ kind: 'columnNotNull', name: 'nn', isInheritable: false },
-			{ kind: 'columnNull', name: null },
-			{ kind: 'columnUnique', name: 'u', areNullsDistinct: false, options: [option('fillfactor', integer(90))], indexTablespace: 'ts' },
-			{ kind: 'columnPrimaryKey', name: null, options: [], indexTablespace: null },
-			{ kind: 'columnCheck', name: null, expression: binary('>', column('a'), integer(0)), isInheritable: false },
-			{ kind: 'columnDefault', name: null, expression: binary('||', string('x'), string('y')) },
-			references({ table: ['s', 'u'], columns: ['b'], match: 'full', onUpdate: 'cascade', onDelete: 'setNull', onDeleteColumns: ['a'] }),
-		],
+	assertColumn(
+		"CONSTRAINT nn NOT NULL NO INHERIT CONSTRAINT u UNIQUE NULLS NOT DISTINCT WITH (fillfactor = 90) USING INDEX TABLESPACE ts PRIMARY KEY DEFERRABLE CHECK (a > 0) NO INHERIT CONSTRAINT d DEFAULT 'x' || 'y' REFERENCES s.u (b) MATCH FULL ON DELETE SET NULL (a) ON UPDATE CASCADE",
+		{
+			notNull: { kind: 'columnNotNull', name: 'nn', isInheritable: false },
+			unique: { kind: 'columnUnique', name: 'u', areNullsDistinct: false, options: [option('fillfactor', integer(90))], indexTablespace: 'ts', deferral: 'notDeferrable' },
+			primaryKey: { kind: 'columnPrimaryKey', name: null, options: [], indexTablespace: null, deferral: 'deferrable' },
+			checks: [{ kind: 'columnCheck', name: null, expression: binary('>', column('a'), integer(0)), isInheritable: false, isEnforced: true }],
+			default: { kind: 'columnDefault', name: 'd', expression: binary('||', string('x'), string('y')) },
+			references: [references({ table: ['s', 'u'], columns: ['b'], match: 'full', onUpdate: 'cascade', onDelete: 'setNull', onDeleteColumns: ['a'] })],
+		},
 	);
-	assert.deepStrictEqual(columnConstraints('REFERENCES u ON DELETE SET DEFAULT ON UPDATE RESTRICT'), [references({ onDelete: 'setDefault', onUpdate: 'restrict' })]);
+	assertColumn('CONSTRAINT n NULL', { explicitNull: { kind: 'columnNull', name: 'n' } });
+	assertColumn('REFERENCES u ON DELETE SET DEFAULT ON UPDATE RESTRICT CONSTRAINT f REFERENCES v', {
+		references: [references({ onDelete: 'setDefault', onUpdate: 'restrict' }), references({ name: 'f', table: ['v'] })],
+	});
 	assertSameAst(['CREATE TABLE t (a int REFERENCES u MATCH SIMPLE ON UPDATE NO ACTION ON DELETE NO ACTION)', 'CREATE TABLE t (a int REFERENCES u)']);
 	assertSameAst(['CREATE TABLE t (a int UNIQUE NULLS DISTINCT)', 'CREATE TABLE t (a int UNIQUE)']);
 });
 
 test('identity and generated columns', () => {
-	const number = (optionName: string, value: unknown) => ({ kind: 'sequenceNumberOption', option: optionName, value });
-	assert.deepStrictEqual(columnConstraints('GENERATED BY DEFAULT AS IDENTITY (START WITH 10 INCREMENT BY -2 NO MAXVALUE SEQUENCE NAME s.q)'), [
-		{
+	assertColumn('GENERATED BY DEFAULT AS IDENTITY (START WITH 10 INCREMENT BY -2 NO MAXVALUE SEQUENCE NAME s.q)', {
+		identity: {
 			kind: 'columnIdentity',
 			name: null,
 			generation: 'byDefault',
-			options: [number('start', integer(10)), number('increment', integer(-2)), number('maxValue', null), { kind: 'sequenceNameOption', name: ['s', 'q'] }],
+			options: sequenceOptions({ startValue: integer(10), increment: integer(-2), maxValue: 'none', sequenceName: ['s', 'q'] }),
 		},
-	]);
-	assert.deepStrictEqual(columnConstraints('CONSTRAINT g GENERATED ALWAYS AS IDENTITY'), [{ kind: 'columnIdentity', name: 'g', generation: 'always', options: [] }]);
-	assert.deepStrictEqual(columnConstraints('GENERATED ALWAYS AS (a * 2) STORED'), [
-		{ kind: 'columnGenerated', name: null, expression: binary('*', column('a'), integer(2)), storage: 'stored' },
-	]);
+	});
+	assertColumn('CONSTRAINT g GENERATED ALWAYS AS IDENTITY', { identity: { kind: 'columnIdentity', name: 'g', generation: 'always', options: null } });
+	assertColumn('GENERATED ALWAYS AS (a * 2) STORED', { generated: { kind: 'columnGenerated', name: null, expression: binary('*', column('a'), integer(2)), storage: 'stored' } });
 	assertSameAst(['CREATE TABLE t (a int GENERATED ALWAYS AS (1) VIRTUAL)', 'CREATE TABLE t (a int GENERATED ALWAYS AS (1))']);
 });
 
-test('constraint attributes of a column stay separate items', () => {
-	const attribute = (name: string) => ({ kind: 'columnConstraintAttribute', attribute: name });
-	assert.deepStrictEqual(columnConstraints('REFERENCES u DEFERRABLE INITIALLY DEFERRED NOT ENFORCED CHECK (true) ENFORCED NOT DEFERRABLE INITIALLY IMMEDIATE'), [
-		{ kind: 'columnForeignKey', name: null, table: ['u'], columns: [], match: 'simple', onUpdate: 'noAction', onDelete: 'noAction', onDeleteColumns: [] },
-		attribute('deferrable'),
-		attribute('initiallyDeferred'),
-		attribute('notEnforced'),
-		{ kind: 'columnCheck', name: null, expression: { kind: 'booleanLiteral', value: true }, isInheritable: true },
-		attribute('enforced'),
-		attribute('notDeferrable'),
-		attribute('initiallyImmediate'),
-	]);
+test('a constraint attribute belongs to the constraint before it', () => {
+	const reference = { kind: 'columnForeignKey', name: null, table: ['u'], columns: [], match: 'simple', onUpdate: 'noAction', onDelete: 'noAction', onDeleteColumns: [], deferral: 'initiallyDeferred', isEnforced: false };
+	const check = (value: boolean, isEnforced: boolean) => ({ kind: 'columnCheck', name: null, expression: { kind: 'booleanLiteral', value }, isInheritable: true, isEnforced });
+	assertColumn('REFERENCES u DEFERRABLE INITIALLY DEFERRED NOT ENFORCED CHECK (true) ENFORCED CHECK (false) NOT ENFORCED', { references: [reference], checks: [check(true, true), check(false, false)] });
+	assertSameAst(['CREATE TABLE t (a int UNIQUE NOT DEFERRABLE INITIALLY IMMEDIATE)', 'CREATE TABLE t (a int UNIQUE)']);
+	assertSameAst(['CREATE TABLE t (a int UNIQUE INITIALLY DEFERRED)', 'CREATE TABLE t (a int UNIQUE DEFERRABLE INITIALLY DEFERRED)']);
+	for (const text of ['NOT NULL DEFERRABLE', 'DEFERRABLE', 'UNIQUE NOT ENFORCED', 'CHECK (true) DEFERRABLE', 'UNIQUE DEFERRABLE NOT DEFERRABLE', 'UNIQUE INITIALLY DEFERRED INITIALLY IMMEDIATE', 'CHECK (true) ENFORCED NOT ENFORCED']) {
+		assert.throws(() => ast(`CREATE TABLE t (a int ${text})`), AstBuildError, text);
+	}
+});
+
+test('the order of the clauses of a column is not in the AST', () => {
+	assertSameAst(['CREATE TABLE t (a int NOT NULL DEFAULT 1 CHECK (a > 0))', 'CREATE TABLE t (a int CHECK (a > 0) DEFAULT 1 NOT NULL)']);
+});
+
+test('a clause that Postgres accepts several times', () => {
+	assertSameAst(['CREATE TABLE t (a int NOT NULL)', 'CREATE TABLE t (a int NOT NULL NOT NULL)']);
+	assertSameAst(['CREATE TABLE t (a int NULL)', 'CREATE TABLE t (a int NULL NULL)']);
+	assertSameAst(['CREATE TABLE t (a int UNIQUE)', 'CREATE TABLE t (a int UNIQUE UNIQUE)']);
+	assertSameAst(['CREATE TABLE t (a int CONSTRAINT n UNIQUE)', 'CREATE TABLE t (a int UNIQUE CONSTRAINT n UNIQUE)', 'CREATE TABLE t (a int CONSTRAINT n UNIQUE CONSTRAINT m UNIQUE)']);
+	assertSameAst(['CREATE TABLE t (a int CONSTRAINT n NOT NULL)', 'CREATE TABLE t (a int NOT NULL CONSTRAINT n NOT NULL)', 'CREATE TABLE t (a int CONSTRAINT n NOT NULL CONSTRAINT m NOT NULL)']);
+	assertSameAst(['CREATE TABLE t (a int UNIQUE)', 'CREATE TABLE t (a int UNIQUE UNIQUE DEFERRABLE)']);
+});
+
+test('a clause that Postgres rejects has no AST, and the error names it', () => {
+	const repeats: [string, string][] = [
+		['DEFAULT 1 DEFAULT 2', 'repeats DEFAULT'],
+		['PRIMARY KEY PRIMARY KEY', 'repeats PRIMARY KEY'],
+		['GENERATED ALWAYS AS (1) STORED GENERATED ALWAYS AS (2) STORED', 'repeats GENERATED'],
+		['GENERATED ALWAYS AS IDENTITY GENERATED BY DEFAULT AS IDENTITY', 'repeats GENERATED AS IDENTITY'],
+		['NOT NULL NO INHERIT NOT NULL', 'repeats NOT NULL with and without NO INHERIT'],
+		['NOT NULL NULL', 'has both NULL and NOT NULL'],
+		['NULL NOT NULL', 'has both NULL and NOT NULL'],
+	];
+	for (const [text, words] of repeats) {
+		assert.throws(() => ast(`CREATE TABLE t (a int ${text})`), new AstBuildError(`The statement ${words}, which the server rejects, so it has no AST.`), text);
+	}
 });
 
 test('LIKE folds INCLUDING and EXCLUDING into the set of included options', () => {
-	assert.deepStrictEqual(elements('LIKE s.u INCLUDING ALL EXCLUDING INDEXES EXCLUDING IDENTITY'), [
+	const likes = (text: string): unknown => (statementData(`CREATE TABLE t (${text})`) as { likes: unknown }).likes;
+	assert.deepStrictEqual(likes('LIKE s.u INCLUDING ALL EXCLUDING INDEXES EXCLUDING IDENTITY'), [
 		{ kind: 'tableLike', table: ['s', 'u'], including: ['comments', 'compression', 'constraints', 'defaults', 'generated', 'statistics', 'storage'] },
 	]);
-	assert.deepStrictEqual(elements('LIKE u'), [{ kind: 'tableLike', table: ['u'], including: [] }]);
+	assert.deepStrictEqual(likes('LIKE u'), [{ kind: 'tableLike', table: ['u'], including: [] }]);
 	assertSameAst(['CREATE TABLE t (LIKE u INCLUDING DEFAULTS INCLUDING COMMENTS)', 'CREATE TABLE t (LIKE u INCLUDING COMMENTS EXCLUDING STORAGE INCLUDING DEFAULTS)']);
 });
 
 test('table constraints of every kind', () => {
 	const key = { columns: ['a', 'p'], isWithoutOverlaps: true, include: ['c'], options: [option('fillfactor', integer(80))], indexTablespace: 'ts', existingIndex: null };
 	assert.deepStrictEqual(
-		elements(
+		tableConstraints(
 			'CONSTRAINT c CHECK (a > 0) NO INHERIT NOT VALID, NOT NULL a NO INHERIT NOT VALID, UNIQUE NULLS NOT DISTINCT (a, p WITHOUT OVERLAPS) INCLUDE (c) WITH (fillfactor = 80) USING INDEX TABLESPACE ts DEFERRABLE, PRIMARY KEY (a, p WITHOUT OVERLAPS) INCLUDE (c) WITH (fillfactor = 80) USING INDEX TABLESPACE ts INITIALLY DEFERRED',
 		),
 		[
@@ -243,12 +291,12 @@ test('table constraints of every kind', () => {
 		],
 	);
 	const existing = { columns: [], isWithoutOverlaps: false, include: [], options: [], indexTablespace: null, existingIndex: 'i', deferral: 'notDeferrable' };
-	assert.deepStrictEqual(elements('UNIQUE USING INDEX i, CONSTRAINT k PRIMARY KEY USING INDEX i'), [
+	assert.deepStrictEqual(tableConstraints('UNIQUE USING INDEX i, CONSTRAINT k PRIMARY KEY USING INDEX i'), [
 		{ kind: 'uniqueConstraint', name: null, areNullsDistinct: true, ...existing },
 		{ kind: 'primaryKeyConstraint', name: 'k', ...existing },
 	]);
 	const element = (name: string) => ({ kind: 'indexElement', column: name, expression: null, collation: null, operatorClass: null, operatorClassOptions: [], direction: null, nulls: null });
-	assert.deepStrictEqual(elements('EXCLUDE USING gist (a WITH =, b WITH &&) INCLUDE (c) WITH (fillfactor = 80) USING INDEX TABLESPACE ts WHERE (a > 0) DEFERRABLE INITIALLY IMMEDIATE'), [
+	assert.deepStrictEqual(tableConstraints('EXCLUDE USING gist (a WITH =, b WITH &&) INCLUDE (c) WITH (fillfactor = 80) USING INDEX TABLESPACE ts WHERE (a > 0) DEFERRABLE INITIALLY IMMEDIATE'), [
 		{
 			kind: 'exclusionConstraint',
 			name: null,
@@ -269,7 +317,7 @@ test('table constraints of every kind', () => {
 
 test('foreign keys with periods, actions and attributes', () => {
 	assert.deepStrictEqual(
-		elements('CONSTRAINT f FOREIGN KEY (a, PERIOD b) REFERENCES s.u (c, PERIOD d) MATCH FULL ON DELETE SET DEFAULT (a) ON UPDATE CASCADE DEFERRABLE INITIALLY DEFERRED NOT ENFORCED'),
+		tableConstraints('CONSTRAINT f FOREIGN KEY (a, PERIOD b) REFERENCES s.u (c, PERIOD d) MATCH FULL ON DELETE SET DEFAULT (a) ON UPDATE CASCADE DEFERRABLE INITIALLY DEFERRED NOT ENFORCED'),
 		[
 			{
 				kind: 'foreignKeyConstraint',
@@ -289,7 +337,7 @@ test('foreign keys with periods, actions and attributes', () => {
 			},
 		],
 	);
-	assert.deepStrictEqual(elements('FOREIGN KEY (a) REFERENCES u'), [
+	assert.deepStrictEqual(tableConstraints('FOREIGN KEY (a) REFERENCES u'), [
 		{
 			kind: 'foreignKeyConstraint',
 			name: null,
@@ -321,11 +369,11 @@ test('constraint attribute lists fold into one form', () => {
 test('offsets of a column and its named constraint', () => {
 	const sql = 'CREATE TABLE t (a int CONSTRAINT c NOT NULL, CHECK (a > 0))';
 	const statement = ast(sql) as CreateTable;
-	const definition = statement.elements[0];
-	assert.ok(definition.kind === 'columnDefinition');
+	const [definition] = statement.columns;
+	const { notNull } = definition;
 	assert.equal(sql.slice(definition.start, definition.end), 'a int CONSTRAINT c NOT NULL');
-	assert.equal(sql.slice(definition.constraints[0].start, definition.constraints[0].end), 'CONSTRAINT c NOT NULL');
-	const check = statement.elements[1];
+	assert.equal(sql.slice(notNull?.start, notNull?.end), 'CONSTRAINT c NOT NULL');
+	const [check] = statement.constraints;
 	assert.equal(sql.slice(check.start, check.end), 'CHECK (a > 0)');
 	assert.equal(sql.slice(statement.start, statement.end), sql);
 });

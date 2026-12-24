@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { AstBuildError } from '../../shared/ast/errors.ts';
 import { checkShape } from './ast-audit.ts';
 import type { AstKit, KitText } from './dialect.ts';
 
 /**
  * Fails when a statement of a text that the parser accepts has no AST, an AST with a wrong shape, or a summary without writes or
  * without a command, when a statement of `shapeDifferences` has an AST with a valid shape, or when fewer than `minimumBuilt` statements built.
+ * A statement that the AST rejects because the server rejects it, such as a column with two defaults, does not count.
  */
 export function assertCorpusBuilds<Options extends object>(kit: AstKit<Options>, texts: readonly KitText<Options>[], minimumBuilt: number): void {
 	const failures: string[] = [];
@@ -19,6 +21,7 @@ export function assertCorpusBuilds<Options extends object>(kit: AstKit<Options>,
 				checkShape(document.ast(statement), kit.nodeTable, null, 'statement', shapeErrors);
 				built++;
 			} catch (error) {
+				if (error instanceof AstBuildError) continue;
 				failures.push(`${(error as Error).message}\n  ${sql}`);
 				continue;
 			}

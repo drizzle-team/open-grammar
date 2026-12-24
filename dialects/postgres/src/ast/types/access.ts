@@ -1,9 +1,9 @@
-import type { Expression, IntegerLiteral, NumericLiteral, StringLiteral, TypeName } from './expressions.ts';
+import type { Expression, IntegerLiteral, NullLiteral, NumericLiteral, StringLiteral, TypeName } from './expressions.ts';
 import type { NodeBase, QualifiedName } from './node.ts';
 import type { DefinitionElement } from './options.ts';
 import type { Relation } from './queries.ts';
 import type { AggregateSignature, CreateTrigger, FunctionSignature } from './routines.ts';
-import type { CreateIndex, CreateSequence, CreateTable, CreateView, GenericOptionChange, PartitionBound, TableElement } from './tables.ts';
+import type { ColumnDefinition, CreateIndex, CreateSequence, CreateTable, CreateView, GenericOptionChange, PartitionBound, TableConstraint, TableLikeClause } from './tables.ts';
 import type { LargeObjectReference, ObjectName, ObjectType, SettingChange, SettingReset } from './utility.ts';
 
 /**
@@ -133,92 +133,63 @@ export interface RevokeRole extends NodeBase {
 	readonly behavior: 'cascade' | 'restrict';
 }
 
-/** `IN SCHEMA schemas` of ALTER DEFAULT PRIVILEGES. */
-export interface DefaultPrivilegesSchemas extends NodeBase {
-	readonly kind: 'defaultPrivilegesSchemas';
-	readonly schemas: readonly string[];
-}
-
-/** `FOR ROLE roles` of ALTER DEFAULT PRIVILEGES. `FOR USER` is `FOR ROLE`. */
-export interface DefaultPrivilegesRoles extends NodeBase {
-	readonly kind: 'defaultPrivilegesRoles';
-	readonly roles: readonly RoleSpecification[];
-}
-
 /** `ALTER DEFAULT PRIVILEGES [IN SCHEMA ...] [FOR ROLE ...] GRANT | REVOKE ...`. The action has a `DefaultPrivilegesTarget`. */
 export interface AlterDefaultPrivileges extends NodeBase {
 	readonly kind: 'alterDefaultPrivileges';
-	readonly options: readonly (DefaultPrivilegesSchemas | DefaultPrivilegesRoles)[];
+	/** The roles of `FOR ROLE` or `FOR USER`. Empty without the clause. */
+	readonly roles: readonly RoleSpecification[];
+	/** The schemas of `IN SCHEMA`. Empty without the clause. */
+	readonly schemas: readonly string[];
 	readonly action: Grant | Revoke;
 }
 
-/**
- * A yes/no role option. The lower case options give these flags: `superuser`, `createrole` → `createRole`,
- * `replication`, `createdb` → `createDatabase`, `login`, `bypassrls` → `bypassRowLevelSecurity`, `inherit`.
- * The `no` forms, such as `NOLOGIN`, give `isEnabled: false`.
- */
-export interface RoleFlag extends NodeBase {
-	readonly kind: 'roleFlag';
-	readonly flag: 'superuser' | 'createRole' | 'replication' | 'createDatabase' | 'login' | 'bypassRowLevelSecurity' | 'inherit';
-	readonly isEnabled: boolean;
+/** The options of CREATE ROLE and ALTER ROLE. A field is null, or the list is empty, if the statement does not give the option. */
+interface RoleOptions {
+	/** `SUPERUSER` is true and `NOSUPERUSER` is false. Each option with a `NO` form has a boolean of this kind. */
+	readonly isSuperuser: boolean | null;
+	/** `CREATEDB`. */
+	readonly canCreateDatabase: boolean | null;
+	/** `CREATEROLE`. */
+	readonly canCreateRole: boolean | null;
+	/** `INHERIT`. */
+	readonly canInherit: boolean | null;
+	readonly canLogin: boolean | null;
+	/** `REPLICATION`. */
+	readonly canReplicate: boolean | null;
+	/** `BYPASSRLS`. */
+	readonly canBypassRowLevelSecurity: boolean | null;
+	/** `[ENCRYPTED] PASSWORD 'x'`. `PASSWORD NULL` is a `nullLiteral`, because it removes the password. */
+	readonly password: StringLiteral | NullLiteral | null;
+	readonly connectionLimit: number | null;
+	/** The timestamp of `VALID UNTIL 'timestamp'`. */
+	readonly validUntil: string | null;
+	/** The roles of `ROLE` or `USER`. */
+	readonly members: readonly RoleSpecification[];
+	/** The roles of `ADMIN`. */
+	readonly adminMembers: readonly RoleSpecification[];
+	/** The roles of `IN ROLE` or `IN GROUP`. */
+	readonly memberOf: readonly RoleSpecification[];
+	/** The number of `SYSID n`. Postgres ignores it. */
+	readonly systemId: number | null;
 }
-
-/** `[ENCRYPTED] PASSWORD 'x'` or `PASSWORD NULL`, which gives the password null. */
-export interface RolePassword extends NodeBase {
-	readonly kind: 'rolePassword';
-	readonly password: string | null;
-}
-
-/** `CONNECTION LIMIT n`. */
-export interface RoleConnectionLimit extends NodeBase {
-	readonly kind: 'roleConnectionLimit';
-	readonly limit: number;
-}
-
-/** `VALID UNTIL 'timestamp'`. */
-export interface RoleValidUntil extends NodeBase {
-	readonly kind: 'roleValidUntil';
-	readonly timestamp: string;
-}
-
-/**
- * A role list option. `ROLE` and `USER` give `members`, `ADMIN` gives `adminMembers`,
- * and `IN ROLE` and `IN GROUP` give `memberOf`.
- */
-export interface RoleMembership extends NodeBase {
-	readonly kind: 'roleMembership';
-	readonly relation: 'members' | 'adminMembers' | 'memberOf';
-	readonly roles: readonly RoleSpecification[];
-}
-
-/** `SYSID n`. Postgres ignores it. */
-export interface RoleSystemId extends NodeBase {
-	readonly kind: 'roleSystemId';
-	readonly id: number;
-}
-
-/** An option of CREATE ROLE and ALTER ROLE, in the written order. Repeated options stay, and Postgres rejects them later. */
-export type RoleOption = RoleFlag | RolePassword | RoleConnectionLimit | RoleValidUntil | RoleMembership | RoleSystemId;
 
 /**
  * `CREATE ROLE`, `CREATE USER` and `CREATE GROUP`. `WITH` adds nothing.
- * `CREATE USER` has an implied `LOGIN` flag when no login flag is written, so it is `CREATE ROLE ... LOGIN`.
+ * `CREATE USER` without `NOLOGIN` has `canLogin: true`, so it is `CREATE ROLE ... LOGIN`.
  */
-export interface CreateRole extends NodeBase {
+export interface CreateRole extends NodeBase, RoleOptions {
 	readonly kind: 'createRole';
 	readonly name: string;
-	readonly options: readonly RoleOption[];
 }
 
 /**
  * `ALTER ROLE`, `ALTER USER` and `ALTER GROUP ... ADD | DROP USER`. `ALTER GROUP g ADD USER u` is `ALTER ROLE g USER u`.
- * `memberAction` is `remove` only for `ALTER GROUP ... DROP USER`, and it applies to the `members` option.
+ * `memberAction` is `remove` only for `ALTER GROUP ... DROP USER`, and it applies to `members`.
  */
-export interface AlterRole extends NodeBase {
+export interface AlterRole extends NodeBase, RoleOptions {
 	readonly kind: 'alterRole';
 	readonly role: RoleSpecification;
 	readonly memberAction: 'add' | 'remove';
-	readonly options: readonly RoleOption[];
 }
 
 /** `ALTER ROLE | USER role | ALL [IN DATABASE db] SET ... | RESET ...`. `ALL` gives the role null. */
@@ -356,23 +327,27 @@ export interface DropTablespace extends NodeBase {
 /** `HANDLER f`, `VALIDATOR f` or `CONNECTION f` of a foreign data wrapper. `NO HANDLER` gives the function null. */
 export interface ForeignDataWrapperFunction extends NodeBase {
 	readonly kind: 'foreignDataWrapperFunction';
-	readonly role: 'handler' | 'validator' | 'connection';
 	readonly function: QualifiedName | null;
 }
 
+/** A field is null if the statement does not give the function. */
+interface ForeignDataWrapperFunctions {
+	readonly handler: ForeignDataWrapperFunction | null;
+	readonly validator: ForeignDataWrapperFunction | null;
+	readonly connection: ForeignDataWrapperFunction | null;
+}
+
 /** `CREATE FOREIGN DATA WRAPPER name [functions] [OPTIONS (...)]`. */
-export interface CreateForeignDataWrapper extends NodeBase {
+export interface CreateForeignDataWrapper extends NodeBase, ForeignDataWrapperFunctions {
 	readonly kind: 'createForeignDataWrapper';
 	readonly name: string;
-	readonly functions: readonly ForeignDataWrapperFunction[];
 	readonly options: readonly DefinitionElement[];
 }
 
 /** `ALTER FOREIGN DATA WRAPPER name [functions] [OPTIONS (...)]`. */
-export interface AlterForeignDataWrapper extends NodeBase {
+export interface AlterForeignDataWrapper extends NodeBase, ForeignDataWrapperFunctions {
 	readonly kind: 'alterForeignDataWrapper';
 	readonly name: string;
-	readonly functions: readonly ForeignDataWrapperFunction[];
 	readonly options: readonly GenericOptionChange[];
 }
 
@@ -404,7 +379,9 @@ export interface CreateForeignTable extends NodeBase {
 	readonly kind: 'createForeignTable';
 	readonly name: QualifiedName;
 	readonly hasIfNotExists: boolean;
-	readonly elements: readonly TableElement[];
+	readonly columns: readonly ColumnDefinition[];
+	readonly constraints: readonly TableConstraint[];
+	readonly likes: readonly TableLikeClause[];
 	readonly inherits: readonly QualifiedName[];
 	readonly partitionOf: QualifiedName | null;
 	readonly partitionBound: PartitionBound | null;

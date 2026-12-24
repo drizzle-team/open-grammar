@@ -5,10 +5,7 @@ import { childOf, createNode, findChild, hasToken, matchProduction, productionOf
 import type { NullLiteral, StringLiteral } from '../types/expressions.ts';
 import type { QualifiedName } from '../types/node.ts';
 import type {
-	TransactionAccessMode,
-	TransactionDeferrableMode,
 	IsolationLevel,
-	TransactionIsolationLevel,
 	ResetAllSettings,
 	ResetSetting,
 	SetDefault,
@@ -19,7 +16,6 @@ import type {
 	SettingReset,
 	SettingValue,
 	SetValue,
-	TransactionMode,
 } from '../types/utility.ts';
 import { buildConstant, buildStringLiteral } from './expressions.ts';
 import { buildQualifiedName } from './names.ts';
@@ -37,7 +33,7 @@ export function buildSetRest(ctx: BuildContext, node: CstNodes['set_rest' | 'set
 			return createNode<SetTransaction>(node, {
 				kind: 'setTransaction',
 				isSessionDefault: hasToken(matched, 'SESSION'),
-				modes: buildTransactionModes(ctx, childOf(matched, 'transaction_mode_list')),
+				...buildTransactionModes(ctx, childOf(matched, 'transaction_mode_list')),
 			});
 		case 'var_name FROM CURRENT_P':
 			return createNode<SetFromCurrent>(node, { kind: 'setFromCurrent', name: buildQualifiedName(ctx, childOf(matched, 'var_name')) });
@@ -161,25 +157,32 @@ const isolationLevels: Partial<Record<ProductionText<CstNodes['iso_level']>, Iso
 	SERIALIZABLE: 'serializable',
 };
 
+type TransactionModes = Pick<SetTransaction, 'isolationLevel' | 'isReadOnly' | 'isDeferrable'>;
+
 /** Builds a transaction_mode_list or transaction_mode_list_or_empty. */
-export function buildTransactionModes(ctx: BuildContext, node: CstNodes['transaction_mode_list_or_empty' | 'transaction_mode_list']): TransactionMode[] {
+export function buildTransactionModes(ctx: BuildContext, node: CstNodes['transaction_mode_list_or_empty' | 'transaction_mode_list']): TransactionModes {
 	const list = node.kind === 'transaction_mode_list' ? node : findChild(node, 'transaction_mode_list');
-	if (list === null) return [];
-	return childrenOfKind(list, 'transaction_mode_item').map((item): TransactionMode => {
+	const modes: { -readonly [Name in keyof TransactionModes]: TransactionModes[Name] } = { isolationLevel: null, isReadOnly: null, isDeferrable: null };
+	for (const item of list === null ? [] : childrenOfKind(list, 'transaction_mode_item')) {
 		const { text: production, matched } = matchProduction(ctx, item);
 		switch (production) {
 			case 'ISOLATION LEVEL iso_level': {
 				const level = isolationLevels[productionOf(ctx, childOf(matched, 'iso_level'))];
 				if (level === undefined) throw unexpectedNode(item);
-				return createNode<TransactionIsolationLevel>(item, { kind: 'transactionIsolationLevel', level });
+				modes.isolationLevel ??= level;
+				break;
 			}
 			case 'READ ONLY':
 			case 'READ WRITE':
-				return createNode<TransactionAccessMode>(item, { kind: 'transactionAccessMode', isReadOnly: production === 'READ ONLY' });
+				modes.isReadOnly ??= production === 'READ ONLY';
+				break;
 			case 'DEFERRABLE':
 			case 'NOT DEFERRABLE':
-				return createNode<TransactionDeferrableMode>(item, { kind: 'transactionDeferrableMode', isDeferrable: production === 'DEFERRABLE' });
+				modes.isDeferrable ??= production === 'DEFERRABLE';
+				break;
+			default:
+				throw unexpectedNode(item);
 		}
-		throw unexpectedNode(item);
-	});
+	}
+	return modes;
 }

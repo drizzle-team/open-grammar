@@ -1,5 +1,6 @@
 import type { CstNodes } from '../../generated/cst.ts';
 import { childrenOfKind, integerOf, wordOf, type BuildContext } from '../cst.ts';
+import { repeatedClause, setOnce } from '../../../../../shared/ast/clauses.ts';
 import { childOf, createNode, findChild, findFilledChild, hasToken, matchProduction, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type {
 	AlterTable,
@@ -7,9 +8,8 @@ import type {
 	AlterTableMoveAll,
 	AlterTableObjectType,
 	GenericOptionChange,
-	SequenceNumberOption,
-	SequenceOption,
-	IdentityGenerationOption,
+	IdentityGeneration,
+	SequenceOptions,
 	TriggerFiring,
 } from '../types/tables.ts';
 import {
@@ -18,8 +18,9 @@ import {
 	buildIdentityGeneration,
 	buildKeywordOrName,
 	buildPartitionBound,
-	buildSequenceOption,
-	buildSequenceOptions,
+	buildOptionalSequenceOptions,
+	createSequenceOptionFields,
+	readSequenceOption,
 	buildTableConstraint,
 } from './columns.ts';
 import { buildExpression, buildStringLiteral } from './expressions.ts';
@@ -143,13 +144,13 @@ function buildAlterTableCommand(ctx: BuildContext, node: CstNodes['alter_table_c
 				kind: 'addIdentity',
 				column,
 				generation: buildIdentityGeneration(childOf(matched, 'generated_when')),
-				options: buildSequenceOptions(ctx, childOf(matched, 'OptParenthesizedSeqOptList')),
+				options: buildOptionalSequenceOptions(ctx, childOf(matched, 'OptParenthesizedSeqOptList')),
 			});
 		case 'ALTER opt_column ColId alter_identity_column_option_list':
 			return createAction(node, {
 				kind: 'setIdentity',
 				column,
-				options: childrenOfKind(childOf(matched, 'alter_identity_column_option_list'), 'alter_identity_column_option').map((item) => buildIdentityOption(ctx, item)),
+				...buildIdentityOptions(ctx, childOf(matched, 'alter_identity_column_option_list')),
 			});
 		case 'ALTER opt_column ColId DROP IDENTITY_P':
 		case 'ALTER opt_column ColId DROP IDENTITY_P IF_P EXISTS':
@@ -253,21 +254,31 @@ function buildAlterTableCommand(ctx: BuildContext, node: CstNodes['alter_table_c
 	throw unexpectedNode(node);
 }
 
-/** Builds an alter_identity_column_option. `SET option` is the option. */
-function buildIdentityOption(ctx: BuildContext, node: CstNodes['alter_identity_column_option']): SequenceOption {
-	const { text, matched } = matchProduction(ctx, node);
-	switch (text) {
-		case 'RESTART':
-		case 'RESTART opt_with NumericOnly': {
-			const value = findChild(matched, 'NumericOnly');
-			return createNode<SequenceNumberOption>(node, { kind: 'sequenceNumberOption', option: 'restart', value: value === null ? null : buildNumericOnly(ctx, value) });
+/** Builds an alter_identity_column_option_list. `SET option` is the option. */
+function buildIdentityOptions(ctx: BuildContext, node: CstNodes['alter_identity_column_option_list']): { generation: IdentityGeneration | null; options: SequenceOptions } {
+	let generation: IdentityGeneration | null = null;
+	const fields = createSequenceOptionFields();
+	for (const item of childrenOfKind(node, 'alter_identity_column_option')) {
+		const { text, matched } = matchProduction(ctx, item);
+		switch (text) {
+			case 'RESTART':
+				setOnce(fields, 'restart', 'start', 'RESTART');
+				break;
+			case 'RESTART opt_with NumericOnly':
+				setOnce(fields, 'restart', buildNumericOnly(ctx, childOf(matched, 'NumericOnly')), 'RESTART');
+				break;
+			case 'SET SeqOptElem':
+				readSequenceOption(ctx, childOf(matched, 'SeqOptElem'), fields);
+				break;
+			case 'SET GENERATED generated_when':
+				if (generation !== null) throw repeatedClause('SET GENERATED');
+				generation = buildIdentityGeneration(childOf(matched, 'generated_when'));
+				break;
+			default:
+				throw unexpectedNode(item);
 		}
-		case 'SET SeqOptElem':
-			return buildSequenceOption(ctx, childOf(matched, 'SeqOptElem'));
-		case 'SET GENERATED generated_when':
-			return createNode<IdentityGenerationOption>(node, { kind: 'identityGenerationOption', generation: buildIdentityGeneration(childOf(matched, 'generated_when')) });
 	}
-	throw unexpectedNode(node);
+	return { generation, options: createNode<SequenceOptions>(node, { kind: 'sequenceOptions', ...fields }) };
 }
 
 /** Builds an alter_generic_options: `OPTIONS ([ADD | SET] name 'value' | DROP name, ...)`. */

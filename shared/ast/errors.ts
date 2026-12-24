@@ -1,4 +1,4 @@
-/** Thrown when an AST is asked for a statement that has parse errors, a repair, or no content. */
+/** Thrown when an AST is asked for a statement that has parse errors, a repair, no content, or a clause that the server rejects, such as a second DEFAULT of a column. */
 export class AstBuildError extends Error {
 	constructor(message: string) {
 		super(message);

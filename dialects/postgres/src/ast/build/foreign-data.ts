@@ -1,5 +1,6 @@
 import type { CstNodes } from '../../generated/cst.ts';
 import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
+import { setOnce } from '../../../../../shared/ast/clauses.ts';
 import { childOf, createNode, findChild, hasToken } from '../../../../../shared/ast/cst.ts';
 import type {
 	AlterForeignDataWrapper,
@@ -15,7 +16,7 @@ import type {
 } from '../types/access.ts';
 import type { DefinitionElement } from '../types/options.ts';
 import type { GenericOptionChange } from '../types/tables.ts';
-import { buildGenericOptions, buildPartitionBound, buildTableElementList } from './columns.ts';
+import { buildGenericOptions, buildPartitionBound, buildTableElements } from './columns.ts';
 import { buildQualifiedName, buildQualifiedNameList } from './names.ts';
 import { buildRelationExpression } from './queries.ts';
 import { buildAuthorizationIdentifier } from './roles.ts';
@@ -36,15 +37,20 @@ function buildAlterOptions(ctx: BuildContext, node: CstNodes['AlterFdwStmt' | 'A
 	return options === null ? [] : buildGenericOptionChanges(ctx, options);
 }
 
-/** Builds an opt_fdw_options or fdw_options. `NO HANDLER` gives the function null. */
-function buildWrapperFunctions(ctx: BuildContext, node: CstNodes['opt_fdw_options' | 'fdw_options']): ForeignDataWrapperFunction[] {
+type WrapperFunctions = Pick<CreateForeignDataWrapper, 'handler' | 'validator' | 'connection'>;
+
+/** Builds an opt_fdw_options or fdw_options. */
+function buildWrapperFunctions(ctx: BuildContext, node: CstNodes['opt_fdw_options' | 'fdw_options']): WrapperFunctions {
+	const fields: { -readonly [Name in keyof WrapperFunctions]: WrapperFunctions[Name] } = { handler: null, validator: null, connection: null };
 	const list = node.kind === 'fdw_options' ? node : findChild(node, 'fdw_options');
-	if (list === null) return [];
-	return childrenOfKind(list, 'fdw_option').map((item) => {
-		const handler = findChild(item, 'handler_name');
-		const role = hasToken(item, 'HANDLER') ? 'handler' : hasToken(item, 'VALIDATOR') ? 'validator' : 'connection';
-		return createNode<ForeignDataWrapperFunction>(item, { kind: 'foreignDataWrapperFunction', role, function: handler === null ? null : buildHandlerName(ctx, handler) });
-	});
+	for (const item of list === null ? [] : childrenOfKind(list, 'fdw_option')) {
+		const name = findChild(item, 'handler_name');
+		const value = createNode<ForeignDataWrapperFunction>(item, { kind: 'foreignDataWrapperFunction', function: name === null ? null : buildHandlerName(ctx, name) });
+		if (hasToken(item, 'HANDLER')) setOnce(fields, 'handler', value, 'HANDLER');
+		else if (hasToken(item, 'VALIDATOR')) setOnce(fields, 'validator', value, 'VALIDATOR');
+		else setOnce(fields, 'connection', value, 'CONNECTION');
+	}
+	return fields;
 }
 
 /** Builds a handler_name: `name [attrs]`. */
@@ -57,7 +63,7 @@ export function buildCreateForeignDataWrapper(ctx: BuildContext, node: CstNodes[
 	return createNode<CreateForeignDataWrapper>(node, {
 		kind: 'createForeignDataWrapper',
 		name: wordOf(ctx.source, childOf(node, 'name')),
-		functions: buildWrapperFunctions(ctx, childOf(node, 'opt_fdw_options')),
+		...buildWrapperFunctions(ctx, childOf(node, 'opt_fdw_options')),
 		options: buildCreateOptions(ctx, node),
 	});
 }
@@ -66,7 +72,7 @@ export function buildAlterForeignDataWrapper(ctx: BuildContext, node: CstNodes['
 	return createNode<AlterForeignDataWrapper>(node, {
 		kind: 'alterForeignDataWrapper',
 		name: wordOf(ctx.source, childOf(node, 'name')),
-		functions: buildWrapperFunctions(ctx, findChild(node, 'opt_fdw_options') ?? childOf(node, 'fdw_options')),
+		...buildWrapperFunctions(ctx, findChild(node, 'opt_fdw_options') ?? childOf(node, 'fdw_options')),
 		options: buildAlterOptions(ctx, node),
 	});
 }
@@ -113,7 +119,7 @@ export function buildCreateForeignTable(ctx: BuildContext, node: CstNodes['Creat
 		kind: 'createForeignTable',
 		name: buildQualifiedName(ctx, table),
 		hasIfNotExists: hasToken(node, 'IF_P'),
-		elements: buildTableElementList(ctx, findChild(node, 'OptTableElementList') ?? childOf(node, 'OptTypedTableElementList')),
+		...buildTableElements(ctx, findChild(node, 'OptTableElementList') ?? childOf(node, 'OptTypedTableElementList')),
 		inherits: inherits === null ? [] : buildQualifiedNameList(ctx, inherits),
 		partitionOf: parent === undefined ? null : buildQualifiedName(ctx, parent),
 		partitionBound: bound === null ? null : buildPartitionBound(ctx, bound),

@@ -77,9 +77,34 @@ export interface DefinitionOption extends NodeBase {
 	readonly value: OptionValue | null;
 }
 
-/** `name type attributes`. A MySQL column always has a type. */
+/**
+ * `name type attributes`. A MySQL column always has a type. `SERIAL DEFAULT VALUE` is `NOT NULL AUTO_INCREMENT UNIQUE`.
+ * ENFORCED belongs to the CHECK, ON DELETE and ON UPDATE to the REFERENCES, and VIRTUAL and STORED to the generated column
+ * before them. MySQL accepts repeated attributes. The first one is in the AST, but the last `COLLATE`.
+ */
 export interface ColumnDefinition extends SharedColumnDefinition<MysqlNodes> {
 	readonly type: TypeName;
+	readonly default: ColumnDefault | null;
+	readonly generated: ColumnGenerated | null;
+	readonly checks: readonly ColumnCheck[];
+	readonly unique: ColumnUnique | null;
+	readonly references: readonly ColumnForeignKey[];
+	readonly isAutoIncrement: boolean;
+	readonly comment: StringLiteral | null;
+	/** The word of `COLUMN_FORMAT`. */
+	readonly format: 'fixed' | 'dynamic' | 'default' | null;
+	readonly storage: 'disk' | 'memory' | 'default' | null;
+	/** The JSON text of `ENGINE_ATTRIBUTE [=] 'json'`. */
+	readonly engineAttribute: StringLiteral | null;
+	readonly secondaryEngineAttribute: StringLiteral | null;
+	/** True for `VISIBLE`, false for `INVISIBLE`, and null without a word. */
+	readonly isVisible: boolean | null;
+	/** The time of `ON UPDATE CURRENT_TIMESTAMP [(n)]` and its synonyms. */
+	readonly onUpdate: FunctionCall | null;
+	readonly srid: IntegerLiteral | NumericLiteral | HexadecimalLiteral | null;
+	readonly maskingPolicy: string | null;
+	/** False for `NOT SECONDARY`, which keeps the column out of the secondary engine. */
+	readonly isInSecondaryEngine: boolean;
 }
 
 /** `NOT NULL`. MySQL has no name on the attributes of a column but CHECK. */
@@ -115,89 +140,8 @@ export interface ColumnForeignKey extends SharedColumnForeignKey {
 	readonly match: 'full' | 'partial' | 'simple' | null;
 }
 
-/** `AUTO_INCREMENT`. */
-export interface ColumnAutoIncrement extends NodeBase {
-	readonly kind: 'columnAutoIncrement';
-}
-
-/** `COMMENT 'text'`. */
-export interface ColumnComment extends NodeBase {
-	readonly kind: 'columnComment';
-	readonly comment: StringLiteral;
-}
-
-/** `COLUMN_FORMAT FIXED | DYNAMIC | DEFAULT`. */
-export interface ColumnFormat extends NodeBase {
-	readonly kind: 'columnFormat';
-	readonly format: 'fixed' | 'dynamic' | 'default';
-}
-
-/** `ENGINE_ATTRIBUTE [=] 'json'` and `SECONDARY_ENGINE_ATTRIBUTE [=] 'json'`. */
-export interface ColumnEngineAttribute extends NodeBase {
-	readonly kind: 'columnEngineAttribute';
-	readonly isSecondary: boolean;
-	readonly value: StringLiteral;
-}
-
-/** `STORAGE DISK | MEMORY | DEFAULT`. */
-export interface ColumnStorage extends NodeBase {
-	readonly kind: 'columnStorage';
-	readonly storage: 'disk' | 'memory' | 'default';
-}
-
-/** `VISIBLE` and `INVISIBLE`. */
-export interface ColumnVisibility extends NodeBase {
-	readonly kind: 'columnVisibility';
-	readonly isVisible: boolean;
-}
-
-/** `ON UPDATE CURRENT_TIMESTAMP [(n)]` and its synonyms. */
-export interface ColumnOnUpdate extends NodeBase {
-	readonly kind: 'columnOnUpdate';
-	readonly expression: FunctionCall;
-}
-
-/** `SRID n`. */
-export interface ColumnSrid extends NodeBase {
-	readonly kind: 'columnSrid';
-	readonly srid: IntegerLiteral | NumericLiteral | HexadecimalLiteral;
-}
-
-/** `MASKING POLICY name`. */
-export interface ColumnMaskingPolicy extends NodeBase {
-	readonly kind: 'columnMaskingPolicy';
-	readonly policy: string;
-}
-
-/** `NOT SECONDARY`, which keeps the column out of the secondary engine. */
-export interface ColumnSecondaryExclusion extends NodeBase {
-	readonly kind: 'columnSecondaryExclusion';
-}
-
-/**
- * The attributes of a column in the written order. `SERIAL DEFAULT VALUE` is `NOT NULL AUTO_INCREMENT UNIQUE`. `COLLATE`
- * is the `collation` of the column. ENFORCED belongs to the CHECK, ON DELETE and ON UPDATE to the REFERENCES, and VIRTUAL
- * and STORED to the generated column before them.
- */
-export type ColumnConstraint =
-	| ColumnNotNull
-	| ColumnNull
-	| ColumnPrimaryKey
-	| ColumnUnique
-	| ColumnCheck
-	| ColumnDefault
-	| ColumnGenerated
-	| ColumnForeignKey
-	| ColumnAutoIncrement
-	| ColumnComment
-	| ColumnFormat
-	| ColumnEngineAttribute
-	| ColumnStorage
-	| ColumnVisibility
-	| ColumnOnUpdate
-	| ColumnSrid
-	| ColumnMaskingPolicy
-	| ColumnSecondaryExclusion;
+/** An attribute of a column that is a node. The column holds it in the field of its kind. */
+export type ColumnClause = ColumnNotNull | ColumnNull | ColumnPrimaryKey | ColumnUnique | ColumnCheck | ColumnDefault | ColumnGenerated | ColumnForeignKey;
 
 /** The options of an index after its key. `TYPE` is `USING`, and of several, the last decides. */
 interface IndexProperties {
@@ -252,8 +196,6 @@ export interface CheckConstraint extends SharedCheckConstraint<MysqlNodes> {
 }
 
 export type TableConstraint = IndexConstraint | PrimaryKeyConstraint | UniqueConstraint | ForeignKeyConstraint | CheckConstraint;
-
-export type TableElement = ColumnDefinition | TableConstraint;
 
 /** `MAXVALUE` in the values of a partition. */
 export interface MaxValue extends NodeBase {
@@ -314,21 +256,34 @@ interface TableProperties {
 	readonly isTemporary: boolean;
 	/** True for `CREATE EXTERNAL TABLE` of 9.x, which needs an ENGINE option. */
 	readonly isExternal: boolean;
+	/**
+	 * The storage engine of `ENGINE = name` or `ENGINE = 'name'`. MySQL accepts a repeated table option. The first one is in
+	 * the AST.
+	 */
+	readonly engine: string | null;
+	/** The default character set of the columns. */
+	readonly characterSet: string | null;
+	/** The default collation of the columns. */
+	readonly collation: string | null;
+	readonly comment: StringLiteral | null;
+	/** The first value of the AUTO_INCREMENT column. */
+	readonly autoIncrement: IntegerLiteral | NumericLiteral | null;
+	/** The other table options, in the written order. */
+	readonly options: readonly DefinitionOption[];
 }
 
-/** `CREATE [TEMPORARY] TABLE [IF NOT EXISTS] name [(elements)] [options] [partitions]`. */
+/** `CREATE [TEMPORARY] TABLE [IF NOT EXISTS] name [(columns and constraints)] [options] [partitions]`. */
 export interface CreateTable extends SharedCreateTable<MysqlNodes>, TableProperties {
-	readonly options: readonly DefinitionOption[];
 	readonly partitionBy: PartitionBy | null;
 }
 
 /**
- * `CREATE TABLE name [(elements)] [options] [partitions] [IGNORE | REPLACE] [AS] query`. The query adds its columns to the
- * elements. AS adds nothing.
+ * `CREATE TABLE name [(columns and constraints)] [options] [partitions] [IGNORE | REPLACE] [AS] query`. The query adds its columns to
+ * `columns`. AS adds nothing.
  */
 export interface CreateTableAs extends SharedCreateTableAs<MysqlNodes>, TableProperties {
-	readonly elements: readonly TableElement[];
-	readonly options: readonly DefinitionOption[];
+	readonly columns: readonly ColumnDefinition[];
+	readonly constraints: readonly TableConstraint[];
 	readonly partitionBy: PartitionBy | null;
 	/** What a row with a duplicate key does: IGNORE keeps the old row, REPLACE the new one. Null is an error. */
 	readonly duplicates: 'ignore' | 'replace' | null;
@@ -366,10 +321,11 @@ export interface AddColumn extends NodeBase {
 	readonly position: ColumnPosition | null;
 }
 
-/** `ADD [COLUMN] (elements)`, which can hold columns and constraints. */
+/** `ADD [COLUMN] (columns and constraints)`. */
 export interface AddColumns extends NodeBase {
 	readonly kind: 'addColumns';
-	readonly elements: readonly TableElement[];
+	readonly columns: readonly ColumnDefinition[];
+	readonly constraints: readonly TableConstraint[];
 }
 
 /** `ADD constraint`. */
@@ -470,8 +426,8 @@ export interface RenameIndex extends NodeBase {
 }
 
 /** `RENAME [TO | AS | =] name`. */
-export interface RenameTo extends NodeBase {
-	readonly kind: 'renameTo';
+export interface RenameTable extends NodeBase {
+	readonly kind: 'renameTable';
 	readonly newName: QualifiedName;
 }
 
@@ -576,7 +532,7 @@ export type AlterTableAction =
 	| ForceRebuild
 	| RenameColumn
 	| RenameIndex
-	| RenameTo
+	| RenameTable
 	| Validation
 	| DefinitionOption
 	| AlterOrderBy
