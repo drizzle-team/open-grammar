@@ -1,4 +1,5 @@
 import type { SqlDocument } from '../../shared/document/sql-document.ts';
+import type { NodeTable } from '../../shared/ast/node-table.ts';
 import type { FormatOptions } from '../../shared/format/format.ts';
 import type { Tables } from '../../shared/parser/tables.ts';
 import type { CstNode, CstToken, LexResult, ParsedStatement, ParseResult } from '../../shared/parser/types.ts';
@@ -82,7 +83,10 @@ export interface AstKit<Options extends object = Record<never, never>> {
 	/** True for the error of a builder that the dialect does not have yet. */
 	isNotImplemented(error: unknown): boolean;
 	readonly tables: Tables;
+	readonly nodeTable: NodeTable;
 	readonly audit: AstAuditRules;
+	/** The statements of the corpus whose AST has a wrong shape, each with the reason. The check of the corpus skips their shape. */
+	readonly shapeDifferences?: Readonly<Record<string, string>>;
 	/** The statements of tests/shared/constructs.test.ts whose shared nodes differ from those of Postgres, each with the reason. */
 	readonly sharedNodeDifferences?: Readonly<Record<string, string>>;
 	/** The statements of tests/shared/constructs.test.ts whose format differs from the layout of Postgres, each with the reason. */

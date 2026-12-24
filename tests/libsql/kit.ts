@@ -3,6 +3,7 @@ import { buildAst, libsqlAstBuilder } from '../../dialects/libsql/src/ast/index.
 import { parse, tokenize } from '../../dialects/libsql/src/dialect.ts';
 import { createDocument } from '../../dialects/libsql/src/document.ts';
 import { format, formatText } from '../../dialects/libsql/src/format.ts';
+import { nodeTable } from '../../dialects/libsql/src/generated/node-table.ts';
 import { tables } from '../../dialects/libsql/src/generated/tables.ts';
 import type { DialectKit } from '../kit/dialect.ts';
 import { sqliteAuditRules } from '../sqlite/kit.ts';
@@ -20,6 +21,7 @@ export const kit: DialectKit = {
 	format,
 	formatText,
 	tables,
+	nodeTable,
 	audit: sqliteAuditRules(tables, libsqlAstBuilder, [
 		{
 			name: 'type of the old column',

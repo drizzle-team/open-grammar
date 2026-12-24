@@ -230,7 +230,7 @@ function buildServerOptions(ctx: BuildContext, node: CstNodes['create_server_sta
 			createNodeOfAt(list, tokens[index].start, value.end, {
 				kind: 'serverOption',
 				name: tokens[index].kind.toLowerCase() as ServerOption['name'],
-				value: value.kind === 'STRING_LITERAL' ? buildStringToken(ctx, value) : (buildNumber(ctx, value, value, false) as ServerOption['value']),
+				value: value.kind === 'STRING_LITERAL' ? buildStringToken(ctx, value) : buildNumber(ctx, value, value, false),
 			}),
 		);
 	}

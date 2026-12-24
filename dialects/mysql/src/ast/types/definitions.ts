@@ -1,7 +1,7 @@
 import type { NodeBase, QualifiedName } from '../../../../../shared/ast/node.ts';
 import type { SharedCreateView } from '../../../../../shared/ast/tables.ts';
 import type { ObjectName, SharedDrop } from '../../../../../shared/ast/utility.ts';
-import type { IntegerLiteral, StringLiteral } from './expressions.ts';
+import type { IntegerLiteral, NumericLiteral, StringLiteral } from './expressions.ts';
 import type { MysqlNodes } from './nodes.ts';
 import type { AccountName } from './security.ts';
 import type { DefinitionOption } from './tables.ts';
@@ -155,7 +155,7 @@ export interface LogfileGroup extends NodeBase {
 export interface ServerOption extends NodeBase {
 	readonly kind: 'serverOption';
 	readonly name: 'host' | 'database' | 'user' | 'password' | 'socket' | 'owner' | 'port';
-	readonly value: StringLiteral | IntegerLiteral;
+	readonly value: StringLiteral | IntegerLiteral | NumericLiteral;
 }
 
 /** `CREATE SERVER name FOREIGN DATA WRAPPER wrapper OPTIONS (...)`. A name can be a string. */

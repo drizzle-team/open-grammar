@@ -10,6 +10,7 @@ import { parse, tokenize, type ClickhouseOptions } from '../../dialects/clickhou
 import { createDocument } from '../../dialects/clickhouse/src/document.ts';
 import { format, formatText } from '../../dialects/clickhouse/src/format.ts';
 import { highlightRules } from '../../dialects/clickhouse/src/highlight.ts';
+import { nodeTable } from '../../dialects/clickhouse/src/generated/node-table.ts';
 import { tables } from '../../dialects/clickhouse/src/generated/tables.ts';
 import { isSameAstApartFromCase } from '../kit/format.ts';
 import { keywordTokens } from '../../dialects/clickhouse/src/keywords.ts';
@@ -365,6 +366,7 @@ export const kit: DialectKit<ClickhouseOptions> = {
 	format,
 	formatText,
 	tables,
+	nodeTable,
 	audit: {
 		statementNode: (statement) => (kindOf(statement) === null ? null : statement.cst),
 		statementKind: (statement) => kindOf(statement) ?? '',

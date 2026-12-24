@@ -7,6 +7,7 @@ import { AstNotImplementedError, sqliteAstBuilder } from '../../dialects/sqlite/
 import { parse, tokenize } from '../../dialects/sqlite/src/dialect.ts';
 import { createDocument } from '../../dialects/sqlite/src/document.ts';
 import { format, formatText } from '../../dialects/sqlite/src/format.ts';
+import { nodeTable } from '../../dialects/sqlite/src/generated/node-table.ts';
 import { tables } from '../../dialects/sqlite/src/generated/tables.ts';
 import { dequote } from '../../dialects/sqlite/src/lexer.ts';
 import { isSameAstApartFromCase } from '../kit/format.ts';
@@ -269,6 +270,7 @@ export const kit: DialectKit = {
 	format,
 	formatText,
 	tables,
+	nodeTable,
 	audit: sqliteAuditRules(tables, sqliteAstBuilder),
 	sharedNodeDifferences: {
 		'with a as (select 1), b as (select column_one, column_two from some_table where column_one is not null) select * from a, b where exists (select 1 from b)': 'SQLite reads a comma in FROM as a join.',

@@ -6,6 +6,7 @@ import { valueOf } from '../../dialects/postgres/src/ast/cst.ts';
 import { parse, tokenize } from '../../dialects/postgres/src/dialect.ts';
 import { createDocument } from '../../dialects/postgres/src/document.ts';
 import { format, formatText } from '../../dialects/postgres/src/format.ts';
+import { nodeTable } from '../../dialects/postgres/src/generated/node-table.ts';
 import { tables } from '../../dialects/postgres/src/generated/tables.ts';
 import type { DialectKit, KeywordsWithoutEffect, KitText, Normalization, SourceToken } from '../kit/dialect.ts';
 
@@ -173,6 +174,7 @@ export const kit: DialectKit = {
 	format,
 	formatText,
 	tables,
+	nodeTable,
 	audit: {
 		statementNode,
 		statementKind: (statement) => statementNode(statement)?.kind ?? '',

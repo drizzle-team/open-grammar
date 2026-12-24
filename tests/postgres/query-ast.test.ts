@@ -5,6 +5,8 @@ import { PGlite } from '@electric-sql/pglite';
 import ts from 'typescript';
 import * as definitions from '../../dialects/postgres/src/query/ast.ts';
 import { defineAst, defineAstOfKind } from '../../dialects/postgres/src/query/definition.ts';
+import type { NodeTable } from '../../shared/ast/node-table.ts';
+import { nodeTable } from '../../dialects/postgres/src/generated/node-table.ts';
 import { applyEdits, ast, childrenOf, isSameAst, isSameNode, parseAst, readNames, tokenize, walk, type SameAstOptions } from '../../dialects/postgres/src/query/index.ts';
 
 test('parseAst parses one expression or one type name and nothing else', () => {
@@ -230,55 +232,28 @@ test('each node kind of the query entry point is the root of the AST of a defini
 	assert.deepEqual([...kinds].filter((kind) => !roots.has(kind)).sort(), Object.keys(kindsWithoutDefinition).sort());
 });
 
-/** The fields for which `fields` has no entry. A flag and a word of a fixed set are not in the list, because they are no text of their own. */
+/** The fields that hold nodes and for which `fields` has no entry. */
 const fieldsWithoutDefinition: Readonly<Record<string, readonly string[]>> = {
-	stringLiteral: ['value'],
-	numericLiteral: ['value'],
-	typeName: ['arrayBounds', 'name'],
-	windowSpecification: ['referenceName'],
-	windowDefinition: ['name'],
 	select: ['windows'],
 	returning: ['aliases'],
-	insert: ['alias', 'columns'],
-	alias: ['name'],
+	insert: ['columns'],
 	merge: ['whenClauses'],
 	createView: ['options'],
-	createMaterializedView: ['accessMethod', 'options', 'tablespace'],
-	createIndex: ['accessMethod', 'name', 'options', 'tablespace'],
-	createPolicy: ['name'],
-	searchClause: ['sequenceColumn'],
-	cycleClause: ['markColumn', 'pathColumn'],
-	commonTableExpression: ['name'],
-	currentOf: ['cursorName'],
-	xmlTableColumn: ['name'],
-	xmlNamespace: ['name'],
-	assignmentTarget: ['name'],
+	createMaterializedView: ['options'],
+	createIndex: ['options'],
 	mergeWhenClause: ['action'],
 	mergeInsert: ['columns'],
-	returningAlias: ['name'],
-	indexElement: ['column', 'operatorClassOptions'],
-	checkConstraint: ['name'],
-	uniqueConstraint: ['existingIndex', 'indexTablespace', 'name', 'options'],
-	primaryKeyConstraint: ['existingIndex', 'indexTablespace', 'name', 'options'],
-	foreignKeyConstraint: ['name', 'periodColumn', 'referencedPeriodColumn'],
-	exclusionConstraint: ['accessMethod', 'elements', 'indexTablespace', 'name', 'options'],
-	notNullConstraint: ['column', 'name'],
-	columnDefinition: ['compression', 'name', 'options', 'storage'],
-	columnDefault: ['name'],
-	columnGenerated: ['name'],
-	columnIdentity: ['name'],
-	columnCheck: ['name'],
-	columnForeignKey: ['name'],
-	columnUnique: ['indexTablespace', 'name', 'options'],
-	columnPrimaryKey: ['indexTablespace', 'name', 'options'],
-	columnNotNull: ['name'],
-	columnNull: ['name'],
-	definitionElement: ['name', 'namespace'],
-	jsonFormat: ['encoding'],
+	indexElement: ['operatorClassOptions'],
+	uniqueConstraint: ['options'],
+	primaryKeyConstraint: ['options'],
+	exclusionConstraint: ['elements', 'options'],
+	columnDefinition: ['options'],
+	columnUnique: ['options'],
+	columnPrimaryKey: ['options'],
 	with: ['queries'],
 };
 
-test('a definition of one node kind has a definition for each field, apart from the listed fields', () => {
+test('a definition of one node kind has a definition for each field that holds nodes, apart from the listed fields', () => {
 	const { checker, results } = types;
 	const actual: Record<string, readonly string[]> = {};
 	for (const [name, result] of results) {
@@ -291,12 +266,9 @@ test('a definition of one node kind has a definition for each field, apart from 
 			assert.deepEqual(fields, [], name);
 			continue;
 		}
-		const isWord = (type: ts.Type): boolean => (type.isUnion() ? type.types.every(isWord) : (type.flags & (ts.TypeFlags.Literal | ts.TypeFlags.Null)) !== 0);
-		const missing = node
-			.getProperties()
-			.filter((property) => !isWord(checker.getTypeOfSymbol(property)))
-			.map((property) => property.name)
-			.filter((field) => !['start', 'end', 'cst', ...fields].includes(field));
+		const missing = Object.entries((nodeTable as NodeTable)[kindOf(node)])
+			.filter(([field, { kinds }]) => kinds !== undefined && !fields.includes(field))
+			.map(([field]) => field);
 		if (missing.length > 0) actual[name] = missing.sort();
 	}
 	assert.deepEqual(actual, fieldsWithoutDefinition);

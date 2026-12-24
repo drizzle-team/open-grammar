@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { dialects } from '../../dialects/index.ts';
 import { readProductionTexts } from '../../shared/ast/cst.ts';
+import type { NodeField, NodeTable } from '../../shared/ast/node-table.ts';
 import { rightSideOfRule } from '../../shared/parser/tables.ts';
 import type { CstElement, CstNode, CstToken, ParsedStatement } from '../../shared/parser/types.ts';
 import type { AstKit, KitText, SourceToken } from './dialect.ts';
@@ -98,12 +99,35 @@ function pathOf(ancestors: readonly CstNode[]): string {
 		.join(' > ');
 }
 
-/** Adds the shape errors of a node and its children: a node needs a kind and a range inside the range of its parent, and no field is undefined. */
-export function checkShape(value: unknown, parent: { start: number; end: number } | null, path: string, into: string[]): void {
+/** What a value has that the table does not allow for its field, or null. */
+function findFieldError(value: unknown, field: NodeField, listDepth: number, canBeNull: boolean): string | null {
+	if (value === null) return canBeNull ? null : 'null is not allowed';
+	if (listDepth > 0) {
+		if (!Array.isArray(value)) return 'the value is no list';
+		for (const item of value) {
+			const error = findFieldError(item, field, listDepth - 1, field.canItemBeNull === true);
+			if (error !== null) return `${error} in the list`;
+		}
+		return null;
+	}
+	if (Array.isArray(value)) return 'a list is not allowed';
+	if (typeof value === 'object') {
+		const { kind } = value as { readonly kind?: unknown };
+		return field.kinds?.includes(kind as string) === true ? null : `the kind ${String(kind)} is not allowed`;
+	}
+	if (field.words?.includes(value as string) === true || field.values?.some((type) => type === typeof value) === true) return null;
+	return field.words === undefined ? `a ${typeof value} is not allowed` : `the word ${String(value)} is not allowed`;
+}
+
+/**
+ * Adds the shape errors of a node and its children: a node needs a kind and a range inside the range of its parent, no field is
+ * undefined, and the node has the fields of its kind in the table, each with a value that the table allows.
+ */
+export function checkShape(value: unknown, table: NodeTable, parent: { start: number; end: number } | null, path: string, into: string[]): void {
 	if (Array.isArray(value)) {
 		value.forEach((item, index) => {
 			if (item === undefined) into.push(`${path}[${index}]: the list item is undefined`);
-			else checkShape(item, parent, `${path}[${index}]`, into);
+			else checkShape(item, table, parent, `${path}[${index}]`, into);
 		});
 		return;
 	}
@@ -119,9 +143,18 @@ export function checkShape(value: unknown, parent: { start: number; end: number 
 	if (parent !== null && (range.start < parent.start || range.end > parent.end)) {
 		into.push(`${path} (${node.kind}): ${range.start}-${range.end} is outside the parent ${parent.start}-${parent.end}`);
 	}
+	const fields = table[node.kind];
+	if (fields === undefined) into.push(`${path} (${node.kind}): the table has no such kind`);
+	for (const name of Object.keys(fields ?? {})) {
+		if (!Object.hasOwn(node, name)) into.push(`${path}.${name} (${node.kind}): the field is missing`);
+	}
 	for (const [key, item] of Object.entries(node)) {
 		if (item === undefined) into.push(`${path}.${key} (${node.kind}): the field is undefined`);
-		else checkShape(item, range, `${path}.${key}`, into);
+		else checkShape(item, table, range, `${path}.${key}`, into);
+		if (item === undefined || fields === undefined || key === 'kind' || key === 'start' || key === 'end') continue;
+		const field = fields[key];
+		const error = field === undefined ? 'the table has no such field' : findFieldError(item, field, field.listDepth ?? 0, field.canBeNull === true);
+		if (error !== null) into.push(`${path}.${key} (${node.kind}): ${error}`);
 	}
 }
 
@@ -222,7 +255,7 @@ export function runAstAudit<Options extends object>(kit: AstKit<Options>, texts:
 			addExample(report.mismatches, `${kind} | ${mismatch.path}`, { sql, detail: mismatch.value });
 		}
 		const errors: string[] = [];
-		checkShape(ast, null, kind, errors);
+		checkShape(ast, kit.nodeTable, null, kind, errors);
 		for (const error of errors) {
 			report.shapeErrorCount++;
 			addExample(report.shapeErrors, error.replace(/\[\d+\]/g, '[]').replace(/\d+-\d+/g, 'n-n').replace(/\d+/g, 'n'), { sql, detail: error });

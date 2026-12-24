@@ -4,6 +4,7 @@ import { AstNotImplementedError, duckdbAstBuilder } from '../../dialects/duckdb/
 import { parse, tokenize } from '../../dialects/duckdb/src/dialect.ts';
 import { createDocument } from '../../dialects/duckdb/src/document.ts';
 import { format, formatText } from '../../dialects/duckdb/src/format.ts';
+import { nodeTable } from '../../dialects/duckdb/src/generated/node-table.ts';
 import { tables } from '../../dialects/duckdb/src/generated/tables.ts';
 import { tokenValue } from '../../dialects/duckdb/src/lexer.ts';
 import type { AstKit, DialectKit, KeywordsWithoutEffect, KitText, Normalization, SourceToken } from '../kit/dialect.ts';
@@ -244,6 +245,11 @@ export const kit: AstKit & Pick<DialectKit, 'format' | 'formatText'> = {
 	format,
 	formatText,
 	tables,
+	nodeTable,
+	shapeDifferences: {
+		"SELECT j->'a'->>'b' = ANY(['x', 'q']) FROM t;": 'The range of the inner arrow expression starts before the range of its parent.',
+		'SELECT cast (1 as main.decimal(4,1))': 'The range of a type name with a schema ends before its modifiers.',
+	},
 	audit: {
 		statementNode,
 		statementKind: (statement) => statementNode(statement)?.kind ?? '',
