@@ -1,21 +1,18 @@
-import type { CstElement, CstNode, CstToken } from '../../../../../shared/parser/types.ts';
+import type { CstElement, CstToken } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import type { QualifiedName } from '../../../../../shared/ast/node.ts';
+import type { NodeOfProduction, ProductionText } from '../../../../../shared/ast/typed-cst.ts';
 import { AstBuildError } from '../../../../../shared/ast/errors.ts';
-import { childOf, childrenOfKind, createNode, withRange, createNodeAt, findChild, findFilledChild, hasToken, isFilled, nodeAt, productionOf, tokenAt, unexpectedNode, valueOf, wordOf, type BuildContext } from '../cst.ts';
+import { type BuildContext, childOf, childrenOfKind, createNode, createNodeAt, findChild, findFilledChild, hasToken, isFilled, isProduction, matchProduction, nodeAt, productionOf, tokenAt, unexpectedNode, valueOf, withRange, wordOf } from '../cst.ts';
 import type {
 	AllColumns,
 	Expression,
-	FieldAccess,
-	FunctionCall,
 	IntervalUnit,
 	RowConstructor,
-	Slice,
 	StarRename,
 	StarReplace,
 	StringLiteral,
-	Subscript,
 	TypeName,
-	WhenClause,
 } from '../types/expressions.ts';
 import { attributeNames, buildQualifiedName } from './names.ts';
 import { buildFunctionArguments, buildFunctionCall, callOf } from './functions.ts';
@@ -23,14 +20,11 @@ import { buildSelectStatement } from './queries.ts';
 import { buildType, buildTypeList, keywordTypeName } from './types.ts';
 
 /** The operator of a token, as DuckDB names it: `==` is `=`, and `!=` is `<>`. */
-function operatorOf(ctx: BuildContext, element: CstElement): QualifiedName {
+function operatorOf(ctx: BuildContext, element: CstToken | CstNodes['qual_Op' | 'qual_all_Op' | 'subquery_Op' | 'all_Op' | 'MathOp']): QualifiedName {
 	if (element.type === 'node') {
-		if (element.kind === 'qual_Op' || element.kind === 'qual_all_Op' || element.kind === 'subquery_Op' || element.kind === 'all_Op' || element.kind === 'MathOp') {
-			const any = findChild(element, 'any_operator');
-			if (any !== null) return anyOperatorOf(ctx, any);
-			return operatorOf(ctx, element.children[0]);
-		}
-		throw unexpectedNode(element);
+		const any = findChild(element, 'any_operator');
+		if (any !== null) return anyOperatorOf(ctx, any);
+		return operatorOf(ctx, element.children[0]);
 	}
 	if (element.kind === 'NOT_EQUALS') return ['<>'];
 	if (element.kind === 'DOUBLE_EQUALS') return ['='];
@@ -38,7 +32,7 @@ function operatorOf(ctx: BuildContext, element: CstElement): QualifiedName {
 }
 
 /** `any_operator`: `schema.op`, as in `OPERATOR(main.+)`. The list rule gives its names and the operator flat. */
-function anyOperatorOf(ctx: BuildContext, node: CstNode): QualifiedName {
+function anyOperatorOf(ctx: BuildContext, node: CstNodes['any_operator']): QualifiedName {
 	return [...childrenOfKind(node, 'ColId').map((part) => wordOf(ctx, part)), ...operatorOf(ctx, childOf(node, 'all_Op'))];
 }
 
@@ -60,7 +54,7 @@ export function buildString(ctx: BuildContext, element: CstElement): StringLiter
 }
 
 /** `Iconst`, `SignedIconst`, `NumericOnly` and `I_or_F_const`, with a sign before the number. */
-export function buildSignedNumber(ctx: BuildContext, node: CstNode): Expression {
+export function buildSignedNumber(ctx: BuildContext, node: CstNodes['NumericOnly' | 'SignedIconst' | 'Iconst' | 'select_fetch_first_value']): Expression {
 	const sign = node.children[0].type === 'token' && (node.children[0].kind === '-' || node.children[0].kind === '+') ? node.children[0].kind : '';
 	let element: CstElement = node.children[node.children.length - 1];
 	while (element.type === 'node') element = element.children[element.children.length - 1];
@@ -69,30 +63,39 @@ export function buildSignedNumber(ctx: BuildContext, node: CstNode): Expression 
 }
 
 /** The negation of a number literal, or null for another expression. */
-function negated(node: CstNode, operand: Expression): Expression | null {
+function negated(node: CstNodes['a_expr' | 'b_expr'], operand: Expression): Expression | null {
 	if (operand.kind === 'integerLiteral') return createNode(node, 'integerLiteral', { value: -operand.value });
 	if (operand.kind === 'numericLiteral') return createNode(node, 'numericLiteral', { value: operand.value.startsWith('-') ? operand.value.slice(1) : `-${operand.value}` });
 	return null;
 }
 
-const comparisonKinds = new Set(['<', '>', '=', 'LESS_EQUALS', 'GREATER_EQUALS', 'NOT_EQUALS', 'DOUBLE_EQUALS']);
-const arithmeticKinds = new Set(['+', '-', '*', '/', '%', '^', 'INTEGER_DIVISION', 'POWER_OF', 'SINGLE_ARROW', 'DOUBLE_ARROW', 'BITWISE_OPERATOR', 'MATCH_OPERATOR', ...comparisonKinds]);
+/** The nodes that hold an expression. */
+export type ExpressionNode = CstNodes['a_expr' | 'b_expr' | 'c_expr' | 'd_expr' | 'indirection_expr_or_a_expr' | 'indirection_expr' | 'columnref_opt_indirection' | 'AexprConst' | 'param_expr'];
+
+const comparisonKinds = ['<', '>', '=', 'LESS_EQUALS', 'GREATER_EQUALS', 'NOT_EQUALS', 'DOUBLE_EQUALS'] as const;
+const chainOperatorKinds = ['+', '-', '*', '/', '%', '^', 'INTEGER_DIVISION', 'POWER_OF', 'DOUBLE_ARROW', 'BITWISE_OPERATOR', 'MATCH_OPERATOR', ...comparisonKinds] as const;
+const chainOperators: ReadonlySet<string> = new Set([...chainOperatorKinds, 'TYPECAST', 'COLLATE']);
+
+type ChainStepText<Operand extends string> = `${Operand} ${(typeof chainOperatorKinds)[number]} ${Operand}` | `${Operand} TYPECAST Typename` | `${Operand} COLLATE any_name`;
+
+/** A node of a left chain: a binary operator other than the arrow, a cast or COLLATE. */
+type ChainStepNode = NodeOfProduction<CstNodes['a_expr'], ChainStepText<'a_expr'>> | NodeOfProduction<CstNodes['b_expr'], ChainStepText<'b_expr'>>;
 
 /**
  * The productions whose last operand an arrow after them takes in DuckDB 2.0: the operators that bind weaker than the
  * arrow on its left side. The CST groups `a = b -> c` as `(a = b) -> c`, as the legacy parser does, and DuckDB 2.0 as
  * `a = (b -> c)`.
  */
-const weakerThanArrow = new Set([
+const weakerThanArrow: ReadonlySet<ProductionText<CstNodes['a_expr']>> = new Set([
 	'a_expr OR a_expr',
 	'a_expr AND a_expr',
 	'NOT a_expr',
 	'NOT_LA a_expr',
 	'a_expr IS DISTINCT FROM a_expr',
 	'a_expr IS NOT DISTINCT FROM a_expr',
-	...[...comparisonKinds, 'MATCH_OPERATOR', 'GLOB', 'LIKE', 'ILIKE', 'SIMILAR TO'].map((operator) => `a_expr ${operator} a_expr`),
-	...['NOT_LA GLOB', 'NOT_LA LIKE', 'NOT_LA ILIKE', 'NOT_LA SIMILAR TO', 'NOT_LA MATCH_OPERATOR'].map((operator) => `a_expr ${operator} a_expr`),
-	...['LIKE', 'ILIKE', 'SIMILAR TO', 'NOT_LA LIKE', 'NOT_LA ILIKE', 'NOT_LA SIMILAR TO'].map((operator) => `a_expr ${operator} a_expr ESCAPE a_expr`),
+	...([...comparisonKinds, 'MATCH_OPERATOR', 'GLOB', 'LIKE', 'ILIKE', 'SIMILAR TO'] as const).map((operator) => `a_expr ${operator} a_expr` as const),
+	...(['NOT_LA GLOB', 'NOT_LA LIKE', 'NOT_LA ILIKE', 'NOT_LA SIMILAR TO', 'NOT_LA MATCH_OPERATOR'] as const).map((operator) => `a_expr ${operator} a_expr` as const),
+	...(['LIKE', 'ILIKE', 'SIMILAR TO', 'NOT_LA LIKE', 'NOT_LA ILIKE', 'NOT_LA SIMILAR TO'] as const).map((operator) => `a_expr ${operator} a_expr ESCAPE a_expr` as const),
 	'a_expr BETWEEN opt_asymmetric b_expr AND a_expr',
 	'a_expr NOT_LA BETWEEN opt_asymmetric b_expr AND a_expr',
 	'a_expr BETWEEN SYMMETRIC b_expr AND a_expr',
@@ -133,23 +136,25 @@ function startingAt(node: Expression, start: number, stop: Expression): Expressi
 	return result;
 }
 
-/** True for an operator whose first operand is an expression of its rule, such as `a_expr = a_expr` or `a_expr IS NULL`. */
-function hasFirstOperand(node: CstNode): boolean {
+/** The first operand of an operator such as `a_expr = a_expr` or `a_expr IS NULL`, or null for another node. */
+function firstOperandOf(node: CstNodes['a_expr']): CstNodes['a_expr'] | null {
 	const first = node.children[0];
-	return node.kind === 'a_expr' && node.children.length > 1 && first.type === 'node' && first.kind === 'a_expr';
+	return first.type === 'node' && first.kind === 'a_expr' ? first : null;
 }
 
+type DoubleArrowNode = NodeOfProduction<CstNodes['a_expr'], 'a_expr DOUBLE_ARROW a_expr'>;
+
 /** The deepest `->>` on the path of the first operands of a node, or null. */
-function deepestDoubleArrow(ctx: BuildContext, node: CstNode): CstNode | null {
-	let deepest: CstNode | null = null;
-	for (let current = node; hasFirstOperand(current); current = nodeAt(current, 0)) {
-		if (productionOf(ctx, current) === 'a_expr DOUBLE_ARROW a_expr') deepest = current;
+function deepestDoubleArrow(ctx: BuildContext, node: CstNodes['a_expr']): DoubleArrowNode | null {
+	let deepest: DoubleArrowNode | null = null;
+	for (let current: CstNodes['a_expr'] | null = node; current !== null; current = firstOperandOf(current)) {
+		if (isProduction(ctx, current, 'a_expr DOUBLE_ARROW a_expr')) deepest = current;
 	}
 	return deepest;
 }
 
 /** Builds a node with an expression in place of one of its CST nodes. */
-function buildWith(ctx: BuildContext, node: CstNode, replaced: CstElement, expression: Expression): Expression {
+function buildWith(ctx: BuildContext, node: CstNodes['a_expr'], replaced: CstElement, expression: Expression): Expression {
 	ctx.overrides.set(replaced, expression);
 	try {
 		return buildExpression(ctx, node);
@@ -165,14 +170,15 @@ function buildWith(ctx: BuildContext, node: CstNode, replaced: CstElement, expre
  * `a -> b AND c -> d` is `a -> (b AND (c -> d))`, but `a -> b -> c` is `(a -> b) -> c`, unless `->>` stands on the path of the first operands of the next
  * part: then the arrow binds as an operator, so `a -> b ->> c AND d -> e` is `((a -> b) ->> c) AND (d -> e)`.
  */
-function buildArrowChain(ctx: BuildContext, parts: readonly CstNode[], index: number, leftExpression: Expression | null = null): Expression {
+function buildArrowChain(ctx: BuildContext, parts: readonly CstNodes['a_expr'][], index: number, leftExpression: Expression | null = null): Expression {
 	const left = parts[index];
 	if (index === parts.length - 1) return leftExpression ?? buildExpression(ctx, left);
-	const weaker: CstNode[] = [];
+	const weaker: CstNodes['a_expr'][] = [];
 	let operand = left;
 	while (leftExpression === null && weakerThanArrow.has(productionOf(ctx, operand))) {
 		weaker.push(operand);
-		operand = nodeAt(operand, operand.children.length - 1);
+		// The last child of each of these productions is an operand.
+		operand = operand.children[operand.children.length - 1] as CstNodes['a_expr'];
 	}
 	const start = leftExpression?.start ?? operand.start;
 	const operandExpression = (): Expression => leftExpression ?? buildExpression(ctx, operand);
@@ -180,7 +186,7 @@ function buildArrowChain(ctx: BuildContext, parts: readonly CstNode[], index: nu
 	const deepest = deepestDoubleArrow(ctx, next);
 	let result: Expression;
 	if (deepest !== null) {
-		const first = nodeAt(deepest, 0);
+		const first = deepest.children[0];
 		const lambda = createNodeAt(next, start, first.end, 'binaryExpression', { operator: ['->'], left: operandExpression(), right: buildExpression(ctx, first) });
 		ctx.overrides.set(first, lambda);
 		try {
@@ -198,35 +204,42 @@ function buildArrowChain(ctx: BuildContext, parts: readonly CstNode[], index: nu
 	}
 	for (let level = weaker.length - 1; level >= 0; level--) {
 		const outer = weaker[level];
-		result = extendedTo(buildWith(ctx, outer, outer.children[outer.children.length - 1], result), result.end);
+		result = extendedTo(buildWith(ctx, outer, outer.children[outer.children.length - 1]!, result), result.end);
 	}
 	return result;
 }
 
 /** A chain of arrows `a -> b -> c`, which the CST nests on the left, as its parts. */
-function buildArrow(ctx: BuildContext, node: CstNode): Expression {
-	const parts: CstNode[] = [];
+function buildArrow(ctx: BuildContext, node: CstNodes['a_expr']): Expression {
+	const parts: CstNodes['a_expr'][] = [];
 	let current = node;
-	while (productionOf(ctx, current) === 'a_expr SINGLE_ARROW a_expr' && !ctx.overrides.has(current)) {
-		parts.unshift(nodeAt(current, 2));
-		current = nodeAt(current, 0);
+	while (isProduction(ctx, current, 'a_expr SINGLE_ARROW a_expr') && !ctx.overrides.has(current)) {
+		parts.unshift(current.children[2]);
+		current = current.children[0];
 	}
 	parts.unshift(current);
 	return buildArrowChain(ctx, parts, 0);
 }
 
 /** The node under a chain of nodes with one child and of parentheses without indirection. */
-function innerExpressionNode(ctx: BuildContext, node: CstNode): CstNode {
+function innerExpressionNode(ctx: BuildContext, node: ExpressionNode): ExpressionNode {
 	let current = node;
 	for (;;) {
 		if (ctx.overrides.has(current)) return current;
-		const text = productionOf(ctx, current);
-		if ((current.kind === 'a_expr' || current.kind === 'b_expr') && text === 'c_expr') current = nodeAt(current, 0);
-		else if (current.kind === 'c_expr' && text === 'd_expr') current = nodeAt(current, 0);
-		else if (current.kind === 'c_expr' && text === 'indirection_expr_or_a_expr opt_extended_indirection' && current.children[1].end === current.children[1].start) current = nodeAt(current, 0);
-		else if (current.kind === 'indirection_expr_or_a_expr' && text === '( a_expr )') current = nodeAt(current, 1);
-		else if (current.kind === 'indirection_expr_or_a_expr' && text !== 'row') current = nodeAt(current, 0);
-		else return current;
+		if (current.kind === 'a_expr' || current.kind === 'b_expr') {
+			if (!isProduction(ctx, current, 'c_expr')) return current;
+			current = current.children[0];
+		} else if (current.kind === 'c_expr') {
+			if (isProduction(ctx, current, 'd_expr')) current = current.children[0];
+			else if (current.children[1].end === current.children[1].start) current = current.children[0];
+			else return current;
+		} else if (current.kind === 'indirection_expr_or_a_expr') {
+			if (isProduction(ctx, current, '( a_expr )')) current = current.children[1];
+			else if (isProduction(ctx, current, 'indirection_expr')) current = current.children[0];
+			else return current;
+		} else {
+			return current;
+		}
 	}
 }
 
@@ -234,60 +247,49 @@ function innerExpressionNode(ctx: BuildContext, node: CstNode): CstNode {
  * Builds an expression rule: `a_expr`, `b_expr`, `c_expr` and the rules below them. A chain of operators that the parser
  * nests on the left, such as `a + b + c`, AND, OR and casts, is a loop, so it builds at any length.
  */
-export function buildExpression(ctx: BuildContext, element: CstElement): Expression {
-	if (element.type === 'token') throw unexpectedNode(element);
+export function buildExpression(ctx: BuildContext, element: ExpressionNode): Expression {
 	const node = innerExpressionNode(ctx, element);
 	const override = ctx.overrides.get(node);
 	if (override !== undefined) return override;
-	const text = productionOf(ctx, node);
-	if (text === 'a_expr SINGLE_ARROW a_expr') return buildArrow(ctx, node);
+	if (isProduction(ctx, node, 'a_expr SINGLE_ARROW a_expr')) return buildArrow(ctx, node);
 	if (isChainStep(node)) return buildLeftChain(ctx, node);
-	if (text === 'a_expr AND a_expr' || text === 'a_expr OR a_expr') return buildLogicalChain(ctx, node, text === 'a_expr AND a_expr' ? 'and' : 'or');
+	if (isProduction(ctx, node, 'a_expr AND a_expr') || isProduction(ctx, node, 'a_expr OR a_expr')) return buildLogicalChain(ctx, node);
 	switch (node.kind) {
 		case 'a_expr':
 		case 'b_expr':
-			return buildOperatorExpression(ctx, node, text);
+			return buildOperatorExpression(ctx, node);
 		case 'c_expr':
-			return buildIndirection(ctx, nodeAt(node, 0), node, childOf(node, 'opt_extended_indirection'));
+			return buildIndirection(ctx, node);
 		case 'd_expr':
-			return buildPrimary(ctx, node, text);
+			return buildPrimary(ctx, node);
 		case 'indirection_expr_or_a_expr':
-			return buildRow(ctx, nodeAt(node, 0));
+			return buildRow(ctx, childOf(node, 'row'));
 		case 'indirection_expr':
-			return buildIndirectionExpression(ctx, node, text);
+			return buildIndirectionExpression(ctx, node);
 		case 'AexprConst':
-			return buildConstant(ctx, node, text);
+			return buildConstant(ctx, node);
 		case 'columnref_opt_indirection':
 			return buildColumnReference(ctx, node);
-		case 'func_expr':
-			return buildFunctionCall(ctx, node);
-		case 'row':
-		case 'qualified_row':
-			return buildRow(ctx, node);
 		case 'param_expr':
 			return buildParameter(ctx, node);
-		default:
-			throw unexpectedNode(node);
 	}
 }
 
-/** True for a node of a left chain: a binary operator other than the arrow, a cast or COLLATE. */
-function isChainStep(node: CstNode): boolean {
+function isChainStep(node: ExpressionNode): node is ChainStepNode {
 	if ((node.kind !== 'a_expr' && node.kind !== 'b_expr') || node.children.length !== 3) return false;
 	const [first, operator] = node.children;
-	if (first.type !== 'node' || first.kind !== node.kind || operator.type !== 'token') return false;
-	return (arithmeticKinds.has(operator.kind) && operator.kind !== 'SINGLE_ARROW') || operator.kind === 'TYPECAST' || operator.kind === 'COLLATE';
+	return first.type === 'node' && first.kind === node.kind && operator.type === 'token' && chainOperators.has(operator.kind);
 }
 
 /**
  * A left-deep chain of binary operators, casts and COLLATE, in a loop: the parser nests `a + b + c` as `(a + b) + c`, which
  * can be 100,000 levels deep.
  */
-function buildLeftChain(ctx: BuildContext, node: CstNode): Expression {
+function buildLeftChain(ctx: BuildContext, node: ChainStepNode): Expression {
 	const spine = [node];
 	let base: Expression;
 	for (;;) {
-		const left = innerExpressionNode(ctx, nodeAt(spine[spine.length - 1], 0));
+		const left = innerExpressionNode(ctx, spine[spine.length - 1].children[0]);
 		if (ctx.overrides.has(left) || !isChainStep(left)) {
 			base = buildExpression(ctx, left);
 			break;
@@ -300,23 +302,26 @@ function buildLeftChain(ctx: BuildContext, node: CstNode): Expression {
 }
 
 /** One step of a left chain: the operator of the node with the operand already built. */
-function buildChainStep(ctx: BuildContext, node: CstNode, left: Expression): Expression {
-	const operator = tokenAt(node, 1);
-	if (operator.kind === 'TYPECAST') return createNode(node, 'cast', { expression: left, type: buildType(ctx, nodeAt(node, 2)), isTry: false });
-	if (operator.kind === 'COLLATE') return createNode(node, 'collate', { expression: left, collation: buildQualifiedName(ctx, nodeAt(node, 2)) });
-	return createNode(node, 'binaryExpression', { operator: operatorOf(ctx, operator), left, right: buildExpression(ctx, nodeAt(node, 2)) });
+function buildChainStep(ctx: BuildContext, node: ChainStepNode, left: Expression): Expression {
+	const [, operator, right] = node.children;
+	if (right.kind === 'Typename') return createNode(node, 'cast', { expression: left, type: buildType(ctx, right), isTry: false });
+	if (right.kind === 'any_name') return createNode(node, 'collate', { expression: left, collation: buildQualifiedName(ctx, right) });
+	return createNode(node, 'binaryExpression', { operator: operatorOf(ctx, operator), left, right: buildExpression(ctx, right) });
 }
 
+type LogicalNode = NodeOfProduction<CstNodes['a_expr'], 'a_expr AND a_expr' | 'a_expr OR a_expr'>;
+
 /** A chain of AND or OR, flattened into one list, also through parentheses, as DuckDB does. The chain nests on the left, so the walk is a loop. */
-function buildLogicalChain(ctx: BuildContext, node: CstNode, kind: 'and' | 'or'): Expression {
-	const text = kind === 'and' ? 'a_expr AND a_expr' : 'a_expr OR a_expr';
-	const rights: CstNode[] = [];
+function buildLogicalChain(ctx: BuildContext, node: LogicalNode): Expression {
+	const text = productionOf(ctx, node);
+	const kind = text === 'a_expr AND a_expr' ? 'and' : 'or';
+	const rights: CstNodes['a_expr'][] = [];
 	let current = node;
 	for (;;) {
-		rights.push(nodeAt(current, 2));
-		const left = innerExpressionNode(ctx, nodeAt(current, 0));
-		if (left.kind !== 'a_expr' || productionOf(ctx, left) !== text || ctx.overrides.has(left)) {
-			rights.push(nodeAt(current, 0));
+		rights.push(current.children[2]);
+		const left = innerExpressionNode(ctx, current.children[0]);
+		if (!isProduction(ctx, left, text) || ctx.overrides.has(left)) {
+			rights.push(current.children[0]);
 			break;
 		}
 		current = left;
@@ -330,23 +335,23 @@ function buildLogicalChain(ctx: BuildContext, node: CstNode, kind: 'and' | 'or')
 	return createNode(node, kind, { operands });
 }
 
-function isNegated(node: CstNode): boolean {
+function isNegated(node: CstNodes['a_expr' | 'b_expr']): boolean {
 	return hasToken(node, 'NOT_LA') || (hasToken(node, 'NOT') && node.children[0].type !== 'token');
 }
 
 /** The operators of a_expr and b_expr apart from the chains. */
-function buildOperatorExpression(ctx: BuildContext, node: CstNode, text: string): Expression {
-	const operand = (index: number): Expression => buildExpression(ctx, nodeAt(node, index));
-	const expressions = node.children.filter((child): child is CstNode => child.type === 'node' && (child.kind === 'a_expr' || child.kind === 'b_expr'));
+function buildOperatorExpression(ctx: BuildContext, node: CstNodes['a_expr' | 'b_expr']): Expression {
+	const { text, matched } = matchProduction(ctx, node);
+	const expressions = node.children.filter((child): child is CstNodes['a_expr' | 'b_expr'] => child.type === 'node' && (child.kind === 'a_expr' || child.kind === 'b_expr'));
 	switch (text) {
 		case 'a_expr AT TIME ZONE a_expr':
-			return createNode(node, 'atTimeZone', { expression: operand(0), zone: operand(4) });
+			return createNode(node, 'atTimeZone', { expression: buildExpression(ctx, matched.children[0]), zone: buildExpression(ctx, matched.children[4]) });
 		case '+ a_expr':
 		case '+ b_expr':
 		case '- a_expr':
 		case '- b_expr': {
-			const inner = operand(1);
-			const isMinus = tokenAt(node, 0).kind === '-';
+			const inner = buildExpression(ctx, matched.children[1]);
+			const isMinus = matched.children[0].kind === '-';
 			if (isMinus) {
 				const folded = negated(node, inner);
 				if (folded !== null) return folded;
@@ -363,7 +368,7 @@ function buildOperatorExpression(ctx: BuildContext, node: CstNode, text: string)
 		case 'FACTORIAL b_expr':
 		case 'MATCH_OPERATOR a_expr':
 		case 'MATCH_OPERATOR b_expr':
-			return createNode(node, 'unaryExpression', { operator: operatorOf(ctx, node.children[0]), operand: operand(1) });
+			return createNode(node, 'unaryExpression', { operator: operatorOf(ctx, matched.children[0]), operand: buildExpression(ctx, matched.children[1]) });
 		case 'a_expr qual_Op':
 		case 'b_expr qual_Op':
 		case 'a_expr BITWISE_OPERATOR':
@@ -372,13 +377,13 @@ function buildOperatorExpression(ctx: BuildContext, node: CstNode, text: string)
 		case 'b_expr FACTORIAL':
 		case 'a_expr MATCH_OPERATOR':
 		case 'b_expr MATCH_OPERATOR':
-			return createNode(node, 'postfixExpression', { operator: operatorOf(ctx, node.children[1]), operand: operand(0) });
+			return createNode(node, 'postfixExpression', { operator: operatorOf(ctx, matched.children[1]), operand: buildExpression(ctx, matched.children[0]) });
 		case 'a_expr qual_Op a_expr':
 		case 'b_expr qual_Op b_expr':
-			return createNode(node, 'binaryExpression', { operator: operatorOf(ctx, node.children[1]), left: operand(0), right: operand(2) });
+			return createNode(node, 'binaryExpression', { operator: operatorOf(ctx, matched.children[1]), left: buildExpression(ctx, matched.children[0]), right: buildExpression(ctx, matched.children[2]) });
 		case 'NOT a_expr':
 		case 'NOT_LA a_expr':
-			return createNode(node, 'not', { operand: operand(1) });
+			return createNode(node, 'not', { operand: buildExpression(ctx, matched.children[1]) });
 		case 'a_expr GLOB a_expr':
 		case 'a_expr NOT_LA GLOB a_expr':
 			return createNode(node, 'patternMatch', { operator: 'glob', expression: buildExpression(ctx, expressions[0]), pattern: buildExpression(ctx, expressions[1]), escape: null, isNegated: isNegated(node) });
@@ -394,45 +399,45 @@ function buildOperatorExpression(ctx: BuildContext, node: CstNode, text: string)
 				isNegated: isNegated(node),
 			});
 		case 'a_expr NOT_LA MATCH_OPERATOR a_expr':
-			return createNode(node, 'not', { operand: createNodeAt(node, node.start, node.end, 'binaryExpression', { operator: operatorOf(ctx, node.children[2]), left: operand(0), right: operand(3) }) });
+			return createNode(node, 'not', { operand: createNodeAt(node, node.start, node.end, 'binaryExpression', { operator: operatorOf(ctx, matched.children[2]), left: buildExpression(ctx, matched.children[0]), right: buildExpression(ctx, matched.children[3]) }) });
 		case 'a_expr IS NULL_P':
 		case 'a_expr ISNULL':
 		case 'a_expr IS NOT NULL_P':
 		case 'a_expr NOT NULL_P':
 		case 'a_expr NOTNULL':
-			return createNode(node, 'nullTest', { expression: operand(0), isNegated: hasToken(node, 'NOT', 'NOTNULL') });
+			return createNode(node, 'nullTest', { expression: buildExpression(ctx, matched.children[0]), isNegated: hasToken(matched, 'NOT', 'NOTNULL') });
 		case 'a_expr IS TRUE_P':
 		case 'a_expr IS NOT TRUE_P':
 		case 'a_expr IS FALSE_P':
 		case 'a_expr IS NOT FALSE_P':
 		case 'a_expr IS UNKNOWN':
 		case 'a_expr IS NOT UNKNOWN':
-			return createNode(node, 'booleanTest', { expression: operand(0), value: hasToken(node, 'TRUE_P') ? 'true' : hasToken(node, 'FALSE_P') ? 'false' : 'unknown', isNegated: hasToken(node, 'NOT') });
+			return createNode(node, 'booleanTest', { expression: buildExpression(ctx, matched.children[0]), value: hasToken(matched, 'TRUE_P') ? 'true' : hasToken(matched, 'FALSE_P') ? 'false' : 'unknown', isNegated: hasToken(matched, 'NOT') });
 		case 'a_expr IS DISTINCT FROM a_expr':
 		case 'a_expr IS NOT DISTINCT FROM a_expr':
 		case 'b_expr IS DISTINCT FROM b_expr':
 		case 'b_expr IS NOT DISTINCT FROM b_expr':
-			return createNode(node, 'distinctFrom', { left: operand(0), right: buildExpression(ctx, expressions[1]), isNegated: hasToken(node, 'NOT') });
+			return createNode(node, 'distinctFrom', { left: buildExpression(ctx, matched.children[0]), right: buildExpression(ctx, expressions[1]), isNegated: hasToken(matched, 'NOT') });
 		case 'a_expr IS OF ( type_list )':
 		case 'a_expr IS NOT OF ( type_list )':
 		case 'b_expr IS OF ( type_list )':
 		case 'b_expr IS NOT OF ( type_list )':
-			return createNode(node, 'isOfType', { expression: operand(0), types: buildTypeList(ctx, childOf(node, 'type_list')), isNegated: hasToken(node, 'NOT') });
+			return createNode(node, 'isOfType', { expression: buildExpression(ctx, matched.children[0]), types: buildTypeList(ctx, childOf(matched, 'type_list')), isNegated: hasToken(matched, 'NOT') });
 		case 'row OVERLAPS row':
-			return createNode(node, 'overlaps', { left: buildRow(ctx, nodeAt(node, 0)) as RowConstructor, right: buildRow(ctx, nodeAt(node, 2)) as RowConstructor });
+			return createNode(node, 'overlaps', { left: buildRow(ctx, matched.children[0]) as RowConstructor, right: buildRow(ctx, matched.children[2]) as RowConstructor });
 		case 'LAMBDA name_list SINGLE_COLON a_expr':
-			return createNode(node, 'lambda', { parameters: childrenOfKind(childOf(node, 'name_list'), 'name').map((name) => wordOf(ctx, name)), body: operand(3) });
+			return createNode(node, 'lambda', { parameters: childrenOfKind(childOf(matched, 'name_list'), 'name').map((name) => wordOf(ctx, name)), body: buildExpression(ctx, matched.children[3]) });
 		case 'DEFAULT':
 			return createNode(node, 'default', {});
 		case 'COLUMNS ( a_expr )':
-			return createNode(node, 'columns', { expression: operand(2) });
+			return createNode(node, 'columns', { expression: buildExpression(ctx, matched.children[2]) });
 		case 'UNPACK ( a_expr )':
-			return createNode(node, 'unpack', { expression: operand(2) });
+			return createNode(node, 'unpack', { expression: buildExpression(ctx, matched.children[2]) });
 		case '* COLUMNS ( a_expr )':
-			return createNode(node, 'unpack', { expression: createNodeAt(node, node.children[1].start, node.end, 'columns', { expression: operand(3) }) });
+			return createNode(node, 'unpack', { expression: createNodeAt(node, matched.children[1].start, node.end, 'columns', { expression: buildExpression(ctx, matched.children[3]) }) });
 		case '* opt_except_list opt_replace_list opt_rename_list':
 		case 'ColId . * opt_except_list opt_replace_list opt_rename_list':
-			return buildStar(ctx, node);
+			return buildStar(ctx, matched);
 	}
 	if (text.includes('LIKE')) {
 		return createNode(node, 'like', {
@@ -440,7 +445,7 @@ function buildOperatorExpression(ctx: BuildContext, node: CstNode, text: string)
 			pattern: buildExpression(ctx, expressions[1]),
 			escape: expressions[2] === undefined ? null : buildExpression(ctx, expressions[2]),
 			isNegated: isNegated(node),
-			isCaseInsensitive: hasToken(node, 'ILIKE'),
+			isCaseInsensitive: hasToken(matched, 'ILIKE'),
 		});
 	}
 	if (text.includes('BETWEEN')) {
@@ -449,36 +454,38 @@ function buildOperatorExpression(ctx: BuildContext, node: CstNode, text: string)
 			lower: buildExpression(ctx, expressions[1]),
 			upper: buildExpression(ctx, expressions[2]),
 			isNegated: isNegated(node),
-			isSymmetric: hasToken(node, 'SYMMETRIC'),
+			isSymmetric: hasToken(matched, 'SYMMETRIC'),
 		});
 	}
-	if (text === 'a_expr IN_P in_expr' || text === 'a_expr NOT_LA IN_P in_expr') return buildIn(ctx, node, operand(0), hasToken(node, 'NOT_LA'));
-	if (text.startsWith('a_expr subquery_Op sub_type')) return buildQuantified(ctx, node, operand(0));
+	if (text === 'a_expr IN_P in_expr' || text === 'a_expr NOT_LA IN_P in_expr') return buildIn(ctx, matched, buildExpression(ctx, matched.children[0]), hasToken(matched, 'NOT_LA'));
+	if (text === 'a_expr subquery_Op sub_type select_with_parens' || text === 'a_expr subquery_Op sub_type ( a_expr )') return buildQuantified(ctx, matched, buildExpression(ctx, matched.children[0]));
 	throw unexpectedNode(node);
 }
 
 /** `x [NOT] IN ...`. */
-function buildIn(ctx: BuildContext, node: CstNode, expression: Expression, isNegatedIn: boolean): Expression {
+function buildIn(ctx: BuildContext, node: NodeOfProduction<CstNodes['a_expr'], 'a_expr IN_P in_expr' | 'a_expr NOT_LA IN_P in_expr'>, expression: Expression, isNegatedIn: boolean): Expression {
 	const list = childOf(node, 'in_expr');
-	const text = productionOf(ctx, list);
+	const { text, matched } = matchProduction(ctx, list);
 	switch (text) {
 		case 'select_with_parens':
-			return createNode(node, 'inSubquery', { expression, query: buildSelectStatement(ctx, nodeAt(list, 0)), isNegated: isNegatedIn });
+			return createNode(node, 'inSubquery', { expression, query: buildSelectStatement(ctx, matched.children[0]), isNegated: isNegatedIn });
 		case '( expr_list_opt_comma )':
-			return createNode(node, 'inList', { expression, values: buildExpressionList(ctx, childOf(list, 'expr_list_opt_comma')), isNegated: isNegatedIn });
+			return createNode(node, 'inList', { expression, values: buildExpressionList(ctx, childOf(matched, 'expr_list_opt_comma')), isNegated: isNegatedIn });
 		case '( )':
 			return createNode(node, 'inList', { expression, values: [], isNegated: isNegatedIn });
 		default:
-			return createNode(node, 'inExpression', { expression, list: buildExpression(ctx, nodeAt(list, 0)), isNegated: isNegatedIn });
+			return createNode(node, 'inExpression', { expression, list: buildExpression(ctx, matched.children[0]), isNegated: isNegatedIn });
 	}
 }
 
 const likeOperators: Readonly<Record<string, string>> = { LIKE: '~~', ILIKE: '~~*', GLOB: '~~~' };
 
+type QuantifiedNode = NodeOfProduction<CstNodes['a_expr'], 'a_expr subquery_Op sub_type select_with_parens' | 'a_expr subquery_Op sub_type ( a_expr )'>;
+
 /** `x op ANY (...)` and `x op ALL (...)`. */
-function buildQuantified(ctx: BuildContext, node: CstNode, expression: Expression): Expression {
+function buildQuantified(ctx: BuildContext, node: QuantifiedNode, expression: Expression): Expression {
 	const operatorNode = childOf(node, 'subquery_Op');
-	const words = operatorNode.children.filter((child): child is CstToken => child.type === 'token');
+	const words = operatorNode.children.filter((child) => child.type === 'token');
 	let operator: QualifiedName;
 	if (words.length > 0 && likeOperators[words[words.length - 1].kind] !== undefined) {
 		const base = likeOperators[words[words.length - 1].kind];
@@ -487,23 +494,23 @@ function buildQuantified(ctx: BuildContext, node: CstNode, expression: Expressio
 		operator = operatorOf(ctx, operatorNode);
 	}
 	const quantifier = hasToken(childOf(node, 'sub_type'), 'ALL') ? 'all' : 'any';
-	const query = findChild(node, 'select_with_parens');
 	return createNode(node, 'quantifiedComparison', {
 		expression,
 		operator,
 		quantifier,
-		query: query === null ? null : buildSelectStatement(ctx, query),
-		list: query === null ? buildExpression(ctx, nodeAt(node, 4)) : null,
+		...(isProduction(ctx, node, 'a_expr subquery_Op sub_type ( a_expr )')
+			? { query: null, list: buildExpression(ctx, node.children[4]) }
+			: { query: buildSelectStatement(ctx, node.children[3]), list: null }),
 	});
 }
 
 /** The names of `except_name`, `a.b.c`. */
-function exceptName(ctx: BuildContext, node: CstNode): QualifiedName {
+function exceptName(ctx: BuildContext, node: CstNodes['except_name']): QualifiedName {
 	return childrenOfKind(node, 'ColIdOrString').map((part) => wordOf(ctx, part));
 }
 
 /** `*` and `t.*` with EXCLUDE, REPLACE and RENAME. */
-function buildStar(ctx: BuildContext, node: CstNode): AllColumns {
+function buildStar(ctx: BuildContext, node: NodeOfProduction<CstNodes['a_expr'], '* opt_except_list opt_replace_list opt_rename_list' | 'ColId . * opt_except_list opt_replace_list opt_rename_list'>): AllColumns {
 	const qualifier = findChild(node, 'ColId');
 	const except = findFilledChild(node, 'opt_except_list');
 	const exclude: QualifiedName[] = [];
@@ -531,28 +538,29 @@ function buildStar(ctx: BuildContext, node: CstNode): AllColumns {
 }
 
 /** `d_expr`. */
-function buildPrimary(ctx: BuildContext, node: CstNode, text: string): Expression {
+function buildPrimary(ctx: BuildContext, node: CstNodes['d_expr']): Expression {
+	const { text, matched } = matchProduction(ctx, node);
 	switch (text) {
 		case 'select_with_parens':
-			return createNode(node, 'scalarSubquery', { query: buildSelectStatement(ctx, nodeAt(node, 0)) });
+			return createNode(node, 'scalarSubquery', { query: buildSelectStatement(ctx, matched.children[0]) });
 		case 'select_with_parens indirection': {
-			const query = nodeAt(node, 0);
+			const query = matched.children[0];
 			const base: Expression = createNode(query, 'scalarSubquery', { query: buildSelectStatement(ctx, query) });
-			return applySteps(ctx, base, childOf(node, 'indirection'), 'indirection_el');
+			return applySteps(ctx, base, childrenOfKind(matched.children[1], 'indirection_el'));
 		}
 		case 'EXISTS select_with_parens':
-			return createNode(node, 'exists', { query: buildSelectStatement(ctx, nodeAt(node, 1)) });
+			return createNode(node, 'exists', { query: buildSelectStatement(ctx, matched.children[1]) });
 		case 'grouping_or_grouping_id ( expr_list_opt_comma )':
-			return createNode(node, 'grouping', { arguments: buildExpressionList(ctx, childOf(node, 'expr_list_opt_comma')) });
+			return createNode(node, 'grouping', { arguments: buildExpressionList(ctx, childOf(matched, 'expr_list_opt_comma')) });
 		case 'grouping_or_grouping_id ( )':
 			return createNode(node, 'grouping', { arguments: [] });
 		default:
-			return buildExpression(ctx, nodeAt(node, 0));
+			return buildExpression(ctx, matched.children[0]);
 	}
 }
 
 /** `ColId` and `ColId indirection`: the names up to the first subscript are the column, and the steps after it apply to it. */
-function buildColumnReference(ctx: BuildContext, node: CstNode): Expression {
+function buildColumnReference(ctx: BuildContext, node: CstNodes['columnref_opt_indirection']): Expression {
 	const name: string[] = [wordOf(ctx, nodeAt(node, 0))];
 	const indirection = findChild(node, 'indirection');
 	if (indirection === null) return createNode(node, 'columnReference', { name });
@@ -569,30 +577,31 @@ function buildColumnReference(ctx: BuildContext, node: CstNode): Expression {
 	return result;
 }
 
-/** The steps of an `indirection` or `opt_extended_indirection` after a built expression. */
-function applySteps(ctx: BuildContext, base: Expression, list: CstNode, itemKind: string): Expression {
+/** The steps of an indirection after a built expression. */
+function applySteps(ctx: BuildContext, base: Expression, steps: readonly CstNodes['indirection_el' | 'extended_indirection_el'][]): Expression {
 	let result = base;
-	for (const step of childrenOfKind(list, itemKind)) result = applyStep(ctx, result, step, base.start);
+	for (const step of steps) result = applyStep(ctx, result, step, base.start);
 	return result;
 }
 
-function optionalBound(ctx: BuildContext, node: CstNode | undefined): Expression | null {
-	return node === undefined || node.children.length === 0 ? null : buildExpression(ctx, nodeAt(node, 0));
+function optionalBound(ctx: BuildContext, node: CstNodes['opt_slice_bound'] | undefined): Expression | null {
+	return node === undefined || node.children.length === 0 ? null : buildExpression(ctx, node.children[0]);
 }
 
 /**
  * One step of an indirection: `.name` is a field, `.name(arguments)` a method call, which is a call with the expression as
  * its first argument, `[i]` a subscript and `[a:b]` or `[a:b:c]` a slice.
  */
-function applyStep(ctx: BuildContext, base: Expression, step: CstNode, start: number): Expression {
+function applyStep(ctx: BuildContext, base: Expression, step: CstNodes['indirection_el' | 'extended_indirection_el'], start: number): Expression {
 	const attribute = findChild(step, 'attr_name');
 	if (attribute !== null) {
 		const argumentsNode = findChild(step, 'opt_func_arguments');
 		if (argumentsNode === null || argumentsNode.children.length === 0) return createNodeAt(step, start, step.end, 'fieldAccess', { expression: base, field: wordOf(ctx, attribute) });
 		return createNodeAt(step, start, step.end, 'functionCall', callOf(ctx, argumentsNode, [wordOf(ctx, attribute)], [base]));
 	}
-	const bounds = step.children.filter((child): child is CstNode => child.type === 'node');
-	if (bounds.length === 1 && bounds[0].kind === 'a_expr') return createNodeAt(step, start, step.end, 'subscript', { expression: base, index: buildExpression(ctx, bounds[0]) });
+	const index = findChild(step, 'a_expr');
+	if (index !== null) return createNodeAt(step, start, step.end, 'subscript', { expression: base, index: buildExpression(ctx, index) });
+	const bounds = childrenOfKind(step, 'opt_slice_bound');
 	const hasDashStep = hasToken(step, '-');
 	return createNodeAt(step, start, step.end, 'slice', {
 		expression: base,
@@ -603,37 +612,36 @@ function applyStep(ctx: BuildContext, base: Expression, step: CstNode, start: nu
 }
 
 /** `c_expr` with its extended indirection. */
-function buildIndirection(ctx: BuildContext, head: CstNode, node: CstNode, steps: CstNode): Expression {
-	const base = buildExpression(ctx, head);
-	return applySteps(ctx, base, steps, 'extended_indirection_el');
+function buildIndirection(ctx: BuildContext, node: CstNodes['c_expr']): Expression {
+	const base = buildExpression(ctx, childOf(node, 'indirection_expr_or_a_expr'));
+	return applySteps(ctx, base, childrenOfKind(childOf(node, 'opt_extended_indirection'), 'extended_indirection_el'));
 }
 
-/** `row`, `qualified_row` and `( a_expr )`. */
-function buildRow(ctx: BuildContext, node: CstNode): Expression {
-	const text = productionOf(ctx, node);
+/** `row` and `qualified_row`. */
+function buildRow(ctx: BuildContext, node: CstNodes['row' | 'qualified_row']): Expression {
+	const { text, matched } = matchProduction(ctx, node);
 	switch (text) {
 		case 'qualified_row':
-			return buildRow(ctx, nodeAt(node, 0));
+			return buildRow(ctx, matched.children[0]);
 		case 'ROW ( expr_list_opt_comma )':
-			return createNode(node, 'row', { items: buildExpressionList(ctx, childOf(node, 'expr_list_opt_comma')) });
+			return createNode(node, 'row', { items: buildExpressionList(ctx, childOf(matched, 'expr_list_opt_comma')) });
 		case 'ROW ( )':
 			return createNode(node, 'row', { items: [] });
 		case '( expr_list , a_expr )':
-			return createNode(node, 'row', { items: [...buildExpressionList(ctx, childOf(node, 'expr_list')), buildExpression(ctx, childOf(node, 'a_expr'))] });
+			return createNode(node, 'row', { items: [...buildExpressionList(ctx, childOf(matched, 'expr_list')), buildExpression(ctx, childOf(matched, 'a_expr'))] });
 		case '( expr_list , )':
-			return createNode(node, 'row', { items: buildExpressionList(ctx, childOf(node, 'expr_list')) });
-		default:
-			return buildExpression(ctx, node);
+			return createNode(node, 'row', { items: buildExpressionList(ctx, childOf(matched, 'expr_list')) });
 	}
 }
 
 /** `indirection_expr`. */
-function buildIndirectionExpression(ctx: BuildContext, node: CstNode, text: string): Expression {
+function buildIndirectionExpression(ctx: BuildContext, node: CstNodes['indirection_expr']): Expression {
+	const { text, matched } = matchProduction(ctx, node);
 	switch (text) {
 		case 'param_expr':
-			return buildParameter(ctx, nodeAt(node, 0));
+			return buildParameter(ctx, matched.children[0]);
 		case 'struct_expr': {
-			const struct = nodeAt(node, 0);
+			const struct = matched.children[0];
 			const list = findChild(struct, 'dict_arguments_opt_comma');
 			const items = list === null ? [] : childrenOfKind(childOf(list, 'dict_arguments'), 'dict_arg');
 			return createNode(struct, 'structLiteral', {
@@ -641,22 +649,23 @@ function buildIndirectionExpression(ctx: BuildContext, node: CstNode, text: stri
 			});
 		}
 		case 'map_expr': {
-			const map = nodeAt(node, 0);
+			const map = matched.children[0];
 			const list = findFilledChild(childOf(map, 'opt_map_arguments_opt_comma'), 'map_arguments_opt_comma');
 			const items = list === null ? [] : childrenOfKind(childOf(list, 'map_arguments'), 'map_arg');
 			return createNode(map, 'mapLiteral', {
-				entries: items.map((item) => createNode(item, 'mapEntry', { key: buildExpression(ctx, nodeAt(item, 0)), value: buildExpression(ctx, nodeAt(item, 2)) })),
+				entries: items.map((item) => createNode(item, 'mapEntry', { key: buildExpression(ctx, item.children[0]), value: buildExpression(ctx, item.children[2]) })),
 			});
 		}
 		case 'func_expr':
-			return buildFunctionCall(ctx, nodeAt(node, 0));
+			return buildFunctionCall(ctx, matched.children[0]);
 		case 'case_expr':
-			return buildCase(ctx, nodeAt(node, 0));
+			return buildCase(ctx, matched.children[0]);
 		case 'list_expr':
-			return createNode(nodeAt(node, 0), 'listLiteral', { items: buildOptionalExpressionList(ctx, childOf(nodeAt(node, 0), 'opt_expr_list_opt_comma')) });
+			return createNode(matched.children[0], 'listLiteral', { items: buildOptionalExpressionList(ctx, childOf(matched.children[0], 'opt_expr_list_opt_comma')) });
 		case 'list_comprehension': {
-			const comprehension = nodeAt(node, 0);
-			const expressions = comprehension.children.filter((child): child is CstNode => child.type === 'node' && (child.kind === 'a_expr' || child.kind === 'c_expr'));
+			const comprehension = matched.children[0];
+			const elements: readonly CstElement[] = comprehension.children;
+			const expressions = elements.filter((child): child is CstNodes['a_expr' | 'c_expr'] => child.type === 'node' && (child.kind === 'a_expr' || child.kind === 'c_expr'));
 			return createNode(comprehension, 'listComprehension', {
 				expression: buildExpression(ctx, expressions[0]),
 				variables: childrenOfKind(childOf(comprehension, 'name_list'), 'name').map((name) => wordOf(ctx, name)),
@@ -665,24 +674,24 @@ function buildIndirectionExpression(ctx: BuildContext, node: CstNode, text: stri
 			});
 		}
 		case 'ARRAY select_with_parens':
-			return createNode(node, 'arraySubquery', { query: buildSelectStatement(ctx, nodeAt(node, 1)) });
+			return createNode(node, 'arraySubquery', { query: buildSelectStatement(ctx, matched.children[1]) });
 		case 'ARRAY [ opt_expr_list_opt_comma ]':
-			return createNode(node, 'arrayConstructor', { elements: buildOptionalExpressionList(ctx, childOf(node, 'opt_expr_list_opt_comma')) });
+			return createNode(node, 'arrayConstructor', { elements: buildOptionalExpressionList(ctx, childOf(matched, 'opt_expr_list_opt_comma')) });
 		case '# ICONST':
-			return createNode(node, 'positionalReference', { index: Number(ctx.source.slice(node.children[1].start, node.children[1].end)) });
+			return createNode(node, 'positionalReference', { index: Number(ctx.source.slice(matched.children[1].start, matched.children[1].end)) });
 		default:
 			throw unexpectedNode(node);
 	}
 }
 
 /** `?`, `?2`, `$2` and `$name`. */
-function buildParameter(ctx: BuildContext, node: CstNode): Expression {
+function buildParameter(ctx: BuildContext, node: CstNodes['param_expr']): Expression {
 	const parameter = ctx.parameters.get(node.start);
 	if (parameter === undefined) throw unexpectedNode(node);
 	return createNode(node, 'parameter', { number: parameter.number, name: parameter.name });
 }
 
-function buildCase(ctx: BuildContext, node: CstNode): Expression {
+function buildCase(ctx: BuildContext, node: CstNodes['case_expr']): Expression {
 	const argument = childOf(node, 'case_arg');
 	const fallback = childOf(node, 'case_default');
 	return createNode(node, 'case', {
@@ -711,61 +720,62 @@ const intervalUnits: Readonly<Record<string, IntervalUnit>> = {
 };
 
 /** The unit of `opt_interval`, such as `dayToSecond` for `DAY TO SECOND`, or null for an empty node. */
-export function intervalUnitOf(node: CstNode): IntervalUnit | null {
-	const units = node.children.filter((child): child is CstNode => child.type === 'node').map((child) => intervalUnits[child.kind]);
+export function intervalUnitOf(node: CstNodes['opt_interval' | 'zone_value']): IntervalUnit | null {
+	const units = node.children.filter((child) => child.type === 'node').map((child) => intervalUnits[child.kind]);
 	if (units.length === 0) return null;
 	if (units.length === 1) return units[0];
 	return `${units[0]}To${units[1][0].toUpperCase()}${units[1].slice(1)}` as IntervalUnit;
 }
 
 /** A cast of a string to a type, for a typed literal such as `DATE 'x'`. */
-function typedLiteral(ctx: BuildContext, node: CstNode, value: CstNode, type: TypeName): Expression {
+function typedLiteral(ctx: BuildContext, node: CstNodes['AexprConst'], value: CstNodes['Sconst'], type: TypeName): Expression {
 	return createNode(node, 'cast', { expression: buildString(ctx, value), type, isTry: false });
 }
 
 /** `AexprConst`. */
-function buildConstant(ctx: BuildContext, node: CstNode, text: string): Expression {
+function buildConstant(ctx: BuildContext, node: CstNodes['AexprConst']): Expression {
+	const { text, matched } = matchProduction(ctx, node);
 	switch (text) {
 		case 'Iconst':
 		case 'FCONST':
 			return tokenNumber(ctx, node);
 		case 'Sconst opt_indirection': {
-			const value = childOf(node, 'Sconst');
+			const value = childOf(matched, 'Sconst');
 			const literal = buildString(ctx, value);
-			return applySteps(ctx, literal, childOf(node, 'opt_indirection'), 'indirection_el');
+			return applySteps(ctx, literal, childrenOfKind(childOf(matched, 'opt_indirection'), 'indirection_el'));
 		}
 		case 'BCONST':
-			return createNode(node, 'bitStringLiteral', { value: valueOf(ctx.source, tokenAt(node, 0)) });
+			return createNode(node, 'bitStringLiteral', { value: valueOf(ctx.source, matched.children[0]) });
 		case 'XCONST':
-			return createNode(node, 'hexStringLiteral', { value: valueOf(ctx.source, tokenAt(node, 0)) });
+			return createNode(node, 'hexStringLiteral', { value: valueOf(ctx.source, matched.children[0]) });
 		case 'TRUE_P':
 		case 'FALSE_P':
 			return createNode(node, 'booleanLiteral', { value: text === 'TRUE_P' });
 		case 'NULL_P':
 			return createNode(node, 'nullLiteral', {});
 		case 'func_name Sconst': {
-			const name = childOf(node, 'func_name');
-			return typedLiteral(ctx, node, childOf(node, 'Sconst'), createNode(name, 'typeName', { name: buildFunctionName(ctx, name), modifiers: [] }));
+			const name = childOf(matched, 'func_name');
+			return typedLiteral(ctx, node, childOf(matched, 'Sconst'), createNode(name, 'typeName', { name: buildFunctionName(ctx, name), modifiers: [] }));
 		}
 		case 'func_name ( func_arg_list opt_sort_clause opt_ignore_nulls ) Sconst': {
-			const name = childOf(node, 'func_name');
-			const modifiers = buildFunctionArguments(ctx, childOf(node, 'func_arg_list')).map((argument) => {
+			const name = childOf(matched, 'func_name');
+			const modifiers = buildFunctionArguments(ctx, childOf(matched, 'func_arg_list')).map((argument) => {
 				if (argument.kind === 'namedArgument') throw new AstBuildError('A modifier of a type has no name.');
 				return argument;
 			});
-			const type = createNodeAt(name, name.start, node.children[node.children.length - 2].end, 'typeName', { name: buildFunctionName(ctx, name), modifiers });
-			return typedLiteral(ctx, node, childOf(node, 'Sconst'), type);
+			const type = createNodeAt(name, name.start, matched.children[5].end, 'typeName', { name: buildFunctionName(ctx, name), modifiers });
+			return typedLiteral(ctx, node, childOf(matched, 'Sconst'), type);
 		}
 		case 'ConstTypename Sconst':
-			return typedLiteral(ctx, node, childOf(node, 'Sconst'), keywordTypeName(ctx, nodeAt(childOf(node, 'ConstTypename'), 0)));
+			return typedLiteral(ctx, node, childOf(matched, 'Sconst'), keywordTypeName(ctx, nodeAt(childOf(matched, 'ConstTypename'), 0)));
 		case 'ConstInterval Sconst opt_interval':
 		case 'ConstInterval Iconst opt_interval':
 		case 'ConstInterval ( a_expr ) opt_interval': {
-			const unit = intervalUnitOf(childOf(node, 'opt_interval'));
-			const valueNode = findChild(node, 'Sconst') ?? findChild(node, 'Iconst') ?? childOf(node, 'a_expr');
+			const unit = intervalUnitOf(childOf(matched, 'opt_interval'));
+			const valueNode = findChild(matched, 'Sconst') ?? findChild(matched, 'Iconst') ?? childOf(matched, 'a_expr');
 			const value = valueNode.kind === 'Sconst' ? buildString(ctx, valueNode) : valueNode.kind === 'Iconst' ? tokenNumber(ctx, valueNode) : buildExpression(ctx, valueNode);
 			if (unit !== null) return createNode(node, 'interval', { value, unit });
-			const interval = childOf(node, 'ConstInterval');
+			const interval = childOf(matched, 'ConstInterval');
 			return createNode(node, 'cast', { expression: value, type: createNode(interval, 'typeName', { name: ['INTERVAL'], modifiers: [] }), isTry: false });
 		}
 		default:
@@ -774,13 +784,13 @@ function buildConstant(ctx: BuildContext, node: CstNode, text: string): Expressi
 }
 
 /** `func_name`: a word, or a name with an indirection, as in `main.f` or `x.f`. */
-export function buildFunctionName(ctx: BuildContext, node: CstNode): QualifiedName {
+export function buildFunctionName(ctx: BuildContext, node: CstNodes['func_name']): QualifiedName {
 	const indirection = findChild(node, 'indirection');
 	return indirection === null ? [wordOf(ctx, node)] : [wordOf(ctx, nodeAt(node, 0)), ...attributeNames(ctx, indirection)];
 }
 
 /** `func_name` of a call whose indirection holds a subscript: `a.b[1].f` is the method `f` of the expression `a.b[1]`. */
-export function methodTargetOf(ctx: BuildContext, node: CstNode): { readonly target: Expression; readonly name: string } | null {
+export function methodTargetOf(ctx: BuildContext, node: CstNodes['func_name']): { readonly target: Expression; readonly name: string } | null {
 	const indirection = findChild(node, 'indirection');
 	if (indirection === null) return null;
 	const steps = childrenOfKind(indirection, 'indirection_el');
@@ -801,20 +811,20 @@ export function methodTargetOf(ctx: BuildContext, node: CstNode): { readonly tar
 }
 
 /** `expr_list` and `expr_list_opt_comma`. */
-export function buildExpressionList(ctx: BuildContext, node: CstNode): Expression[] {
+export function buildExpressionList(ctx: BuildContext, node: CstNodes['expr_list_opt_comma' | 'expr_list']): Expression[] {
 	const list = node.kind === 'expr_list' ? node : childOf(node, 'expr_list');
 	return childrenOfKind(list, 'a_expr').map((item) => buildExpression(ctx, item));
 }
 
 /** `opt_expr_list_opt_comma`. */
-export function buildOptionalExpressionList(ctx: BuildContext, node: CstNode): Expression[] {
+export function buildOptionalExpressionList(ctx: BuildContext, node: CstNodes['opt_expr_list_opt_comma']): Expression[] {
 	return isFilled(node) ? buildExpressionList(ctx, nodeAt(node, 0)) : [];
 }
 
 /** The expression of a node with an optional expression, such as `where_clause` or `DROP DEFAULT`, or null when it has none. */
-export function buildOptionalExpression(ctx: BuildContext, node: CstNode | null): Expression | null {
-	if (node === null || node.children.length === 0) return null;
-	const expression = node.children.find((child): child is CstNode => child.type === 'node' && (child.kind === 'a_expr' || child.kind === 'b_expr' || child.kind === 'c_expr'));
-	return expression === undefined ? null : buildExpression(ctx, expression);
+export function buildOptionalExpression(ctx: BuildContext, node: CstNodes['where_clause' | 'having_clause' | 'qualify_clause' | 'MacroParameter' | 'where_or_current_clause' | 'SeqOptElem' | 'alter_using' | 'alter_column_default' | 'opt_and_clause' | 'opt_error_message'] | null): Expression | null {
+	if (node === null) return null;
+	const expression = findChild(node, 'a_expr');
+	return expression === null ? null : buildExpression(ctx, expression);
 }
 

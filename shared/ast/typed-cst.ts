@@ -37,6 +37,27 @@ export type FilledChildOf<N extends CstNode, Kind extends string> = string exten
 /** The type of the child node at the index. */
 export type ChildAt<N extends CstNode, Index extends number> = string extends N['kind'] ? CstNode : Extract<N['children'][Index], { readonly type: 'node' }>;
 
+/** The kinds of the rules that the rule format makes for the optional parts and the lists of the rule `Base`. */
+type HelperKind<Base extends string> = `${Base}_optional_${string}` | `${Base}_${string}_list`;
+
+// A list helper can hold itself. Its own parts are the parts of the other children, so the type leaves the nested node out.
+type OpenedPart<Element, Base extends string> = Element extends CstNode & { readonly kind: HelperKind<Base> } ? OpenedPart<Exclude<Element['children'][number], { readonly kind: Element['kind'] }>, Base> : Element;
+
+/** The children of the node with its helper rules opened, as `partsOf` of a dialect gives them. */
+export type PartOf<N extends CstNode> = string extends N['kind'] ? CstElement : N extends unknown ? OpenedPart<N['children'][number], N['kind']> : never;
+
+/** The rule names of the parts that the node can have. */
+export type PartKind<N extends CstNode> = Extract<PartOf<N>, { readonly type: 'node' }>['kind'];
+
+/** The terminal names of the parts that the node can have. */
+export type PartTokenKind<N extends CstNode> = Extract<PartOf<N>, { readonly type: 'token' }>['kind'];
+
+/** The type of the parts with the rule name. */
+export type PartNodeOf<N extends CstNode, Kind extends string> = string extends N['kind'] ? CstNode : Extract<PartOf<N>, { readonly type: 'node'; readonly kind: Kind }>;
+
+/** The members of the element type with the rule name or the terminal name. An untyped element gets the name only. */
+export type ElementOfKind<E extends CstElement, Type extends CstElement['type'], Kind extends string> = string extends E['kind'] ? E & { readonly type: Type; readonly kind: Kind } : Extract<E, { readonly type: Type; readonly kind: Kind }>;
+
 /** The texts of the productions that the node can have, as `productionOf` gives them. */
 export type ProductionText<N extends CstNode> = string extends N['kind'] ? string : N extends { readonly [productionText]?: infer Text } ? Text & string : never;
 

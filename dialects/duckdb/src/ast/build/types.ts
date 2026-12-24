@@ -1,17 +1,16 @@
-import type { CstNode } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { AstBuildError } from '../../../../../shared/ast/errors.ts';
-import { childOf, childrenOfKind, createNode, createNodeAt, findChild, hasToken, nodeAt, productionOf, tokenAt, unexpectedNode, valueOf, wordOf, type BuildContext } from '../cst.ts';
+import { type BuildContext, childOf, childrenOfKind, createNode, createNodeAt, findChild, hasToken, matchProduction, nodeAt, tokenAt, unexpectedNode, valueOf, wordOf } from '../cst.ts';
 import type { Expression, Type, TypeField, TypeName } from '../types/expressions.ts';
 import { buildExpression, buildExpressionList, buildOptionalExpressionList, numberLiteral } from './expressions.ts';
-import { attributeNames } from './names.ts';
 
-function iconstModifier(ctx: BuildContext, node: CstNode): Expression[] {
+function iconstModifier(ctx: BuildContext, node: CstNodes['CharacterWithoutLength' | 'ConstDatetime' | 'opt_float' | 'CharacterWithLength' | 'SimpleTypename']): Expression[] {
 	const number = findChild(node, 'Iconst');
 	return number === null ? [] : [numberLiteral(ctx, number, ctx.source.slice(number.start, number.end))];
 }
 
 /** The modifiers of `opt_type_modifiers`. */
-function typeModifiers(ctx: BuildContext, node: CstNode | null): Expression[] {
+function typeModifiers(ctx: BuildContext, node: CstNodes['opt_type_modifiers'] | null): Expression[] {
 	if (node === null || node.children.length === 0) return [];
 	return buildOptionalExpressionList(ctx, childOf(node, 'opt_expr_list_opt_comma'));
 }
@@ -20,7 +19,7 @@ function typeModifiers(ctx: BuildContext, node: CstNode | null): Expression[] {
  * A keyword type with the name that DuckDB gives it: `INT` and `INTEGER` are `INTEGER`, `REAL` is `FLOAT`, `DOUBLE
  * PRECISION` is `DOUBLE`, `DEC` and `NUMERIC` are `DECIMAL`, and the character types are `VARCHAR`.
  */
-export function keywordTypeName(ctx: BuildContext, node: CstNode): TypeName {
+export function keywordTypeName(ctx: BuildContext, node: CstNodes['Character' | 'Numeric' | 'ConstDatetime' | 'Bit' | 'ConstBit' | 'ConstCharacter']): TypeName {
 	const type = (name: string, modifiers: readonly Expression[]): TypeName => createNode(node, 'typeName', { name: [name], modifiers });
 	switch (node.kind) {
 		case 'Numeric': {
@@ -64,7 +63,7 @@ export function keywordTypeName(ctx: BuildContext, node: CstNode): TypeName {
 }
 
 /** `SimpleTypename`. `INTERVAL` with a unit is `INTERVAL`. */
-export function buildSimpleType(ctx: BuildContext, node: CstNode): TypeName {
+export function buildSimpleType(ctx: BuildContext, node: CstNodes['SimpleTypename']): TypeName {
 	const inner = nodeAt(node, 0);
 	switch (inner.kind) {
 		case 'GenericType':
@@ -78,14 +77,14 @@ export function buildSimpleType(ctx: BuildContext, node: CstNode): TypeName {
 	}
 }
 
-function buildQualifiedTypeName(ctx: BuildContext, node: CstNode, modifiers: readonly Expression[]): TypeName {
+function buildQualifiedTypeName(ctx: BuildContext, node: CstNodes['qualified_typename'], modifiers: readonly Expression[]): TypeName {
 	return createNode(node, 'typeName', { name: [valueOf(ctx.source, tokenAt(node, 0)), ...childrenOfKind(node, 'ColLabel').map((label) => wordOf(ctx, label))], modifiers });
 }
 
 /** `colid_type_list`, which nests once per item. */
-function buildTypeFields(ctx: BuildContext, node: CstNode): TypeField[] {
-	const levels: CstNode[] = [];
-	for (let current: CstNode | null = node; current !== null; current = findChild(current, 'colid_type_list')) levels.push(current);
+function buildTypeFields(ctx: BuildContext, node: CstNodes['colid_type_list']): TypeField[] {
+	const levels: CstNodes['colid_type_list'][] = [];
+	for (let current: CstNodes['colid_type_list'] | null = node; current !== null; current = findChild(current, 'colid_type_list')) levels.push(current);
 	return levels.reverse().map((level) => {
 		const name = childOf(level, 'ColId');
 		const type = childOf(level, 'Typename');
@@ -94,15 +93,15 @@ function buildTypeFields(ctx: BuildContext, node: CstNode): TypeField[] {
 }
 
 /** `type_list`. */
-export function buildTypeList(ctx: BuildContext, node: CstNode): Type[] {
+export function buildTypeList(ctx: BuildContext, node: CstNodes['type_list']): Type[] {
 	return childrenOfKind(node, 'Typename').map((item) => buildType(ctx, item));
 }
 
 /** The bounds of `opt_array_bounds` around a type: `[]` is a list, and `[n]` an array of n items. The first bound is the innermost. */
-function withArrayBounds(ctx: BuildContext, element: Type, node: CstNode | null, start: number): Type {
+function withArrayBounds(ctx: BuildContext, element: Type, node: CstNodes['opt_array_bounds'] | null, start: number): Type {
 	if (node === null) return element;
-	const levels: CstNode[] = [];
-	for (let current = node; current.children.length > 0; current = nodeAt(current, 0)) levels.push(current);
+	const levels: CstNodes['opt_array_bounds'][] = [];
+	for (let current: CstNodes['opt_array_bounds'] | null = node; current !== null && current.children.length > 0; current = findChild(current, 'opt_array_bounds')) levels.push(current);
 	let result = element;
 	for (let index = levels.length - 1; index >= 0; index--) {
 		const level = levels[index];
@@ -120,29 +119,32 @@ function withArrayBounds(ctx: BuildContext, element: Type, node: CstNode | null,
  * `Typename`. `ROW` is a struct, `SETOF` adds nothing, and `t ARRAY` is `t[]`. The name of a type of a name keeps its
  * spelling, such as `int4`.
  */
-export function buildType(ctx: BuildContext, node: CstNode): Type {
-	const text = productionOf(ctx, node);
-	const bounds = findChild(node, 'opt_array_bounds');
-	const simple = findChild(node, 'SimpleTypename');
-	const qualified = findChild(node, 'qualified_typename');
+export function buildType(ctx: BuildContext, node: CstNodes['Typename']): Type {
+	const { text, matched } = matchProduction(ctx, node);
 	let element: Type;
-	if (text.includes('RowOrStruct') || text.startsWith('UNION')) {
-		const list = findChild(node, 'colid_type_list');
-		const fields = list === null ? [] : buildTypeFields(ctx, list);
-		const end = list === null ? node.children[0].end : node.children[3].end;
-		element = text.startsWith('UNION') ? createNodeAt(node, node.start, end, 'unionType', { fields }) : createNodeAt(node, node.start, end, 'structType', { fields });
-	} else if (text.startsWith('MAP') || text.startsWith('TUPLE')) {
-		const list = findChild(node, 'type_list');
-		const types = list === null ? [] : buildTypeList(ctx, list);
-		const end = list === null ? node.children[0].end : node.children[3].end;
-		element = text.startsWith('MAP') ? createNodeAt(node, node.start, end, 'mapType', { types }) : createNodeAt(node, node.start, end, 'tupleType', { types });
-	} else if (simple !== null) {
-		element = buildSimpleType(ctx, simple);
-	} else if (qualified !== null) {
-		const modifiers = findChild(node, 'opt_type_modifiers');
-		element = buildQualifiedTypeName(ctx, qualified, typeModifiers(ctx, modifiers));
-	} else {
-		throw unexpectedNode(node);
+	switch (text) {
+		case 'RowOrStruct opt_array_bounds':
+			element = createNodeAt(node, node.start, matched.children[0].end, 'structType', { fields: [] });
+			break;
+		case 'RowOrStruct ( colid_type_list ) opt_array_bounds':
+			element = createNodeAt(node, node.start, matched.children[3].end, 'structType', { fields: buildTypeFields(ctx, matched.children[2]) });
+			break;
+		case 'UNION ( colid_type_list ) opt_array_bounds':
+			element = createNodeAt(node, node.start, matched.children[3].end, 'unionType', { fields: buildTypeFields(ctx, matched.children[2]) });
+			break;
+		case 'MAP opt_array_bounds':
+			element = createNodeAt(node, node.start, matched.children[0].end, 'mapType', { types: [] });
+			break;
+		case 'MAP ( type_list ) opt_array_bounds':
+			element = createNodeAt(node, node.start, matched.children[3].end, 'mapType', { types: buildTypeList(ctx, matched.children[2]) });
+			break;
+		case 'TUPLE ( type_list ) opt_array_bounds':
+			element = createNodeAt(node, node.start, matched.children[3].end, 'tupleType', { types: buildTypeList(ctx, matched.children[2]) });
+			break;
+		default: {
+			const simple = findChild(matched, 'SimpleTypename');
+			element = simple !== null ? buildSimpleType(ctx, simple) : buildQualifiedTypeName(ctx, childOf(matched, 'qualified_typename'), typeModifiers(ctx, findChild(matched, 'opt_type_modifiers')));
+		}
 	}
 	if (hasToken(node, 'ARRAY')) {
 		const size = findChild(node, 'Iconst');
@@ -150,19 +152,11 @@ export function buildType(ctx: BuildContext, node: CstNode): Type {
 			? createNodeAt(node, element.start, node.end, 'listType', { elementType: element })
 			: createNodeAt(node, element.start, node.end, 'arrayType', { elementType: element, size: numberLiteral(ctx, size, ctx.source.slice(size.start, size.end)) });
 	}
-	return withArrayBounds(ctx, element, bounds, element.start);
-}
-
-/** `func_type`: a type, or `t.c%TYPE`. */
-export function buildFunctionType(ctx: BuildContext, node: CstNode): Type {
-	const type = findChild(node, 'Typename');
-	if (type !== null) return buildType(ctx, type);
-	const name = childOf(node, 'type_function_name');
-	return createNode(node, 'columnTypeReference', { name: [wordOf(ctx, name), ...attributeNames(ctx, childOf(node, 'attrs'))] });
+	return withArrayBounds(ctx, element, findChild(node, 'opt_array_bounds'), element.start);
 }
 
 /** `opt_Typename`, or null for an empty node. */
-export function buildOptionalType(ctx: BuildContext, node: CstNode | null): Type | null {
+export function buildOptionalType(ctx: BuildContext, node: CstNodes['opt_Typename'] | null): Type | null {
 	if (node === null || node.children.length === 0) return null;
 	return buildType(ctx, childOf(node, 'Typename'));
 }

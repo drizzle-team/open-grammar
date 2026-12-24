@@ -1,7 +1,7 @@
-import type { CstElement, CstNode, CstToken } from '../../../../../shared/parser/types.ts';
-import { unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import type { CstElement, CstToken } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import type { QualifiedName } from '../../../../../shared/ast/node.ts';
-import { chainOf, createNodeOf, createNodeOfAt, isNodePart, isTokenPart, nodePartsOf, onlyToken, partsOf, type BuildContext } from '../cst.ts';
+import { chainOf, createNodeOf, createNodeOfAt, findNode, isNodePart, nodePartsOf, onlyToken, type BuildContext } from '../cst.ts';
 import type { IntegerLiteral, NumericLiteral, StringLiteral } from '../types/expressions.ts';
 
 const escapes: Readonly<Record<string, string>> = { b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', '0': '\0', a: '\x07', v: '\v', '\\': '\\', "'": "'", '"': '"', '`': '`' };
@@ -155,7 +155,7 @@ export function nameOf(ctx: BuildContext, element: CstElement): string {
  * A `name_or_parameter`: a name, or a query parameter of the type Identifier, which keeps its text without spaces, such as
  * `{db:Identifier}`, because the server puts the name in its place.
  */
-export function nameOrParameterOf(ctx: BuildContext, node: CstNode): string {
+export function nameOrParameterOf(ctx: BuildContext, node: CstNodes['name_or_parameter']): string {
 	const child = node.children[0];
 	if (isNodePart(child, 'query_parameter')) return ctx.source.slice(child.start, child.end).replace(/\s+/g, '');
 	if (child.type === 'node' && child.kind === 'name') return nameOf(ctx, child);
@@ -163,12 +163,12 @@ export function nameOrParameterOf(ctx: BuildContext, node: CstNode): string {
 }
 
 /** A `qualified_name`: `name` or `database.name`. */
-export function qualifiedNameOf(ctx: BuildContext, node: CstNode): QualifiedName {
+export function qualifiedNameOf(ctx: BuildContext, node: CstNodes['qualified_name']): QualifiedName {
 	return nodePartsOf(node, 'name_or_parameter').map((part) => nameOrParameterOf(ctx, part));
 }
 
 /** A `column_name` or a `dotted_path`, a name with dots for the columns of a Nested column, as one string with the dots. */
-export function columnNameOf(ctx: BuildContext, node: CstNode): string {
+export function columnNameOf(ctx: BuildContext, node: CstNodes['column_name' | 'dotted_path']): string {
 	return chainOf(node)
 		.filter((child) => child.type === 'node')
 		.map((child) => nameOf(ctx, child))
@@ -176,15 +176,15 @@ export function columnNameOf(ctx: BuildContext, node: CstNode): string {
 }
 
 /** The name list of a `name_list`. */
-export function nameListOf(ctx: BuildContext, node: CstNode | null): string[] {
+export function nameListOf(ctx: BuildContext, node: CstNodes['name_list'] | null): string[] {
 	if (node === null) return [];
 	return nodePartsOf(node, 'name').map((part) => nameOf(ctx, part));
 }
 
 /** The cluster of `ON CLUSTER name`, also a string, or null. */
-export function clusterOf(ctx: BuildContext, node: CstNode | null): string | null {
+export function clusterOf(ctx: BuildContext, node: CstNodes['create_table_statement' | 'drop_tail' | 'alter_table_statement' | 'create_view_statement' | 'rename_statement' | 'optimize_statement' | 'create_dictionary_statement' | 'create_database_statement' | 'delete_statement' | 'kill_statement' | 'create_function_statement' | 'update_statement' | 'undrop_statement'] | null): string | null {
 	if (node === null) return null;
-	const cluster = node.kind === 'on_cluster' ? node : (partsOf(node).find((part): part is CstNode => isNodePart(part, 'on_cluster')) ?? null);
+	const cluster = findNode(node, 'on_cluster');
 	if (cluster === null) return null;
 	const value = cluster.children[2];
 	return value.type === 'token' ? stringOfToken(ctx, value) : nameOf(ctx, value);

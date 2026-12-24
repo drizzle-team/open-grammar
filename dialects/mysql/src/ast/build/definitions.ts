@@ -1,6 +1,7 @@
-import type { CstElement, CstNode, CstToken } from '../../../../../shared/parser/types.ts';
-import { tokensOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
-import { createNodeOf, createNodeOfAt, descendantsOf, findNode, isNodePart, isTokenPart, nodeOf, nodePartsOf, partsOf, tokenPartsOf, wordsOf, type BuildContext } from '../cst.ts';
+import type { CstElement, CstToken } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
+import { matchProduction, tokensOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import { createNodeOf, createNodeOfAt, descendantsOf, findNode, isNodePart, isTokenPart, nodeOf, nodePartsOf, partsOf, tokenOf, tokenPartsOf, wordsOf, type BuildContext } from '../cst.ts';
 import { textOf } from '../../../../../shared/ast/cst-walk.ts';
 import type {
 	AlterView,
@@ -21,17 +22,17 @@ import { buildSelectStatement } from './queries.ts';
 import { buildDefiner, hasIfExistsOf, hasIfNotExistsOf } from './security.ts';
 import { buildDefinitionOption, buildDefinitionOptions, buildOptionValue, optionNameOf } from './tables.ts';
 
-function buildObjectName(ctx: BuildContext, node: CstNode): ObjectName {
+function buildObjectName(ctx: BuildContext, node: CstNodes['qualified_name']): ObjectName {
 	return createNodeOf(node, { kind: 'objectName', name: qualifiedNameOf(ctx, node) });
 }
 
 /** A name of a server: a name or a string. */
-function serverNameOf(ctx: BuildContext, node: CstNode): string {
-	const part = partsOf(node)[0];
-	return isTokenPart(part, 'STRING_LITERAL') ? stringOf(ctx, part) : nameOf(ctx, part);
+function serverNameOf(ctx: BuildContext, node: CstNodes['server_name']): string {
+	const [part] = node.children;
+	return part.type === 'token' ? stringOf(ctx, part) : nameOf(ctx, part);
 }
 
-function buildCreateDatabase(ctx: BuildContext, node: CstNode): DefinitionStatement {
+function buildCreateDatabase(ctx: BuildContext, node: CstNodes['create_database_statement']): DefinitionStatement {
 	return createNodeOf(node, {
 		kind: 'createDatabase',
 		hasIfNotExists: hasIfNotExistsOf(node),
@@ -40,7 +41,7 @@ function buildCreateDatabase(ctx: BuildContext, node: CstNode): DefinitionStatem
 	});
 }
 
-function buildAlterDatabase(ctx: BuildContext, node: CstNode): DefinitionStatement {
+function buildAlterDatabase(ctx: BuildContext, node: CstNodes['alter_database_statement']): DefinitionStatement {
 	const name = findNode(node, 'identifier');
 	const leading = findNode(node, 'leading_database_option');
 	const options = buildDefinitionOptions(ctx, findNode(node, 'definition_option_list'));
@@ -55,7 +56,7 @@ function buildAlterDatabase(ctx: BuildContext, node: CstNode): DefinitionStateme
 const algorithms: Readonly<Record<string, 'undefined' | 'merge' | 'temptable'>> = { UNDEFINED: 'undefined', MERGE: 'merge', TEMPTABLE: 'temptable' };
 
 /** The words before VIEW, the kind of the view and the parts of `view_definition`. */
-function viewPropertiesOf(ctx: BuildContext, node: CstNode) {
+function viewPropertiesOf(ctx: BuildContext, node: CstNodes['create_view_statement' | 'alter_view_statement']) {
 	const modifiers = findNode(node, 'view_modifier_list');
 	const words = modifiers === null ? [] : tokensOf(modifiers).map((token) => token.kind);
 	const definition = nodeOf(node, 'view_definition');
@@ -76,11 +77,11 @@ function viewPropertiesOf(ctx: BuildContext, node: CstNode) {
 	};
 }
 
-function buildCreateView(ctx: BuildContext, node: CstNode): CreateView {
+function buildCreateView(ctx: BuildContext, node: CstNodes['create_view_statement']): CreateView {
 	return createNodeOf(node, { kind: 'createView', ...viewPropertiesOf(ctx, node), hasIfNotExists: hasIfNotExistsOf(node) });
 }
 
-function buildAlterView(ctx: BuildContext, node: CstNode): AlterView {
+function buildAlterView(ctx: BuildContext, node: CstNodes['alter_view_statement']): AlterView {
 	const { isOrReplace, ...properties } = viewPropertiesOf(ctx, node);
 	if (isOrReplace) throw unexpectedNode(node);
 	return createNodeOf(node, { kind: 'alterView', ...properties });
@@ -105,7 +106,7 @@ const dropTypes: Readonly<Record<string, DropObjectType>> = {
 	LIBRARY: 'library',
 };
 
-function buildDropObjects(ctx: BuildContext, node: CstNode): Drop {
+function buildDropObjects(ctx: BuildContext, node: CstNodes['drop_object_statement']): Drop {
 	const kindWords = wordsOf(nodeOf(node, 'drop_object_kind'));
 	const isTemporary = kindWords[0] === 'TEMPORARY';
 	const options = findNode(node, 'drop_option_list');
@@ -117,14 +118,14 @@ function buildDropObjects(ctx: BuildContext, node: CstNode): Drop {
 		isTemporary,
 		objects: nodePartsOf(node, 'qualified_name').map((name) => buildObjectName(ctx, name)),
 		isForced: optionParts.some((part) => isTokenPart(part, 'FORCE')),
-		options: optionParts.filter((part): part is CstNode => isNodePart(part, 'definition_option')).map((part) => buildDefinitionOption(ctx, part)),
+		options: optionParts.filter((part) => isNodePart(part, 'definition_option')).map((part) => buildDefinitionOption(ctx, part)),
 	});
 }
 
-function buildDropProgram(ctx: BuildContext, node: CstNode): Drop {
+function buildDropProgram(ctx: BuildContext, node: CstNodes['drop_program']): Drop {
 	return createNodeOf(node, {
 		kind: 'drop',
-		objectType: dropTypes[(partsOf(node)[1] as CstToken).kind],
+		objectType: dropTypes[node.children[1].kind],
 		hasIfExists: hasIfExistsOf(node),
 		isTemporary: false,
 		objects: [buildObjectName(ctx, nodeOf(node, 'qualified_name'))],
@@ -133,7 +134,7 @@ function buildDropProgram(ctx: BuildContext, node: CstNode): Drop {
 	});
 }
 
-function buildDropServer(ctx: BuildContext, node: CstNode): Drop {
+function buildDropServer(ctx: BuildContext, node: CstNodes['drop_server_statement']): Drop {
 	const name = nodeOf(node, 'server_name');
 	return createNodeOf(node, {
 		kind: 'drop',
@@ -146,7 +147,7 @@ function buildDropServer(ctx: BuildContext, node: CstNode): Drop {
 	});
 }
 
-function buildRenameTables(ctx: BuildContext, node: CstNode): DefinitionStatement {
+function buildRenameTables(ctx: BuildContext, node: CstNodes['rename_table_statement']): DefinitionStatement {
 	const names = nodePartsOf(node, 'qualified_name');
 	const renames: TableRename[] = [];
 	for (let index = 0; index + 1 < names.length; index += 2) {
@@ -156,27 +157,32 @@ function buildRenameTables(ctx: BuildContext, node: CstNode): DefinitionStatemen
 }
 
 /** The options of a tablespace or a log file group in the written order. */
-function buildTablespaceOptions(ctx: BuildContext, node: CstNode | null): TablespaceOption[] {
+function buildTablespaceOptions(ctx: BuildContext, node: CstNodes['tablespace_option_list'] | null): TablespaceOption[] {
 	if (node === null) return [];
 	return descendantsOf(node, 'tablespace_option').map((option): TablespaceOption => {
-		const parts = partsOf(option);
-		const first = parts[0];
-		if (isNodePart(first, 'definition_option')) return buildDefinitionOption(ctx, first);
-		const words = wordsOf(option);
-		const name = findNode(option, 'identifier');
-		const word = (value: CstElement, text: string) => createNodeOf(value, { kind: 'optionWord', word: text });
-		if (words[0] === 'USE') return createNodeOf(option, { kind: 'definitionOption', name: 'useLogfileGroup', value: word(name as CstNode, nameOf(ctx, name as CstNode)) });
-		if (words[0] === 'RENAME') return createNodeOf(option, { kind: 'definitionOption', name: 'renameTo', value: word(name as CstNode, nameOf(ctx, name as CstNode)) });
-		if (words[0] === 'SET') return createNodeOf(option, { kind: 'definitionOption', name: 'set', value: word(parts[1], (parts[1] as CstToken).kind) });
-		return createNodeOf(option, { kind: 'definitionOption', name: 'noWait', value: null });
+		const { text, matched } = matchProduction(ctx, option);
+		const word = (value: CstElement, wordText: string) => createNodeOf(value, { kind: 'optionWord', word: wordText });
+		switch (text) {
+			case 'definition_option':
+				return buildDefinitionOption(ctx, matched.children[0]);
+			case 'USE LOGFILE GROUP identifier':
+				return createNodeOf(option, { kind: 'definitionOption', name: 'useLogfileGroup', value: word(matched.children[3], nameOf(ctx, matched.children[3])) });
+			case 'RENAME TO identifier':
+				return createNodeOf(option, { kind: 'definitionOption', name: 'renameTo', value: word(matched.children[2], nameOf(ctx, matched.children[2])) });
+			case 'SET ACTIVE':
+			case 'SET INACTIVE':
+				return createNodeOf(option, { kind: 'definitionOption', name: 'set', value: word(matched.children[1], matched.children[1].kind) });
+			case 'NO_WAIT':
+				return createNodeOf(option, { kind: 'definitionOption', name: 'noWait', value: null });
+		}
 	});
 }
 
-function textToken(node: CstNode): CstToken | null {
+function textToken(node: CstNodes['datafile_clause' | 'alter_tablespace_statement']): CstToken | null {
 	return tokenPartsOf(node).find((token) => token.kind === 'STRING_LITERAL') ?? null;
 }
 
-function buildCreateTablespace(ctx: BuildContext, node: CstNode): DefinitionStatement {
+function buildCreateTablespace(ctx: BuildContext, node: CstNodes['create_tablespace_statement']): DefinitionStatement {
 	const words = wordsOf(node);
 	const dataFile = findNode(node, 'datafile_clause');
 	const file = dataFile === null ? null : textToken(dataFile);
@@ -189,8 +195,7 @@ function buildCreateTablespace(ctx: BuildContext, node: CstNode): DefinitionStat
 	});
 }
 
-function buildAlterTablespace(ctx: BuildContext, node: CstNode): DefinitionStatement {
-	const parts = partsOf(node);
+function buildAlterTablespace(ctx: BuildContext, node: CstNodes['alter_tablespace_statement']): DefinitionStatement {
 	const words = wordsOf(node);
 	const file = textToken(node);
 	const fileAction = words.includes('DATAFILE') ? (words.includes('ADD') ? ('add' as const) : ('drop' as const)) : null;
@@ -201,21 +206,21 @@ function buildAlterTablespace(ctx: BuildContext, node: CstNode): DefinitionState
 		dataFileAction: fileAction,
 		dataFile: file === null ? null : buildStringToken(ctx, file),
 		state: words.includes('ACTIVE') ? 'active' : words.includes('INACTIVE') ? 'inactive' : null,
-		options: buildTablespaceOptions(ctx, parts.find((part): part is CstNode => isNodePart(part, 'tablespace_option_list')) ?? null),
-	});
-}
-
-function buildLogfileGroup(ctx: BuildContext, node: CstNode): DefinitionStatement {
-	return createNodeOf(node, {
-		kind: 'logfileGroup',
-		isAlter: wordsOf(node)[0] === 'ALTER',
-		name: nameOf(ctx, nodeOf(node, 'identifier')),
-		undoFile: buildStringToken(ctx, textToken(node) as CstToken),
 		options: buildTablespaceOptions(ctx, findNode(node, 'tablespace_option_list')),
 	});
 }
 
-function buildServerOptions(ctx: BuildContext, node: CstNode): ServerOption[] {
+function buildLogfileGroup(ctx: BuildContext, node: CstNodes['logfile_group_statement']): DefinitionStatement {
+	return createNodeOf(node, {
+		kind: 'logfileGroup',
+		isAlter: wordsOf(node)[0] === 'ALTER',
+		name: nameOf(ctx, nodeOf(node, 'identifier')),
+		undoFile: buildStringToken(ctx, tokenOf(node, 'STRING_LITERAL')),
+		options: buildTablespaceOptions(ctx, findNode(node, 'tablespace_option_list')),
+	});
+}
+
+function buildServerOptions(ctx: BuildContext, node: CstNodes['create_server_statement' | 'alter_server_statement']): ServerOption[] {
 	const list = nodeOf(node, 'server_option_list');
 	const tokens = tokenPartsOf(list).filter((token) => token.kind !== 'OPTIONS' && token.kind !== '(' && token.kind !== ')' && token.kind !== ',');
 	const options: ServerOption[] = [];
@@ -232,21 +237,21 @@ function buildServerOptions(ctx: BuildContext, node: CstNode): ServerOption[] {
 	return options;
 }
 
-function buildCreateServer(ctx: BuildContext, node: CstNode): DefinitionStatement {
+function buildCreateServer(ctx: BuildContext, node: CstNodes['create_server_statement']): DefinitionStatement {
 	const names = nodePartsOf(node, 'server_name');
 	return createNodeOf(node, { kind: 'createServer', name: serverNameOf(ctx, names[0]), wrapper: serverNameOf(ctx, names[1]), options: buildServerOptions(ctx, node) });
 }
 
-function buildAlterServer(ctx: BuildContext, node: CstNode): DefinitionStatement {
+function buildAlterServer(ctx: BuildContext, node: CstNodes['alter_server_statement']): DefinitionStatement {
 	return createNodeOf(node, { kind: 'alterServer', name: serverNameOf(ctx, nodeOf(node, 'server_name')), options: buildServerOptions(ctx, node) });
 }
 
-function sridOf(ctx: BuildContext, node: CstNode): number {
+function sridOf(ctx: BuildContext, node: CstNodes['create_spatial_reference_system_statement' | 'drop_spatial_reference_system_statement']): number {
 	const token = tokenPartsOf(nodeOf(node, 'srid_value'))[0];
 	return token.kind === 'HEX_NUMBER' ? Number.parseInt(textOf(ctx.source, token).replace(/^0x|^x'|'$/gi, ''), 16) : Number(textOf(ctx.source, token));
 }
 
-function buildCreateSpatialReferenceSystem(ctx: BuildContext, node: CstNode): DefinitionStatement {
+function buildCreateSpatialReferenceSystem(ctx: BuildContext, node: CstNodes['create_spatial_reference_system_statement']): DefinitionStatement {
 	const parts = partsOf(node);
 	const attributes: SpatialReferenceAttribute[] = [];
 	for (let index = 0; index < parts.length; index++) {
@@ -268,7 +273,7 @@ function buildCreateSpatialReferenceSystem(ctx: BuildContext, node: CstNode): De
 }
 
 /** The CPUs of `vcpu_clause`, a list that nests once per item. */
-function cpusOf(ctx: BuildContext, node: CstNode | null): CpuRange[] {
+function cpusOf(ctx: BuildContext, node: CstNodes['vcpu_clause'] | null): CpuRange[] {
 	if (node === null) return [];
 	const numbers = tokensOf(node).filter((token) => token.kind === 'NUM' || token.kind === '-' || token.kind === ',');
 	const ranges: CpuRange[] = [];
@@ -283,10 +288,10 @@ function cpusOf(ctx: BuildContext, node: CstNode | null): CpuRange[] {
 	return ranges;
 }
 
-function resourceGroupProperties(ctx: BuildContext, node: CstNode) {
+function resourceGroupProperties(ctx: BuildContext, node: CstNodes['create_resource_group_statement' | 'alter_resource_group_statement']) {
 	const words = wordsOf(node);
 	const priority = findNode(node, 'thread_priority_clause');
-	const priorityNumber = priority === null ? null : (tokenPartsOf(priority).find((token) => token.kind === 'NUM') as CstToken);
+	const priorityNumber = priority === null ? null : tokenOf(priority, 'NUM');
 	const isNegative = priority !== null && tokensOf(priority).some((token) => token.kind === '-');
 	return {
 		name: nameOf(ctx, nodeOf(node, 'identifier')),
@@ -304,7 +309,7 @@ export const definitionBuilders = {
 	drop_object_statement: buildDropObjects,
 	drop_program: buildDropProgram,
 	drop_server_statement: buildDropServer,
-	drop_index_statement: (ctx: BuildContext, node: CstNode) =>
+	drop_index_statement: (ctx: BuildContext, node: CstNodes['drop_index_statement']) =>
 		createNodeOf(node, {
 			kind: 'dropIndex',
 			name: nameOf(ctx, nodeOf(node, 'identifier')),
@@ -312,17 +317,17 @@ export const definitionBuilders = {
 			options: buildDefinitionOptions(ctx, findNode(node, 'definition_option_list')),
 		}),
 	rename_table_statement: buildRenameTables,
-	truncate_statement: (ctx: BuildContext, node: CstNode) => createNodeOf(node, { kind: 'truncate', table: qualifiedNameOf(ctx, nodeOf(node, 'qualified_name')) }),
+	truncate_statement: (ctx: BuildContext, node: CstNodes['truncate_statement']) => createNodeOf(node, { kind: 'truncate', table: qualifiedNameOf(ctx, nodeOf(node, 'qualified_name')) }),
 	create_tablespace_statement: buildCreateTablespace,
 	alter_tablespace_statement: buildAlterTablespace,
 	logfile_group_statement: buildLogfileGroup,
 	create_server_statement: buildCreateServer,
 	alter_server_statement: buildAlterServer,
 	create_spatial_reference_system_statement: buildCreateSpatialReferenceSystem,
-	drop_spatial_reference_system_statement: (ctx: BuildContext, node: CstNode) =>
+	drop_spatial_reference_system_statement: (ctx: BuildContext, node: CstNodes['drop_spatial_reference_system_statement']) =>
 		createNodeOf(node, { kind: 'dropSpatialReferenceSystem', hasIfExists: hasIfExistsOf(node), srid: sridOf(ctx, node) }),
-	create_resource_group_statement: (ctx: BuildContext, node: CstNode) =>
+	create_resource_group_statement: (ctx: BuildContext, node: CstNodes['create_resource_group_statement']) =>
 		createNodeOf(node, { kind: 'createResourceGroup', ...resourceGroupProperties(ctx, node), groupType: wordsOf(node).includes('SYSTEM') ? 'system' : 'user' }),
-	alter_resource_group_statement: (ctx: BuildContext, node: CstNode) =>
+	alter_resource_group_statement: (ctx: BuildContext, node: CstNodes['alter_resource_group_statement']) =>
 		createNodeOf(node, { kind: 'alterResourceGroup', ...resourceGroupProperties(ctx, node), isForced: wordsOf(node).includes('FORCE') }),
 };

@@ -1,4 +1,5 @@
-import type { CstElement, CstNode, CstToken } from '../../../../../shared/parser/types.ts';
+import type { CstElement, CstToken } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { tokensOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { QualifiedName } from '../../../../../shared/ast/node.ts';
 import { createNodeOf, nodePartsOf, onlyToken, type BuildContext } from '../cst.ts';
@@ -54,18 +55,18 @@ export function nameOf(ctx: BuildContext, element: CstElement): string {
 }
 
 /** The parts of a dotted name: `qualified_name`, `column_ref` or the identifiers before `.*`. */
-export function qualifiedNameOf(ctx: BuildContext, node: CstNode): QualifiedName {
+export function qualifiedNameOf(ctx: BuildContext, node: CstNodes['column_ref' | 'qualified_name' | 'target_el' | 'delete_target' | 'function_call' | 'simple_value']): QualifiedName {
 	return nodePartsOf(node, 'identifier').map((part) => nameOf(ctx, part));
 }
 
 /** The names of `name_list` or `name_list_in_parentheses`. */
-export function nameListOf(ctx: BuildContext, node: CstNode): string[] {
+export function nameListOf(ctx: BuildContext, node: CstNodes['name_list_in_parentheses' | 'name_list']): string[] {
 	const list = node.kind === 'name_list' ? node : nodePartsOf(node, 'name_list')[0];
 	return list === undefined ? [] : nodePartsOf(list, 'identifier').map((part) => nameOf(ctx, part));
 }
 
 /** The name of a character set or a collation of `encoding_name`: a name, a string or BINARY in the spelling of the source. */
-export function encodingNameOf(ctx: BuildContext, node: CstNode): string {
+export function encodingNameOf(ctx: BuildContext, node: CstNodes['encoding_name']): string {
 	const token = onlyToken(node);
 	return token.kind === 'STRING_LITERAL' ? stringOf(ctx, token) : nameOfToken(ctx, token);
 }
@@ -82,7 +83,7 @@ export const nationalCharacterSet = 'utf8mb3';
  * A `string_constant`: adjacent strings are one string. The rule nests once per string on the left, so the tokens are
  * read without recursion.
  */
-export function buildStringConstant(ctx: BuildContext, node: CstNode): StringLiteral {
+export function buildStringConstant(ctx: BuildContext, node: CstNodes['string_constant']): StringLiteral {
 	let characterSet: string | null = null;
 	let value = '';
 	for (const token of tokensOf(node)) {

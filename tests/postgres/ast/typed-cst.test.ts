@@ -1,17 +1,13 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { compileGrammar } from '../../../generator/compile.ts';
-import { renderCstTypesModule } from '../../../generator/cst-types.ts';
-import { buildTables, loadDefinition } from '../../../generator/main.ts';
 import { isProduction, matchProduction, readProductionTexts } from '../../../shared/ast/cst.ts';
 import { nodeAt } from '../../../dialects/postgres/src/ast/cst.ts';
 import { tables } from '../../../dialects/postgres/src/generated/tables.ts';
 import { tables as queryTables } from '../../../dialects/postgres/src/query/generated/tables.ts';
 import { parse as parseQuery } from '../../../dialects/postgres/src/query/index.ts';
-import { childOf, createCstTransform, findChild, hasToken, parse, utils, type CstElement, type CstNode, type CstNodes } from '../../../dialects/postgres/src/index.ts';
-
-const generatedText = readFileSync(new URL('../../../dialects/postgres/src/generated/cst.ts', import.meta.url), 'utf8');
+import { childOf, createCstTransform, findChild, hasToken, parse, utils, type CstNode, type CstNodes } from '../../../dialects/postgres/src/index.ts';
+import { assertCstTypesAreFresh, assertCstTypesMatch } from '../../kit/typed-cst.ts';
 
 function findNode<Kind extends keyof CstNodes>(source: string, kind: Kind): CstNodes[Kind] {
 	const node = utils.cst.find(parse(source).statements[0].cst, kind);
@@ -19,53 +15,11 @@ function findNode<Kind extends keyof CstNodes>(source: string, kind: Kind): CstN
 	return node as CstNode as CstNodes[Kind];
 }
 
-test('the committed CST types equal a fresh build of the grammar definition', async () => {
-	const { tables } = buildTables(compileGrammar(await loadDefinition('dialects/postgres/grammar/index.ts')).grammar);
-	const [header] = generatedText.split('\n');
-	const typesModule = /from '([^']+)'/.exec(generatedText)![1];
-	assert.ok(renderCstTypesModule(tables, header, typesModule) === generatedText, 'Run npm run generate.');
-});
+test('the committed CST types equal a fresh build of the grammar definition', () => assertCstTypesAreFresh('postgres'));
 
 test('the children of the nodes of the corpus have the generated types of their production', () => {
-	const splitTypes = (text: string, separator: string): string[] => (text === '' ? [] : text.split(separator));
-	const itemTypes = new Map([...generatedText.matchAll(/^type (\w+_item) = (.*);$/gm)].map(([, name, types]) => [name, new Set(splitTypes(types, ' | '))]));
-	const productions = new Map(
-		// The comma token holds the separator of the tuple, so it gets another spelling before the split.
-		[...generatedText.matchAll(/^\t\| Production<'(\w+)', (\d+), '.*?', readonly \[(.*)\]>;?$/gm)].map(([, kind, production, types]) => [
-			Number(production),
-			{ kind, types: splitTypes(types.replaceAll("Token<','>", 'Comma'), ', ').map((type) => (type === 'Comma' ? "Token<','>" : type)) },
-		]),
-	);
-	const typeOf = (element: CstElement): string => (element.type === 'node' ? `${element.kind}_node` : `Token<'${element.kind}'>`);
-	const seen = new Set<number>();
-	const check = (node: CstNode): void => {
-		const production = productions.get(node.production);
-		assert.ok(production !== undefined, `The production ${node.production} of ${node.kind} has no type.`);
-		assert.equal(production.kind, node.kind);
-		const actual = node.children.map(typeOf);
-		const rest = production.types.findIndex((type) => type.startsWith('...'));
-		if (rest >= 0) {
-			const items = itemTypes.get(production.types[rest].slice(3, -2))!;
-			const inner = actual.splice(rest, actual.length - production.types.length + 1, production.types[rest]);
-			for (const type of inner) assert.ok(items.has(type), `${node.kind} has no item of the type ${type}.`);
-		}
-		assert.deepEqual(actual, production.types);
-		seen.add(node.production);
-	};
 	const corpus = JSON.parse(readFileSync(new URL('../conformance/corpus.json', import.meta.url), 'utf8')) as { readonly sql: string }[];
-	for (const { sql } of corpus) {
-		for (const statement of parse(sql).statements) {
-			if (statement.errors.length > 0 || statement.hasRepair) continue;
-			const pending: CstElement[] = [statement.cst];
-			while (pending.length > 0) {
-				const element = pending.pop()!;
-				if (element.type === 'token') continue;
-				check(element);
-				for (const child of element.children) pending.push(child);
-			}
-		}
-	}
-	assert.ok(seen.size > 2000, `The corpus covers only ${seen.size} productions.`);
+	assertCstTypesMatch('postgres', corpus.map(({ sql }) => parse(sql)), 2000);
 });
 
 test('the read helpers give the type of the child and reject a name that no child can have', () => {

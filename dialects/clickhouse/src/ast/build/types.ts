@@ -1,6 +1,6 @@
-import type { CstNode, CstToken } from '../../../../../shared/parser/types.ts';
-import { unexpectedNode } from '../../../../../shared/ast/cst.ts';
-import { createNodeOf, findNode, isNodePart, isTokenPart, itemsOf, nodeOf, partsOf, tokenPartsOf, type BuildContext } from '../cst.ts';
+import type { CstNodes } from '../../generated/cst.ts';
+import { matchProduction } from '../../../../../shared/ast/cst.ts';
+import { createNodeOf, findNode, hasPart, isNodePart, isTokenPart, itemsOf, partsOf, tokenPartsOf, type BuildContext } from '../cst.ts';
 import type { TypeArgument, TypeName } from '../types/expressions.ts';
 import { buildExpression } from './expressions.ts';
 import { buildNumber, columnNameOf, nameOf, stringOfToken } from './names.ts';
@@ -9,7 +9,7 @@ import { buildNumber, columnNameOf, nameOf, stringOfToken } from './names.ts';
  * A data type: the name with its spelling, the words of a name of several words with one space between them, and the
  * arguments in brackets.
  */
-export function buildDataType(ctx: BuildContext, node: CstNode): TypeName {
+export function buildDataType(ctx: BuildContext, node: CstNodes['data_type']): TypeName {
 	const parts = partsOf(node);
 	const words = [nameOf(ctx, parts[0])];
 	for (const part of parts.slice(1)) {
@@ -20,35 +20,37 @@ export function buildDataType(ctx: BuildContext, node: CstNode): TypeName {
 	return createNodeOf(node, { kind: 'typeName', name: words.join(' '), arguments: itemsOf(list, 'type_argument').map((item) => buildTypeArgument(ctx, item)) });
 }
 
-function buildTypeArgument(ctx: BuildContext, node: CstNode): TypeArgument {
-	const parts = partsOf(node);
-	const [first, second] = parts;
-	const last = parts[parts.length - 1];
-	if (isTokenPart(first, 'SKIP')) {
-		if (isTokenPart(second, 'REGEXP')) return createNodeOf(node, { kind: 'typePathSkip', path: null, pattern: stringOfToken(ctx, last as CstToken) });
-		return createNodeOf(node, { kind: 'typePathSkip', path: isNodePart(second, 'dotted_path') ? columnNameOf(ctx, second) : nameOf(ctx, second), pattern: null });
+function buildTypeArgument(ctx: BuildContext, node: CstNodes['type_argument']): TypeArgument {
+	const { text, matched } = matchProduction(ctx, node);
+	switch (text) {
+		case 'constant':
+			return buildExpression(ctx, matched.children[0]);
+		case 'constant DOUBLE_COLON data_type':
+			return createNodeOf(node, { kind: 'cast', expression: buildExpression(ctx, matched.children[0]), type: buildDataType(ctx, matched.children[2]), isTry: false });
+		case '- NUMBER':
+			return buildNumber(ctx, matched.children[1], true, matched.children[0].start);
+		case 'STRING = type_argument_optional_minus NUMBER': {
+			const number = matched.children[3];
+			const value = Number(ctx.source.slice(number.start, number.end).replaceAll('_', ''));
+			return createNodeOf(node, { kind: 'enumElement', name: stringOfToken(ctx, matched.children[0]), value: hasPart(matched, '-') ? -value : value });
+		}
+		case 'data_type':
+			return buildDataType(ctx, matched.children[0]);
+		case 'name data_type':
+			return createNodeOf(node, { kind: 'namedTypeElement', name: nameOf(ctx, matched.children[0]), type: buildDataType(ctx, matched.children[1]), isShared: false });
+		case 'dotted_path data_type':
+			return createNodeOf(node, { kind: 'namedTypeElement', name: columnNameOf(ctx, matched.children[0]), type: buildDataType(ctx, matched.children[1]), isShared: false });
+		case 'name = expression':
+			return createNodeOf(node, { kind: 'typeParameter', name: nameOf(ctx, matched.children[0]), value: buildExpression(ctx, matched.children[2]) });
+		case 'SKIP name':
+			return createNodeOf(node, { kind: 'typePathSkip', path: nameOf(ctx, matched.children[1]), pattern: null });
+		case 'SKIP dotted_path':
+			return createNodeOf(node, { kind: 'typePathSkip', path: columnNameOf(ctx, matched.children[1]), pattern: null });
+		case 'SKIP REGEXP STRING':
+			return createNodeOf(node, { kind: 'typePathSkip', path: null, pattern: stringOfToken(ctx, matched.children[2]) });
+		case 'SHARED name data_type':
+			return createNodeOf(node, { kind: 'namedTypeElement', name: nameOf(ctx, matched.children[1]), type: buildDataType(ctx, matched.children[2]), isShared: true });
+		case 'SHARED dotted_path data_type':
+			return createNodeOf(node, { kind: 'namedTypeElement', name: columnNameOf(ctx, matched.children[1]), type: buildDataType(ctx, matched.children[2]), isShared: true });
 	}
-	if (isTokenPart(first, 'SHARED')) {
-		const name = isNodePart(second, 'dotted_path') ? columnNameOf(ctx, second) : nameOf(ctx, second);
-		return createNodeOf(node, { kind: 'namedTypeElement', name, type: buildDataType(ctx, last as CstNode), isShared: true });
-	}
-	if (isTokenPart(first, '-')) return buildNumber(ctx, second as CstToken, true, first.start);
-	if (isTokenPart(first, 'STRING')) {
-		const number = last as CstToken;
-		const isNegative = parts.some((part) => isTokenPart(part, '-'));
-		const value = Number(ctx.source.slice(number.start, number.end).replaceAll('_', ''));
-		return createNodeOf(node, { kind: 'enumElement', name: stringOfToken(ctx, first), value: isNegative ? -value : value });
-	}
-	if (isNodePart(first, 'constant')) {
-		const value = buildExpression(ctx, first);
-		if (parts.length === 1) return value;
-		return createNodeOf(node, { kind: 'cast', expression: value, type: buildDataType(ctx, last as CstNode), isTry: false });
-	}
-	if (isNodePart(first, 'data_type')) return buildDataType(ctx, first);
-	if (isNodePart(first, 'dotted_path')) return createNodeOf(node, { kind: 'namedTypeElement', name: columnNameOf(ctx, first), type: buildDataType(ctx, nodeOf(node, 'data_type')), isShared: false });
-	if (isNodePart(first, 'name')) {
-		if (isTokenPart(second, '=')) return createNodeOf(node, { kind: 'typeParameter', name: nameOf(ctx, first), value: buildExpression(ctx, last as CstNode) });
-		return createNodeOf(node, { kind: 'namedTypeElement', name: nameOf(ctx, first), type: buildDataType(ctx, nodeOf(node, 'data_type')), isShared: false });
-	}
-	throw unexpectedNode(node);
 }

@@ -1,5 +1,6 @@
-import type { CstElement, CstNode } from '../../../../../shared/parser/types.ts';
-import { childOf, childrenOfKind, createImpliedNode, createNode, createNodeAt, findChild, findFilledChild, hasToken, nodeAt, productionOf, sourceText, unexpectedNode, wordOf, type BuildContext } from '../cst.ts';
+import type { CstElement } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
+import { type BuildContext, childOf, childrenOfKind, createImpliedNode, createNode, createNodeAt, findChild, findFilledChild, hasToken, matchProduction, nodeAt, productionOf, sourceText, unexpectedNode, wordOf } from '../cst.ts';
 import type { Expression, FunctionArgument, Type } from '../types/expressions.ts';
 import type { UtilityOption } from '../types/tables.ts';
 import type {
@@ -53,7 +54,7 @@ export function wordValue(ctx: BuildContext, node: CstElement): Expression {
 }
 
 /** `generic_opt_arg`: an expression, a sorted list, or nothing. */
-function optionValue(ctx: BuildContext, node: CstNode): UtilityOption['value'] {
+function optionValue(ctx: BuildContext, node: CstNodes['generic_opt_arg']): UtilityOption['value'] {
 	if (node.children.length === 0) return null;
 	const sorted = findChild(node, 'sortby_list');
 	if (sorted !== null) return createNode(node, 'sortList', { items: buildSortList(ctx, sorted) });
@@ -61,7 +62,7 @@ function optionValue(ctx: BuildContext, node: CstNode): UtilityOption['value'] {
 }
 
 /** `generic_opt_list` and `opt_attach_options`. `PARTITION BY` is `partition_by`, and the other two-word names the same. */
-export function buildGenericOptions(ctx: BuildContext, node: CstNode | null): UtilityOption[] {
+export function buildGenericOptions(ctx: BuildContext, node: CstNodes['generic_opt_list' | 'opt_attach_options'] | null): UtilityOption[] {
 	if (node === null) return [];
 	const list = node.kind === 'generic_opt_list' ? node : findChild(node, 'generic_opt_list');
 	if (list === null) return [];
@@ -73,7 +74,7 @@ export function buildGenericOptions(ctx: BuildContext, node: CstNode | null): Ut
 }
 
 /** `def_arg`: a number, a string, or a word or a type as a string. */
-function definitionValue(ctx: BuildContext, node: CstNode): Expression {
+function definitionValue(ctx: BuildContext, node: CstNodes['def_arg']): Expression {
 	const inner = nodeAt(node, 0);
 	if (inner.kind === 'NumericOnly') return buildSignedNumber(ctx, inner);
 	if (inner.kind === 'Sconst') return buildString(ctx, inner);
@@ -81,7 +82,7 @@ function definitionValue(ctx: BuildContext, node: CstNode): Expression {
 }
 
 /** `reloptions` and `opt_reloptions`: `(a = 1, b, ns.c = 2)`. */
-export function buildRelationOptions(ctx: BuildContext, node: CstNode | null): UtilityOption[] {
+export function buildRelationOptions(ctx: BuildContext, node: CstNodes['opt_reloptions' | 'reloptions'] | null): UtilityOption[] {
 	if (node === null || node.children.length === 0) return [];
 	const options = node.kind === 'reloptions' ? node : childOf(node, 'reloptions');
 	return childrenOfKind(childOf(options, 'reloption_list'), 'reloption_elem').map((item) => {
@@ -94,7 +95,7 @@ export function buildRelationOptions(ctx: BuildContext, node: CstNode | null): U
 }
 
 /** `opt_definition`: `WITH (a = 1)` of UNIQUE and PRIMARY KEY. */
-export function buildDefinitionOptions(ctx: BuildContext, node: CstNode | null): UtilityOption[] {
+export function buildDefinitionOptions(ctx: BuildContext, node: CstNodes['opt_definition'] | null): UtilityOption[] {
 	if (node === null || node.children.length === 0) return [];
 	return childrenOfKind(childOf(childOf(node, 'definition'), 'def_list'), 'def_elem').map((item) => {
 		const value = findChild(item, 'def_arg');
@@ -102,7 +103,7 @@ export function buildDefinitionOptions(ctx: BuildContext, node: CstNode | null):
 	});
 }
 
-function columnsValue(ctx: BuildContext, node: CstNode): Expression {
+function columnsValue(ctx: BuildContext, node: CstNodes['copy_opt_item']): Expression {
 	const list = findChild(node, 'columnList');
 	if (list === null) return createImpliedNode(node.children[node.children.length - 1], 'allColumns', { qualifier: [], exclude: [], replace: [], rename: [] });
 	const items = childrenOfKind(list, 'columnElem').map((item) => createNode(item, 'columnReference', { name: [wordOf(ctx, item)] }));
@@ -110,8 +111,8 @@ function columnsValue(ctx: BuildContext, node: CstNode): Expression {
 }
 
 /** The old COPY options without parentheses, as the options of the list syntax. */
-function buildOldCopyOption(ctx: BuildContext, node: CstNode): UtilityOption {
-	const text = productionOf(ctx, node);
+function buildOldCopyOption(ctx: BuildContext, node: CstNodes['copy_opt_item']): UtilityOption {
+	const { text, matched } = matchProduction(ctx, node);
 	const value = findChild(node, 'Sconst');
 	switch (text) {
 		case 'BINARY':
@@ -123,7 +124,7 @@ function buildOldCopyOption(ctx: BuildContext, node: CstNode): UtilityOption {
 		case 'HEADER_P':
 			return option(node, text.replace('_P', ''), null);
 		case 'ENCODING Sconst':
-			return option(node, 'encoding', buildString(ctx, childOf(node, 'Sconst')));
+			return option(node, 'encoding', buildString(ctx, childOf(matched, 'Sconst')));
 	}
 	if (value !== null) return option(node, sourceText(ctx, node.children[0]), buildString(ctx, value));
 	if (text.startsWith('FORCE QUOTE')) return option(node, 'force_quote', columnsValue(ctx, node));
@@ -134,18 +135,18 @@ function buildOldCopyOption(ctx: BuildContext, node: CstNode): UtilityOption {
 }
 
 /** `copy_options`: the list in parentheses, or the old options. */
-export function buildCopyOptions(ctx: BuildContext, node: CstNode): UtilityOption[] {
+export function buildCopyOptions(ctx: BuildContext, node: CstNodes['copy_options']): UtilityOption[] {
 	const list = findChild(node, 'generic_opt_list');
 	if (list !== null) return buildGenericOptions(ctx, list);
 	return childrenOfKind(childOf(node, 'copy_opt_list'), 'copy_opt_item').map((item) => buildOldCopyOption(ctx, item));
 }
 
 /** `copy_file_name`. A name without quotes, such as `out.csv`, is a string. STDIN and STDOUT have no file. */
-function buildCopyFile(ctx: BuildContext, node: CstNode): Expression | null {
-	const text = productionOf(ctx, node);
+function buildCopyFile(ctx: BuildContext, node: CstNodes['copy_file_name']): Expression | null {
+	const { text, matched } = matchProduction(ctx, node);
 	switch (text) {
 		case 'Sconst':
-			return buildString(ctx, nodeAt(node, 0));
+			return buildString(ctx, nodeAt(matched, 0));
 		case 'STDIN':
 		case 'STDOUT':
 			return null;
@@ -153,16 +154,16 @@ function buildCopyFile(ctx: BuildContext, node: CstNode): Expression | null {
 		case 'IDENT copy_file_name_CopyFileNameSuffix_list':
 			return createNode(node, 'stringLiteral', { value: sourceText(ctx, node) });
 		case '( a_expr )':
-			return buildExpression(ctx, nodeAt(node, 1));
+			return buildExpression(ctx, nodeAt(matched, 1));
 		case 'param_expr':
-			return buildExpression(ctx, nodeAt(node, 0));
+			return buildExpression(ctx, nodeAt(matched, 0));
 		default:
 			throw unexpectedNode(node);
 	}
 }
 
 /** `CopyStmt` with a table or a query. */
-export function buildCopy(ctx: BuildContext, node: CstNode): Copy {
+export function buildCopy(ctx: BuildContext, node: CstNodes['CopyStmt']): Copy {
 	const query = findChild(node, 'SelectStmt');
 	const name = findChild(node, 'qualified_name');
 	const options: UtilityOption[] = [];
@@ -186,7 +187,7 @@ export function buildCopy(ctx: BuildContext, node: CstNode): Copy {
 }
 
 /** `execute_param_clause` of EXECUTE. `name := value` is a named argument. */
-function executeArguments(ctx: BuildContext, node: CstNode): FunctionArgument[] {
+function executeArguments(ctx: BuildContext, node: CstNodes['execute_param_clause']): FunctionArgument[] {
 	const list = findChild(node, 'execute_param_list');
 	if (list === null) return [];
 	return childrenOfKind(list, 'execute_param_expr').map((item) => {
@@ -197,7 +198,7 @@ function executeArguments(ctx: BuildContext, node: CstNode): FunctionArgument[] 
 }
 
 /** `EXECUTE name [(arguments)]`, also inside `CREATE TABLE ... AS EXECUTE`. */
-export function buildExecute(ctx: BuildContext, node: CstNode): Execute {
+export function buildExecute(ctx: BuildContext, node: CstNodes['ExecuteStmt']): Execute {
 	const keyword = node.children.findIndex((child) => child.type === 'token' && child.kind === 'EXECUTE');
 	const clause = childOf(node, 'execute_param_clause');
 	const end = clause.children.length === 0 ? node.children[keyword + 1].end : clause.end;
@@ -205,7 +206,7 @@ export function buildExecute(ctx: BuildContext, node: CstNode): Execute {
 }
 
 /** `explain_option_list`. A keyword as a value is a string in lower case, and `ANALYSE` is `analyze`. */
-function explainOptions(ctx: BuildContext, node: CstNode): UtilityOption[] {
+function explainOptions(ctx: BuildContext, node: CstNodes['explain_option_list']): UtilityOption[] {
 	return childrenOfKind(node, 'explain_option_elem').map((item) => {
 		const nameNode = childOf(item, 'explain_option_name');
 		const name = findChild(nameNode, 'analyze_keyword') !== null ? 'analyze' : wordOf(ctx, nameNode);
@@ -217,7 +218,7 @@ function explainOptions(ctx: BuildContext, node: CstNode): UtilityOption[] {
 }
 
 /** `ExplainStmt`. `EXPLAIN ANALYZE` is `EXPLAIN (ANALYZE)`, and `VERBOSE` is the option `verbose`. */
-export function buildExplain(ctx: BuildContext, node: CstNode, statement: ExplainableStatement): Explain {
+export function buildExplain(ctx: BuildContext, node: CstNodes['ExplainStmt'], statement: ExplainableStatement): Explain {
 	const options: UtilityOption[] = [];
 	const analyze = findChild(node, 'analyze_keyword');
 	if (analyze !== null) options.push(option(analyze, 'analyze', null));
@@ -230,7 +231,7 @@ export function buildExplain(ctx: BuildContext, node: CstNode, statement: Explai
 }
 
 /** `AttachStmt`. The path is a string, a call or an expression. */
-export function buildAttach(ctx: BuildContext, node: CstNode): Attach {
+export function buildAttach(ctx: BuildContext, node: CstNodes['AttachStmt']): Attach {
 	const path = findChild(node, 'Sconst') ?? findChild(node, 'func_expr') ?? childOf(node, 'a_expr');
 	const alias = childOf(node, 'opt_database_alias');
 	return createNode(node, 'attach', {
@@ -242,24 +243,24 @@ export function buildAttach(ctx: BuildContext, node: CstNode): Attach {
 	});
 }
 
-export function buildDetach(ctx: BuildContext, node: CstNode): Detach {
+export function buildDetach(ctx: BuildContext, node: CstNodes['DetachStmt']): Detach {
 	return createNode(node, 'detach', { name: wordOf(ctx, childOf(node, 'ColLabel')), hasIfExists: hasToken(node, 'EXISTS') });
 }
 
 /** The source after FROM of LOAD and INSTALL: a word, a string or a dotted host name, whose text is the name. */
-function sourceOf(ctx: BuildContext, node: CstNode, fromIndex: number): string | null {
+function sourceOf(ctx: BuildContext, node: CstNodes['LoadStmt' | 'ExtensionSource'], fromIndex: number): string | null {
 	if (fromIndex < 0) return null;
 	const element = node.children[fromIndex + 1];
 	if (element.type === 'node' && element.kind === 'DottedName') return sourceText(ctx, element);
 	return wordOf(ctx, element);
 }
 
-function fromIndexOf(node: CstNode): number {
+function fromIndexOf(node: CstNodes['LoadStmt' | 'ExtensionSource']): number {
 	return node.children.findIndex((child) => child.type === 'token' && child.kind === 'FROM');
 }
 
 /** `LoadStmt`: LOAD, INSTALL and INSTALL AND LOAD. */
-export function buildLoad(ctx: BuildContext, node: CstNode): LoadExtension | InstallExtension {
+export function buildLoad(ctx: BuildContext, node: CstNodes['LoadStmt']): LoadExtension | InstallExtension {
 	const name = wordOf(ctx, childOf(node, 'file_name'));
 	const extensionSource = findChild(node, 'ExtensionSource');
 	if (!hasToken(node, 'INSTALL')) {
@@ -277,16 +278,16 @@ export function buildLoad(ctx: BuildContext, node: CstNode): LoadExtension | Ins
 	});
 }
 
-function isFilledNode(node: CstNode | null): boolean {
+function isFilledNode(node: CstNodes['opt_verbose' | 'opt_full' | 'opt_freeze' | 'opt_force'] | null): boolean {
 	return node !== null && node.children.length > 0;
 }
 
-export function buildUpdateExtensions(ctx: BuildContext, node: CstNode): UpdateExtensions {
+export function buildUpdateExtensions(ctx: BuildContext, node: CstNodes['UpdateExtensionsStmt']): UpdateExtensions {
 	return createNode(node, 'updateExtensions', { names: buildColumnList(ctx, childOf(node, 'opt_column_list')) });
 }
 
 /** `CreateExtensionRepositoryStmt`. */
-export function buildCreateExtensionRepository(ctx: BuildContext, node: CstNode, name: string): CreateExtensionRepository {
+export function buildCreateExtensionRepository(ctx: BuildContext, node: CstNodes['CreateExtensionRepositoryStmt'], name: string): CreateExtensionRepository {
 	const definition = childOf(node, 'ExtensionRepositoryDefinition');
 	const prefix = findChild(childOf(definition, 'ExtensionRepositoryDefinition_optional_RepositoryPrefix'), 'RepositoryPrefix');
 	const keys = prefix === null ? null : findChild(childOf(prefix, 'RepositoryPrefix_optional_RepositoryKeys'), 'RepositoryKeys');
@@ -300,7 +301,7 @@ export function buildCreateExtensionRepository(ctx: BuildContext, node: CstNode,
 }
 
 /** `PragmaStmt`. */
-export function buildPragma(ctx: BuildContext, node: CstNode): Pragma {
+export function buildPragma(ctx: BuildContext, node: CstNodes['PragmaStmt']): Pragma {
 	const values = findChild(node, 'var_list');
 	const call = findChild(node, 'func_arg_list');
 	return createNode(node, 'pragma', {
@@ -311,13 +312,13 @@ export function buildPragma(ctx: BuildContext, node: CstNode): Pragma {
 }
 
 /** `CALL f(arguments)`. */
-export function buildCall(ctx: BuildContext, node: CstNode): Call {
+export function buildCall(ctx: BuildContext, node: CstNodes['CallStmt']): Call {
 	const application = childOf(node, 'func_application');
 	const name = childOf(application, 'func_name');
 	return createNode(node, 'call', { function: createNode(application, 'functionCall', callOf(ctx, application, buildFunctionName(ctx, name), [])) });
 }
 
-function scopeOf(node: CstNode): SettingScope | null {
+function scopeOf(node: CstNodes['VariableSetStmt' | 'VariableResetStmt']): SettingScope | null {
 	if (hasToken(node, 'LOCAL')) return 'local';
 	if (hasToken(node, 'SESSION')) return 'session';
 	if (hasToken(node, 'GLOBAL')) return 'global';
@@ -326,22 +327,22 @@ function scopeOf(node: CstNode): SettingScope | null {
 }
 
 /** `zone_value` of `SET TIME ZONE`. A word, DEFAULT and LOCAL are strings. */
-function zoneValue(ctx: BuildContext, node: CstNode): Expression {
-	const text = productionOf(ctx, node);
+function zoneValue(ctx: BuildContext, node: CstNodes['zone_value']): Expression {
+	const { text, matched } = matchProduction(ctx, node);
 	switch (text) {
 		case 'Sconst':
-			return buildString(ctx, nodeAt(node, 0));
+			return buildString(ctx, nodeAt(matched, 0));
 		case 'NumericOnly':
-			return buildSignedNumber(ctx, nodeAt(node, 0));
+			return buildSignedNumber(ctx, nodeAt(matched, 0));
 		case 'IDENT':
 		case 'DEFAULT':
 		case 'LOCAL':
-			return wordValue(ctx, node.children[0]);
+			return wordValue(ctx, matched.children[0]);
 		default: {
-			const unit = intervalUnitOf(findChild(node, 'opt_interval') ?? node);
-			const value = buildString(ctx, childOf(node, 'Sconst'));
-			const precision = findChild(node, 'Iconst');
-			const interval = childOf(node, 'ConstInterval');
+			const unit = intervalUnitOf(findChild(matched, 'opt_interval') ?? node);
+			const value = buildString(ctx, childOf(matched, 'Sconst'));
+			const precision = findChild(matched, 'Iconst');
+			const interval = childOf(matched, 'ConstInterval');
 			if (unit !== null) return createNode(node, 'interval', { value, unit });
 			return createNode(node, 'cast', { expression: value, type: createNode(interval, 'typeName', { name: ['INTERVAL'], modifiers: precision === null ? [] : [buildSignedNumber(ctx, precision)] }), isTry: false });
 		}
@@ -349,7 +350,7 @@ function zoneValue(ctx: BuildContext, node: CstNode): Expression {
 }
 
 /** `VariableSetStmt`. `SET TIME ZONE x` sets `timezone`, and `SET SCHEMA x` sets `schema`. */
-export function buildSet(ctx: BuildContext, node: CstNode): SetVariable {
+export function buildSet(ctx: BuildContext, node: CstNodes['VariableSetStmt']): SetVariable {
 	const rest = childOf(node, 'set_rest');
 	const scope = scopeOf(node);
 	const generic = findChild(rest, 'generic_set');
@@ -363,26 +364,26 @@ export function buildSet(ctx: BuildContext, node: CstNode): SetVariable {
 }
 
 /** `VariableResetStmt`. `RESET ALL` has the name `all`. */
-export function buildReset(ctx: BuildContext, node: CstNode): ResetVariable {
+export function buildReset(ctx: BuildContext, node: CstNodes['VariableResetStmt']): ResetVariable {
 	const rest = childOf(node, 'reset_rest');
 	const generic = findChild(rest, 'generic_reset');
 	const name = generic === null ? (hasToken(rest, 'ZONE') ? 'timezone' : 'transaction_isolation') : findChild(generic, 'var_name') === null ? 'all' : buildDottedWords(ctx, childOf(generic, 'var_name'));
 	return createNode(node, 'resetVariable', { scope: scopeOf(node), name });
 }
 
-export function buildCheckpoint(ctx: BuildContext, node: CstNode): Checkpoint {
+export function buildCheckpoint(ctx: BuildContext, node: CstNodes['CheckPointStmt']): Checkpoint {
 	const database = childOf(node, 'opt_col_id');
 	return createNode(node, 'checkpoint', { isForce: hasToken(node, 'FORCE'), database: database.children.length === 0 ? null : wordOf(ctx, database) });
 }
 
 /** The table and the columns of VACUUM and ANALYZE. */
-function vacuumTarget(ctx: BuildContext, node: CstNode): Pick<Vacuum, 'table' | 'columns'> {
+function vacuumTarget(ctx: BuildContext, node: CstNodes['AnalyzeStmt' | 'VacuumStmt']): Pick<Vacuum, 'table' | 'columns'> {
 	const name = findChild(node, 'qualified_name');
 	const columns = findFilledChild(node, 'opt_name_list');
 	return { table: name === null ? null : buildQualifiedName(ctx, name), columns: columns === null ? [] : buildNames(ctx, childOf(columns, 'name_list_opt_comma')) };
 }
 
-function wordOptions(node: CstNode): string[] {
+function wordOptions(node: CstNodes['AnalyzeStmt' | 'VacuumStmt']): string[] {
 	const options: string[] = [];
 	if (isFilledNode(findChild(node, 'opt_full'))) options.push('full');
 	if (isFilledNode(findChild(node, 'opt_freeze'))) options.push('freeze');
@@ -391,12 +392,12 @@ function wordOptions(node: CstNode): string[] {
 }
 
 /** `AnalyzeStmt`. `ANALYSE` is ANALYZE. */
-export function buildAnalyze(ctx: BuildContext, node: CstNode): Vacuum {
+export function buildAnalyze(ctx: BuildContext, node: CstNodes['AnalyzeStmt']): Vacuum {
 	return createNode(node, 'vacuum', { command: 'analyze', options: wordOptions(node), ...vacuumTarget(ctx, node) });
 }
 
 /** `VacuumStmt`. `VACUUM ... ANALYZE t` has the option `analyze` and the table of ANALYZE. */
-export function buildVacuum(ctx: BuildContext, node: CstNode): Vacuum {
+export function buildVacuum(ctx: BuildContext, node: CstNodes['VacuumStmt']): Vacuum {
 	const list = findChild(node, 'vacuum_option_list');
 	const analyze = findChild(node, 'AnalyzeStmt');
 	const options = list !== null ? childrenOfKind(list, 'vacuum_option_elem').map((item) => (findChild(item, 'analyze_keyword') !== null ? 'analyze' : ctx.source.slice(item.start, item.end).toLowerCase())) : wordOptions(node);
@@ -405,64 +406,64 @@ export function buildVacuum(ctx: BuildContext, node: CstNode): Vacuum {
 }
 
 /** `TransactionStmt`. `ABORT` is ROLLBACK, `END` is COMMIT, and `WORK` and `TRANSACTION` add nothing. */
-export function buildTransaction(ctx: BuildContext, node: CstNode): BeginTransaction | CommitTransaction | RollbackTransaction {
+export function buildTransaction(ctx: BuildContext, node: CstNodes['TransactionStmt']): BeginTransaction | CommitTransaction | RollbackTransaction {
 	if (hasToken(node, 'COMMIT', 'END_P')) return createNode(node, 'commitTransaction', {});
 	if (hasToken(node, 'ROLLBACK', 'ABORT_P')) return createNode(node, 'rollbackTransaction', {});
 	const type = childOf(node, 'opt_transaction_type');
 	return createNode(node, 'beginTransaction', { accessMode: type.children.length === 0 ? null : hasToken(type, 'ONLY') ? 'readOnly' : 'readWrite' });
 }
 
-export function buildPrepareTypes(ctx: BuildContext, node: CstNode): Type[] {
+export function buildPrepareTypes(ctx: BuildContext, node: CstNodes['prep_type_clause']): Type[] {
 	const list = findChild(node, 'type_list');
 	return list === null ? [] : buildTypeList(ctx, list);
 }
 
-export function buildDeallocate(ctx: BuildContext, node: CstNode): Deallocate {
+export function buildDeallocate(ctx: BuildContext, node: CstNodes['DeallocateStmt']): Deallocate {
 	const name = findChild(node, 'name');
 	return createNode(node, 'deallocate', { name: name === null ? null : wordOf(ctx, name) });
 }
 
 /** `ExportStmt`. */
-export function buildExport(ctx: BuildContext, node: CstNode): ExportDatabase {
+export function buildExport(ctx: BuildContext, node: CstNodes['ExportStmt']): ExportDatabase {
 	const database = findChild(node, 'ColId');
 	return createNode(node, 'exportDatabase', { database: database === null ? null : wordOf(ctx, database), path: wordOf(ctx, childOf(node, 'Sconst')), options: buildCopyOptions(ctx, childOf(node, 'copy_options')) });
 }
 
-export function buildImport(ctx: BuildContext, node: CstNode): ImportDatabase {
+export function buildImport(ctx: BuildContext, node: CstNodes['ImportStmt']): ImportDatabase {
 	return createNode(node, 'importDatabase', { path: wordOf(ctx, childOf(node, 'Sconst')) });
 }
 
 /** `COPY FROM DATABASE a TO b`. */
-export function buildCopyDatabase(ctx: BuildContext, node: CstNode): CopyDatabase {
+export function buildCopyDatabase(ctx: BuildContext, node: CstNodes['CopyStmt']): CopyDatabase {
 	const names = childrenOfKind(node, 'ColId');
 	const flag = childOf(node, 'copy_database_flag');
 	return createNode(node, 'copyDatabase', { source: wordOf(ctx, names[0]), target: wordOf(ctx, names[1]), only: flag.children.length === 0 ? null : hasToken(flag, 'SCHEMA') ? 'schema' : 'data' });
 }
 
 /** `ExternalResourceType`: a string, a word, or a dotted name, whose text is the type. */
-function resourceType(ctx: BuildContext, node: CstNode): string {
+function resourceType(ctx: BuildContext, node: CstNodes['ExternalResourceType']): string {
 	const dotted = findChild(node, 'DottedName');
 	return dotted === null ? wordOf(ctx, node) : sourceText(ctx, dotted);
 }
 
-function databaseAlias(ctx: BuildContext, node: CstNode): string | null {
+function databaseAlias(ctx: BuildContext, node: CstNodes['CreateExternalResourceStmt' | 'RegisterExternalResourceStmt']): string | null {
 	const alias = childOf(node, 'opt_database_alias');
 	return alias.children.length === 0 ? null : wordOf(ctx, childOf(alias, 'ColId'));
 }
 
-export function buildCreateExternalResource(ctx: BuildContext, node: CstNode): CreateExternalResource {
+export function buildCreateExternalResource(ctx: BuildContext, node: CstNodes['CreateExternalResourceStmt']): CreateExternalResource {
 	return createNode(node, 'createExternalResource', { resourceType: resourceType(ctx, childOf(node, 'ExternalResourceType')), alias: databaseAlias(ctx, node), options: buildGenericOptions(ctx, childOf(node, 'opt_attach_options')) });
 }
 
-export function buildRegisterExternalResource(ctx: BuildContext, node: CstNode): RegisterExternalResource {
+export function buildRegisterExternalResource(ctx: BuildContext, node: CstNodes['RegisterExternalResourceStmt']): RegisterExternalResource {
 	return createNode(node, 'registerExternalResource', { resourceType: resourceType(ctx, childOf(node, 'ExternalResourceType')), alias: databaseAlias(ctx, node), source: buildExpression(ctx, childOf(node, 'a_expr')) });
 }
 
-export function buildDestroyExternalResource(ctx: BuildContext, node: CstNode): DestroyExternalResource {
+export function buildDestroyExternalResource(ctx: BuildContext, node: CstNodes['DestroyExternalResourceStmt']): DestroyExternalResource {
 	return createNode(node, 'destroyExternalResource', { name: wordOf(ctx, childOf(node, 'ColId')) });
 }
 
-function externalResource(ctx: BuildContext, node: CstNode): ExternalResource {
+function externalResource(ctx: BuildContext, node: CstNodes['AttachToExternalResourceStmt' | 'ConnectStmt']): ExternalResource {
 	const fresh = findChild(node, 'NewExternalResource');
 	if (fresh !== null) return createNode(fresh, 'externalResource', { isNew: true, name: resourceType(ctx, childOf(fresh, 'ExternalResourceType')) });
 	const named = childOf(node, 'NamedExternalResource');
@@ -470,11 +471,12 @@ function externalResource(ctx: BuildContext, node: CstNode): ExternalResource {
 }
 
 /** The option lists of a statement in their order: the first ones create the resource, the second ones attach it. */
-function optionLists(ctx: BuildContext, node: CstNode): UtilityOption[][] {
-	return node.children.filter((child): child is CstNode => child.type === 'node' && (child.kind === 'opt_attach_options' || child.kind === 'generic_opt_list')).map((child) => buildGenericOptions(ctx, child));
+function optionLists(ctx: BuildContext, node: CstNodes['AttachToExternalResourceStmt' | 'ConnectStmt']): UtilityOption[][] {
+	const elements: readonly CstElement[] = node.children;
+	return elements.filter((child): child is CstNodes['opt_attach_options' | 'generic_opt_list'] => child.type === 'node' && (child.kind === 'opt_attach_options' || child.kind === 'generic_opt_list')).map((child) => buildGenericOptions(ctx, child));
 }
 
-export function buildAttachExternalResource(ctx: BuildContext, node: CstNode): AttachExternalResource {
+export function buildAttachExternalResource(ctx: BuildContext, node: CstNodes['AttachToExternalResourceStmt']): AttachExternalResource {
 	const lists = optionLists(ctx, node);
 	const isNew = findChild(node, 'NewExternalResource') !== null;
 	return createNode(node, 'attachExternalResource', {
@@ -485,7 +487,7 @@ export function buildAttachExternalResource(ctx: BuildContext, node: CstNode): A
 	});
 }
 
-export function buildConnect(ctx: BuildContext, node: CstNode): Connect {
+export function buildConnect(ctx: BuildContext, node: CstNodes['ConnectStmt']): Connect {
 	const choice = findChild(node, 'ConnectStmt_optional_choice');
 	if (choice !== null) {
 		const target = choice.children[0];
@@ -501,6 +503,6 @@ export function buildConnect(ctx: BuildContext, node: CstNode): Connect {
 	return createNode(node, 'connect', { resource: externalResource(ctx, node), target: null, createOptions: isNew && lists.length > 1 ? lists[0] : [], options: lists.length > 1 ? lists[1] : (lists[0] ?? []) });
 }
 
-export function buildDisconnect(_ctx: BuildContext, node: CstNode): Disconnect {
+export function buildDisconnect(_ctx: BuildContext, node: CstNodes['DisconnectStmt']): Disconnect {
 	return createNode(node, 'disconnect', {});
 }

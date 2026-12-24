@@ -14,7 +14,7 @@ export type * from './types/index.ts';
 const productionTexts = readProductionTexts(tables);
 
 function contextOf(source: string, options: ClickhouseOptions): BuildContext {
-	return { source, productionTexts, builders: clickhouseBuilders, options, buildBody, buildStatement: buildParsedStatement };
+	return { source, productionTexts, builders: clickhouseBuilders as BuildContext['builders'], options, buildBody, buildStatement: buildParsedStatement };
 }
 
 /**

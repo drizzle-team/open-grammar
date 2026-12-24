@@ -1,4 +1,3 @@
-import { AstBuildError } from '../../../../../shared/ast/errors.ts';
 import type { BuildersByKind } from '../cst.ts';
 import { buildDelete, buildInsert, buildMerge, buildUpdate } from '../build/dml.ts';
 import {
@@ -48,8 +47,6 @@ export const tableBuilders: BuildersByKind = {
 					return buildDelete(ctx, body);
 				case 'MergeIntoStmt':
 					return buildMerge(ctx, body);
-				default:
-					throw new AstBuildError(`A trigger cannot run ${body.kind}.`);
 			}
 		}),
 	DropStmt: buildDrop,

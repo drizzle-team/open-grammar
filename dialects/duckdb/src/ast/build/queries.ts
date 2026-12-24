@@ -1,6 +1,6 @@
-import type { CstNode } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { AstBuildError } from '../../../../../shared/ast/errors.ts';
-import { childOf, childrenOfKind, createImpliedNode, createNode, createNodeAt, withRange, findChild, findFilledChild, hasToken, isFilled, nodeAt, productionOf, unexpectedNode, wordOf, type BuildContext } from '../cst.ts';
+import { type BuildContext, childOf, childrenOfKind, createImpliedNode, createNode, createNodeAt, findChild, findFilledChild, hasToken, isFilled, isProduction, matchProduction, nodeAt, productionOf, unexpectedNode, withRange, wordOf } from '../cst.ts';
 import type { AllColumns, Expression } from '../types/expressions.ts';
 import type {
 	Alias,
@@ -33,17 +33,17 @@ import { buildExpression, buildExpressionList, buildOptionalExpression, buildSig
 import { buildFunctionCall, buildSortClause, buildWindowSpecification } from './functions.ts';
 import { buildNames, buildQualifiedName } from './names.ts';
 import { buildType } from './types.ts';
-import { buildDelete, buildInsert, buildMerge, buildUpdate } from './dml.ts';
+import { buildDelete, buildInsert, buildUpdate } from './dml.ts';
 import { buildCopy } from './utility.ts';
 
 const emptyTail: Omit<QueryTail, 'with'> = { orderBy: [], limit: null, isLimitPercent: false, offset: null, locking: [] };
 
-function impliedStar(cst: CstNode): AllColumns {
+function impliedStar(cst: CstNodes['from_list' | 'VariableShowStmt' | 'simple_select' | 'select_no_parens']): AllColumns {
 	return createImpliedNode(cst, 'allColumns', { qualifier: [], exclude: [], replace: [], rename: [] });
 }
 
 /** A select of `*` from one item, as DuckDB reads `TABLE t`, the PIVOT statements and SHOW. */
-function selectAllFrom(cst: CstNode, item: FromItem): Select {
+function selectAllFrom(cst: CstNodes['VariableShowStmt' | 'simple_select' | 'select_no_parens'], item: FromItem): Select {
 	return createNode(cst, 'select', {
 		targets: [createImpliedNode(cst, 'target', { expression: impliedStar(cst), alias: null })],
 		from: [item],
@@ -66,7 +66,7 @@ function selectAllFrom(cst: CstNode, item: FromItem): Select {
  * `SelectStmt`, `select_with_parens`, `select_no_parens`, `select_clause` and `simple_select`. Parentheses around a query
  * add nothing. A chain of set operations nests on the left, so it builds in a loop.
  */
-export function buildSelectStatement(ctx: BuildContext, element: CstNode): SelectStatement {
+export function buildSelectStatement(ctx: BuildContext, element: CstNodes['SelectStmt' | 'simple_select' | 'select_with_parens' | 'select_clause' | 'select_no_parens']): SelectStatement {
 	let node = element;
 	for (;;) {
 		if (node.kind === 'SelectStmt' || node.kind === 'select_clause') node = nodeAt(node, 0);
@@ -82,7 +82,7 @@ export function buildSelectStatement(ctx: BuildContext, element: CstNode): Selec
 }
 
 /** `select_no_parens`: a body with WITH, ORDER BY, LIMIT and locking around it. */
-function buildSelectNoParens(ctx: BuildContext, node: CstNode): SelectStatement {
+function buildSelectNoParens(ctx: BuildContext, node: CstNodes['select_no_parens']): SelectStatement {
 	const body = findChild(node, 'select_clause') ?? childOf(node, 'simple_select');
 	const inner = buildSelectStatement(ctx, body);
 	const withNode = findChild(node, 'with_clause');
@@ -102,7 +102,7 @@ function buildSelectNoParens(ctx: BuildContext, node: CstNode): SelectStatement 
  * The query with the clauses of an outer tail. A query in parentheses takes the clauses that it lacks. When it has one of
  * them already, the outer clauses apply to its result, so the query becomes a subquery of a select of `*`.
  */
-function withTail(node: CstNode, inner: SelectStatement, tail: QueryTail): SelectStatement {
+function withTail(node: CstNodes['select_no_parens'], inner: SelectStatement, tail: QueryTail): SelectStatement {
 	const hasOuter = tail.with !== null || tail.orderBy.length > 0 || tail.limit !== null || tail.offset !== null || tail.locking.length > 0;
 	if (!hasOuter) return inner;
 	const isFree = (tail.with === null || inner.with === null) && (tail.orderBy.length === 0 || inner.orderBy.length === 0) && (tail.limit === null || inner.limit === null) && (tail.offset === null || inner.offset === null) && (tail.locking.length === 0 || inner.locking.length === 0);
@@ -121,7 +121,7 @@ function withTail(node: CstNode, inner: SelectStatement, tail: QueryTail): Selec
 }
 
 /** `select_limit`: LIMIT and OFFSET in either order. `LIMIT a, b` is `LIMIT b OFFSET a`, and `LIMIT ALL` has no limit. */
-function buildLimit(ctx: BuildContext, node: CstNode | null): Pick<QueryTail, 'limit' | 'isLimitPercent' | 'offset'> {
+function buildLimit(ctx: BuildContext, node: CstNodes['select_limit'] | null): Pick<QueryTail, 'limit' | 'isLimitPercent' | 'offset'> {
 	let limit: Expression | null = null;
 	let isLimitPercent = false;
 	let offset: Expression | null = null;
@@ -150,12 +150,12 @@ function buildLimit(ctx: BuildContext, node: CstNode | null): Pick<QueryTail, 'l
 	return { limit, isLimitPercent, offset };
 }
 
-function buildFetchValue(ctx: BuildContext, node: CstNode): Expression {
+function buildFetchValue(ctx: BuildContext, node: CstNodes['select_fetch_first_value']): Expression {
 	return node.children.length === 1 ? buildExpression(ctx, nodeAt(node, 0)) : buildSignedNumber(ctx, node);
 }
 
 /** `for_locking_clause`. `FOR READ ONLY` takes no lock. */
-function buildLocking(ctx: BuildContext, node: CstNode): LockingClause[] {
+function buildLocking(ctx: BuildContext, node: CstNodes['for_locking_clause']): LockingClause[] {
 	const items = findChild(node, 'for_locking_items');
 	if (items === null) return [];
 	return childrenOfKind(items, 'for_locking_item').map((item) => {
@@ -171,7 +171,7 @@ function buildLocking(ctx: BuildContext, node: CstNode): LockingClause[] {
 }
 
 /** `with_clause`. */
-export function buildWithClause(ctx: BuildContext, node: CstNode): WithClause {
+export function buildWithClause(ctx: BuildContext, node: CstNodes['with_clause']): WithClause {
 	return createNode(node, 'with', {
 		isRecursive: hasToken(node, 'RECURSIVE'),
 		queries: childrenOfKind(childOf(node, 'cte_list'), 'common_table_expr').map((item) => buildCommonTableExpression(ctx, item)),
@@ -179,11 +179,11 @@ export function buildWithClause(ctx: BuildContext, node: CstNode): WithClause {
 }
 
 /** `opt_with_clause`, or null. */
-export function buildOptionalWith(ctx: BuildContext, node: CstNode | null): WithClause | null {
+export function buildOptionalWith(ctx: BuildContext, node: CstNodes['opt_with_clause'] | null): WithClause | null {
 	return node === null || node.children.length === 0 ? null : buildWithClause(ctx, nodeAt(node, 0));
 }
 
-function buildCommonTableExpression(ctx: BuildContext, node: CstNode): CommonTableExpression {
+function buildCommonTableExpression(ctx: BuildContext, node: CstNodes['common_table_expr']): CommonTableExpression {
 	const materialized = childOf(node, 'opt_materialized');
 	const key = childOf(node, 'opt_on_key');
 	const names = findFilledChild(node, 'opt_name_list');
@@ -197,7 +197,7 @@ function buildCommonTableExpression(ctx: BuildContext, node: CstNode): CommonTab
 }
 
 /** `PreparableStmt` of a WITH query. DDL in a WITH query parses, but DuckDB rejects it. */
-function buildPreparable(ctx: BuildContext, node: CstNode): PreparableStatement {
+function buildPreparable(ctx: BuildContext, node: CstNodes['PreparableStmt' | 'CteStatement']): PreparableStatement {
 	const statement = nodeAt(node, 0);
 	switch (statement.kind) {
 		case 'SelectStmt':
@@ -218,22 +218,20 @@ function buildPreparable(ctx: BuildContext, node: CstNode): PreparableStatement 
 }
 
 /** `target_list` and `target_list_opt_comma`. */
-export function buildTargetList(ctx: BuildContext, node: CstNode): Target[] {
+export function buildTargetList(ctx: BuildContext, node: CstNodes['target_list_opt_comma' | 'target_list']): Target[] {
 	const list = node.kind === 'target_list' ? node : childOf(node, 'target_list');
 	return childrenOfKind(list, 'target_el').map((item) => buildTarget(ctx, item));
 }
 
 /** `target_el`. `name: expression` is `expression AS name`. */
-function buildTarget(ctx: BuildContext, node: CstNode): Target {
-	const text = productionOf(ctx, node);
-	if (text === 'ColId SINGLE_COLON a_expr') return createNode(node, 'target', { expression: buildExpression(ctx, nodeAt(node, 2)), alias: wordOf(ctx, nodeAt(node, 0)) });
+function buildTarget(ctx: BuildContext, node: CstNodes['target_el']): Target {
+	if (isProduction(ctx, node, 'ColId SINGLE_COLON a_expr')) return createNode(node, 'target', { expression: buildExpression(ctx, node.children[2]), alias: wordOf(ctx, node.children[0]) });
 	const expression = buildExpression(ctx, nodeAt(node, 0));
-	const alias = node.children.length > 1 ? node.children[node.children.length - 1] : null;
-	return createNode(node, 'target', { expression, alias: alias === null ? null : wordOf(ctx, alias) });
+	return createNode(node, 'target', { expression, alias: node.children.length > 1 ? wordOf(ctx, node.children[node.children.length - 1]) : null });
 }
 
 /** The parts of a select that every form of `simple_select` with a select list has. */
-function buildSelectBody(ctx: BuildContext, node: CstNode, targets: readonly Target[], from: readonly FromItem[]): Select {
+function buildSelectBody(ctx: BuildContext, node: CstNodes['simple_select'], targets: readonly Target[], from: readonly FromItem[]): Select {
 	const distinct = findChild(node, 'distinct_clause');
 	const group = childOf(node, 'group_clause');
 	const groupItems = buildGroupByItems(ctx, group);
@@ -259,23 +257,23 @@ function buildSelectBody(ctx: BuildContext, node: CstNode, targets: readonly Tar
 	});
 }
 
-function buildInto(ctx: BuildContext, node: CstNode): Select['into'] {
+function buildInto(ctx: BuildContext, node: CstNodes['OptTempTableName']): Select['into'] {
 	return createNode(node, 'into', { name: buildQualifiedName(ctx, childOf(node, 'qualified_name')), isTemporary: hasToken(node, 'TEMPORARY', 'TEMP'), isUnlogged: hasToken(node, 'UNLOGGED') });
 }
 
 /** True for `GROUP BY ALL`, and for `GROUP BY *` and `GROUP BY t.*`, which DuckDB reads as GROUP BY ALL. */
-function isGroupByAll(groupBy: readonly GroupingElement[], node: CstNode): boolean {
+function isGroupByAll(groupBy: readonly GroupingElement[], node: CstNodes['group_clause']): boolean {
 	if (hasToken(node, 'ALL')) return true;
 	const [item] = groupBy;
 	return groupBy.length === 1 && item.kind === 'allColumns' && item.exclude.length === 0 && item.replace.length === 0 && item.rename.length === 0;
 }
 
-function buildGroupByItems(ctx: BuildContext, node: CstNode): GroupingElement[] {
+function buildGroupByItems(ctx: BuildContext, node: CstNodes['group_clause']): GroupingElement[] {
 	const list = findChild(node, 'group_by_list_opt_comma');
 	return list === null ? [] : buildGroupingList(ctx, childOf(list, 'group_by_list'));
 }
 
-function buildGroupingList(ctx: BuildContext, list: CstNode): GroupingElement[] {
+function buildGroupingList(ctx: BuildContext, list: CstNodes['group_by_list']): GroupingElement[] {
 	return childrenOfKind(list, 'group_by_item').map((item) => {
 		const inner = nodeAt(item, 0);
 		switch (inner.kind) {
@@ -297,27 +295,27 @@ function buildGroupingList(ctx: BuildContext, list: CstNode): GroupingElement[] 
 }
 
 /** `from_list` and `from_list_opt_comma`. */
-export function buildFromList(ctx: BuildContext, node: CstNode): FromItem[] {
+export function buildFromList(ctx: BuildContext, node: CstNodes['from_list_opt_comma' | 'from_list']): FromItem[] {
 	const list = node.kind === 'from_list' ? node : childOf(node, 'from_list');
 	return childrenOfKind(list, 'table_ref').map((item) => buildTableReference(ctx, item));
 }
 
 /** The optional FROM of a select. */
-function buildFrom(ctx: BuildContext, node: CstNode | null): FromItem[] {
+function buildFrom(ctx: BuildContext, node: CstNodes['from_clause'] | null): FromItem[] {
 	return node === null || node.children.length === 0 ? [] : buildFromList(ctx, childOf(node, 'from_list_opt_comma'));
 }
 
 /** `simple_select`. */
-function buildSimpleSelect(ctx: BuildContext, node: CstNode): SelectStatement {
-	const text = productionOf(ctx, node);
+function buildSimpleSelect(ctx: BuildContext, node: CstNodes['simple_select']): SelectStatement {
+	const { text, matched } = matchProduction(ctx, node);
 	if (text.startsWith('select_clause')) return buildSetOperations(ctx, node);
 	if (text.startsWith('pivot_keyword')) return selectAllFrom(node, buildPivotStatement(ctx, node));
 	if (text.startsWith('unpivot_keyword')) return selectAllFrom(node, buildUnpivotStatement(ctx, node));
 	switch (text) {
 		case 'values_clause_opt_comma':
-			return buildValues(ctx, nodeAt(node, 0));
+			return buildValues(ctx, nodeAt(matched, 0));
 		case 'TABLE relation_expr':
-			return selectAllFrom(node, buildRelationExpression(ctx, childOf(node, 'relation_expr'), null, null, null, node));
+			return selectAllFrom(node, buildRelationExpression(ctx, childOf(matched, 'relation_expr'), null, null, null, node));
 	}
 	if (text.startsWith('FROM')) {
 		const from = buildFromList(ctx, childOf(node, 'from_list'));
@@ -335,16 +333,16 @@ function buildSimpleSelect(ctx: BuildContext, node: CstNode): SelectStatement {
 }
 
 /** A left-deep chain of UNION, INTERSECT and EXCEPT, in a loop. */
-function buildSetOperations(ctx: BuildContext, node: CstNode): SelectStatement {
-	const spine: CstNode[] = [];
+function buildSetOperations(ctx: BuildContext, node: CstNodes['simple_select']): SelectStatement {
+	const spine: CstNodes['simple_select'][] = [];
 	let current = node;
 	for (;;) {
 		spine.push(current);
-		const left = nodeAt(nodeAt(current, 0), 0);
+		const left = nodeAt(childOf(current, 'select_clause'), 0);
 		if (left.kind !== 'simple_select' || !productionOf(ctx, left).startsWith('select_clause')) break;
 		current = left;
 	}
-	let result = buildSelectStatement(ctx, nodeAt(spine[spine.length - 1], 0));
+	let result = buildSelectStatement(ctx, childOf(spine[spine.length - 1], 'select_clause'));
 	for (let index = spine.length - 1; index >= 0; index--) {
 		const step = spine[index];
 		const quantifier = childOf(step, 'all_or_distinct');
@@ -353,7 +351,7 @@ function buildSetOperations(ctx: BuildContext, node: CstNode): SelectStatement {
 			isAll: hasToken(quantifier, 'ALL'),
 			isByName: findChild(step, 'by_name') !== null,
 			left: result,
-			right: buildSelectStatement(ctx, nodeAt(step, step.children.length - 1)),
+			right: buildSelectStatement(ctx, childrenOfKind(step, 'select_clause')[1]),
 			with: null,
 			...emptyTail,
 		});
@@ -361,14 +359,13 @@ function buildSetOperations(ctx: BuildContext, node: CstNode): SelectStatement {
 	return result;
 }
 
-/** `values_clause`, which nests once per row, and `values_clause_opt_comma`. */
-function buildValues(ctx: BuildContext, node: CstNode): Values {
-	const list = node.kind === 'values_clause' ? node : childOf(node, 'values_clause');
-	return createNode(node, 'values', { rows: childrenOfKind(list, 'expr_list_opt_comma').map((row) => buildExpressionList(ctx, row)), with: null, ...emptyTail });
+/** `values_clause_opt_comma`, whose `values_clause` nests once per row. */
+function buildValues(ctx: BuildContext, node: CstNodes['values_clause_opt_comma']): Values {
+	return createNode(node, 'values', { rows: childrenOfKind(childOf(node, 'values_clause'), 'expr_list_opt_comma').map((row) => buildExpressionList(ctx, row)), with: null, ...emptyTail });
 }
 
 /** `alias_clause` and `opt_alias_clause`, or the alias of `name:` before an item. */
-function buildAlias(ctx: BuildContext, node: CstNode | null): Alias | null {
+function buildAlias(ctx: BuildContext, node: CstNodes['opt_alias_clause' | 'alias_clause' | 'alias_prefix_colon_clause'] | null): Alias | null {
 	if (node === null || node.children.length === 0) return null;
 	if (node.kind === 'opt_alias_clause') return buildAlias(ctx, nodeAt(node, 0));
 	if (node.kind === 'alias_prefix_colon_clause') return createNode(node, 'alias', { name: wordOf(ctx, childOf(node, 'ColIdOrString')), columns: [] });
@@ -377,21 +374,21 @@ function buildAlias(ctx: BuildContext, node: CstNode | null): Alias | null {
 }
 
 /** `opt_at_clause`. */
-function buildAt(ctx: BuildContext, node: CstNode | null): AtClause | null {
+function buildAt(ctx: BuildContext, node: CstNodes['opt_at_clause'] | null): AtClause | null {
 	if (node === null || node.children.length === 0) return null;
 	const specifier = childOf(node, 'at_specifier');
 	return createNode(node, 'atClause', { unit: hasToken(childOf(specifier, 'at_unit'), 'VERSION_P') ? 'version' : 'timestamp', value: buildExpression(ctx, childOf(specifier, 'a_expr')) });
 }
 
 /** `tablesample_entry`. */
-export function buildSample(ctx: BuildContext, node: CstNode): Sample {
+export function buildSample(ctx: BuildContext, node: CstNodes['tablesample_entry']): Sample {
 	const count = childOf(node, 'sample_count');
 	const value = childOf(count, 'sample_value');
 	const valueElement = value.children[0];
 	const size = valueElement.type === 'node' ? buildExpression(ctx, valueElement) : numberLiteral(ctx, valueElement, ctx.source.slice(valueElement.start, valueElement.end));
 	const method = findChild(node, 'opt_sample_func') ?? findChild(node, 'ColId');
-	const repeatable = findChild(node, 'opt_repeatable_clause');
-	const seed = repeatable !== null && repeatable.children.length > 0 ? repeatable.children[2] : node.children.find((child) => child.type === 'token' && child.kind === 'ICONST');
+	const repeatable = findFilledChild(node, 'opt_repeatable_clause');
+	const seed = repeatable !== null ? repeatable.children[2] : node.children.find((child) => child.type === 'token' && child.kind === 'ICONST');
 	return createNode(node, 'sample', {
 		method: method === null || method.children.length === 0 ? null : wordOf(ctx, method),
 		size,
@@ -400,25 +397,25 @@ export function buildSample(ctx: BuildContext, node: CstNode): Sample {
 	});
 }
 
-function buildOptionalSample(ctx: BuildContext, node: CstNode | null): Sample | null {
+function buildOptionalSample(ctx: BuildContext, node: CstNodes['opt_tablesample_clause'] | null): Sample | null {
 	if (node === null || node.children.length === 0) return null;
 	return buildSample(ctx, childOf(childOf(node, 'tablesample_clause'), 'tablesample_entry'));
 }
 
 /** `relation_expr`. `ONLY` and `t *` add nothing. */
-function buildRelationExpression(ctx: BuildContext, node: CstNode, alias: Alias | null, at: AtClause | null, sample: Sample | null, cst: CstNode): Relation {
+function buildRelationExpression(ctx: BuildContext, node: CstNodes['relation_expr'], alias: Alias | null, at: AtClause | null, sample: Sample | null, cst: CstNodes['table_ref' | 'relation_expr_opt_alias' | 'simple_select']): Relation {
 	return createNode(cst, 'relation', { name: buildQualifiedName(ctx, childOf(node, 'qualified_name')), alias, at, sample });
 }
 
 /** `relation_expr_opt_alias` of UPDATE, DELETE and MERGE. */
-export function buildRelationWithAlias(ctx: BuildContext, node: CstNode): Relation {
+export function buildRelationWithAlias(ctx: BuildContext, node: CstNodes['relation_expr_opt_alias']): Relation {
 	const alias = findChild(node, 'ColId');
 	const relation = childOf(node, 'relation_expr');
-	const aliasNode: Alias | null = alias === null ? null : createNodeAt(node, node.children[1].start, alias.end, 'alias', { name: wordOf(ctx, alias), columns: [] });
+	const aliasNode: Alias | null = alias === null ? null : createNodeAt(node, node.children[1]!.start, alias.end, 'alias', { name: wordOf(ctx, alias), columns: [] });
 	return buildRelationExpression(ctx, relation, aliasNode, null, null, node);
 }
 
-function buildColumnDefinitions(ctx: BuildContext, node: CstNode): ColumnDefinitionItem[] {
+function buildColumnDefinitions(ctx: BuildContext, node: CstNodes['TableFuncElementList']): ColumnDefinitionItem[] {
 	return childrenOfKind(node, 'TableFuncElement').map((item) => {
 		const collation = childOf(item, 'opt_collate_clause');
 		return createNode(item, 'columnDefinitionItem', {
@@ -430,7 +427,7 @@ function buildColumnDefinitions(ctx: BuildContext, node: CstNode): ColumnDefinit
 }
 
 /** `func_table` with its alias: a table function, or `ROWS FROM (...)`. */
-function buildFunctionTable(ctx: BuildContext, cst: CstNode, table: CstNode, aliasNode: CstNode | null, isLateral: boolean, sample: Sample | null): FunctionSource {
+function buildFunctionTable(ctx: BuildContext, cst: CstNodes['table_ref'], table: CstNodes['func_table'], aliasNode: CstNodes['func_alias_clause' | 'alias_prefix_colon_clause'] | null, isLateral: boolean, sample: Sample | null): FunctionSource {
 	const rows = findChild(table, 'rowsfrom_list');
 	const calls: FunctionCall[] = [];
 	const definitions: ColumnDefinitionItem[] = [];
@@ -471,37 +468,37 @@ function buildFunctionTable(ctx: BuildContext, cst: CstNode, table: CstNode, ali
 }
 
 /** `table_ref`. A chain of joins nests on the left, so it builds in a loop. */
-export function buildTableReference(ctx: BuildContext, node: CstNode): FromItem {
-	const text = productionOf(ctx, node);
+export function buildTableReference(ctx: BuildContext, node: CstNodes['table_ref']): FromItem {
+	const { text, matched } = matchProduction(ctx, node);
 	const prefix = findChild(node, 'alias_prefix_colon_clause');
 	const sample = buildOptionalSample(ctx, findChild(node, 'opt_tablesample_clause'));
 	switch (text) {
 		case 'relation_expr opt_alias_clause opt_at_clause opt_tablesample_clause':
 		case 'alias_prefix_colon_clause relation_expr opt_at_clause opt_tablesample_clause':
-			return buildRelationExpression(ctx, childOf(node, 'relation_expr'), buildAlias(ctx, prefix ?? childOf(node, 'opt_alias_clause')), buildAt(ctx, childOf(node, 'opt_at_clause')), sample, node);
+			return buildRelationExpression(ctx, childOf(matched, 'relation_expr'), buildAlias(ctx, prefix ?? childOf(matched, 'opt_alias_clause')), buildAt(ctx, childOf(matched, 'opt_at_clause')), sample, node);
 		case 'func_table func_alias_clause opt_tablesample_clause':
 		case 'alias_prefix_colon_clause func_table opt_tablesample_clause':
 		case 'LATERAL_P func_table func_alias_clause opt_tablesample_clause':
-			return buildFunctionTable(ctx, node, childOf(node, 'func_table'), prefix ?? childOf(node, 'func_alias_clause'), hasToken(node, 'LATERAL_P'), sample);
+			return buildFunctionTable(ctx, node, childOf(matched, 'func_table'), prefix ?? childOf(matched, 'func_alias_clause'), hasToken(matched, 'LATERAL_P'), sample);
 		case 'values_clause_opt_comma alias_clause opt_tablesample_clause': {
-			const alias = buildAlias(ctx, childOf(node, 'alias_clause'));
+			const alias = buildAlias(ctx, childOf(matched, 'alias_clause'));
 			if (alias === null) throw unexpectedNode(node);
-			return createNode(node, 'subquerySource', { query: buildValues(ctx, childOf(node, 'values_clause_opt_comma')), alias, isLateral: false, sample });
+			return createNode(node, 'subquerySource', { query: buildValues(ctx, childOf(matched, 'values_clause_opt_comma')), alias, isLateral: false, sample });
 		}
 		case 'select_with_parens opt_alias_clause opt_tablesample_clause':
 		case 'alias_prefix_colon_clause select_with_parens opt_tablesample_clause':
 		case 'LATERAL_P select_with_parens opt_alias_clause opt_tablesample_clause':
 			return createNode(node, 'subquerySource', {
-				query: buildSelectStatement(ctx, childOf(node, 'select_with_parens')),
-				alias: buildAlias(ctx, prefix ?? childOf(node, 'opt_alias_clause')),
-				isLateral: hasToken(node, 'LATERAL_P'),
+				query: buildSelectStatement(ctx, childOf(matched, 'select_with_parens')),
+				alias: buildAlias(ctx, prefix ?? childOf(matched, 'opt_alias_clause')),
+				isLateral: hasToken(matched, 'LATERAL_P'),
 				sample,
 			});
 		case 'joined_table':
-			return buildJoinedTable(ctx, nodeAt(node, 0), null);
+			return buildJoinedTable(ctx, nodeAt(matched, 0), null);
 		case '( joined_table ) alias_clause':
 		case 'alias_prefix_colon_clause ( joined_table )':
-			return withRange(buildJoinedTable(ctx, childOf(node, 'joined_table'), buildAlias(ctx, prefix ?? childOf(node, 'alias_clause'))), node.start, node.end);
+			return withRange(buildJoinedTable(ctx, childOf(matched, 'joined_table'), buildAlias(ctx, prefix ?? childOf(matched, 'alias_clause'))), node.start, node.end);
 		case 'table_ref PIVOT ( target_list_opt_comma FOR pivot_value_list opt_pivot_group_by ) opt_alias_clause':
 			return buildPivot(ctx, node);
 		case 'table_ref UNPIVOT opt_include_nulls ( unpivot_header FOR unpivot_value_list ) opt_alias_clause':
@@ -529,14 +526,14 @@ const namedJoinTypes: Readonly<Record<string, Join['joinType']>> = {
 };
 
 /** `joined_table` with the alias of the parentheses around it. Parentheses add nothing, and a left-deep chain of joins is a loop. */
-function buildJoinedTable(ctx: BuildContext, node: CstNode, alias: Alias | null): FromItem {
+function buildJoinedTable(ctx: BuildContext, node: CstNodes['joined_table'], alias: Alias | null): FromItem {
 	let top = node;
 	while (productionOf(ctx, top) === '( joined_table )') top = childOf(top, 'joined_table');
 	const spine = [top];
 	for (;;) {
 		const left = nodeAt(spine[spine.length - 1], 0);
-		if (productionOf(ctx, left) !== 'joined_table') break;
-		const inner = nodeAt(left, 0);
+		if (!isProduction(ctx, left, 'joined_table')) break;
+		const inner = left.children[0];
 		if (productionOf(ctx, inner) === '( joined_table )') break;
 		spine.push(inner);
 	}
@@ -545,7 +542,7 @@ function buildJoinedTable(ctx: BuildContext, node: CstNode, alias: Alias | null)
 	return result;
 }
 
-function buildJoinStep(ctx: BuildContext, node: CstNode, left: FromItem, alias: Alias | null): Join {
+function buildJoinStep(ctx: BuildContext, node: CstNodes['joined_table'], left: FromItem, alias: Alias | null): Join {
 	const tables = childrenOfKind(node, 'table_ref');
 	const right = buildTableReference(ctx, tables[tables.length - 1]);
 	const qualifier = findChild(node, 'join_qual');
@@ -591,19 +588,19 @@ function buildJoinStep(ctx: BuildContext, node: CstNode, left: FromItem, alias: 
 }
 
 /** `pivot_header`: one expression, or several in parentheses. */
-function buildPivotHeader(ctx: BuildContext, node: CstNode): Expression[] {
+function buildPivotHeader(ctx: BuildContext, node: CstNodes['pivot_header']): Expression[] {
 	const list = findChild(node, 'c_expr_list_opt_comma');
 	if (list === null) return [buildExpression(ctx, nodeAt(node, 0))];
 	return childrenOfKind(childOf(list, 'c_expr_list'), 'c_expr').map((item) => buildExpression(ctx, item));
 }
 
 /** The values of `IN (targets)` or `IN name`. */
-function pivotValues(ctx: BuildContext, node: CstNode): Pick<PivotValue, 'values' | 'enumName'> {
+function pivotValues(ctx: BuildContext, node: CstNodes['single_pivot_value' | 'pivot_value']): Pick<PivotValue, 'values' | 'enumName'> {
 	const targets = findChild(node, 'target_list_opt_comma');
 	return { values: targets === null ? [] : buildTargetList(ctx, targets), enumName: targets === null ? wordOf(ctx, childOf(node, 'ColIdOrString')) : null };
 }
 
-function buildPivot(ctx: BuildContext, node: CstNode): Pivot {
+function buildPivot(ctx: BuildContext, node: CstNodes['table_ref']): Pivot {
 	const group = childOf(node, 'opt_pivot_group_by');
 	return createNode(node, 'pivot', {
 		source: buildTableReference(ctx, childOf(node, 'table_ref')),
@@ -614,12 +611,12 @@ function buildPivot(ctx: BuildContext, node: CstNode): Pivot {
 	});
 }
 
-function unpivotNames(ctx: BuildContext, node: CstNode): string[] {
+function unpivotNames(ctx: BuildContext, node: CstNodes['unpivot_header']): string[] {
 	const list = findChild(node, 'name_list_opt_comma');
 	return list === null ? [wordOf(ctx, childOf(node, 'ColIdOrString'))] : buildNames(ctx, list);
 }
 
-function buildUnpivot(ctx: BuildContext, node: CstNode): Unpivot {
+function buildUnpivot(ctx: BuildContext, node: CstNodes['table_ref']): Unpivot {
 	const nulls = childOf(node, 'opt_include_nulls');
 	return createNode(node, 'unpivot', {
 		source: buildTableReference(ctx, childOf(node, 'table_ref')),
@@ -633,7 +630,7 @@ function buildUnpivot(ctx: BuildContext, node: CstNode): Unpivot {
 }
 
 /** The PIVOT statement: `PIVOT source ON values USING aggregates GROUP BY names`. */
-function buildPivotStatement(ctx: BuildContext, node: CstNode): Pivot {
+function buildPivotStatement(ctx: BuildContext, node: CstNodes['simple_select']): Pivot {
 	const columns = findChild(node, 'pivot_column_list');
 	const using = findChild(node, 'target_list_opt_comma');
 	const group = findChild(node, 'name_list_opt_comma_opt_bracket');
@@ -654,7 +651,7 @@ function buildPivotStatement(ctx: BuildContext, node: CstNode): Pivot {
 }
 
 /** The UNPIVOT statement: `UNPIVOT source ON columns INTO NAME name VALUE values`. */
-function buildUnpivotStatement(ctx: BuildContext, node: CstNode): Unpivot {
+function buildUnpivotStatement(ctx: BuildContext, node: CstNodes['simple_select']): Unpivot {
 	const name = findChild(node, 'name');
 	const values = findChild(node, 'name_list_opt_comma_opt_bracket');
 	const targets = childOf(node, 'target_list_opt_comma');
@@ -669,7 +666,7 @@ function buildUnpivotStatement(ctx: BuildContext, node: CstNode): Unpivot {
 }
 
 /** SHOW, DESCRIBE and SUMMARIZE: a select of `*` from a `showSource`, as DuckDB reads them. */
-export function buildShow(ctx: BuildContext, node: CstNode): Select {
+export function buildShow(ctx: BuildContext, node: CstNodes['VariableShowStmt']): Select {
 	const text = productionOf(ctx, node);
 	const command: ShowSource['command'] = hasToken(node, 'SUMMARIZE') ? 'summarize' : hasToken(childOf(node, 'show_or_describe'), 'SHOW') ? 'show' : 'describe';
 	const query = findChild(node, 'SelectStmt');

@@ -1,6 +1,7 @@
-import type { CstElement, CstNode, CstToken } from '../../../../../shared/parser/types.ts';
-import { unexpectedNode } from '../../../../../shared/ast/cst.ts';
-import { createNodeOf, createNodeOfAt, findNode, findToken, hasPart, isNodePart, isTokenPart, itemsOf, nodeOf, nodePartsOf, partsOf, type BuildContext } from '../cst.ts';
+import type { CstElement, CstToken } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
+import { isProduction, matchProduction } from '../../../../../shared/ast/cst.ts';
+import { createNodeOf, createNodeOfAt, descendantsOf, findNode, findToken, hasPart, isNodePart, isTokenPart, itemsOf, nodeOf, nodePartsOf, partsOf, tokenPartsOf, type BuildContext } from '../cst.ts';
 import type { Expression } from '../types/expressions.ts';
 import type { AssignmentTarget, Delete, Insert, InsertInfile, InsertIntoFunction, Relation, Setting, Update, Values } from '../types/queries.ts';
 import type { Partition } from '../types/tables.ts';
@@ -10,7 +11,7 @@ import { clusterOf, nameOf, qualifiedNameOf, stringOfToken } from './names.ts';
 import { buildAssignments, buildQueryInBrackets, buildSelectStatement, buildSettingList, buildTableFunction, buildWithClause } from './queries.ts';
 
 /** The settings of a `settings_clause`, which can be empty. */
-function settingsOf(ctx: BuildContext, node: CstNode | null): Setting[] {
+function settingsOf(ctx: BuildContext, node: CstNodes['settings_clause'] | null): Setting[] {
 	return node === null ? [] : buildSettingList(ctx, findNode(node, 'setting_list'));
 }
 
@@ -26,36 +27,18 @@ function buildValuesRows(ctx: BuildContext, data: CstToken): Values | null {
 	const statement = result.statements.find((item) => item.cst.children.length > 0);
 	if (result.errors.length > 0 || result.statements.filter((item) => item.cst.children.length > 0).length !== 1 || statement === undefined) return null;
 	const rowsContext: BuildContext = { ...ctx, source };
-	const items: CstNode[] = [];
-	const pending: CstElement[] = [statement.cst];
-	while (pending.length > 0) {
-		const current = pending.pop() as CstElement;
-		if (current.type !== 'node') continue;
-		if (current.kind === 'aliased_expression') {
-			items.push(current);
-			continue;
-		}
-		for (let index = current.children.length - 1; index >= 0; index--) pending.push(current.children[index]);
-	}
 	const rows: Expression[][] = [];
-	for (const item of items) {
-		if (item.children.length !== 1) return null;
-		let operand: CstElement = item.children[0];
-		while (operand.type === 'node' && operand.kind !== 'operand' && operand.children.length === 1) operand = operand.children[0];
-		while (operand.type === 'node' && operand.kind === 'operand' && operand.children.length === 1 && isNodePart(operand.children[0], 'operand')) operand = operand.children[0];
-		if (!isNodePart(operand, 'operand') || !isTokenPart(operand.children[0], '(')) return null;
-		const elements: CstNode[] = [];
-		for (const child of operand.children) {
-			if (isNodePart(child, 'bracket_element')) elements.push(child);
-			else if (child.type === 'node') elements.push(...nodePartsOf(child, 'bracket_element'));
-		}
-		rows.push(elements.map((element) => buildElementExpression(rowsContext, element)));
+	for (const item of descendantsOf(statement.cst, 'aliased_expression')) {
+		if (!isProduction(ctx, item, 'expression') || !isProduction(ctx, item.children[0], 'operand')) return null;
+		const operand = item.children[0].children[0];
+		if (operand.children[0].kind !== '(') return null;
+		rows.push(nodePartsOf(operand, 'bracket_element').map((element) => buildElementExpression(rowsContext, element)));
 	}
 	return createNodeOf(data, { kind: 'values', rows });
 }
 
 /** The columns of the list in brackets: the names, and the other expressions, such as `* EXCEPT (a)`. */
-function insertColumnsOf(ctx: BuildContext, node: CstNode): { columns: AssignmentTarget[]; matchers: Expression[] } {
+function insertColumnsOf(ctx: BuildContext, node: CstNodes['insert_columns']): { columns: AssignmentTarget[]; matchers: Expression[] } {
 	const columns: AssignmentTarget[] = [];
 	const matchers: Expression[] = [];
 	for (const element of itemsOf(node, 'element')) {
@@ -70,7 +53,7 @@ function insertColumnsOf(ctx: BuildContext, node: CstNode): { columns: Assignmen
  * `INSERT INTO [TABLE] target [(columns)] ...`, and `INSERT INTO FUNCTION f(...)`. A query in the brackets after the table
  * is the query of the INSERT.
  */
-export function buildInsert(ctx: BuildContext, node: CstNode): Insert | InsertIntoFunction {
+export function buildInsert(ctx: BuildContext, node: CstNodes['insert_statement']): Insert | InsertIntoFunction {
 	const target = nodeOf(node, 'insert_target');
 	const columnsNode = nodeOf(node, 'insert_columns');
 	const source = nodeOf(node, 'insert_source');
@@ -79,8 +62,7 @@ export function buildInsert(ctx: BuildContext, node: CstNode): Insert | InsertIn
 	const bracketQuery = findNode(columnsNode, 'select_no_parens') ?? findNode(columnsNode, 'select_with_parens');
 	const returning = findNode(node, 'select_with_parens');
 	const infileToken = findToken(node, 'FROM_INFILE');
-	const parts = partsOf(node);
-	const strings = parts.filter((part): part is CstToken => isTokenPart(part, 'STRING'));
+	const strings = tokenPartsOf(node).filter((token) => token.kind === 'STRING');
 	const infile: InsertInfile | null =
 		infileToken === null
 			? null
@@ -126,7 +108,7 @@ export function buildInsert(ctx: BuildContext, node: CstNode): Insert | InsertIn
 }
 
 /** The INSERT_DATA token of the source of an INSERT, also after the format of its query. */
-function findDataToken(node: CstNode): CstToken | null {
+function findDataToken(node: CstNodes['insert_source']): CstToken | null {
 	const pending: CstElement[] = [node];
 	while (pending.length > 0) {
 		const current = pending.pop() as CstElement;
@@ -141,32 +123,37 @@ function findDataToken(node: CstNode): CstToken | null {
 }
 
 /** The partitions of `IN PARTITION p, ...`. */
-export function buildInPartition(ctx: BuildContext, node: CstNode | null): Partition[] {
+export function buildInPartition(ctx: BuildContext, node: CstNodes['alter_command' | 'delete_statement' | 'update_statement'] | null): Partition[] {
 	if (node === null) return [];
-	const inPartition = node.kind === 'in_partition' ? node : findNode(node, 'in_partition');
+	const inPartition = findNode(node, 'in_partition');
 	if (inPartition === null) return [];
 	return itemsOf(inPartition, 'partition').map((item) => buildPartition(ctx, item));
 }
 
 /** A partition: an expression, `ID 'id'` or ALL. */
-export function buildPartition(ctx: BuildContext, node: CstNode): Partition {
-	const [first, second] = node.children;
-	if (isTokenPart(first, 'ALL')) return createNodeOf(node, { kind: 'partition', value: null, id: null, isAll: true });
-	if (isTokenPart(first, 'ID')) {
-		const id = isTokenPart(second, 'STRING') ? createNodeOf(second, { kind: 'stringLiteral', value: stringOfToken(ctx, second) }) : buildQueryParameter(ctx, second as CstNode);
-		return createNodeOf(node, { kind: 'partition', value: null, id, isAll: false });
+export function buildPartition(ctx: BuildContext, node: CstNodes['partition']): Partition {
+	const { text, matched } = matchProduction(ctx, node);
+	switch (text) {
+		case 'ALL':
+			return createNodeOf(node, { kind: 'partition', value: null, id: null, isAll: true });
+		case 'ID STRING': {
+			const id = matched.children[1];
+			return createNodeOf(node, { kind: 'partition', value: null, id: createNodeOf(id, { kind: 'stringLiteral', value: stringOfToken(ctx, id) }), isAll: false });
+		}
+		case 'ID query_parameter':
+			return createNodeOf(node, { kind: 'partition', value: null, id: buildQueryParameter(ctx, matched.children[1]), isAll: false });
+		case 'expression':
+			return createNodeOf(node, { kind: 'partition', value: buildExpression(ctx, matched.children[0]), id: null, isAll: false });
 	}
-	if (isNodePart(first, 'expression')) return createNodeOf(node, { kind: 'partition', value: buildExpression(ctx, first), id: null, isAll: false });
-	throw unexpectedNode(node);
 }
 
 /** The table of DELETE and UPDATE. */
-function relationOf(ctx: BuildContext, node: CstNode): Relation {
+function relationOf(ctx: BuildContext, node: CstNodes['qualified_name']): Relation {
 	return createNodeOf(node, { kind: 'relation', name: qualifiedNameOf(ctx, node), alias: null, uuid: null, isFinal: false, sample: null, stream: null });
 }
 
 /** `DELETE FROM t [ON CLUSTER c] [IN PARTITION p] WHERE expr [SETTINGS ...]`. */
-export function buildDelete(ctx: BuildContext, node: CstNode): Delete {
+export function buildDelete(ctx: BuildContext, node: CstNodes['delete_statement']): Delete {
 	return createNodeOf(node, {
 		kind: 'delete',
 		table: relationOf(ctx, nodeOf(node, 'qualified_name')),
@@ -178,7 +165,7 @@ export function buildDelete(ctx: BuildContext, node: CstNode): Delete {
 }
 
 /** `UPDATE t [ON CLUSTER c] SET a = expr, ... [IN PARTITION p] WHERE expr [SETTINGS ...]`. */
-export function buildUpdate(ctx: BuildContext, node: CstNode): Update {
+export function buildUpdate(ctx: BuildContext, node: CstNodes['update_statement']): Update {
 	const where = nodePartsOf(node, 'expression');
 	return createNodeOf(node, {
 		kind: 'update',

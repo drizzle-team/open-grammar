@@ -39,7 +39,7 @@ const productionTexts = readProductionTexts(tables);
 function buildWith(source: string, statement: ParsedStatement, mode: LexicalMode): Statement {
 	assertBuildable(statement);
 	const root = statement.cst;
-	const ctx: BuildContext = { source, productionTexts, builders: mysqlBuilders, mode, parameters: numberParameters(root), localNames: new Set(), isTriggerBody: false };
+	const ctx: BuildContext = { source, productionTexts, builders: mysqlBuilders as BuildContext['builders'], mode, parameters: numberParameters(root), localNames: new Set(), isTriggerBody: false };
 	const node = findChild(root, 'statement');
 	if (node !== null) return buildStatementNode(ctx, node);
 	// BEGIN [WORK] starts a transaction only at the top level, so it is a production of the start rule.

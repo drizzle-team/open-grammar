@@ -1,5 +1,7 @@
 import type { CstElement, CstNode } from '../../../../shared/parser/types.ts';
 import { createNode, createNodeAt, type SourceContext } from '../../../../shared/ast/cst.ts';
+import type { NodeOfProduction, ProductionText } from '../../../../shared/ast/typed-cst.ts';
+import type { CstNodes } from '../generated/cst.ts';
 import type { AstNode } from './types/nodes.ts';
 import type { Statement } from './types/statement.ts';
 
@@ -23,8 +25,19 @@ export function createNodeOfAt<K extends AstNode['kind']>(cst: CstElement, start
 /** Builds the AST of one statement from its `cmd` node. */
 export type StatementBuilder = (ctx: BuildContext, node: CstNode) => Statement;
 
-/** The builders of the statement kinds, keyed by the production of `cmd`, such as `create_table create_table_args`. */
-export type BuildersByKind = Readonly<Record<string, StatementBuilder>>;
+/** The `cmd` node of the statement kinds. */
+export type CommandNode<Kind extends ProductionText<CstNodes['cmd']>> = NodeOfProduction<CstNodes['cmd'], Kind>;
+
+/** The node of a statement in a trigger body. */
+export type TriggerCommandNode<Production extends ProductionText<CstNodes['trigger_cmd']>> = NodeOfProduction<CstNodes['trigger_cmd'], Production>;
+
+/** The node of the start rule that wraps a statement in EXPLAIN. */
+export type ExplainNode = NodeOfProduction<CstNodes['input'], 'explain cmdx'>;
+
+/** The builders of the statement kinds, keyed by the production of `cmd`, such as `create_table create_table_args`, or by `explain cmdx`. */
+export type BuildersByKind = { readonly [Kind in ProductionText<CstNodes['cmd']>]?: (ctx: BuildContext, node: CommandNode<Kind>) => Statement } & {
+	readonly 'explain cmdx'?: (ctx: BuildContext, node: ExplainNode) => Statement;
+};
 
 /** The number and the name that SQLite gives a parameter. */
 export interface ParameterNumber {
@@ -34,7 +47,7 @@ export interface ParameterNumber {
 
 /** The data that every SQLite builder needs. */
 export interface BuildContext extends SourceContext {
-	readonly builders: BuildersByKind;
+	readonly builders: Readonly<Record<string, StatementBuilder>>;
 	/** The parameters of the statement, keyed by the start of their token. */
 	readonly parameters: ReadonlyMap<number, ParameterNumber>;
 }

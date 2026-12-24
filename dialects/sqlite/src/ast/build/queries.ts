@@ -1,13 +1,13 @@
-import type { CstElement, CstNode, CstToken } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { childOf, createImpliedNode, findChild, findFilledChild, hasToken, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import { createNodeOf, createNodeOfAt, type BuildContext } from '../cst.ts';
 import type { Expression, FrameBound, SortItem, WindowDefinition, WindowFrame, WindowSpecification } from '../types/expressions.ts';
 import type { Alias, CommonTableExpression, FromItem, IndexElement, Join, SelectStatement, Target, WithClause } from '../types/queries.ts';
 import { buildExpression, buildExpressionList } from './expressions.ts';
-import { childNodes, firstToken, levelsOf, nameOf, namesOf, nestedLevels, optionalEidList, qualifiedName, valueOfToken } from './names.ts';
+import { childNodes, firstToken, levelsOf, nameOf, namesOf, nestedLevels, optionalEidList, qualifiedName, tokenOf, valueOfToken } from './names.ts';
 
 /** The end of the last child before the index that holds a token. An empty node has the offset of the next token, so it does not count. */
-function endBefore(node: CstNode, index: number): number {
+function endBefore(node: CstNodes['seltablist' | 'sortlist' | 'oneselect'], index: number): number {
 	for (let current = index - 1; current >= 0; current--) {
 		const child = node.children[current];
 		if (child.type === 'token' || child.children.length > 0) return child.end;
@@ -15,14 +15,8 @@ function endBefore(node: CstNode, index: number): number {
 	return node.start;
 }
 
-function tokenOf(node: CstNode, kind: string): CstToken {
-	const token = node.children.find((child): child is CstToken => child.type === 'token' && child.kind === kind);
-	if (token === undefined) throw unexpectedNode(node);
-	return token;
-}
-
 /** The WITH clause of a `select` node or of a `with` node: `WITH [RECURSIVE] wqlist`. */
-export function buildWithClause(ctx: BuildContext, node: CstNode): WithClause {
+export function buildWithClause(ctx: BuildContext, node: CstNodes['select' | 'with']): WithClause {
 	const list = childOf(node, 'wqlist');
 	const queries = childNodes(list, 'wqitem').map((item) => {
 		const as = childOf(item, 'wqas');
@@ -38,12 +32,12 @@ export function buildWithClause(ctx: BuildContext, node: CstNode): WithClause {
 }
 
 /** The `with` rule of INSERT, UPDATE and DELETE, or null when it is empty. */
-export function buildOptionalWithClause(ctx: BuildContext, node: CstNode): WithClause | null {
+export function buildOptionalWithClause(ctx: BuildContext, node: CstNodes['with']): WithClause | null {
 	return node.children.length === 0 ? null : buildWithClause(ctx, node);
 }
 
 /** A `select` node. The WITH clause goes into the statement, which then covers the whole node. */
-export function buildSelectStatement(ctx: BuildContext, node: CstNode): SelectStatement {
+export function buildSelectStatement(ctx: BuildContext, node: CstNodes['select']): SelectStatement {
 	const body = childOf(node, 'selectnowith');
 	const withClause = findChild(node, 'wqlist') === null ? null : buildWithClause(ctx, node);
 	return buildCompound(ctx, body, withClause, withClause === null ? body : node);
@@ -61,7 +55,7 @@ const emptyTail: Tail = { orderBy: [], limit: null, offset: null };
  * A compound select. The parser nests it on the left, so a long chain is a loop. SQLite writes ORDER BY and LIMIT in the
  * last simple select, and they belong to the whole compound.
  */
-function buildCompound(ctx: BuildContext, node: CstNode, withClause: WithClause | null, outer: CstNode): SelectStatement {
+function buildCompound(ctx: BuildContext, node: CstNodes['selectnowith'], withClause: WithClause | null, outer: CstNodes['selectnowith' | 'select']): SelectStatement {
 	const levels = levelsOf(node);
 	const last = levels.length - 1;
 	if (last === 0) return buildSimpleSelect(ctx, childOf(node, 'oneselect'), withClause, outer, null);
@@ -86,7 +80,7 @@ function buildCompound(ctx: BuildContext, node: CstNode, withClause: WithClause 
 	return result;
 }
 
-function buildTail(ctx: BuildContext, node: CstNode): Tail {
+function buildTail(ctx: BuildContext, node: CstNodes['oneselect']): Tail {
 	const orderBy = findFilledChild(node, 'orderby_opt');
 	const limit = findChild(node, 'limit_opt');
 	const values = limit === null ? [] : childNodes(limit, 'expr').map((item) => buildExpression(ctx, item));
@@ -103,7 +97,7 @@ function buildTail(ctx: BuildContext, node: CstNode): Tail {
  * A `oneselect` node. `tail` replaces the ORDER BY and LIMIT of the node, for the last select of a compound,
  * and the node then ends before them. `outer` gives the range when a WITH clause comes before the select.
  */
-function buildSimpleSelect(ctx: BuildContext, node: CstNode, withClause: WithClause | null, outer: CstNode | null, tail: Tail | null): SelectStatement {
+function buildSimpleSelect(ctx: BuildContext, node: CstNodes['oneselect'], withClause: WithClause | null, outer: CstNodes['selectnowith' | 'select'] | null, tail: Tail | null): SelectStatement {
 	const values = findChild(node, 'mvalues') ?? findChild(node, 'values');
 	const cst = outer ?? node;
 	if (values !== null) {
@@ -132,7 +126,7 @@ function buildSimpleSelect(ctx: BuildContext, node: CstNode, withClause: WithCla
 }
 
 /** The items of a select list or a RETURNING list. The list nests once per item through `sclp`. */
-export function buildTargetList(ctx: BuildContext, node: CstNode): Target[] {
+export function buildTargetList(ctx: BuildContext, node: CstNodes['selcollist']): Target[] {
 	const levels = nestedLevels(node, (level) => {
 		const prefix = findChild(level, 'sclp');
 		return prefix === null ? null : findChild(prefix, 'selcollist');
@@ -153,30 +147,30 @@ export function buildTargetList(ctx: BuildContext, node: CstNode): Target[] {
 }
 
 /** The name of `as`: `AS nm` or a name alone, or null. */
-function aliasNameOf(ctx: BuildContext, node: CstNode): string | null {
+function aliasNameOf(ctx: BuildContext, node: CstNodes['as']): string | null {
 	if (node.children.length === 0) return null;
 	const name = findChild(node, 'nm');
 	return name === null ? valueOfToken(ctx, firstToken(node)) : nameOf(ctx, name);
 }
 
-function buildAlias(ctx: BuildContext, node: CstNode): Alias | null {
+function buildAlias(ctx: BuildContext, node: CstNodes['as']): Alias | null {
 	const name = aliasNameOf(ctx, node);
 	return name === null ? null : createNodeOf(node, { kind: 'alias', name });
 }
 
 /** The FROM clause. A comma is a join of the chain, so the list has one item at most. */
-export function buildFrom(ctx: BuildContext, node: CstNode): FromItem[] {
+export function buildFrom(ctx: BuildContext, node: CstNodes['from']): FromItem[] {
 	const list = findChild(node, 'seltablist');
 	return list === null ? [] : [buildJoinChain(ctx, list).item];
 }
 
 /** The levels of `seltablist`, which nests on the left through `stl_prefix`. */
-function fromLevels(node: CstNode): CstNode[] {
+function fromLevels(node: CstNodes['seltablist']): CstNodes['seltablist'][] {
 	return nestedLevels(node, (level) => findChild(childOf(level, 'stl_prefix'), 'seltablist'));
 }
 
 /** The items of FROM in a loop, joined from the left. `count` is the number of items of the chain. */
-function buildJoinChain(ctx: BuildContext, node: CstNode): { readonly item: FromItem; readonly count: number } {
+function buildJoinChain(ctx: BuildContext, node: CstNodes['seltablist']): { readonly item: FromItem; readonly count: number } {
 	const levels = fromLevels(node);
 	let result: FromItem | null = null;
 	for (const level of levels) {
@@ -205,7 +199,7 @@ function buildJoinChain(ctx: BuildContext, node: CstNode): { readonly item: From
 }
 
 /** The words of `sqlite3JoinType`. A comma and JOIN alone are an inner join. */
-function joinTypeOf(ctx: BuildContext, node: CstNode): { readonly joinType: Join['joinType']; readonly isNatural: boolean } {
+function joinTypeOf(ctx: BuildContext, node: CstNodes['joinop']): { readonly joinType: Join['joinType']; readonly isNatural: boolean } {
 	const words = new Set(node.children.slice(0, -1).map((child) => ctx.source.slice(child.start, child.end).toLowerCase()));
 	const isLeft = words.has('left') || words.has('full');
 	const isRight = words.has('right') || words.has('full');
@@ -214,7 +208,7 @@ function joinTypeOf(ctx: BuildContext, node: CstNode): { readonly joinType: Join
 }
 
 /** One item of FROM, without its join. */
-function buildFromItem(ctx: BuildContext, level: CstNode, isFirst: boolean): FromItem {
+function buildFromItem(ctx: BuildContext, level: CstNodes['seltablist'], isFirst: boolean): FromItem {
 	const production = productionOf(ctx, level).replace(/^stl_prefix /, '');
 	const start = level.children[1].start;
 	const end = endBefore(level, level.children.length - 1);
@@ -261,7 +255,7 @@ function buildFromItem(ctx: BuildContext, level: CstNode, isFirst: boolean): Fro
 }
 
 /** The items of `sortlist`, which nests once per item. */
-export function buildSortList(ctx: BuildContext, node: CstNode): SortItem[] {
+export function buildSortList(ctx: BuildContext, node: CstNodes['sortlist']): SortItem[] {
 	return levelsOf(node).map((level) => {
 		const value = childOf(level, 'expr');
 		const order = childOf(level, 'sortorder');
@@ -279,7 +273,7 @@ export function buildSortList(ctx: BuildContext, node: CstNode): SortItem[] {
  * The items of a `sortlist` that names columns: ON CONFLICT and the keys of a table. `(a)` and `a COLLATE x` are the column `a`.
  * In the keys of a table, SQLite also reads a string as a column name (`sqlite3StringToId` in build.c), so `areStringsNames` is true there.
  */
-export function buildIndexElements(ctx: BuildContext, node: CstNode, areStringsNames: boolean): IndexElement[] {
+export function buildIndexElements(ctx: BuildContext, node: CstNodes['sortlist'], areStringsNames: boolean): IndexElement[] {
 	return levelsOf(node).map((level) => {
 		const order = childOf(level, 'sortorder');
 		const nulls = childOf(level, 'nulls');
@@ -301,12 +295,12 @@ export function buildIndexElements(ctx: BuildContext, node: CstNode, areStringsN
 	});
 }
 
-function buildWindowDefinition(ctx: BuildContext, node: CstNode): WindowDefinition {
+function buildWindowDefinition(ctx: BuildContext, node: CstNodes['windowdefn']): WindowDefinition {
 	return createNodeOf(node, { kind: 'windowDefinition', name: nameOf(ctx, childOf(node, 'nm')), specification: buildWindowSpecification(ctx, childOf(node, 'window'), node) });
 }
 
 /** The `window` rule of `OVER (...)` or of a WINDOW item. The specification covers the parentheses of the parent. */
-export function buildWindowSpecification(ctx: BuildContext, node: CstNode, parent: CstNode): WindowSpecification {
+export function buildWindowSpecification(ctx: BuildContext, node: CstNodes['window'], parent: CstNodes['windowdefn' | 'over_clause']): WindowSpecification {
 	const base = findChild(node, 'nm');
 	const partition = findChild(node, 'nexprlist');
 	const orderBy = findFilledChild(node, 'orderby_opt');
@@ -322,7 +316,7 @@ export function buildWindowSpecification(ctx: BuildContext, node: CstNode, paren
 }
 
 /** A frame with one bound has the implied end CURRENT ROW. `EXCLUDE NO OTHERS` is no exclusion. */
-function buildWindowFrame(ctx: BuildContext, node: CstNode): WindowFrame {
+function buildWindowFrame(ctx: BuildContext, node: CstNodes['frame_opt']): WindowFrame {
 	const unit = firstToken(childOf(node, 'range_or_rows')).kind;
 	const end = findChild(node, 'frame_bound_e');
 	const exclusion = findFilledChild(node, 'frame_exclude_opt');
@@ -336,8 +330,7 @@ function buildWindowFrame(ctx: BuildContext, node: CstNode): WindowFrame {
 	});
 }
 
-function buildFrameBound(ctx: BuildContext, node: CstElement): FrameBound {
-	if (node.type !== 'node') throw unexpectedNode(node);
+function buildFrameBound(ctx: BuildContext, node: CstNodes['frame_bound_s' | 'frame_bound_e']): FrameBound {
 	const bound = findChild(node, 'frame_bound') ?? node;
 	if (hasToken(bound, 'UNBOUNDED')) return createNodeOf(bound, { kind: 'frameBound', boundType: hasToken(bound, 'PRECEDING') ? 'unboundedPreceding' : 'unboundedFollowing', offset: null });
 	if (hasToken(bound, 'CURRENT')) return createNodeOf(bound, { kind: 'frameBound', boundType: 'currentRow', offset: null });

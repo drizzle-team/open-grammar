@@ -61,7 +61,7 @@ export function createAstBuilder(tables: Tables, builders: BuildersByKind): AstB
 			const root = statement.cst;
 			const kind = statementKindOf(productionTexts, root);
 			if (kind === null) throw new AstBuildError('The statement is empty, so it has no AST.');
-			const ctx: BuildContext = { source, productionTexts, builders, parameters: numberParameters(source, root) };
+			const ctx: BuildContext = { source, productionTexts, builders: builders as BuildContext['builders'], parameters: numberParameters(source, root) };
 			const node = kind === explainKind ? root : childOf(childOf(root, 'cmdx'), 'cmd');
 			return buildStatementWith<BuildContext, Statement>(ctx, kind, node);
 		},

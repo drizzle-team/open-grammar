@@ -1,5 +1,7 @@
 import type { CstElement, CstNode, CstToken } from '../../../../../shared/parser/types.ts';
-import { childOf, createImpliedNode, createNode, createNodeAt, findChild, findFilledChild, hasToken, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import type { CstNodes } from '../../generated/cst.ts';
+import { childOf, createImpliedNode, createNode, createNodeAt, findChild, findFilledChild, hasToken, matchProduction, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import type { NodeOfProduction } from '../../../../../shared/ast/typed-cst.ts';
 import { createNodeOf, type BuildContext } from '../cst.ts';
 import type {
 	CaseExpression,
@@ -13,7 +15,7 @@ import type {
 	WindowReference,
 	WindowSpecification,
 } from '../types/expressions.ts';
-import { childNodes, firstToken, levelsOf, nameOf, namesOf, qualifiedName, valueOfToken } from './names.ts';
+import { childNodes, firstToken, levelsOf, nameOf, namesOf, qualifiedName, tokenOf, valueOfToken } from './names.ts';
 import { buildSelectStatement, buildSortList, buildWindowSpecification } from './queries.ts';
 
 const binaryOperators: Readonly<Record<string, string>> = {
@@ -72,7 +74,7 @@ function isNumberToken(element: CstElement | undefined): element is CstToken {
 }
 
 /** A literal of `term`. */
-export function buildTerm(ctx: BuildContext, node: CstNode): Expression {
+export function buildTerm(ctx: BuildContext, node: CstNodes['term']): Expression {
 	const token = firstToken(node);
 	const text = ctx.source.slice(token.start, token.end);
 	switch (token.kind) {
@@ -95,7 +97,7 @@ export function buildTerm(ctx: BuildContext, node: CstNode): Expression {
 }
 
 /** A column of one part. SQLite reads a name in double quotes as a string, and `true` and `false` as booleans, when no column has the name. */
-function buildColumnName(ctx: BuildContext, node: CstNode): ColumnReference {
+function buildColumnName(ctx: BuildContext, node: CstNodes['expr']): ColumnReference {
 	const token = firstToken(node);
 	const text = ctx.source.slice(token.start, token.end);
 	const withoutColumn = text.startsWith('"') ? 'stringLiteral' : token.kind === 'ID' && /^(true|false)$/i.test(text) ? 'booleanLiteral' : null;
@@ -103,26 +105,26 @@ function buildColumnName(ctx: BuildContext, node: CstNode): ColumnReference {
 }
 
 /** The expressions of `exprlist` or `nexprlist`. */
-export function buildExpressionList(ctx: BuildContext, node: CstNode): Expression[] {
+export function buildExpressionList(ctx: BuildContext, node: CstNodes['nexprlist' | 'exprlist']): Expression[] {
 	const list = node.kind === 'exprlist' ? findChild(node, 'nexprlist') : node;
 	return list === null ? [] : childNodes(list, 'expr').map((item) => buildExpression(ctx, item));
 }
 
 /**
- * Builds an expression from `expr` or `term`. The parser nests a chain of operators with a left operand, such as `a + b + c`
+ * Builds an expression from `expr`. The parser nests a chain of operators with a left operand, such as `a + b + c`
  * or `x COLLATE a COLLATE b`, on the left side, and the chain can be very long. So the walk goes down the left operands
  * and through redundant parentheses in a loop, and builds the operators on the way back.
  */
 /** The expression of an optional clause such as `where_opt`, or null when the clause is empty. */
-export function buildOptionalExpression(ctx: BuildContext, node: CstNode): Expression | null {
+export function buildOptionalExpression(ctx: BuildContext, node: CstNodes['where_opt' | 'when_clause']): Expression | null {
 	const expression = findChild(node, 'expr');
 	return expression === null ? null : buildExpression(ctx, expression);
 }
 
-export function buildExpression(ctx: BuildContext, node: CstNode): Expression {
-	const frames: CstNode[] = [];
+export function buildExpression(ctx: BuildContext, node: CstNodes['expr']): Expression {
+	const frames: CstNodes['expr'][] = [];
 	let current = node;
-	while (current.kind === 'expr') {
+	for (;;) {
 		const production = productionOf(ctx, current);
 		if (production === 'LP expr RP') {
 			current = childOf(current, 'expr');
@@ -133,7 +135,7 @@ export function buildExpression(ctx: BuildContext, node: CstNode): Expression {
 			break;
 		}
 	}
-	let result = current.kind === 'term' ? buildTerm(ctx, current) : buildOperand(ctx, current);
+	let result = buildOperand(ctx, current);
 	for (let index = frames.length - 1; index >= 0; index--) {
 		let frame = frames[index];
 		const production = productionOf(ctx, frame);
@@ -146,31 +148,32 @@ export function buildExpression(ctx: BuildContext, node: CstNode): Expression {
 			}
 			result = createNodeOf(frame, { kind: production === 'expr AND expr' ? 'and' : 'or', operands });
 		} else {
-			result = buildOperator(ctx, frame, production, result);
+			result = buildOperator(ctx, frame, result);
 		}
 	}
 	return result;
 }
 
-function rightOperand(node: CstNode): CstNode {
+function rightOperand(node: CstNodes['expr']): CstNodes['expr'] {
 	const operands = childNodes(node, 'expr');
 	return operands[operands.length - 1];
 }
 
 /** An expression whose production starts with a left operand, which is already built. */
-function buildOperator(ctx: BuildContext, node: CstNode, production: string, left: Expression): Expression {
+function buildOperator(ctx: BuildContext, node: CstNodes['expr'], left: Expression): Expression {
 	const operands = childNodes(node, 'expr');
+	const { text: production, matched } = matchProduction(ctx, node);
 	switch (production) {
 		case 'expr COLLATE ID':
 		case 'expr COLLATE STRING':
-			return createNodeOf(node, { kind: 'collate', expression: left, collation: [valueOfToken(ctx, node.children[2] as CstToken)] });
+			return createNodeOf(node, { kind: 'collate', expression: left, collation: [valueOfToken(ctx, matched.children[2])] });
 		case 'expr PTR expr': {
-			const operator = node.children[1];
+			const operator = matched.children[1];
 			return createNodeOf(node, { kind: 'binaryExpression', operator: [ctx.source.slice(operator.start, operator.end)], left, right: buildExpression(ctx, operands[1]) });
 		}
 		case 'expr likeop expr':
 		case 'expr likeop expr ESCAPE expr': {
-			const operator = childOf(node, 'likeop');
+			const operator = childOf(matched, 'likeop');
 			const word = operator.children[operator.children.length - 1];
 			const fields = {
 				expression: left,
@@ -205,20 +208,20 @@ function buildOperator(ctx: BuildContext, node: CstNode, production: string, lef
 				expression: left,
 				lower: buildExpression(ctx, operands[1]),
 				upper: buildExpression(ctx, operands[2]),
-				isNegated: hasToken(childOf(node, 'between_op'), 'NOT'),
+				isNegated: hasToken(childOf(matched, 'between_op'), 'NOT'),
 			});
 		case 'expr in_op LP exprlist RP':
-			return createNodeOf(node, { kind: 'inList', expression: left, values: buildExpressionList(ctx, childOf(node, 'exprlist')), isNegated: hasToken(childOf(node, 'in_op'), 'NOT') });
+			return createNodeOf(node, { kind: 'inList', expression: left, values: buildExpressionList(ctx, childOf(matched, 'exprlist')), isNegated: hasToken(childOf(matched, 'in_op'), 'NOT') });
 		case 'expr in_op LP select RP':
-			return createNodeOf(node, { kind: 'inSubquery', expression: left, query: buildSelectStatement(ctx, childOf(node, 'select')), isNegated: hasToken(childOf(node, 'in_op'), 'NOT') });
+			return createNodeOf(node, { kind: 'inSubquery', expression: left, query: buildSelectStatement(ctx, childOf(matched, 'select')), isNegated: hasToken(childOf(matched, 'in_op'), 'NOT') });
 		case 'expr in_op nm dbnm paren_exprlist': {
-			const argumentList = childOf(node, 'paren_exprlist');
+			const argumentList = childOf(matched, 'paren_exprlist');
 			return createNodeOf(node, {
 				kind: 'inTable',
 				expression: left,
-				table: qualifiedName(ctx, childOf(node, 'nm'), childOf(node, 'dbnm')),
+				table: qualifiedName(ctx, childOf(matched, 'nm'), childOf(matched, 'dbnm')),
 				arguments: argumentList.children.length === 0 ? null : buildExpressionList(ctx, childOf(argumentList, 'exprlist')),
-				isNegated: hasToken(childOf(node, 'in_op'), 'NOT'),
+				isNegated: hasToken(childOf(matched, 'in_op'), 'NOT'),
 			});
 		}
 	}
@@ -228,11 +231,11 @@ function buildOperator(ctx: BuildContext, node: CstNode, production: string, lef
 }
 
 /** An expression whose production does not start with an operand. */
-function buildOperand(ctx: BuildContext, node: CstNode): Expression {
-	const production = productionOf(ctx, node);
+function buildOperand(ctx: BuildContext, node: CstNodes['expr']): Expression {
+	const { text: production, matched } = matchProduction(ctx, node);
 	switch (production) {
 		case 'term':
-			return buildTerm(ctx, childOf(node, 'term'));
+			return buildTerm(ctx, childOf(matched, 'term'));
 		case 'ID':
 		case 'INDEXED':
 		case 'JOIN_KW':
@@ -246,37 +249,37 @@ function buildOperand(ctx: BuildContext, node: CstNode): Expression {
 			return createNodeOf(node, { kind: 'parameter', number: parameter.number, name: parameter.name });
 		}
 		case 'CAST LP expr AS typetoken RP': {
-			const typeNode = childOf(node, 'typetoken');
+			const typeNode = childOf(matched, 'typetoken');
 			const type = buildTypeName(ctx, typeNode) ?? createImpliedNode<TypeName>(typeNode, { kind: 'typeName', name: '', modifiers: [] });
-			return createNodeOf(node, { kind: 'cast', expression: buildExpression(ctx, childOf(node, 'expr')), type });
+			return createNodeOf(node, { kind: 'cast', expression: buildExpression(ctx, childOf(matched, 'expr')), type });
 		}
 		case 'LP nexprlist COMMA expr RP':
-			return createNodeOf(node, { kind: 'row', items: [...buildExpressionList(ctx, childOf(node, 'nexprlist')), buildExpression(ctx, childOf(node, 'expr'))] });
+			return createNodeOf(node, { kind: 'row', items: [...buildExpressionList(ctx, childOf(matched, 'nexprlist')), buildExpression(ctx, childOf(matched, 'expr'))] });
 		case 'NOT expr':
-			return createNodeOf(node, { kind: 'not', operand: buildExpression(ctx, childOf(node, 'expr')) });
+			return createNodeOf(node, { kind: 'not', operand: buildExpression(ctx, childOf(matched, 'expr')) });
 		case 'BITNOT expr':
-			return createNodeOf(node, { kind: 'unaryExpression', operator: ['~'], operand: buildExpression(ctx, childOf(node, 'expr')) });
+			return createNodeOf(node, { kind: 'unaryExpression', operator: ['~'], operand: buildExpression(ctx, childOf(matched, 'expr')) });
 		case 'PLUS expr':
 		case 'MINUS expr': {
-			const operand = childOf(node, 'expr');
+			const operand = childOf(matched, 'expr');
 			const literal = productionOf(ctx, operand) === 'term' ? childOf(operand, 'term').children[0] : undefined;
 			if (production === 'MINUS expr' && isNumberToken(literal)) return buildNumber(ctx, node, literal, true);
 			return createNodeOf(node, { kind: 'unaryExpression', operator: [production === 'PLUS expr' ? '+' : '-'], operand: buildExpression(ctx, operand) });
 		}
 		case 'LP select RP':
-			return createNodeOf(node, { kind: 'scalarSubquery', query: buildSelectStatement(ctx, childOf(node, 'select')) });
+			return createNodeOf(node, { kind: 'scalarSubquery', query: buildSelectStatement(ctx, childOf(matched, 'select')) });
 		case 'EXISTS LP select RP':
-			return createNodeOf(node, { kind: 'exists', query: buildSelectStatement(ctx, childOf(node, 'select')) });
+			return createNodeOf(node, { kind: 'exists', query: buildSelectStatement(ctx, childOf(matched, 'select')) });
 		case 'CASE case_operand case_exprlist case_else END':
-			return buildCase(ctx, node);
+			return buildCase(ctx, matched);
 		case 'RAISE LP IGNORE RP':
 			return createNodeOf(node, { kind: 'raise', action: 'ignore', message: null });
 		case 'RAISE LP raisetype COMMA expr RP': {
-			const action = firstToken(childOf(node, 'raisetype')).kind;
+			const action = firstToken(childOf(matched, 'raisetype')).kind;
 			return createNodeOf(node, {
 				kind: 'raise',
 				action: action === 'ROLLBACK' ? 'rollback' : action === 'ABORT' ? 'abort' : 'fail',
-				message: buildExpression(ctx, childOf(node, 'expr')),
+				message: buildExpression(ctx, childOf(matched, 'expr')),
 			});
 		}
 	}
@@ -284,7 +287,7 @@ function buildOperand(ctx: BuildContext, node: CstNode): Expression {
 	throw unexpectedNode(node);
 }
 
-function buildFunctionCall(ctx: BuildContext, node: CstNode, production: string): FunctionCall {
+function buildFunctionCall(ctx: BuildContext, node: CstNodes['expr'], production: string): FunctionCall {
 	const hasStar = production.includes('LP STAR RP');
 	const distinct = findChild(node, 'distinct');
 	const sorting = findChild(node, 'sortlist');
@@ -303,19 +306,18 @@ function buildFunctionCall(ctx: BuildContext, node: CstNode, production: string)
 	});
 }
 
-function buildOver(ctx: BuildContext, node: CstNode): WindowSpecification | WindowReference {
+function buildOver(ctx: BuildContext, node: CstNodes['over_clause']): WindowSpecification | WindowReference {
 	const window = findChild(node, 'window');
 	if (window === null) return createNode<WindowReference>(node, { kind: 'windowReference', name: nameOf(ctx, childOf(node, 'nm')) });
 	return buildWindowSpecification(ctx, window, node);
 }
 
-function buildCase(ctx: BuildContext, node: CstNode): CaseExpression {
+function buildCase(ctx: BuildContext, node: NodeOfProduction<CstNodes['expr'], 'CASE case_operand case_exprlist case_else END'>): CaseExpression {
 	const operand = findFilledChild(node, 'case_operand');
 	const elseClause = findFilledChild(node, 'case_else');
 	const whenClauses = levelsOf(childOf(node, 'case_exprlist')).map((level) => {
 		const [condition, result] = childNodes(level, 'expr');
-		const when = level.children.find((child) => child.type === 'token' && child.kind === 'WHEN') as CstToken;
-		return createNodeAt<WhenClause>(level, when.start, result.end, { kind: 'whenClause', condition: buildExpression(ctx, condition), result: buildExpression(ctx, result) });
+	return createNodeAt<WhenClause>(level, tokenOf(level, 'WHEN').start, result.end, { kind: 'whenClause', condition: buildExpression(ctx, condition), result: buildExpression(ctx, result) });
 	});
 	return createNode<CaseExpression>(node, {
 		kind: 'case',
@@ -326,7 +328,7 @@ function buildCase(ctx: BuildContext, node: CstNode): CaseExpression {
 }
 
 /** A number of `signed`, `plus_num` or `minus_num`. */
-export function buildSignedNumber(ctx: BuildContext, node: CstNode): IntegerLiteral | NumericLiteral {
+export function buildSignedNumber(ctx: BuildContext, node: CstNodes['signed']): IntegerLiteral | NumericLiteral {
 	const inner = node.kind === 'signed' ? (node.children[0] as CstNode) : node;
 	const token = inner.children[inner.children.length - 1];
 	if (!isNumberToken(token)) throw unexpectedNode(inner);
@@ -334,7 +336,7 @@ export function buildSignedNumber(ctx: BuildContext, node: CstNode): IntegerLite
 }
 
 /** The type of `typetoken`, or null for an empty one. */
-export function buildTypeName(ctx: BuildContext, node: CstNode): TypeName | null {
+export function buildTypeName(ctx: BuildContext, node: CstNodes['typetoken']): TypeName | null {
 	if (node.children.length === 0) return null;
 	const words = childOf(node, 'typename').children.map((token) => valueOfToken(ctx, token as CstToken));
 	return createNode<TypeName>(node, { kind: 'typeName', name: words.join(' '), modifiers: childNodes(node, 'signed').map((item) => buildSignedNumber(ctx, item)) });

@@ -1,4 +1,5 @@
-import type { CstNode, CstToken } from '../../../../../shared/parser/types.ts';
+import type { CstNode } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { createNodeOf, createNodeOfAt, findNode, isNodePart, isTokenPart, nodeOf, partsOf, tokenPartsOf, type BuildContext } from '../cst.ts';
 import type { WordClause } from '../types/definitions.ts';
 import type { AccessName, AccessObjectType, GrantObject, Privilege, RoleList } from '../types/security.ts';
@@ -61,7 +62,7 @@ const accessObjects: Readonly<Record<string, AccessObjectType>> = {
 	'MASKING POLICY': 'maskingPolicy',
 };
 
-function objectTypeOf(ctx: BuildContext, node: CstNode): AccessObjectType {
+function objectTypeOf(ctx: BuildContext, node: CstNodes['access_statement']): AccessObjectType {
 	const object = nodeOf(node, 'access_object');
 	const words = tokenPartsOf(object).map((token) => (token.kind === 'SETTINGS_PROFILE' ? 'SETTINGS PROFILE' : ctx.source.slice(token.start, token.end).toUpperCase()));
 	return accessObjects[words.join(' ')];
@@ -191,7 +192,7 @@ function readAccessHead(ctx: BuildContext, items: readonly WordItem[], objectTyp
 	return { hasIfExists, hasIfNotExists, names, on, cluster, rest: items.slice(index) };
 }
 
-export function buildAccessStatement(ctx: BuildContext, node: CstNode): Statement {
+export function buildAccessStatement(ctx: BuildContext, node: CstNodes['access_statement']): Statement {
 	const parts = partsOf(node);
 	const first = parts[0];
 	const items = wordItemsOf(ctx, nodeOf(node, 'word_list'));
@@ -231,7 +232,7 @@ export function buildAccessStatement(ctx: BuildContext, node: CstNode): Statemen
 }
 
 /** `ALL`, `NONE`, `ALL EXCEPT roles` or `roles`. */
-function readRoleList(ctx: BuildContext, items: readonly WordItem[], node: CstNode): RoleList {
+function readRoleList(ctx: BuildContext, items: readonly WordItem[], node: CstNodes['access_statement']): RoleList {
 	const start = items[0]?.node.start ?? node.end;
 	const end = items[items.length - 1]?.node.end ?? node.end;
 	if (items[0]?.word === 'NONE' && items.length === 1) return createNodeOfAt(node, start, end, { kind: 'roleList', names: [], isAll: false, isNone: true, except: [] });
@@ -329,7 +330,7 @@ function clusterAt(ctx: BuildContext, items: readonly WordItem[]): { cluster: st
 	return { cluster: null, next: 0 };
 }
 
-function buildGrant(ctx: BuildContext, node: CstNode, items: readonly WordItem[]): Statement {
+function buildGrant(ctx: BuildContext, node: CstNodes['access_statement'], items: readonly WordItem[]): Statement {
 	const { cluster, next } = clusterAt(ctx, items);
 	let index = next;
 	let isCurrentGrants = false;
@@ -357,7 +358,7 @@ function buildGrant(ctx: BuildContext, node: CstNode, items: readonly WordItem[]
 	});
 }
 
-function buildRevoke(ctx: BuildContext, node: CstNode, items: readonly WordItem[]): Statement {
+function buildRevoke(ctx: BuildContext, node: CstNodes['access_statement'], items: readonly WordItem[]): Statement {
 	const { cluster, next } = clusterAt(ctx, items);
 	let index = next;
 	let isGrantOption = false;

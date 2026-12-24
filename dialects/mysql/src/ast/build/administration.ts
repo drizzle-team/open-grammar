@@ -1,5 +1,5 @@
-import type { CstElement, CstNode, CstToken } from '../../../../../shared/parser/types.ts';
-import { unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import type { CstNodes } from '../../generated/cst.ts';
+import { isProduction, matchProduction, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import { createNodeOf, createNodeOfAt, descendantsOf, findNode, isNodePart, isTokenPart, nodeOf, nodePartsOf, partsOf, tokenPartsOf, wordsOf, type BuildContext } from '../cst.ts';
 import { textOf } from '../../../../../shared/ast/cst-walk.ts';
 import type {
@@ -18,13 +18,13 @@ import { buildExpression, buildNumber, buildUserVariable } from './expressions.t
 import { buildDelete, buildInsert, buildUpdate } from './dml.ts';
 import { buildStringConstant, buildStringToken, nameListOf, nameOf, qualifiedNameOf, stringOf } from './names.ts';
 import { buildLimit, buildSelectStatement } from './queries.ts';
-import { buildAccountList, buildAccountName, camelCaseOf, hasIfExistsOf, hasIfNotExistsOf } from './security.ts';
+import { buildAccountName, camelCaseOf, hasIfExistsOf, hasIfNotExistsOf } from './security.ts';
 import { buildSetAssignments, buildSettingName } from './sessions.ts';
 
 /** The channel of `channel_clause`, or null. */
-function channelOf(ctx: BuildContext, node: CstNode | null): string | null {
+function channelOf(ctx: BuildContext, node: CstNodes['channel_clause'] | null): string | null {
 	if (node === null) return null;
-	const name = partsOf(node)[2];
+	const name = node.children[2];
 	return isTokenPart(name, 'STRING_LITERAL') ? stringOf(ctx, name) : nameOf(ctx, name);
 }
 
@@ -68,12 +68,12 @@ const showObjects: Readonly<Record<string, ShowObject>> = {
 };
 
 /** The limit and the offset of a `select_limit` among the parts, or nulls. */
-function limitOf(ctx: BuildContext, node: CstNode): { limit: ReturnType<typeof buildLimit>['limit'] | null; offset: ReturnType<typeof buildLimit>['offset'] } {
+function limitOf(ctx: BuildContext, node: CstNodes['show_statement']): { limit: ReturnType<typeof buildLimit>['limit'] | null; offset: ReturnType<typeof buildLimit>['offset'] } {
 	const limit = findNode(node, 'select_limit');
 	return limit === null ? { limit: null, offset: null } : buildLimit(ctx, limit);
 }
 
-function buildShowListing(ctx: BuildContext, node: CstNode): Show {
+function buildShowListing(ctx: BuildContext, node: CstNodes['show_statement']): Show {
 	const listing = nodeOf(node, 'show_listing');
 	const listingWords = wordsOf(listing);
 	const words = listingWords.filter((word) => word !== 'FROM' && word !== 'IN');
@@ -119,7 +119,7 @@ const createObjectTypes: Readonly<Record<string, Extract<AdministrationStatement
 	USER: 'user',
 };
 
-function buildShow(ctx: BuildContext, node: CstNode): AdministrationStatement {
+function buildShow(ctx: BuildContext, node: CstNodes['show_statement']): AdministrationStatement {
 	if (findNode(node, 'show_listing') !== null) return buildShowListing(ctx, node);
 	const parts = partsOf(node);
 	const words = wordsOf(node);
@@ -156,7 +156,7 @@ function buildShow(ctx: BuildContext, node: CstNode): AdministrationStatement {
 			kind: 'showLogEvents',
 			log: second === 'BINLOG' ? 'binary' : 'relay',
 			file: file === null ? null : buildStringConstant(ctx, file),
-			position: position === undefined ? null : Number(textOf(ctx.source, position as CstToken)),
+			position: position === undefined ? null : Number(textOf(ctx.source, position)),
 			...limitOf(ctx, node),
 			channel: channelOf(ctx, findNode(node, 'channel_clause')),
 		});
@@ -171,23 +171,22 @@ function buildShow(ctx: BuildContext, node: CstNode): AdministrationStatement {
 	}
 	if (second === 'GRANTS') {
 		const accounts = nodePartsOf(node, 'account_name');
-		return createNodeOf(node, { kind: 'showGrants', account: accounts[0] === undefined ? null : buildAccountName(ctx, accounts[0]), roles: buildAccountList(ctx, findNode(node, 'account_list')).concat(accounts.slice(1).map((item) => buildAccountName(ctx, item))) });
+		return createNodeOf(node, { kind: 'showGrants', account: accounts[0] === undefined ? null : buildAccountName(ctx, accounts[0]), roles: accounts.slice(1).map((item) => buildAccountName(ctx, item)) });
 	}
 	if (second === 'PROFILE') {
 		const query = parts.find((part, index) => isTokenPart(part, 'NUM') && isTokenPart(parts[index - 1], 'QUERY'));
 		return createNodeOf(node, {
 			kind: 'showProfile',
 			types: nodePartsOf(node, 'profile_type').map((type) => camelCaseOf(wordsOf(type))),
-			queryId: query === undefined ? null : Number(textOf(ctx.source, query as CstToken)),
+			queryId: query === undefined ? null : Number(textOf(ctx.source, query)),
 			...limitOf(ctx, node),
 		});
 	}
 	throw unexpectedNode(node);
 }
 
-function buildExplainable(ctx: BuildContext, node: CstNode): ExplainableStatement {
+function buildExplainable(ctx: BuildContext, node: CstNodes['explainable_statement']): ExplainableStatement {
 	const child = node.children[0];
-	if (child.type !== 'node') throw unexpectedNode(node);
 	switch (child.kind) {
 		case 'select_statement':
 			return buildSelectStatement(ctx, child);
@@ -198,11 +197,12 @@ function buildExplainable(ctx: BuildContext, node: CstNode): ExplainableStatemen
 			return buildUpdate(ctx, child);
 		case 'delete_statement':
 			return buildDelete(ctx, child);
+		case 'FOR':
+			throw unexpectedNode(node);
 	}
-	throw unexpectedNode(node);
 }
 
-function buildExplain(ctx: BuildContext, node: CstNode): AdministrationStatement {
+function buildExplain(ctx: BuildContext, node: CstNodes['explain_statement']): AdministrationStatement {
 	const table = findNode(node, 'qualified_name');
 	if (table !== null && findNode(node, 'explainable_statement') === null) {
 		const column = partsOf(node).find((part) => isNodePart(part, 'identifier') || isNodePart(part, 'string_constant'));
@@ -215,52 +215,72 @@ function buildExplain(ctx: BuildContext, node: CstNode): AdministrationStatement
 	let into: ReturnType<typeof buildUserVariable> | null = null;
 	let schema: string | null = null;
 	for (const option of nodePartsOf(node, 'explain_option')) {
-		const parts = partsOf(option);
-		const first = parts[0] as CstToken;
-		if (first.kind === 'ANALYZE') isAnalyze = true;
-		else if (first.kind === 'FORMAT') {
-			const value = parts[2];
-			format = isTokenPart(value, 'STRING_LITERAL') ? stringOf(ctx, value) : nameOf(ctx, value);
-		} else if (first.kind === 'INTO') into = buildUserVariable(ctx, parts[1] as CstToken);
-		else schema = nameOf(ctx, nodeOf(option, 'identifier'));
+		const { text, matched } = matchProduction(ctx, option);
+		switch (text) {
+			case 'ANALYZE':
+				isAnalyze = true;
+				break;
+			case 'FORMAT = identifier':
+				format = nameOf(ctx, matched.children[2]);
+				break;
+			case 'FORMAT = STRING_LITERAL':
+				format = stringOf(ctx, matched.children[2]);
+				break;
+			case 'INTO USER_VARIABLE':
+				into = buildUserVariable(ctx, matched.children[1]);
+				break;
+			case 'FOR SCHEMA identifier':
+			case 'FOR DATABASE identifier':
+				schema = nameOf(ctx, matched.children[2]);
+				break;
+		}
 	}
 	const explainable = nodeOf(node, 'explainable_statement');
-	if (isTokenPart(explainable.children[0], 'FOR')) {
-		const id = tokenPartsOf(explainable).find((token) => token.kind === 'NUM') as CstToken;
-		return createNodeOf(node, { kind: 'explainConnection', format, schema, connectionId: Number(textOf(ctx.source, id)) });
-	}
+	if (isProduction(ctx, explainable, 'FOR CONNECTION NUM')) return createNodeOf(node, { kind: 'explainConnection', format, schema, connectionId: Number(textOf(ctx.source, explainable.children[2])) });
 	return createNodeOf(node, { kind: 'explain', statement: buildExplainable(ctx, explainable), isAnalyze, format, into, schema });
 }
 
 /** A value of an item of a list of `replication_value`. */
-function buildListItem(ctx: BuildContext, node: CstNode): ReplicationList['items'][number] {
-	const part = partsOf(node)[0];
-	if (isTokenPart(part, 'NUM')) return buildNumber(ctx, node, part, false) as ReplicationList['items'][number];
-	if (isNodePart(part, 'string_constant')) return buildStringConstant(ctx, part);
-	if (isNodePart(part, 'qualified_name')) return createNodeOf(node, { kind: 'objectName', name: qualifiedNameOf(ctx, part) });
-	const names = nodePartsOf(node, 'identifier').map((name) => nameOf(ctx, name));
-	return createNodeOf(node, { kind: 'databasePair', from: names[0], to: names[1] });
+function buildListItem(ctx: BuildContext, node: CstNodes['option_list_item']): ReplicationList['items'][number] {
+	const { text, matched } = matchProduction(ctx, node);
+	switch (text) {
+		case 'NUM':
+			return buildNumber(ctx, node, matched.children[0], false) as ReplicationList['items'][number];
+		case 'string_constant':
+			return buildStringConstant(ctx, matched.children[0]);
+		case 'qualified_name':
+			return createNodeOf(node, { kind: 'objectName', name: qualifiedNameOf(ctx, matched.children[0]) });
+		case '( identifier , identifier )':
+			return createNodeOf(node, { kind: 'databasePair', from: nameOf(ctx, matched.children[1]), to: nameOf(ctx, matched.children[3]) });
+	}
 }
 
-function buildReplicationValue(ctx: BuildContext, node: CstNode): ReplicationOption['value'] {
-	const part = partsOf(node)[0];
-	if (isNodePart(part, 'account_name')) {
-		const accountParts = partsOf(part);
-		if (accountParts.length > 1) return buildAccountName(ctx, part);
-		const word = accountParts[0];
-		if (isTokenPart(word, 'STRING_LITERAL')) return buildStringToken(ctx, word);
-		return createNodeOf(node, { kind: 'optionWord', word: word.type === 'token' ? textOf(ctx.source, word) : nameOf(ctx, word) });
+function buildReplicationValue(ctx: BuildContext, node: CstNodes['replication_value']): ReplicationOption['value'] {
+	const { text, matched } = matchProduction(ctx, node);
+	switch (text) {
+		case 'account_name': {
+			const account = matched.children[0];
+			if (partsOf(account).length > 1) return buildAccountName(ctx, account);
+			const word = account.children[0];
+			if (word.kind === 'STRING_LITERAL') return buildStringToken(ctx, word);
+			return createNodeOf(node, { kind: 'optionWord', word: word.type === 'token' ? textOf(ctx.source, word) : nameOf(ctx, word) });
+		}
+		case 'NUM':
+		case 'DECIMAL_NUMBER':
+		case 'FLOAT_NUMBER':
+			return buildNumber(ctx, node, matched.children[0], false);
+		case 'NULL':
+			return createNodeOf(node, { kind: 'nullLiteral' });
+		case 'ON':
+			return createNodeOf(node, { kind: 'optionWord', word: 'ON' });
+		case '( replication_value_optional_list )':
+			return createNodeOf(node, { kind: 'replicationList', items: nodePartsOf(matched, 'option_list_item').map((item) => buildListItem(ctx, item)) });
 	}
-	if (isTokenPart(part, 'NUM', 'DECIMAL_NUMBER', 'FLOAT_NUMBER')) return buildNumber(ctx, node, part, false);
-	if (isTokenPart(part, 'NULL')) return createNodeOf(node, { kind: 'nullLiteral' });
-	if (isTokenPart(part, 'ON')) return createNodeOf(node, { kind: 'optionWord', word: part.kind });
-	if (isTokenPart(part, '(')) return createNodeOf(node, { kind: 'replicationList', items: nodePartsOf(node, 'option_list_item').map((item) => buildListItem(ctx, item)) });
-	throw unexpectedNode(node);
 }
 
 /** The `option_setting` items among the parts, with the names in upper case. */
-function buildReplicationOptions(ctx: BuildContext, parts: readonly CstElement[]): ReplicationOption[] {
-	return parts.flatMap((part): ReplicationOption[] => {
+function buildReplicationOptions(ctx: BuildContext, node: CstNodes['change_replication' | 'replica_start_tail' | 'replica_connection' | 'statement']): ReplicationOption[] {
+	return partsOf(node).flatMap((part): ReplicationOption[] => {
 		if (isTokenPart(part, 'SQL_AFTER_MTS_GAPS')) return [createNodeOf(part, { kind: 'replicationOption', name: 'SQL_AFTER_MTS_GAPS', value: null })];
 		if (!isNodePart(part, 'option_setting')) return [];
 		return [
@@ -273,33 +293,33 @@ function buildReplicationOptions(ctx: BuildContext, parts: readonly CstElement[]
 	});
 }
 
-function buildChangeReplication(ctx: BuildContext, node: CstNode): ChangeReplication {
+function buildChangeReplication(ctx: BuildContext, node: CstNodes['change_replication']): ChangeReplication {
 	return createNodeOf(node, {
 		kind: 'changeReplication',
 		target: wordsOf(node).includes('FILTER') ? 'filter' : 'source',
-		options: buildReplicationOptions(ctx, partsOf(node)),
+		options: buildReplicationOptions(ctx, node),
 		channel: channelOf(ctx, findNode(node, 'channel_clause')),
 	});
 }
 
-function threadsOf(node: CstNode | null): ('ioThread' | 'sqlThread')[] {
+function threadsOf(node: CstNodes['replication_threads'] | null): ('ioThread' | 'sqlThread')[] {
 	return node === null ? [] : wordsOf(node).flatMap((word) => (word === 'IO_THREAD' ? ['ioThread' as const] : word === 'SQL_THREAD' ? ['sqlThread' as const] : []));
 }
 
-function buildStartReplica(ctx: BuildContext, node: CstNode): AdministrationStatement {
+function buildStartReplica(ctx: BuildContext, node: CstNodes['start_replica']): AdministrationStatement {
 	const tail = descendantsOf(node, 'replica_start_tail')[0];
 	const connection = descendantsOf(node, 'replica_connection')[0];
-	const until = tail === undefined ? [] : buildReplicationOptions(ctx, partsOf(tail));
+	const until = tail === undefined ? [] : buildReplicationOptions(ctx, tail);
 	return createNodeOf(node, {
 		kind: 'startReplica',
 		threads: threadsOf(descendantsOf(node, 'replication_threads')[0] ?? null),
 		until,
-		connectionOptions: connection === undefined ? [] : buildReplicationOptions(ctx, partsOf(connection)),
+		connectionOptions: connection === undefined ? [] : buildReplicationOptions(ctx, connection),
 		channel: channelOf(ctx, descendantsOf(node, 'channel_clause')[0] ?? null),
 	});
 }
 
-function buildReset(ctx: BuildContext, node: CstNode): AdministrationStatement {
+function buildReset(ctx: BuildContext, node: CstNodes['reset_statement']): AdministrationStatement {
 	if (wordsOf(node).includes('PERSIST')) {
 		const name = findNode(node, 'variable_name');
 		return createNodeOf(node, {
@@ -323,7 +343,7 @@ function buildReset(ctx: BuildContext, node: CstNode): AdministrationStatement {
 	return createNodeOf(node, { kind: 'resetReplication', targets });
 }
 
-function buildFlush(ctx: BuildContext, node: CstNode): AdministrationStatement {
+function buildFlush(ctx: BuildContext, node: CstNodes['flush_statement']): AdministrationStatement {
 	const isLocal = findNode(node, 'no_binlog') !== null;
 	const options = nodePartsOf(node, 'flush_option');
 	if (options.length === 0) {
@@ -345,9 +365,9 @@ function buildFlush(ctx: BuildContext, node: CstNode): AdministrationStatement {
 	});
 }
 
-function buildKeyCacheTable(ctx: BuildContext, node: CstNode, isIgnoringLeaves: boolean, end: number): KeyCacheTable {
+function buildKeyCacheTable(ctx: BuildContext, node: CstNodes['key_cache_table'], isIgnoringLeaves: boolean, end: number): KeyCacheTable {
 	const parts = partsOf(node);
-	const words = parts.filter((part): part is CstToken => part.type === 'token').map((token) => token.kind);
+	const words = wordsOf(node);
 	const partitionIndex = words.indexOf('PARTITION');
 	const keyIndex = parts.findIndex((part) => isTokenPart(part, 'INDEX', 'KEY'));
 	const partitions = findNode(node, 'name_list');
@@ -363,26 +383,26 @@ function buildKeyCacheTable(ctx: BuildContext, node: CstNode, isIgnoringLeaves: 
 	});
 }
 
-function buildKeyCacheTables(ctx: BuildContext, node: CstNode): KeyCacheTable[] {
+function buildKeyCacheTables(ctx: BuildContext, node: CstNodes['statement']): KeyCacheTable[] {
 	const parts = partsOf(node);
 	return parts.flatMap((part, index) => {
 		if (!isNodePart(part, 'key_cache_table')) return [];
-		// IGNORE LEAVES follows the table, as tokens of the list or in a helper node of the item.
+		// IGNORE LEAVES follows the table in a helper node of the item, which is empty without the words.
 		const next = parts[index + 1];
-		const leaves = isTokenPart(next, 'IGNORE') ? parts[index + 2] : next?.type === 'node' && wordsOf(next).includes('LEAVES') ? next : null;
-		return [buildKeyCacheTable(ctx, part, leaves !== null, leaves?.end ?? part.end)];
+		const leaves = next?.kind === 'statement_key_cache_table_optional_list_optional_IGNORE_LEAVES' && next.children.length > 0 ? next : null;
+		return [buildKeyCacheTable(ctx, part, leaves !== null, (leaves ?? part).end)];
 	});
 }
 
-const maintenanceOperations: Readonly<Record<string, 'analyze' | 'check' | 'checksum' | 'optimize' | 'repair'>> = {
+const maintenanceOperations = {
 	ANALYZE: 'analyze',
 	CHECK: 'check',
 	CHECKSUM: 'checksum',
 	OPTIMIZE: 'optimize',
 	REPAIR: 'repair',
-};
+} as const;
 
-function buildMaintenance(ctx: BuildContext, node: CstNode): AdministrationStatement {
+function buildMaintenance(ctx: BuildContext, node: CstNodes['maintenance_statement']): AdministrationStatement {
 	const histogram = findNode(node, 'histogram_clause');
 	let histogramNode: Extract<AdministrationStatement, { kind: 'maintenance' }>['histogram'] = null;
 	if (histogram !== null) {
@@ -394,14 +414,14 @@ function buildMaintenance(ctx: BuildContext, node: CstNode): AdministrationState
 			kind: 'histogram',
 			action: words[0] === 'DROP' ? 'drop' : 'update',
 			columns: nameListOf(ctx, nodeOf(histogram, 'name_list')),
-			buckets: buckets === undefined ? null : Number(textOf(ctx.source, buckets as CstToken)),
+			buckets: buckets === undefined ? null : Number(textOf(ctx.source, buckets)),
 			updateMode: words.includes('MANUAL') ? 'manual' : words.includes('AUTO') ? 'auto' : null,
 			data: data === null ? null : buildStringConstant(ctx, data),
 		});
 	}
 	return createNodeOf(node, {
 		kind: 'maintenance',
-		operation: maintenanceOperations[(partsOf(node)[0] as CstToken).kind],
+		operation: maintenanceOperations[node.children[0].kind],
 		isLocal: findNode(node, 'no_binlog') !== null,
 		tables: nodePartsOf(node, 'qualified_name').map((name) => qualifiedNameOf(ctx, name)),
 		options: nodePartsOf(node, 'maintenance_option').map((option) => camelCaseOf(wordsOf(option))),
@@ -409,7 +429,7 @@ function buildMaintenance(ctx: BuildContext, node: CstNode): AdministrationState
 	});
 }
 
-function buildAlterInstance(ctx: BuildContext, node: CstNode): AdministrationStatement {
+function buildAlterInstance(ctx: BuildContext, node: CstNodes['alter_instance']): AdministrationStatement {
 	const words = wordsOf(node);
 	const names = nodePartsOf(node, 'identifier').map((part) => nameOf(ctx, part));
 	const action = words[2];
@@ -422,52 +442,53 @@ function buildAlterInstance(ctx: BuildContext, node: CstNode): AdministrationSta
 }
 
 /** The statements of `administration_statements` without a rule of their own, by their first words. */
-export function buildInlineAdministrationStatement(ctx: BuildContext, node: CstNode): AdministrationStatement | null {
-	const parts = partsOf(node);
-	const words = parts.filter((part): part is CstToken => part.type === 'token').map((token) => token.kind);
-	switch (words[0]) {
-		case 'STOP':
-			if (words[1] === 'GROUP_REPLICATION') return createNodeOf(node, { kind: 'groupReplication', action: 'stop', options: [] });
-			return createNodeOf(node, {
-				kind: 'stopReplica',
-				threads: threadsOf(descendantsOf(node, 'replication_threads')[0] ?? null),
-				channel: channelOf(ctx, descendantsOf(node, 'channel_clause')[0] ?? null),
-			});
-		case 'START':
-			return words[1] === 'GROUP_REPLICATION' ? createNodeOf(node, { kind: 'groupReplication', action: 'start', options: buildReplicationOptions(ctx, parts) }) : null;
-		case 'PURGE': {
-			const to = findNode(node, 'string_constant');
-			const before = findNode(node, 'expression');
-			return createNodeOf(node, { kind: 'purgeBinaryLogs', to: to === null ? null : buildStringConstant(ctx, to), before: before === null ? null : buildExpression(ctx, before) });
-		}
-		case 'KILL':
-			return createNodeOf(node, { kind: 'kill', target: words[1] === 'QUERY' ? 'query' : 'connection', id: buildExpression(ctx, nodeOf(node, 'expression')) });
-		case 'CACHE': {
-			const cache = parts[parts.length - 1];
-			return createNodeOf(node, { kind: 'cacheIndex', tables: buildKeyCacheTables(ctx, node), keyCache: isNodePart(cache, 'identifier') ? nameOf(ctx, cache) : null });
-		}
-		case 'LOAD':
-			return words[1] === 'INDEX' ? createNodeOf(node, { kind: 'loadIndex', tables: buildKeyCacheTables(ctx, node) }) : null;
+export function buildInlineAdministrationStatement(ctx: BuildContext, node: CstNodes['statement']): AdministrationStatement | null {
+	const { text, matched } = matchProduction(ctx, node);
+	switch (text) {
+		case 'STOP GROUP_REPLICATION':
+			return createNodeOf(node, { kind: 'groupReplication', action: 'stop', options: [] });
+		case 'STOP REPLICA statement_optional_replication_threads statement_optional_channel_clause':
+		case 'STOP SLAVE statement_optional_replication_threads statement_optional_channel_clause':
+			return createNodeOf(node, { kind: 'stopReplica', threads: threadsOf(findNode(matched, 'replication_threads')), channel: channelOf(ctx, findNode(matched, 'channel_clause')) });
+		case 'START GROUP_REPLICATION statement_optional_list':
+			return createNodeOf(node, { kind: 'groupReplication', action: 'start', options: buildReplicationOptions(ctx, node) });
+		case 'PURGE BINARY LOGS TO string_constant':
+		case 'PURGE MASTER LOGS TO string_constant':
+			return createNodeOf(node, { kind: 'purgeBinaryLogs', to: buildStringConstant(ctx, matched.children[4]), before: null });
+		case 'PURGE BINARY LOGS BEFORE expression':
+		case 'PURGE MASTER LOGS BEFORE expression':
+			return createNodeOf(node, { kind: 'purgeBinaryLogs', to: null, before: buildExpression(ctx, matched.children[4]) });
+		case 'KILL expression':
+			return createNodeOf(node, { kind: 'kill', target: 'connection', id: buildExpression(ctx, matched.children[1]) });
+		case 'KILL CONNECTION expression':
+			return createNodeOf(node, { kind: 'kill', target: 'connection', id: buildExpression(ctx, matched.children[2]) });
+		case 'KILL QUERY expression':
+			return createNodeOf(node, { kind: 'kill', target: 'query', id: buildExpression(ctx, matched.children[2]) });
+		case 'CACHE INDEX statement_key_cache_table_list IN identifier':
+			return createNodeOf(node, { kind: 'cacheIndex', tables: buildKeyCacheTables(ctx, node), keyCache: nameOf(ctx, matched.children[4]) });
+		case 'CACHE INDEX statement_key_cache_table_list IN DEFAULT':
+			return createNodeOf(node, { kind: 'cacheIndex', tables: buildKeyCacheTables(ctx, node), keyCache: null });
+		case 'LOAD INDEX INTO CACHE statement_key_cache_table_optional_list':
+			return createNodeOf(node, { kind: 'loadIndex', tables: buildKeyCacheTables(ctx, node) });
 		case 'SHUTDOWN':
 			return createNodeOf(node, { kind: 'serverCommand', command: 'shutdown' });
 		case 'RESTART':
 			return createNodeOf(node, { kind: 'serverCommand', command: 'restart' });
-		case 'INSTALL':
-		case 'UNINSTALL': {
-			const objectType = words[1] === 'PLUGIN' ? 'plugin' : 'component';
-			const library = findNode(node, 'string_constant');
-			const names = objectType === 'plugin' ? [nameOf(ctx, nodeOf(node, 'identifier'))] : nodePartsOf(node, 'string_constant').map((item) => buildStringConstant(ctx, item).value);
-			if (words[0] === 'UNINSTALL') return createNodeOf(node, { kind: 'uninstall', objectType, names });
-			return createNodeOf(node, {
-				kind: 'install',
-				objectType,
-				names,
-				library: objectType === 'plugin' && library !== null ? buildStringConstant(ctx, library) : null,
-				settings: buildSetAssignments(ctx, node).filter((setting) => setting.kind === 'variableSetting'),
-			});
-		}
+		case 'INSTALL PLUGIN identifier SONAME string_constant':
+			return createNodeOf(node, { kind: 'install', objectType: 'plugin', names: [nameOf(ctx, matched.children[2])], library: buildStringConstant(ctx, matched.children[4]), settings: [] });
+		case 'INSTALL COMPONENT statement_string_constant_list statement_optional_SET_list':
+			return createNodeOf(node, { kind: 'install', objectType: 'component', names: componentNamesOf(ctx, matched), library: null, settings: buildSetAssignments(ctx, node).filter((setting) => setting.kind === 'variableSetting') });
+		case 'UNINSTALL PLUGIN identifier':
+			return createNodeOf(node, { kind: 'uninstall', objectType: 'plugin', names: [nameOf(ctx, matched.children[2])] });
+		case 'UNINSTALL COMPONENT statement_string_constant_list':
+			return createNodeOf(node, { kind: 'uninstall', objectType: 'component', names: componentNamesOf(ctx, matched) });
+		default:
+			return null;
 	}
-	return null;
+}
+
+function componentNamesOf(ctx: BuildContext, node: CstNodes['statement']): string[] {
+	return nodePartsOf(node, 'string_constant').map((item) => buildStringConstant(ctx, item).value);
 }
 
 export const administrationBuilders = {

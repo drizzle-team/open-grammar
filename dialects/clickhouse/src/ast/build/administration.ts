@@ -1,6 +1,6 @@
-import type { CstNode, CstToken } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { unexpectedNode } from '../../../../../shared/ast/cst.ts';
-import { createNodeOf, createNodeOfAt, findNode, hasPart, isNodePart, isTokenPart, nodeAfter, nodeOf, nodePartsOf, partsOf, tokenPartsOf, type BuildContext } from '../cst.ts';
+import { createNodeOf, createNodeOfAt, findNode, findToken, hasPart, isNodePart, isTokenPart, nodeOf, nodePartsOf, tokenPartsOf, type BuildContext } from '../cst.ts';
 import type { Backup, BackupElement, Explain, ExplainTransaction, Show, SystemCommand } from '../types/administration.ts';
 import type { NamePattern, WordClause } from '../types/definitions.ts';
 import type { Statement } from '../types/statement.ts';
@@ -9,7 +9,6 @@ import { buildExpression, buildExpressionElements } from './expressions.ts';
 import { buildPartition } from './dml.ts';
 import { clusterOf, qualifiedNameOf, stringOfToken, upperWordsOf } from './names.ts';
 import { buildQueryInBrackets, buildSettingList, buildTableExpression } from './queries.ts';
-import { buildFunctionCall } from './expressions.ts';
 import { clausesOf, isName, nameOfItem, parseExpressionAt, phraseAt, stringOfItem, valuesOf, wordItemsOf, type Phrases, type WordItem } from './words.ts';
 
 const explainTypes: Readonly<Record<string, Explain['explainType']>> = {
@@ -24,7 +23,7 @@ const explainTypes: Readonly<Record<string, Explain['explainType']>> = {
 };
 
 /** `EXPLAIN [kind] [settings] statement`. A statement in brackets is the statement. */
-export function buildExplain(ctx: BuildContext, node: CstNode): Explain {
+export function buildExplain(ctx: BuildContext, node: CstNodes['explain_statement']): Explain {
 	const kind = findNode(node, 'explain_kind');
 	const settings = findNode(node, 'setting_list');
 	const body = findNode(node, 'query_body') ?? findNode(node, 'non_query_statement');
@@ -38,23 +37,23 @@ export function buildExplain(ctx: BuildContext, node: CstNode): Explain {
 }
 
 /** The statement of EXPLAIN. EXPLAIN in brackets after EXPLAIN is the statement, as `EXPLAIN AST (EXPLAIN SYNTAX ...)`. */
-function explainedStatementOf(ctx: BuildContext, body: CstNode): Statement {
-	let current: CstNode | null = body.kind === 'query_body' ? findNode(body, 'select_statement') : null;
-	if (current !== null) current = findNode(current, 'select_with_parens');
-	while (current !== null && current.kind === 'select_with_parens') {
-		const inner = current.children[1];
+function explainedStatementOf(ctx: BuildContext, body: CstNodes['query_body' | 'non_query_statement']): Statement {
+	const select = body.kind === 'query_body' ? findNode(body, 'select_statement') : null;
+	let current = select === null ? null : findNode(select, 'select_with_parens');
+	while (current !== null) {
+		const inner: CstNodes['select_with_parens']['children'][1] = current.children[1];
 		if (isNodePart(inner, 'explain_statement')) return buildExplainStatement(ctx, inner);
 		current = isNodePart(inner, 'select_with_parens') ? inner : null;
 	}
 	return ctx.buildBody(ctx, body);
 }
 
-export function buildExplainStatement(ctx: BuildContext, node: CstNode): Explain | ExplainTransaction {
+export function buildExplainStatement(ctx: BuildContext, node: CstNodes['explain_statement']): Explain | ExplainTransaction {
 	if (findNode(node, 'query_body') === null && findNode(node, 'non_query_statement') === null) return createNodeOf(node, { kind: 'explainTransaction' });
 	return buildExplain(ctx, node);
 }
 
-export function buildDescribe(ctx: BuildContext, node: CstNode): Statement {
+export function buildDescribe(ctx: BuildContext, node: CstNodes['describe_statement']): Statement {
 	const table = findNode(node, 'table_expression');
 	const query = findNode(node, 'select_no_parens');
 	const settings = findNode(node, 'settings_clause');
@@ -67,27 +66,27 @@ export function buildDescribe(ctx: BuildContext, node: CstNode): Statement {
 	});
 }
 
-export function buildExists(ctx: BuildContext, node: CstNode): Statement {
+export function buildExists(ctx: BuildContext, node: CstNodes['exists_statement']): Statement {
 	const words = tokenPartsOf(node).map((token) => token.kind);
 	const objectType = words.includes('DATABASE') ? 'database' : words.includes('DICTIONARY') ? 'dictionary' : words.includes('VIEW') ? 'view' : 'table';
 	return createNodeOf(node, { kind: 'existsObject', objectType, isTemporary: words.includes('TEMPORARY'), name: qualifiedNameOf(ctx, nodeOf(node, 'qualified_name')) });
 }
 
-export function buildCheck(ctx: BuildContext, node: CstNode): Statement {
+export function buildCheck(ctx: BuildContext, node: CstNodes['check_statement']): Statement {
 	const name = findNode(node, 'qualified_name');
 	const partition = findNode(node, 'partition');
-	const part = partsOf(node).find((item): item is CstToken => isTokenPart(item, 'STRING'));
+	const part = findToken(node, 'STRING');
 	return createNodeOf(node, {
 		kind: 'checkTable',
 		name: name === null ? null : qualifiedNameOf(ctx, name),
 		partition: partition === null ? null : buildPartition(ctx, partition),
-		part: part === undefined ? null : stringOfToken(ctx, part),
+		part: part === null ? null : stringOfToken(ctx, part),
 	});
 }
 
-export function buildOptimize(ctx: BuildContext, node: CstNode): Statement {
+export function buildOptimize(ctx: BuildContext, node: CstNodes['optimize_statement']): Statement {
 	const options = nodePartsOf(node, 'optimize_option');
-	const option = (kind: string) => options.find((item) => isTokenPart(item.children[0], kind)) ?? null;
+	const option = (kind: CstNodes['optimize_option']['children'][0]['kind']) => options.find((item) => item.children[0].kind === kind) ?? null;
 	const deduplicate = option('DEDUPLICATE');
 	const dryRun = option('DRY');
 	const partition = findNode(node, 'partition');
@@ -104,7 +103,7 @@ export function buildOptimize(ctx: BuildContext, node: CstNode): Statement {
 	});
 }
 
-export function buildKill(ctx: BuildContext, node: CstNode): Statement {
+export function buildKill(ctx: BuildContext, node: CstNodes['kill_statement']): Statement {
 	const words = tokenPartsOf(node).map((token) => token.kind);
 	const target = words.includes('MUTATION') ? 'mutation' : words.includes('TRANSACTION') ? 'transaction' : 'query';
 	const modeWord = words.find((word) => word === 'SYNC' || word === 'ASYNC' || word === 'TEST');
@@ -200,7 +199,7 @@ function showWordOf(ctx: BuildContext, item: WordItem): string | null {
  * SHOW with its form, read from the words: the modifiers, the phrase of the form, the target, and FROM, LIKE, WHERE and
  * LIMIT. WHERE and LIMIT take an expression, which the builder reads again from the text.
  */
-export function buildShow(ctx: BuildContext, node: CstNode): Show {
+export function buildShow(ctx: BuildContext, node: CstNodes['show_statement']): Show {
 	const raw = wordItemsOf(ctx, nodeOf(node, 'word_list'));
 	const items = raw.flatMap((item): WordItem[] => {
 		const word = showWordOf(ctx, item);
@@ -297,7 +296,7 @@ const systemPhrases: Phrases = systemCommands.map((command) => command.split(' '
  * SYSTEM with its command: the phrase of the command, ON CLUSTER, and the clauses after it. DROP before a cache is the
  * older word of CLEAR, as the list of the commands has both.
  */
-export function buildSystem(ctx: BuildContext, node: CstNode): SystemCommand {
+export function buildSystem(ctx: BuildContext, node: CstNodes['system_statement']): SystemCommand {
 	const items = wordItemsOf(ctx, nodeOf(node, 'word_list'));
 	const length = phraseAt(items, 0, systemPhrases);
 	const words = items.slice(0, length).map((item) => item.word as string);
@@ -317,7 +316,7 @@ export function buildSystem(ctx: BuildContext, node: CstNode): SystemCommand {
 const backupObjects: Readonly<Record<string, BackupElement['objectType']>> = { TABLE: 'table', VIEW: 'view', DICTIONARY: 'dictionary', DATABASE: 'database', ALL: 'all' };
 
 /** BACKUP and RESTORE: the elements and ON CLUSTER before TO or FROM, the destination and ASYNC. SETTINGS belong to the output. */
-export function buildBackup(ctx: BuildContext, node: CstNode): Backup {
+export function buildBackup(ctx: BuildContext, node: CstNodes['backup_statement']): Backup {
 	const operation = isTokenPart(node.children[0], 'RESTORE') ? 'restore' : 'backup';
 	const items = wordItemsOf(ctx, nodeOf(node, 'word_list'));
 	const directionWord = operation === 'backup' ? 'TO' : 'FROM';

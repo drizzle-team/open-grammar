@@ -1,6 +1,6 @@
 import { buildStatementWith } from '../../../../../shared/ast/cst.ts';
 import { AstBuildError } from '../../../../../shared/ast/errors.ts';
-import { childOf, createNode, hasToken, nodeAt, wordOf, type BuildContext, type BuildersByKind } from '../cst.ts';
+import { type BuildContext, type BuildersByKind, childOf, createNode, hasToken, nodeAt, wordOf } from '../cst.ts';
 import { buildQualifiedName } from '../build/names.ts';
 import { buildDelete, buildInsert, buildUpdate } from '../build/dml.ts';
 import { buildSelectStatement, buildShow } from '../build/queries.ts';
@@ -36,14 +36,14 @@ import {
 } from '../build/utility.ts';
 import type { ExplainableStatement, PreparedStatement } from '../types/utility.ts';
 import type { Statement } from '../types/statement.ts';
-import type { CstNode } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 
 function isExplainable(statement: Statement): statement is ExplainableStatement {
 	return statement.kind !== 'explain' && statement.kind !== 'attach' && statement.kind !== 'detach' && statement.kind !== 'use' && statement.kind !== 'exportDatabase' && statement.kind !== 'importDatabase' && statement.kind !== 'comment' && statement.kind !== 'createExtensionRepository' && statement.kind !== 'createExternalResource' && statement.kind !== 'registerExternalResource' && statement.kind !== 'destroyExternalResource' && statement.kind !== 'attachExternalResource' && statement.kind !== 'connect' && statement.kind !== 'disconnect';
 }
 
 /** `PreparableStmt` of PREPARE. */
-function buildPrepared(ctx: BuildContext, node: CstNode): PreparedStatement {
+function buildPrepared(ctx: BuildContext, node: CstNodes['PreparableStmt']): PreparedStatement {
 	const statement = nodeAt(node, 0);
 	switch (statement.kind) {
 		case 'SelectStmt':
@@ -58,8 +58,6 @@ function buildPrepared(ctx: BuildContext, node: CstNode): PreparedStatement {
 			return buildDelete(ctx, statement);
 		case 'CopyStmt':
 			return buildCopy(ctx, statement);
-		default:
-			throw new AstBuildError(`PREPARE cannot hold ${statement.kind}.`);
 	}
 }
 

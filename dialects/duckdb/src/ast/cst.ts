@@ -1,5 +1,7 @@
 import { createImpliedNode as createSharedImpliedNode, createNodeAt as createSharedNodeAt, firstToken, unexpectedNode, type SourceContext } from '../../../../shared/ast/cst.ts';
+import type { ChildAt, ChildKind, ChildOf } from '../../../../shared/ast/typed-cst.ts';
 import type { CstElement, CstNode, CstToken } from '../../../../shared/parser/types.ts';
+import type { CstNodes } from '../generated/cst.ts';
 import { tokenValue } from '../lexer.ts';
 import type { Expression } from './types/expressions.ts';
 import type { AstNode } from './types/nodes.ts';
@@ -14,31 +16,31 @@ export interface ParameterNumber {
 export type StatementBuilder = (ctx: BuildContext, node: CstNode) => Statement;
 
 /** The builders of the statement kinds, keyed by the child kind of `stmt`, such as `CreateStmt`. */
-export type BuildersByKind = Readonly<Record<string, StatementBuilder>>;
+export type BuildersByKind = { readonly [Kind in keyof CstNodes]?: (ctx: BuildContext, node: CstNodes[Kind]) => Statement };
 
 /** The data that every DuckDB builder needs. `parameters` maps the start of each parameter token to its number. */
 export interface BuildContext extends SourceContext {
-	readonly builders: BuildersByKind;
+	readonly builders: Readonly<Record<string, StatementBuilder>>;
 	readonly parameters: ReadonlyMap<number, ParameterNumber>;
 	/** Expressions that a builder already made for a CST node, which the expression builder takes in place of the node. */
 	readonly overrides: Map<CstElement, Expression>;
 }
 
-export { childOf, findChild, findFilledChild, hasToken, productionOf, sourceText, tokenAt, unexpectedNode } from '../../../../shared/ast/cst.ts';
+export { childOf, findChild, findFilledChild, hasToken, isProduction, matchProduction, productionOf, sourceText, tokenAt, unexpectedNode } from '../../../../shared/ast/cst.ts';
 
 export function isNode(element: CstElement | undefined): element is CstNode {
 	return element !== undefined && element.type === 'node';
 }
 
 /** The child at an index as a node. It throws if the child is a token, because the caller relies on the shape of the production. */
-export function nodeAt(node: CstNode, index: number): CstNode {
-	const child = node.children[index];
+export function nodeAt<N extends CstNode, Index extends number>(node: N, index: Index): ChildAt<N, Index> {
+	const child: CstElement | undefined = node.children[index];
 	if (!isNode(child)) throw unexpectedNode(node);
-	return child;
+	return child as ChildAt<N, Index>;
 }
 
 /** The child nodes of the kind, in the written order. A list rule that nests once per item gives all its items too. */
-export function childrenOfKind(node: CstNode, kind: string): CstNode[] {
+export function childrenOfKind<N extends CstNode, Kind extends ChildKind<N>>(node: N, kind: Kind): ChildOf<N, Kind>[] {
 	const result: CstNode[] = [];
 	// A nested list can have 100,000 levels, so the walk uses a stack. It holds the children in reverse order.
 	const pending: CstElement[] = [];
@@ -51,7 +53,7 @@ export function childrenOfKind(node: CstNode, kind: string): CstNode[] {
 			for (let index = child.children.length - 1; index >= 0; index--) pending.push(child.children[index]);
 		}
 	}
-	return result;
+	return result as ChildOf<N, Kind>[];
 }
 
 /** The value of a token: a name without quotes in the spelling of the source, or a string with its escapes applied. */
@@ -72,7 +74,7 @@ export function optionalWordOf(ctx: BuildContext, node: CstNode | null): string 
 }
 
 /** True for an optional node that holds text. */
-export function isFilled(node: CstNode | null): node is CstNode {
+export function isFilled<N extends CstNode>(node: N | null): node is N {
 	return node !== null && node.children.length > 0;
 }
 

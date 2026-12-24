@@ -1,7 +1,8 @@
-import type { CstElement, CstNode, CstToken } from '../../../../../shared/parser/types.ts';
-import { unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import type { CstNodes } from '../../generated/cst.ts';
+import { matchProduction, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import { buildStatementNode } from '../builder.ts';
 import { createNodeOf, createNodeOfAt, findNode, isNodePart, isTokenPart, nodeOf, nodePartsOf, partsOf, tokenPartsOf, wordsOf, type BuildContext } from '../cst.ts';
+import type { PartOf } from '../../../../../shared/ast/typed-cst.ts';
 import { textOf } from '../../../../../shared/ast/cst-walk.ts';
 import type { Expression, LocalVariable } from '../types/expressions.ts';
 import type {
@@ -30,7 +31,7 @@ function withNames(ctx: BuildContext, names: readonly string[]): BuildContext {
 	return { ...ctx, localNames: new Set([...ctx.localNames, ...names.map((name) => name.toLowerCase())]) };
 }
 
-function buildParameters(ctx: BuildContext, node: CstNode | null): RoutineParameter[] {
+function buildParameters(ctx: BuildContext, node: CstNodes['function_parameter_list' | 'procedure_parameter_list'] | null): RoutineParameter[] {
 	if (node === null) return [];
 	return [...nodePartsOf(node, 'procedure_parameter'), ...nodePartsOf(node, 'function_parameter')]
 		.sort((left, right) => left.start - right.start)
@@ -42,7 +43,7 @@ function buildParameters(ctx: BuildContext, node: CstNode | null): RoutineParame
 		});
 }
 
-function buildCharacteristic(ctx: BuildContext, node: CstNode): RoutineCharacteristic {
+function buildCharacteristic(ctx: BuildContext, node: CstNodes['routine_characteristic' | 'library_option']): RoutineCharacteristic {
 	const words = wordsOf(node);
 	switch (words[0]) {
 		case 'COMMENT':
@@ -76,12 +77,12 @@ function buildCharacteristic(ctx: BuildContext, node: CstNode): RoutineCharacter
 	throw unexpectedNode(node);
 }
 
-function buildCharacteristics(ctx: BuildContext, node: CstNode | null): RoutineCharacteristic[] {
+function buildCharacteristics(ctx: BuildContext, node: CstNodes['routine_characteristic_list'] | null): RoutineCharacteristic[] {
 	return node === null ? [] : nodePartsOf(node, 'routine_characteristic').map((item) => buildCharacteristic(ctx, item));
 }
 
 /** The text of a program in another language, or the bytes of a library. */
-function buildProgramText(ctx: BuildContext, node: CstNode): ProgramText {
+function buildProgramText(ctx: BuildContext, node: CstNodes['program_text']): ProgramText {
 	const parts = partsOf(node);
 	const first = parts[0];
 	if (isNodePart(first, 'string_constant')) return buildStringConstant(ctx, first);
@@ -94,23 +95,23 @@ function buildProgramText(ctx: BuildContext, node: CstNode): ProgramText {
 }
 
 /** A `routine_body`: a statement of SQL, or AS and the text of a program. */
-function buildRoutineBody(ctx: BuildContext, node: CstNode): ProgramStatement | ProgramText {
+function buildRoutineBody(ctx: BuildContext, node: CstNodes['routine_body']): ProgramStatement | ProgramText {
 	const text = findNode(node, 'program_text');
 	if (text !== null) return buildProgramText(ctx, text);
 	return buildProgramStatement(ctx, nodeOf(node, 'program_statement'));
 }
 
-function buildStatementList(ctx: BuildContext, node: CstNode | null): ProgramStatement[] {
+function buildStatementList(ctx: BuildContext, node: CstNodes['program_statement_list'] | null): ProgramStatement[] {
 	if (node === null) return [];
 	return nodePartsOf(node, 'terminated_statement').map((item) => buildProgramStatement(ctx, nodeOf(item, 'program_statement')));
 }
 
-function labelOf(ctx: BuildContext, node: CstNode): string | null {
+function labelOf(ctx: BuildContext, node: CstNodes['block' | 'loop_statement' | 'repeat_statement' | 'while_statement']): string | null {
 	const label = findNode(node, 'begin_label');
 	return label === null ? null : nameOf(ctx, nodeOf(label, 'identifier'));
 }
 
-function buildCondition(ctx: BuildContext, node: CstNode): HandlerCondition {
+function buildCondition(ctx: BuildContext, node: CstNodes['condition_value' | 'handler_condition']): HandlerCondition {
 	const value = findNode(node, 'condition_value');
 	if (value !== null || node.kind === 'condition_value') {
 		const condition = value ?? node;
@@ -125,7 +126,7 @@ function buildCondition(ctx: BuildContext, node: CstNode): HandlerCondition {
 }
 
 /** The declarations of a block, and the names of the variables that they declare, which the statements after them see. */
-function buildDeclarations(ctx: BuildContext, node: CstNode | null): { declarations: Declaration[]; context: BuildContext } {
+function buildDeclarations(ctx: BuildContext, node: CstNodes['declaration_list'] | null): { declarations: Declaration[]; context: BuildContext } {
 	let context = ctx;
 	const declarations: Declaration[] = [];
 	if (node === null) return { declarations, context };
@@ -158,54 +159,52 @@ function buildDeclarations(ctx: BuildContext, node: CstNode | null): { declarati
 	return { declarations, context };
 }
 
-function buildBlock(ctx: BuildContext, node: CstNode): Block {
+function buildBlock(ctx: BuildContext, node: CstNodes['block']): Block {
 	const content = nodeOf(node, 'block_content');
 	const { declarations, context } = buildDeclarations(ctx, findNode(content, 'declaration_list'));
 	return createNodeOf(node, { kind: 'block', label: labelOf(ctx, node), declarations, statements: buildStatementList(context, findNode(content, 'program_statement_list')) });
 }
 
 /** The branches of IF or CASE, which nest to the right, without recursion. */
-function buildBranches(ctx: BuildContext, node: CstNode, first: { condition: Expression; start: number } | null, branchKind: string): { branches: ConditionalBranch[]; otherwise: ProgramStatement[] } {
+function buildBranches(ctx: BuildContext, node: CstNodes['if_branches' | 'case_branches'], first: { condition: Expression; start: number } | null): { branches: ConditionalBranch[]; otherwise: ProgramStatement[] } {
 	const branches: ConditionalBranch[] = [];
 	let otherwise: ProgramStatement[] = [];
-	let pending: { condition: Expression; start: number } | null = first;
-	let current: CstNode | null = node;
+	let pending = first;
+	let branchStart = 0;
+	let current: CstNodes['if_branches' | 'case_branches'] | null = node;
 	while (current !== null) {
-		const parts = partsOf(current);
-		let next: CstNode | null = null;
-		for (let index = 0; index < parts.length; index++) {
-			const part = parts[index];
-			if (isTokenPart(part, 'WHEN', 'ELSEIF')) {
-				pending = { condition: buildExpression(ctx, parts[index + 1] as CstNode), start: part.start };
-			} else if (isNodePart(part, 'program_statement_list')) {
+		const parts: PartOf<CstNodes['if_branches' | 'case_branches']>[] = partsOf(current);
+		let next: CstNodes['if_branches' | 'case_branches'] | null = null;
+		for (const [index, part] of parts.entries()) {
+			if (isTokenPart(part, 'WHEN', 'ELSEIF')) branchStart = part.start;
+			else if (isNodePart(part, 'expression')) pending = { condition: buildExpression(ctx, part), start: branchStart };
+			else if (isNodePart(part, 'program_statement_list')) {
 				const statements = buildStatementList(ctx, part);
 				if (isTokenPart(parts[index - 1], 'ELSE')) otherwise = statements;
 				else if (pending !== null) {
 					branches.push(createNodeOfAt(current, pending.start, part.end, { kind: 'conditionalBranch', condition: pending.condition, statements }));
 					pending = null;
 				}
-			} else if (part.type === 'node' && part.kind === branchKind) {
-				next = part;
-			}
+			} else if (isNodePart(part, 'if_branches') || isNodePart(part, 'case_branches')) next = part;
 		}
 		current = next;
 	}
 	return { branches, otherwise };
 }
 
-function buildIf(ctx: BuildContext, node: CstNode): ProgramStatement {
+function buildIf(ctx: BuildContext, node: CstNodes['if_statement']): ProgramStatement {
 	const condition = buildExpression(ctx, nodeOf(node, 'expression'));
-	const { branches, otherwise } = buildBranches(ctx, nodeOf(node, 'if_branches'), { condition, start: node.start }, 'if_branches');
+	const { branches, otherwise } = buildBranches(ctx, nodeOf(node, 'if_branches'), { condition, start: node.start });
 	return createNodeOf(node, { kind: 'ifStatement', branches, otherwise });
 }
 
-function buildCase(ctx: BuildContext, node: CstNode): ProgramStatement {
+function buildCase(ctx: BuildContext, node: CstNodes['case_statement']): ProgramStatement {
 	const value = findNode(node, 'expression');
-	const { branches, otherwise } = buildBranches(ctx, nodeOf(node, 'case_branches'), null, 'case_branches');
+	const { branches, otherwise } = buildBranches(ctx, nodeOf(node, 'case_branches'), null);
 	return createNodeOf(node, { kind: 'caseStatement', value: value === null ? null : buildExpression(ctx, value), branches, otherwise });
 }
 
-function buildFetch(ctx: BuildContext, node: CstNode): ProgramStatement {
+function buildFetch(ctx: BuildContext, node: CstNodes['fetch_statement']): ProgramStatement {
 	const names = nodePartsOf(node, 'identifier');
 	const into = nodeOf(node, 'fetch_into');
 	return createNodeOf(node, {
@@ -216,54 +215,57 @@ function buildFetch(ctx: BuildContext, node: CstNode): ProgramStatement {
 }
 
 /** A `program_statement`. */
-function buildProgramStatement(ctx: BuildContext, node: CstNode): ProgramStatement {
-	const part = partsOf(node)[0];
-	if (part.type === 'token') {
-		const name = nameOf(ctx, nodeOf(node, 'identifier'));
-		switch (part.kind) {
-			case 'LEAVE':
-			case 'ITERATE':
-				return createNodeOf(node, { kind: 'labelJump', jump: part.kind === 'LEAVE' ? 'leave' : 'iterate', label: name });
-			case 'OPEN':
-			case 'CLOSE':
-				return createNodeOf(node, { kind: 'cursorStatement', action: part.kind === 'OPEN' ? 'open' : 'close', cursor: name });
-		}
-		throw unexpectedNode(node);
-	}
-	switch (part.kind) {
+function buildProgramStatement(ctx: BuildContext, node: CstNodes['program_statement']): ProgramStatement {
+	const { text, matched } = matchProduction(ctx, node);
+	switch (text) {
+		case 'LEAVE identifier':
+			return createNodeOf(node, { kind: 'labelJump', jump: 'leave', label: nameOf(ctx, matched.children[1]) });
+		case 'ITERATE identifier':
+			return createNodeOf(node, { kind: 'labelJump', jump: 'iterate', label: nameOf(ctx, matched.children[1]) });
+		case 'OPEN identifier':
+			return createNodeOf(node, { kind: 'cursorStatement', action: 'open', cursor: nameOf(ctx, matched.children[1]) });
+		case 'CLOSE identifier':
+			return createNodeOf(node, { kind: 'cursorStatement', action: 'close', cursor: nameOf(ctx, matched.children[1]) });
 		case 'statement':
-			return buildStatementNode(ctx, part);
+			return buildStatementNode(ctx, matched.children[0]);
 		case 'block':
-			return buildBlock(ctx, part);
+			return buildBlock(ctx, matched.children[0]);
 		case 'if_statement':
-			return buildIf(ctx, part);
+			return buildIf(ctx, matched.children[0]);
 		case 'case_statement':
-			return buildCase(ctx, part);
-		case 'loop_statement':
-			return createNodeOf(part, { kind: 'loopStatement', label: labelOf(ctx, part), statements: buildStatementList(ctx, findNode(part, 'program_statement_list')) });
-		case 'while_statement':
-			return createNodeOf(part, {
+			return buildCase(ctx, matched.children[0]);
+		case 'loop_statement': {
+			const loop = matched.children[0];
+			return createNodeOf(loop, { kind: 'loopStatement', label: labelOf(ctx, loop), statements: buildStatementList(ctx, findNode(loop, 'program_statement_list')) });
+		}
+		case 'while_statement': {
+			const loop = matched.children[0];
+			return createNodeOf(loop, {
 				kind: 'whileStatement',
-				label: labelOf(ctx, part),
-				condition: buildExpression(ctx, nodeOf(part, 'expression')),
-				statements: buildStatementList(ctx, findNode(part, 'program_statement_list')),
+				label: labelOf(ctx, loop),
+				condition: buildExpression(ctx, nodeOf(loop, 'expression')),
+				statements: buildStatementList(ctx, findNode(loop, 'program_statement_list')),
 			});
-		case 'repeat_statement':
-			return createNodeOf(part, {
+		}
+		case 'repeat_statement': {
+			const loop = matched.children[0];
+			return createNodeOf(loop, {
 				kind: 'repeatStatement',
-				label: labelOf(ctx, part),
-				statements: buildStatementList(ctx, findNode(part, 'program_statement_list')),
-				condition: buildExpression(ctx, nodeOf(part, 'expression')),
+				label: labelOf(ctx, loop),
+				statements: buildStatementList(ctx, findNode(loop, 'program_statement_list')),
+				condition: buildExpression(ctx, nodeOf(loop, 'expression')),
 			});
-		case 'return_statement':
-			return createNodeOf(part, { kind: 'return', value: buildExpression(ctx, nodeOf(part, 'expression')) });
+		}
+		case 'return_statement': {
+			const statement = matched.children[0];
+			return createNodeOf(statement, { kind: 'return', value: buildExpression(ctx, nodeOf(statement, 'expression')) });
+		}
 		case 'fetch_statement':
-			return buildFetch(ctx, part);
+			return buildFetch(ctx, matched.children[0]);
 	}
-	throw unexpectedNode(node);
 }
 
-function buildCreateProcedure(ctx: BuildContext, node: CstNode): ProgramDefinitionStatement {
+function buildCreateProcedure(ctx: BuildContext, node: CstNodes['create_procedure']): ProgramDefinitionStatement {
 	const parameters = buildParameters(ctx, findNode(node, 'procedure_parameter_list'));
 	const tail = nodeOf(node, 'routine_tail');
 	return createNodeOf(node, {
@@ -277,9 +279,9 @@ function buildCreateProcedure(ctx: BuildContext, node: CstNode): ProgramDefiniti
 	});
 }
 
-const loadableReturnTypes: Readonly<Record<string, 'string' | 'integer' | 'real' | 'decimal'>> = { STRING: 'string', INTEGER: 'integer', REAL: 'real', DECIMAL: 'decimal' };
+const loadableReturnTypes = { STRING: 'string', INTEGER: 'integer', REAL: 'real', DECIMAL: 'decimal' } as const;
 
-function buildCreateFunction(ctx: BuildContext, node: CstNode): ProgramDefinitionStatement {
+function buildCreateFunction(ctx: BuildContext, node: CstNodes['create_function']): ProgramDefinitionStatement {
 	const name = qualifiedNameOf(ctx, nodeOf(node, 'qualified_name'));
 	const hasIfNotExists = hasIfNotExistsOf(node);
 	const functionRest = findNode(node, 'function_rest');
@@ -290,7 +292,7 @@ function buildCreateFunction(ctx: BuildContext, node: CstNode): ProgramDefinitio
 			isAggregate: wordsOf(node).includes('AGGREGATE'),
 			hasIfNotExists,
 			name,
-			returnType: loadableReturnTypes[(partsOf(loadable)[1] as CstToken).kind],
+			returnType: loadableReturnTypes[loadable.children[1].kind],
 			library: buildStringConstant(ctx, nodeOf(loadable, 'string_constant')),
 		});
 	}
@@ -311,7 +313,7 @@ function buildCreateFunction(ctx: BuildContext, node: CstNode): ProgramDefinitio
 	});
 }
 
-function buildCreateTrigger(ctx: BuildContext, node: CstNode): ProgramDefinitionStatement {
+function buildCreateTrigger(ctx: BuildContext, node: CstNodes['create_trigger']): ProgramDefinitionStatement {
 	const parts = partsOf(node);
 	const names = nodePartsOf(node, 'qualified_name');
 	const words = wordsOf(node);
@@ -336,28 +338,30 @@ function buildCreateTrigger(ctx: BuildContext, node: CstNode): ProgramDefinition
 	});
 }
 
-function buildSchedule(ctx: BuildContext, node: CstNode): EventSchedule {
-	const parts = partsOf(node);
-	const expressionAfter = (word: string): Expression | null => {
-		const index = parts.findIndex((part) => isTokenPart(part, word));
-		return index < 0 ? null : buildExpression(ctx, parts[index + 1] as CstNode);
-	};
-	if (isTokenPart(parts[0], 'AT')) return createNodeOf(node, { kind: 'eventAt', time: buildExpression(ctx, nodeOf(node, 'expression')) });
-	return createNodeOf(node, {
-		kind: 'eventEvery',
-		interval: buildExpression(ctx, parts[1] as CstNode),
-		unit: intervalUnitOf(nodeOf(node, 'interval_unit')),
-		starts: expressionAfter('STARTS'),
-		ends: expressionAfter('ENDS'),
-	});
+function buildSchedule(ctx: BuildContext, node: CstNodes['event_schedule']): EventSchedule {
+	const { text, matched } = matchProduction(ctx, node);
+	switch (text) {
+		case 'AT expression':
+			return createNodeOf(node, { kind: 'eventAt', time: buildExpression(ctx, matched.children[1]) });
+		case 'EVERY expression interval_unit event_schedule_optional_STARTS_expression event_schedule_optional_ENDS_expression': {
+			const starts = matched.children[3].children[1];
+			const ends = matched.children[4].children[1];
+			return createNodeOf(node, {
+				kind: 'eventEvery',
+				interval: buildExpression(ctx, matched.children[1]),
+				unit: intervalUnitOf(matched.children[2]),
+				starts: starts === undefined ? null : buildExpression(ctx, starts),
+				ends: ends === undefined ? null : buildExpression(ctx, ends),
+			});
+		}
+	}
 }
 
-function eventPartsOf(ctx: BuildContext, node: CstNode) {
+function eventPartsOf(ctx: BuildContext, node: CstNodes['create_event' | 'alter_event']) {
 	const completion = findNode(node, 'event_completion');
 	const status = findNode(node, 'event_status');
 	const statusWords = status === null ? [] : wordsOf(status);
-	const parts = partsOf(node);
-	const commentIndex = parts.findIndex((part) => isTokenPart(part, 'COMMENT'));
+	const comment = findNode(node, 'string_constant');
 	const schedule = findNode(node, 'event_schedule');
 	let eventStatus: EventStatus | null = null;
 	if (status !== null) eventStatus = statusWords.includes('ON') ? 'disableOnReplica' : statusWords.includes('ENABLE') ? 'enable' : 'disable';
@@ -365,11 +369,11 @@ function eventPartsOf(ctx: BuildContext, node: CstNode) {
 		schedule: schedule === null ? null : buildSchedule(ctx, schedule),
 		isPreserved: completion === null ? null : findNode(completion, 'not_keyword') === null,
 		status: eventStatus,
-		comment: commentIndex < 0 ? null : buildStringConstant(ctx, parts[commentIndex + 1] as CstNode),
+		comment: comment === null ? null : buildStringConstant(ctx, comment),
 	};
 }
 
-function buildCreateEvent(ctx: BuildContext, node: CstNode): ProgramDefinitionStatement {
+function buildCreateEvent(ctx: BuildContext, node: CstNodes['create_event']): ProgramDefinitionStatement {
 	const { schedule, isPreserved, status, comment } = eventPartsOf(ctx, node);
 	if (schedule === null) throw unexpectedNode(node);
 	return createNodeOf(node, {
@@ -385,7 +389,7 @@ function buildCreateEvent(ctx: BuildContext, node: CstNode): ProgramDefinitionSt
 	});
 }
 
-function buildAlterEvent(ctx: BuildContext, node: CstNode): ProgramDefinitionStatement {
+function buildAlterEvent(ctx: BuildContext, node: CstNodes['alter_event']): ProgramDefinitionStatement {
 	const names = nodePartsOf(node, 'qualified_name');
 	const body = findNode(node, 'program_statement');
 	return createNodeOf(node, {
@@ -398,7 +402,7 @@ function buildAlterEvent(ctx: BuildContext, node: CstNode): ProgramDefinitionSta
 	});
 }
 
-function buildCreateLibrary(ctx: BuildContext, node: CstNode): ProgramDefinitionStatement {
+function buildCreateLibrary(ctx: BuildContext, node: CstNodes['create_library']): ProgramDefinitionStatement {
 	return createNodeOf(node, {
 		kind: 'createLibrary',
 		hasIfNotExists: hasIfNotExistsOf(node),
@@ -413,30 +417,35 @@ function buildCreateLibrary(ctx: BuildContext, node: CstNode): ProgramDefinition
 }
 
 /** A `simple_value` of SIGNAL and GET DIAGNOSTICS, which builds as the expression that it spells. */
-function buildSimpleValue(ctx: BuildContext, node: CstNode): Expression {
-	const parts = partsOf(node);
-	const first = parts[0];
-	if (isNodePart(first, 'string_constant')) return buildStringConstant(ctx, first);
-	if (isNodePart(first, 'identifier')) {
-		if (parts.length === 1) return buildColumnReference(ctx, node);
-		return createNodeOf(node, { kind: 'columnReference', name: nodePartsOf(node, 'identifier').map((part) => nameOf(ctx, part)) });
-	}
-	if (isTokenPart(first, 'USER_VARIABLE')) return buildUserVariable(ctx, first);
-	if (isTokenPart(first, 'AT_AT')) return createNodeOf(node, { kind: 'systemVariable', scope: null, name: [nameOf(ctx, nodeOf(node, 'identifier'))] });
-	if (isTokenPart(first, 'NULL')) return createNodeOf(node, { kind: 'nullLiteral' });
-	if (isTokenPart(first, 'HEX_NUMBER', 'BIN_NUMBER')) return buildBinaryValue(ctx, node, [first]);
-	if (isTokenPart(first, 'NUM', 'DECIMAL_NUMBER', 'FLOAT_NUMBER')) {
-		const text = textOf(ctx.source, first);
-		if (first.kind === 'NUM') {
-			const value = BigInt(text);
+function buildSimpleValue(ctx: BuildContext, node: CstNodes['simple_value']): Expression {
+	const { text, matched } = matchProduction(ctx, node);
+	switch (text) {
+		case 'string_constant':
+			return buildStringConstant(ctx, matched.children[0]);
+		case 'identifier':
+			return buildColumnReference(ctx, node);
+		case 'identifier . identifier':
+			return createNodeOf(node, { kind: 'columnReference', name: [nameOf(ctx, matched.children[0]), nameOf(ctx, matched.children[2])] });
+		case 'USER_VARIABLE':
+			return buildUserVariable(ctx, matched.children[0]);
+		case 'AT_AT identifier':
+			return createNodeOf(node, { kind: 'systemVariable', scope: null, name: [nameOf(ctx, matched.children[1])] });
+		case 'NULL':
+			return createNodeOf(node, { kind: 'nullLiteral' });
+		case 'HEX_NUMBER':
+		case 'BIN_NUMBER':
+			return buildBinaryValue(ctx, node, [matched.children[0]]);
+		case 'NUM': {
+			const value = BigInt(textOf(ctx.source, matched.children[0]));
 			return Number.isSafeInteger(Number(value)) ? createNodeOf(node, { kind: 'integerLiteral', value: Number(value) }) : createNodeOf(node, { kind: 'numericLiteral', value: value.toString() });
 		}
-		return createNodeOf(node, { kind: 'numericLiteral', value: text });
+		case 'DECIMAL_NUMBER':
+		case 'FLOAT_NUMBER':
+			return createNodeOf(node, { kind: 'numericLiteral', value: textOf(ctx.source, matched.children[0]) });
 	}
-	throw unexpectedNode(node);
 }
 
-function buildSignalParts(ctx: BuildContext, node: CstNode) {
+function buildSignalParts(ctx: BuildContext, node: CstNodes['signal_statement' | 'resignal_statement']) {
 	const condition = findNode(node, 'signal_condition');
 	const information = findNode(node, 'signal_information');
 	let conditionNode: Extract<ProgramDefinitionStatement, { kind: 'resignal' }>['condition'] = null;
@@ -449,18 +458,16 @@ function buildSignalParts(ctx: BuildContext, node: CstNode) {
 	}
 	const items: SignalItem[] = [];
 	if (information !== null) {
-		const parts = partsOf(information);
-		for (let index = 0; index < parts.length; index++) {
-			const part = parts[index];
-			if (!isNodePart(part, 'condition_item_name')) continue;
-			const value = parts[index + 2] as CstNode;
-			items.push(createNodeOfAt(information, part.start, value.end, { kind: 'signalItem', name: camelCaseOf(wordsOf(part)), value: buildSimpleValue(ctx, value) }));
+		const values = nodePartsOf(information, 'simple_value');
+		for (const [index, name] of nodePartsOf(information, 'condition_item_name').entries()) {
+			const value = values[index];
+			items.push(createNodeOfAt(information, name.start, value.end, { kind: 'signalItem', name: camelCaseOf(wordsOf(name)), value: buildSimpleValue(ctx, value) }));
 		}
 	}
 	return { condition: conditionNode, items };
 }
 
-function buildGetDiagnostics(ctx: BuildContext, node: CstNode): ProgramDefinitionStatement {
+function buildGetDiagnostics(ctx: BuildContext, node: CstNodes['get_diagnostics_statement']): ProgramDefinitionStatement {
 	const words = wordsOf(node);
 	const conditionIndex = partsOf(node).findIndex((part) => isTokenPart(part, 'CONDITION'));
 	const condition = conditionIndex < 0 ? null : findNode(node, 'simple_value');
@@ -468,8 +475,8 @@ function buildGetDiagnostics(ctx: BuildContext, node: CstNode): ProgramDefinitio
 		.sort((left, right) => left.start - right.start)
 		.map((item) => {
 			const target = partsOf(nodeOf(item, 'diagnostics_target'))[0];
-			const value = partsOf(item)[2] as CstElement;
-			const itemName = isNodePart(value, 'condition_item_name') ? camelCaseOf(wordsOf(value)) : camelCaseOf([(value as CstToken).kind]);
+			const value = item.children[2];
+			const itemName = isNodePart(value, 'condition_item_name') ? camelCaseOf(wordsOf(value)) : camelCaseOf([value.kind]);
 			return createNodeOf(item, {
 				kind: 'diagnosticsItem',
 				target: isTokenPart(target, 'USER_VARIABLE') ? buildUserVariable(ctx, target) : createNodeOf(target, { kind: 'localVariable', name: nameOf(ctx, target) }),
@@ -491,21 +498,21 @@ export const programBuilders = {
 	create_event: buildCreateEvent,
 	alter_event: buildAlterEvent,
 	create_library: buildCreateLibrary,
-	alter_library: (ctx: BuildContext, node: CstNode) =>
+	alter_library: (ctx: BuildContext, node: CstNodes['alter_library']) =>
 		createNodeOf(node, { kind: 'alterLibrary', name: qualifiedNameOf(ctx, nodeOf(node, 'qualified_name')), comment: buildStringConstant(ctx, nodeOf(node, 'string_constant')) }),
-	alter_routine: (ctx: BuildContext, node: CstNode) =>
+	alter_routine: (ctx: BuildContext, node: CstNodes['alter_routine']) =>
 		createNodeOf(node, {
 			kind: 'alterRoutine',
 			routineType: wordsOf(node).includes('PROCEDURE') ? 'procedure' : 'function',
 			name: qualifiedNameOf(ctx, nodeOf(node, 'qualified_name')),
 			characteristics: buildCharacteristics(ctx, findNode(node, 'routine_characteristic_list')),
 		}),
-	signal_statement: (ctx: BuildContext, node: CstNode) => {
+	signal_statement: (ctx: BuildContext, node: CstNodes['signal_statement']) => {
 		const { condition, items } = buildSignalParts(ctx, node);
 		if (condition === null) throw unexpectedNode(node);
 		return createNodeOf(node, { kind: 'signal', condition, items });
 	},
-	resignal_statement: (ctx: BuildContext, node: CstNode) => createNodeOf(node, { kind: 'resignal', ...buildSignalParts(ctx, node) }),
+	resignal_statement: (ctx: BuildContext, node: CstNodes['resignal_statement']) => createNodeOf(node, { kind: 'resignal', ...buildSignalParts(ctx, node) }),
 	get_diagnostics_statement: buildGetDiagnostics,
 };
 

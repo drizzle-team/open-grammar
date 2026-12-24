@@ -52,7 +52,7 @@ export function createAstBuilder(tables: Tables, builders: BuildersByKind): AstB
 			assertBuildable(statement);
 			const node = childOf(childOf(statement.cst, 'stmtmulti'), 'stmt').children[0];
 			if (node === undefined || node.type !== 'node') throw new AstBuildError('The statement is empty, so it has no AST.');
-			const ctx: BuildContext = { source, productionTexts, builders, parameters: numberParameters(source, node), overrides: new Map() };
+			const ctx: BuildContext = { source, productionTexts, builders: builders as BuildContext['builders'], parameters: numberParameters(source, node), overrides: new Map() };
 			return buildStatementWith<BuildContext, Statement>(ctx, node.kind, node);
 		},
 		hasBuilder(kind) {

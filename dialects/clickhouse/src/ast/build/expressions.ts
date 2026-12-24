@@ -1,5 +1,7 @@
-import type { CstElement, CstNode, CstToken } from '../../../../../shared/parser/types.ts';
-import { createImpliedNode, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import type { CstElement, CstToken } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
+import { childOf, createImpliedNode, findChild, hasToken, isProduction, matchProduction, sourceText, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import type { NodeOfProduction } from '../../../../../shared/ast/typed-cst.ts';
 import { createNodeOf, createNodeOfAt, findNode, findToken, hasPart, isNodePart, isTokenPart, itemsOf, nodeAfter, nodeOf, nodePartsOf, onlyToken, partsOf, tokenPartsOf, type BuildContext } from '../cst.ts';
 import type {
 	ColumnTransformer,
@@ -23,8 +25,32 @@ import { buildNumber, buildStringToken, nameOf, stringOfToken } from './names.ts
 import { buildQueryInBrackets, buildSettingList } from './queries.ts';
 import { buildDataType } from './types.ts';
 
-/** A node of the expression rules, which the loop of `buildExpression` walks. */
-const expressionRules: ReadonlySet<string> = new Set(['expression', 'between_bound', 'between_frame_value']);
+/** A node that `buildExpression` builds: an expression rule, an element of brackets, or a rule that is an operand alone. */
+type ExpressionNode = CstNodes[
+	| 'expression'
+	| 'between_bound'
+	| 'between_frame_value'
+	| 'operand'
+	| 'bracket_element'
+	| 'special_element'
+	| 'element'
+	| 'constant'
+	| 'name'
+	| 'function_call'
+	| 'special_function'
+	| 'query_parameter'
+	| 'case_expression'
+	| 'interval_expression'
+	| 'columns_matcher'
+	| 'select_with_parens'];
+
+/** A node of the rules that nest a chain on the left. */
+type ChainNode = CstNodes['expression' | 'between_bound' | 'operand'];
+
+type MatchNode = NodeOfProduction<
+	CstNodes['expression' | 'between_bound'],
+	'expression match_operator expression' | 'expression match_operator expression ESCAPE STRING' | 'between_bound match_operator between_bound' | 'between_bound match_operator between_bound ESCAPE STRING'
+>;
 
 const arithmeticOperators: Readonly<Record<string, string>> = { '+': '+', '-': '-', '*': '*', '/': '/', '%': '%', MOD: '%', DIV: 'DIV', CONCAT: '||', PIPE: '|' };
 
@@ -49,42 +75,46 @@ function infinityOf(ctx: BuildContext, element: CstElement | undefined): string 
 }
 
 /** A cast of a number, `1::Int8`, which a minus before it folds into: `-1::Int8` casts the number -1. */
-function castOfNumber(element: CstElement | undefined): CstNode | null {
-	let current = element;
-	while (current !== undefined && current.type === 'node' && current.children.length === 1) current = current.children[0];
-	if (!isNodePart(current, 'operand')) return null;
-	const [base, cast] = current.children;
-	return isTokenPart(cast, 'DOUBLE_COLON') && numberOf(base) !== null ? current : null;
+function castOfNumber(ctx: BuildContext, node: CstNodes['expression' | 'between_bound']): NodeOfProduction<CstNodes['operand'], 'operand DOUBLE_COLON data_type'> | null {
+	if (!isProduction(ctx, node, 'operand')) return null;
+	const operand = node.children[0];
+	return isProduction(ctx, operand, 'operand DOUBLE_COLON data_type') && numberOf(operand.children[0]) !== null ? operand : null;
 }
 
-interface Frame {
-	readonly node: CstNode;
-	readonly parts: readonly CstElement[];
+/** The child that a chain continues in, or null for a node that `buildLeaf` builds. */
+function nextOfChain(ctx: BuildContext, node: ChainNode): ChainNode | null {
+	const { text, matched } = matchProduction(ctx, node);
+	switch (text) {
+		case 'expression ARROW expression':
+			return null;
+		case 'NOT expression':
+		case '+ expression':
+		case '+ between_bound':
+			return matched.children[1];
+		case '- expression':
+		case '- between_bound': {
+			const operand = matched.children[1];
+			return numberOf(operand) !== null || castOfNumber(ctx, operand) !== null || infinityOf(ctx, operand) !== null ? null : operand;
+		}
+		default: {
+			const first = node.children[0];
+			return first.type === 'node' && (first.kind === 'expression' || first.kind === 'between_bound' || first.kind === 'operand') ? first : null;
+		}
+	}
 }
 
-/** The part that a chain continues in, or -1 for a node that `buildLeaf` builds. */
-function spineOf(ctx: BuildContext, node: CstNode, parts: readonly CstElement[]): number {
-	const [first, second] = parts;
-	if (node.kind === 'operand') return isNodePart(first, 'operand') ? 0 : -1;
-	if (isNodePart(first) && expressionRules.has(first.kind) && parts.length >= 2) return isTokenPart(second, 'ARROW') ? -1 : 0;
-	if (parts.length === 2 && isTokenPart(first, 'NOT', '+')) return 1;
-	if (parts.length === 2 && isTokenPart(first, '-')) return numberOf(second) !== null || castOfNumber(second) !== null || infinityOf(ctx, second) !== null ? -1 : 1;
-	return -1;
-}
-
-/** The element of brackets that holds an expression alone, without an alias or an order, or null. */
-function plainElementOf(node: CstNode): CstNode | null {
+/** The expression of an element of brackets that holds an expression alone, without an alias or an order, or null. */
+function plainElementOf(node: ExpressionNode): CstNodes['expression'] | null {
 	if (node.kind !== 'bracket_element' && node.kind !== 'element' && node.kind !== 'special_element') return null;
 	if (node.children.length !== 1) return null;
 	const child = node.children[0];
-	if (isNodePart(child, 'element')) return plainElementOf(child);
-	return isNodePart(child, 'expression') ? child : null;
+	return child.kind === 'element' ? plainElementOf(child) : child;
 }
 
-function logicalOperatorOf(frame: Frame): 'and' | 'or' | null {
-	if (frame.parts.length !== 3 || !isNodePart(frame.parts[0])) return null;
-	if (isTokenPart(frame.parts[1], 'AND')) return 'and';
-	if (isTokenPart(frame.parts[1], 'OR')) return 'or';
+/** The operator and the right operand of an AND or an OR, or null for another node. */
+function logicalStepOf(ctx: BuildContext, node: ChainNode): { readonly kind: 'and' | 'or'; readonly right: CstNodes['expression'] } | null {
+	if (isProduction(ctx, node, 'expression AND expression')) return { kind: 'and', right: node.children[2] };
+	if (isProduction(ctx, node, 'expression OR expression')) return { kind: 'or', right: node.children[2] };
 	return null;
 }
 
@@ -93,8 +123,8 @@ function logicalOperatorOf(frame: Frame): 'and' | 'or' | null {
  * of operators on the left, such as `a + b + c` or `a.b.c[1]::T`, and the chain can be very long. So the walk goes down
  * the chain and through redundant brackets in a loop, and builds the operators on the way back.
  */
-export function buildExpression(ctx: BuildContext, node: CstNode): Expression {
-	const frames: Frame[] = [];
+export function buildExpression(ctx: BuildContext, node: ExpressionNode): Expression {
+	const frames: ChainNode[] = [];
 	let current = node;
 	for (;;) {
 		const plain = plainElementOf(current);
@@ -102,127 +132,142 @@ export function buildExpression(ctx: BuildContext, node: CstNode): Expression {
 			current = plain;
 			continue;
 		}
-		if (!expressionRules.has(current.kind) && current.kind !== 'operand') break;
-		const parts = partsOf(current);
-		if (parts.length === 1 && isNodePart(parts[0]) && (expressionRules.has(parts[0].kind) || parts[0].kind === 'operand')) {
-			current = parts[0];
+		if (current.kind === 'between_frame_value') {
+			current = current.children[0];
 			continue;
 		}
-		if (current.kind === 'operand' && parts.length === 3 && isTokenPart(parts[0], '(') && isNodePart(parts[1], 'bracket_element') && isTokenPart(parts[2], ')')) {
-			const inner = plainElementOf(parts[1]);
+		if (current.kind !== 'expression' && current.kind !== 'between_bound' && current.kind !== 'operand') break;
+		if (current.kind !== 'operand' && isProduction(ctx, current, 'operand')) {
+			current = current.children[0];
+			continue;
+		}
+		if (isProduction(ctx, current, '( bracket_element )')) {
+			const inner = plainElementOf(current.children[1]);
 			if (inner !== null) {
 				current = inner;
 				continue;
 			}
 		}
-		const spine = spineOf(ctx, current, parts);
-		if (spine < 0) break;
-		frames.push({ node: current, parts });
-		current = parts[spine] as CstNode;
+		const next = nextOfChain(ctx, current);
+		if (next === null) break;
+		frames.push(current);
+		current = next;
 	}
 	let result = buildLeaf(ctx, current);
 	for (let index = frames.length - 1; index >= 0; index--) {
 		let frame = frames[index];
-		const logical = logicalOperatorOf(frame);
-		if (logical === null) {
+		let step = logicalStepOf(ctx, frame);
+		if (step === null) {
 			result = buildFrame(ctx, frame, result);
 			continue;
 		}
+		const kind = step.kind;
 		const operands = [result];
 		for (;;) {
-			operands.push(buildExpression(ctx, frame.parts[2] as CstNode));
-			if (index === 0 || logicalOperatorOf(frames[index - 1]) !== logical) break;
+			operands.push(buildExpression(ctx, step.right));
+			const outer = index === 0 ? null : logicalStepOf(ctx, frames[index - 1]);
+			if (outer === null || outer.kind !== kind) break;
+			step = outer;
 			frame = frames[--index];
 		}
-		result = createNodeOf(frame.node, { kind: logical, operands });
+		result = createNodeOf(frame, { kind, operands });
 	}
 	return result;
 }
 
 /** The node of a chain whose first operand is already built. */
-function buildFrame(ctx: BuildContext, frame: Frame, operand: Expression): Expression {
-	const { node, parts } = frame;
-	if (node.kind === 'operand') return buildPostfix(ctx, node, parts, operand);
-	const [first, second] = parts;
-	const last = parts[parts.length - 1];
-	if (isTokenPart(first, 'NOT')) return createNodeOf(node, { kind: 'not', operand });
-	if (isTokenPart(first, '+')) return operand;
-	if (isTokenPart(first, '-')) return createNodeOf(node, { kind: 'unaryExpression', operator: ['-'], operand });
-	if (isTokenPart(second, 'QUESTION')) {
-		return createNodeOf(node, { kind: 'conditional', condition: operand, result: buildExpression(ctx, parts[2] as CstNode), alternative: buildExpression(ctx, last as CstNode) });
-	}
-	if (isTokenPart(second, 'IS')) {
-		const isNegated = parts.some((part) => isTokenPart(part, 'NOT'));
-		if (isTokenPart(last, 'TRUE', 'FALSE')) return createNodeOf(node, { kind: 'booleanTest', expression: operand, value: last.kind === 'TRUE', isNegated });
-		if (hasPart(node, 'DISTINCT')) {
-			const right = buildExpression(ctx, last as CstNode);
+function buildFrame(ctx: BuildContext, node: ChainNode, operand: Expression): Expression {
+	if (node.kind === 'operand') return buildPostfix(ctx, node, operand);
+	const { text, matched } = matchProduction(ctx, node);
+	switch (text) {
+		case 'NOT expression':
+			return createNodeOf(node, { kind: 'not', operand });
+		case '+ expression':
+		case '+ between_bound':
+			return operand;
+		case '- expression':
+		case '- between_bound':
+			return createNodeOf(node, { kind: 'unaryExpression', operator: ['-'], operand });
+		case 'expression QUESTION expression : expression':
+			return createNodeOf(node, { kind: 'conditional', condition: operand, result: buildExpression(ctx, matched.children[2]), alternative: buildExpression(ctx, matched.children[4]) });
+		case 'expression IS expression_optional_NOT TRUE':
+		case 'expression IS expression_optional_NOT FALSE':
+			return createNodeOf(node, { kind: 'booleanTest', expression: operand, value: matched.children[3].kind === 'TRUE', isNegated: hasPart(matched, 'NOT') });
+		case 'expression IS expression_optional_NOT NULL':
+		case 'expression IS expression_optional_NOT UNKNOWN':
+			return createNodeOf(node, { kind: 'nullTest', expression: operand, isNegated: hasPart(matched, 'NOT') });
+		case 'expression IS expression_optional_NOT DISTINCT FROM expression': {
+			const isNegated = hasPart(matched, 'NOT');
+			const right = buildExpression(ctx, matched.children[5]);
 			const quantified = quantifiedArrayOf(right);
 			if (quantified !== null) return createNodeOf(node, { kind: 'arrayComparison', left: operand, operator: isNegated ? 'IS NOT DISTINCT FROM' : 'IS DISTINCT FROM', quantifier: quantified.quantifier, array: quantified.array, escape: null });
 			return createNodeOf(node, { kind: 'distinctFrom', left: operand, right, isNegated });
 		}
-		return createNodeOf(node, { kind: 'nullTest', expression: operand, isNegated });
+		case 'expression BETWEEN between_bound AND expression':
+			return createNodeOf(node, { kind: 'between', expression: operand, lower: buildExpression(ctx, matched.children[2]), upper: buildExpression(ctx, matched.children[4]), isNegated: false });
+		case 'expression NOT_BETWEEN BETWEEN between_bound AND expression':
+			return createNodeOf(node, { kind: 'between', expression: operand, lower: buildExpression(ctx, matched.children[3]), upper: buildExpression(ctx, matched.children[5]), isNegated: true });
+		case 'expression AT TIME ZONE expression':
+		case 'between_bound AT TIME ZONE between_bound':
+			return createNodeOf(node, { kind: 'atTimeZone', expression: operand, zone: buildExpression(ctx, matched.children[4]) });
+		case 'expression AT LOCAL':
+		case 'between_bound AT LOCAL':
+			return createNodeOf(node, { kind: 'atTimeZone', expression: operand, zone: null });
+		case 'expression match_operator expression':
+		case 'expression match_operator expression ESCAPE STRING':
+		case 'between_bound match_operator between_bound':
+		case 'between_bound match_operator between_bound ESCAPE STRING':
+			return buildMatch(ctx, matched, operand);
 	}
-	if (isTokenPart(second, 'BETWEEN', 'NOT_BETWEEN')) {
-		const lower = buildExpression(ctx, nodeOf(node, 'between_bound'));
-		return createNodeOf(node, { kind: 'between', expression: operand, lower, upper: buildExpression(ctx, last as CstNode), isNegated: second.kind === 'NOT_BETWEEN' });
-	}
-	if (isTokenPart(second, 'AT')) {
-		const zone = isTokenPart(last, 'LOCAL') ? null : buildExpression(ctx, last as CstNode);
-		return createNodeOf(node, { kind: 'atTimeZone', expression: operand, zone });
-	}
-	if (isNodePart(second, 'comparison_operator')) return buildComparison(ctx, node, parts, operand);
-	if (isNodePart(second, 'match_operator')) return buildMatch(ctx, node, parts, operand);
-	if (second.type === 'token' && Object.hasOwn(arithmeticOperators, second.kind)) {
-		return createNodeOf(node, { kind: 'binaryExpression', operator: [arithmeticOperators[second.kind]], left: operand, right: buildExpression(ctx, parts[2] as CstNode) });
+	const comparison = findChild(node, 'comparison_operator');
+	if (comparison !== null) return buildComparison(ctx, node, comparisonOperators[comparison.children[0].kind], operand);
+	const operator = node.children[1];
+	const right = node.children[2];
+	if (operator !== undefined && Object.hasOwn(arithmeticOperators, operator.kind) && (isNodePart(right, 'expression') || isNodePart(right, 'between_bound'))) {
+		return createNodeOf(node, { kind: 'binaryExpression', operator: [arithmeticOperators[operator.kind]], left: operand, right: buildExpression(ctx, right) });
 	}
 	throw unexpectedNode(node);
 }
 
-function buildComparison(ctx: BuildContext, node: CstNode, parts: readonly CstElement[], left: Expression): Expression {
-	const operator = comparisonOperators[onlyToken(parts[1]).kind];
-	const right = parts[2];
-	if (isTokenPart(right, 'ANY', 'ALL', 'SOME')) {
-		const quantifier = right.kind === 'ALL' ? 'all' : 'any';
-		const query = parts[3];
-		if (isNodePart(query, 'select_with_parens')) return createNodeOf(node, { kind: 'subqueryComparison', left, operator, quantifier, query: buildQueryInBrackets(ctx, query) });
-		return createNodeOf(node, { kind: 'arrayComparison', left, operator, quantifier, array: buildExpression(ctx, parts[4] as CstNode), escape: null });
-	}
-	const rightExpression = buildExpression(ctx, right as CstNode);
-	if (operator === '<=>') return createNodeOf(node, { kind: 'distinctFrom', left, right: rightExpression, isNegated: true });
-	return createNodeOf(node, { kind: 'binaryExpression', operator: [operator], left, right: rightExpression });
-}
-
-/** The operand of an expression below the chains of one child. */
-function innerOperand(element: CstElement): CstNode | null {
-	let current = element;
-	for (;;) {
-		if (current.type !== 'node') return null;
-		if (current.kind === 'operand' && current.children.length !== 1) return current;
-		const plain = plainElementOf(current);
-		if (plain !== null) {
-			current = plain;
-			continue;
+function buildComparison(ctx: BuildContext, node: CstNodes['expression' | 'between_bound'], operator: string, left: Expression): Expression {
+	const { text, matched } = matchProduction(ctx, node);
+	switch (text) {
+		case 'expression comparison_operator expression':
+		case 'between_bound comparison_operator between_bound': {
+			const right = buildExpression(ctx, matched.children[2]);
+			if (operator === '<=>') return createNodeOf(node, { kind: 'distinctFrom', left, right, isNegated: true });
+			return createNodeOf(node, { kind: 'binaryExpression', operator: [operator], left, right });
 		}
-		if (current.children.length !== 1) return null;
-		current = current.children[0];
-		if (current.type === 'node' && current.kind === 'operand' && current.children.length === 1 && isNodePart(current.children[0], 'select_with_parens')) return current;
+		case 'expression comparison_operator SOME ( expression )':
+		case 'expression comparison_operator ALL ( expression )':
+		case 'between_bound comparison_operator SOME ( expression )':
+		case 'between_bound comparison_operator ALL ( expression )':
+			return createNodeOf(node, { kind: 'arrayComparison', left, operator, quantifier: matched.children[2].kind === 'ALL' ? 'all' : 'any', array: buildExpression(ctx, matched.children[4]), escape: null });
+		default:
+			return createNodeOf(node, { kind: 'subqueryComparison', left, operator, quantifier: hasToken(matched, 'ALL') ? 'all' : 'any', query: buildQueryInBrackets(ctx, childOf(matched, 'select_with_parens')) });
 	}
 }
 
-function buildMatch(ctx: BuildContext, node: CstNode, parts: readonly CstElement[], left: Expression): Expression {
-	const words = tokenPartsOf(parts[1] as CstNode).map((token) => token.kind);
+/** The operand of an expression that is an operand alone, except for a name, a constant or a call. */
+function innerOperand(ctx: BuildContext, node: CstNodes['expression' | 'between_bound']): CstNodes['operand'] | null {
+	if (!isProduction(ctx, node, 'operand')) return null;
+	const operand = node.children[0];
+	return operand.children.length !== 1 || operand.children[0].kind === 'select_with_parens' ? operand : null;
+}
+
+function buildMatch(ctx: BuildContext, node: MatchNode, left: Expression): Expression {
+	const words: string[] = tokenPartsOf(node.children[1]).map((token) => token.kind);
 	const isNegated = words.includes('NOT_LA');
-	const right = parts[2] as CstNode;
+	const right = node.children[2];
 	if (words.includes('IN')) {
 		const isGlobal = words.includes('GLOBAL_LA');
-		const operand = innerOperand(right);
+		const operand = innerOperand(ctx, right);
 		if (operand !== null) {
-			const children = operand.children;
-			if (children.length === 1 && isNodePart(children[0], 'select_with_parens')) {
-				return createNodeOf(node, { kind: 'inSubquery', expression: left, query: buildQueryInBrackets(ctx, children[0]), isNegated, isGlobal });
+			if (isProduction(ctx, operand, 'select_with_parens')) {
+				return createNodeOf(node, { kind: 'inSubquery', expression: left, query: buildQueryInBrackets(ctx, operand.children[0]), isNegated, isGlobal });
 			}
-			if (isTokenPart(children[0], '(')) {
-				const values = bracketItemsOf(operand).map((item) => buildBracketElement(ctx, item));
+			if (hasToken(operand, '(')) {
+				const values = nodePartsOf(operand, 'bracket_element').map((item) => buildBracketElement(ctx, item));
 				return createNodeOf(node, { kind: 'inList', expression: left, values, isNegated, isGlobal });
 			}
 		}
@@ -230,15 +275,13 @@ function buildMatch(ctx: BuildContext, node: CstNode, parts: readonly CstElement
 	}
 	const pattern = buildExpression(ctx, right);
 	const quantified = quantifiedArrayOf(pattern);
+	const escapeToken = findToken(node, 'STRING');
+	const escape = escapeToken === null ? null : buildStringToken(ctx, escapeToken);
 	if (quantified !== null) {
 		const operator = words.map((word) => (word === 'NOT_LA' ? 'NOT' : (matchOperators[word] ?? word))).join(' ');
-		return createNodeOf(node, { kind: 'arrayComparison', left, operator, quantifier: quantified.quantifier, array: quantified.array, escape: escapeOf(ctx, parts) });
+		return createNodeOf(node, { kind: 'arrayComparison', left, operator, quantifier: quantified.quantifier, array: quantified.array, escape });
 	}
-	if (words.includes('LIKE') || words.includes('ILIKE')) {
-		const escapeToken = parts[4];
-		const escape = isTokenPart(escapeToken, 'STRING') ? buildStringToken(ctx, escapeToken) : null;
-		return createNodeOf(node, { kind: 'like', expression: left, pattern, escape, isNegated, isCaseInsensitive: words.includes('ILIKE') });
-	}
+	if (words.includes('LIKE') || words.includes('ILIKE')) return createNodeOf(node, { kind: 'like', expression: left, pattern, escape, isNegated, isCaseInsensitive: words.includes('ILIKE') });
 	if (words.includes('SIMILAR')) return createNodeOf(node, { kind: 'similarTo', expression: left, pattern, isNegated });
 	const operator = matchOperators[words[0]];
 	if (operator === undefined) throw unexpectedNode(node);
@@ -257,69 +300,57 @@ function quantifiedArrayOf(expression: Expression): { quantifier: 'any' | 'all';
 	return { quantifier: name === 'ALL' ? 'all' : 'any', array };
 }
 
-function escapeOf(ctx: BuildContext, parts: readonly CstElement[]): Expression | null {
-	const token = parts[4];
-	return isTokenPart(token, 'STRING') ? buildStringToken(ctx, token) : null;
-}
-
-/** The `bracket_element` items of an operand in round brackets, in order. */
-function bracketItemsOf(operand: CstNode): CstNode[] {
-	const items: CstNode[] = [];
-	for (const child of operand.children) {
-		if (isNodePart(child, 'bracket_element')) items.push(child);
-		else if (child.type === 'node') items.push(...nodePartsOf(child, 'bracket_element'));
-	}
-	return items;
-}
-
 /** The steps after an operand: `.name`, `.1`, `.*`, `[i]` and `::T`. */
-function buildPostfix(ctx: BuildContext, node: CstNode, parts: readonly CstElement[], base: Expression): Expression {
-	const second = parts[1];
-	const third = parts[2];
-	if (isTokenPart(second, 'DOUBLE_COLON')) return createNodeOf(node, { kind: 'cast', expression: base, type: buildDataType(ctx, third as CstNode), isTry: false });
-	if (isTokenPart(second, '[')) {
-		const index = isNodePart(third, 'expression') ? buildExpression(ctx, third) : null;
-		return createNodeOf(node, { kind: 'arrayElement', expression: base, index });
+function buildPostfix(ctx: BuildContext, node: CstNodes['operand'], base: Expression): Expression {
+	const { text, matched } = matchProduction(ctx, node);
+	switch (text) {
+		case 'operand DOUBLE_COLON data_type':
+			return createNodeOf(node, { kind: 'cast', expression: base, type: buildDataType(ctx, matched.children[2]), isTry: false });
+		case 'operand [ ]':
+			return createNodeOf(node, { kind: 'arrayElement', expression: base, index: null });
+		case 'operand [ expression ]':
+			return createNodeOf(node, { kind: 'arrayElement', expression: base, index: buildExpression(ctx, matched.children[2]) });
+		case 'operand . name': {
+			const name = nameOf(ctx, matched.children[2]);
+			if (base.kind === 'queryParameter') return createNodeOf(node, { kind: 'columnReference', name: [ctx.source.slice(base.start, base.end).replace(/\s+/g, ''), name] });
+			if (base.kind === 'columnReference') return createNodeOf(node, { kind: 'columnReference', name: [...base.name, name] });
+			return createNodeOf(node, { kind: 'tupleElement', expression: base, index: null, name });
+		}
+		case 'operand . query_parameter': {
+			const name = sourceText(ctx, matched.children[2]).replace(/\s+/g, '');
+			if (base.kind === 'columnReference') return createNodeOf(node, { kind: 'columnReference', name: [...base.name, name] });
+			return createNodeOf(node, { kind: 'tupleElement', expression: base, index: null, name });
+		}
+		case 'operand . NUMBER':
+			return createNodeOf(node, { kind: 'tupleElement', expression: base, index: Number(sourceText(ctx, matched.children[2]).replaceAll('_', '')), name: null });
+		case 'operand . - NUMBER':
+			return createNodeOf(node, { kind: 'tupleElement', expression: base, index: -Number(sourceText(ctx, matched.children[3])), name: null });
+		case 'operand . *':
+		case 'operand . * column_transformers': {
+			const transformers = buildTransformers(ctx, findNode(node, 'column_transformers'));
+			if (base.kind !== 'columnReference') return createNodeOf(node, { kind: 'tupleExpansion', expression: base, transformers });
+			return createNodeOf(node, { kind: 'allColumns', qualifier: base.name, transformers });
+		}
+		case 'operand . columns_matcher': {
+			const matcher = buildColumnsMatcher(ctx, matched.children[2], base.kind === 'columnReference' ? base.name : []);
+			return createNodeOfAt(node, node.start, node.end, { ...matcher, kind: 'columnsMatcher' });
+		}
+		case 'operand . : name':
+			return createNodeOf(node, { kind: 'subcolumn', expression: base, operator: ':', name: nameOf(ctx, matched.children[3]) });
+		case 'operand . ^ name':
+			return createNodeOf(node, { kind: 'subcolumn', expression: base, operator: '^', name: nameOf(ctx, matched.children[3]) });
+		case 'operand . AT_SIGN name':
+			return createNodeOf(node, { kind: 'subcolumn', expression: base, operator: '@', name: nameOf(ctx, matched.children[3]) });
+		default:
+			throw unexpectedNode(node);
 	}
-	if (!isTokenPart(second, '.')) throw unexpectedNode(node);
-	if (isNodePart(third, 'name')) {
-		const name = nameOf(ctx, third);
-		if (base.kind === 'queryParameter') return createNodeOf(node, { kind: 'columnReference', name: [ctx.source.slice(base.start, base.end).replace(/\s+/g, ''), name] });
-		if (base.kind === 'columnReference') return createNodeOf(node, { kind: 'columnReference', name: [...base.name, name] });
-		return createNodeOf(node, { kind: 'tupleElement', expression: base, index: null, name });
-	}
-	if (isNodePart(third, 'query_parameter')) {
-		const text = ctx.source.slice(third.start, third.end).replace(/\s+/g, '');
-		if (base.kind === 'columnReference') return createNodeOf(node, { kind: 'columnReference', name: [...base.name, text] });
-		return createNodeOf(node, { kind: 'tupleElement', expression: base, index: null, name: text });
-	}
-	if (isTokenPart(third, 'NUMBER')) return createNodeOf(node, { kind: 'tupleElement', expression: base, index: Number(ctx.source.slice(third.start, third.end).replaceAll('_', '')), name: null });
-	if (isTokenPart(third, '-')) {
-		const number = parts[3] as CstToken;
-		return createNodeOf(node, { kind: 'tupleElement', expression: base, index: -Number(ctx.source.slice(number.start, number.end)), name: null });
-	}
-	if (isTokenPart(third, '*')) {
-		const transformers = buildTransformers(ctx, findNode(node, 'column_transformers'));
-		if (base.kind !== 'columnReference') return createNodeOf(node, { kind: 'tupleExpansion', expression: base, transformers });
-		return createNodeOf(node, { kind: 'allColumns', qualifier: base.name, transformers });
-	}
-	if (isNodePart(third, 'columns_matcher')) {
-		const matcher = buildColumnsMatcher(ctx, third, base.kind === 'columnReference' ? base.name : []);
-		return createNodeOfAt(node, node.start, node.end, { ...matcher, kind: 'columnsMatcher' });
-	}
-	if (isTokenPart(third, ':', '^', 'AT_SIGN')) {
-		const operator = third.kind === 'AT_SIGN' ? '@' : third.kind === ':' ? ':' : '^';
-		return createNodeOf(node, { kind: 'subcolumn', expression: base, operator, name: nameOf(ctx, parts[3]) });
-	}
-	throw unexpectedNode(node);
 }
 
 /** The value of the node where no chain continues. */
-function buildLeaf(ctx: BuildContext, node: CstNode): Expression {
+function buildLeaf(ctx: BuildContext, node: ExpressionNode): Expression {
 	switch (node.kind) {
 		case 'expression':
 		case 'between_bound':
-		case 'between_frame_value':
 			return buildPrefixLeaf(ctx, node);
 		case 'operand':
 			return buildOperand(ctx, node);
@@ -355,128 +386,142 @@ function buildLeaf(ctx: BuildContext, node: CstNode): Expression {
 }
 
 /** A lambda, or a minus folded into a number or the cast of a number. */
-function buildPrefixLeaf(ctx: BuildContext, node: CstNode): Expression {
-	const parts = partsOf(node);
-	if (isTokenPart(parts[1], 'ARROW')) return buildLambda(ctx, node, parts);
-	if (isTokenPart(parts[0], '-')) {
-		const number = numberOf(parts[1]);
+function buildPrefixLeaf(ctx: BuildContext, node: CstNodes['expression' | 'between_bound']): Expression {
+	if (isProduction(ctx, node, 'expression ARROW expression')) return buildLambda(ctx, node);
+	if (isProduction(ctx, node, '- expression') || isProduction(ctx, node, '- between_bound')) {
+		const operand = node.children[1];
+		const number = numberOf(operand);
 		if (number !== null) return buildNumber(ctx, number, true, node.start);
-		const word = infinityOf(ctx, parts[1]);
+		const word = infinityOf(ctx, operand);
 		if (word !== null) return createNodeOf(node, { kind: 'numericLiteral', value: `-${word}` });
-		const cast = castOfNumber(parts[1]);
+		const cast = castOfNumber(ctx, operand);
 		if (cast !== null) {
 			const value = buildNumber(ctx, numberOf(cast.children[0]) as CstToken, true, node.start);
-			return createNodeOf(node, { kind: 'cast', expression: value, type: buildDataType(ctx, cast.children[2] as CstNode), isTry: false });
+			return createNodeOf(node, { kind: 'cast', expression: value, type: buildDataType(ctx, cast.children[2]), isTry: false });
 		}
 	}
 	throw unexpectedNode(node);
 }
 
 /** `x -> body` or `(x, y) -> body`. A grammar check accepts only names, each with an optional alias, on the left. */
-function buildLambda(ctx: BuildContext, node: CstNode, parts: readonly CstElement[]): Lambda {
-	const left = parts[0] as CstNode;
-	const operand = innerOperand(left);
-	const items = operand !== null && isTokenPart(operand.children[0], '(') ? bracketItemsOf(operand) : [left];
+function buildLambda(ctx: BuildContext, node: NodeOfProduction<CstNodes['expression'], 'expression ARROW expression'>): Lambda {
+	const left = node.children[0];
+	const operand = innerOperand(ctx, left);
+	const items = operand !== null && operand.children[0].kind === '(' ? nodePartsOf(operand, 'bracket_element') : [left];
 	const parameters = items.map((item): LambdaParameter => {
-		const element = item.kind === 'bracket_element' ? (item.children[0] as CstNode) : item;
-		const asToken = element.kind === 'element' ? findToken(element, 'AS') : null;
-		const value = buildExpression(ctx, asToken === null ? element : (element.children[0] as CstNode));
+		const element = item.kind === 'bracket_element' ? item.children[0] : item;
+		const aliased = element.kind === 'element' && isProduction(ctx, element, 'expression AS name') ? element : null;
+		const value = buildExpression(ctx, aliased === null ? element : aliased.children[0]);
 		if (value.kind !== 'columnReference') throw unexpectedNode(item);
 		const name = value.name.join('.');
-		return createNodeOf(item, { kind: 'lambdaParameter', name, alias: asToken === null ? null : nameOf(ctx, element.children[2]) });
+		return createNodeOf(item, { kind: 'lambdaParameter', name, alias: aliased === null ? null : nameOf(ctx, aliased.children[2]) });
 	});
-	return createNodeOf(node, { kind: 'lambda', parameters, body: buildExpression(ctx, parts[2] as CstNode) });
+	return createNodeOf(node, { kind: 'lambda', parameters, body: buildExpression(ctx, node.children[2]) });
 }
 
-function buildConstant(ctx: BuildContext, node: CstNode): Expression {
-	const [first, second] = node.children;
-	if (isNodePart(first, 'string_constant')) return buildStringToken(ctx, onlyToken(first));
-	if (first.type !== 'token') throw unexpectedNode(node);
-	switch (first.kind) {
+function buildConstant(ctx: BuildContext, node: CstNodes['constant']): Expression {
+	const { text, matched } = matchProduction(ctx, node);
+	switch (text) {
+		case 'string_constant':
+			return buildStringToken(ctx, onlyToken(matched));
 		case 'NUMBER':
-			return buildNumber(ctx, first, false);
+			return buildNumber(ctx, matched.children[0], false);
 		case 'NULL':
 			return createNodeOf(node, { kind: 'nullLiteral' });
 		case 'TRUE':
 		case 'FALSE':
-			return createNodeOf(node, { kind: 'booleanLiteral', value: first.kind === 'TRUE' });
-		case 'DATE':
-		case 'TIMESTAMP':
-			return createNodeOf(node, { kind: 'typedLiteral', type: first.kind === 'DATE' ? 'date' : 'timestamp', value: stringOfToken(ctx, second as CstToken) });
+			return createNodeOf(node, { kind: 'booleanLiteral', value: text === 'TRUE' });
+		case 'DATE STRING':
+		case 'TIMESTAMP STRING':
+			return createNodeOf(node, { kind: 'typedLiteral', type: text === 'DATE STRING' ? 'date' : 'timestamp', value: stringOfToken(ctx, matched.children[1]) });
 	}
-	throw unexpectedNode(node);
 }
 
-function buildOperand(ctx: BuildContext, node: CstNode): Expression {
-	const children = node.children;
-	const [first, second] = children;
-	if (children.length === 1 && first.type === 'node') return buildLeaf(ctx, first);
-	if (isTokenPart(first, 'DOUBLE_AT')) return createNodeOf(node, { kind: 'systemVariable', name: nameOf(ctx, second) });
-	if (isTokenPart(first, '*')) return createNodeOf(node, { kind: 'allColumns', qualifier: [], transformers: buildTransformers(ctx, findNode(node, 'column_transformers')) });
-	if (isTokenPart(first, 'EXISTS')) return createNodeOf(node, { kind: 'exists', query: buildQueryInBrackets(ctx, second as CstNode) });
-	if (isTokenPart(first, '(')) {
-		const items = bracketItemsOf(node);
-		const hasComma = children.some((child) => isTokenPart(child, ','));
-		if (items.length === 1 && !hasComma) return buildBracketElement(ctx, items[0]);
-		return createNodeOf(node, { kind: 'row', items: items.map((item) => buildBracketElement(ctx, item)) });
+function buildOperand(ctx: BuildContext, node: CstNodes['operand']): Expression {
+	const { text, matched } = matchProduction(ctx, node);
+	switch (text) {
+		case 'constant':
+		case 'name':
+		case 'function_call':
+		case 'special_function':
+		case 'query_parameter':
+		case 'columns_matcher':
+		case 'select_with_parens':
+		case 'case_expression':
+		case 'interval_expression':
+			return buildLeaf(ctx, matched.children[0]);
+		case 'DOUBLE_AT name':
+			return createNodeOf(node, { kind: 'systemVariable', name: nameOf(ctx, matched.children[1]) });
+		case '*':
+		case '* column_transformers':
+			return createNodeOf(node, { kind: 'allColumns', qualifier: [], transformers: buildTransformers(ctx, findNode(node, 'column_transformers')) });
+		case 'EXISTS select_with_parens':
+			return createNodeOf(node, { kind: 'exists', query: buildQueryInBrackets(ctx, matched.children[1]) });
+		case '( bracket_element )':
+			return buildBracketElement(ctx, matched.children[1]);
+		case '( )':
+		case '( bracket_element , )':
+		case '( bracket_element , operand_bracket_element_list operand_optional_comma )':
+			return createNodeOf(node, { kind: 'row', items: nodePartsOf(node, 'bracket_element').map((item) => buildBracketElement(ctx, item)) });
+		case '[ ]':
+		case '[ element_list ]':
+		case 'ARRAY [ operand_optional_element_list ]':
+			return createNodeOf(node, { kind: 'arrayLiteral', elements: buildExpressionElements(ctx, findNode(node, 'element_list')) });
+		default:
+			throw unexpectedNode(node);
 	}
-	if (isTokenPart(first, '[') || isTokenPart(first, 'ARRAY')) {
-		const list = findNode(node, 'element_list');
-		return createNodeOf(node, { kind: 'arrayLiteral', elements: itemsOf(list, 'element').map((item) => buildElementExpression(ctx, item)) });
-	}
-	throw unexpectedNode(node);
 }
 
 /** An item in round brackets: an expression, an expression with an alias, or an order of the key of a table. */
-function buildBracketElement(ctx: BuildContext, node: CstNode): Expression {
-	const parts = partsOf(node);
-	if (parts.length === 2 && isNodePart(parts[1], 'sort_direction')) {
-		return createNodeOf(node, { kind: 'orderedKey', expression: buildExpression(ctx, parts[0] as CstNode), direction: directionOf(parts[1]) ?? 'asc' });
+function buildBracketElement(ctx: BuildContext, node: CstNodes['bracket_element']): Expression {
+	if (isProduction(ctx, node, 'expression sort_direction')) {
+		return createNodeOf(node, { kind: 'orderedKey', expression: buildExpression(ctx, node.children[0]), direction: directionOf(node.children[1]) ?? 'asc' });
 	}
 	return buildElementExpression(ctx, node);
 }
 
 /** An element that must be an expression: `expr` or `expr AS name`, and in the calls with keywords `expr name`. */
-export function buildElementExpression(ctx: BuildContext, node: CstNode): Expression {
+export function buildElementExpression(ctx: BuildContext, node: CstNodes['element' | 'bracket_element' | 'special_element']): Expression {
 	const argument = buildElement(ctx, node);
 	if (argument.kind === 'settingsArgument') throw unexpectedNode(node);
 	return argument;
 }
 
 /** An `element`: an expression, `expr AS name`, or `SETTINGS ...` among the arguments of a table function. */
-export function buildElement(ctx: BuildContext, node: CstNode): FunctionArgument {
-	const child = node.children[0];
-	if (node.kind !== 'element' && isNodePart(child, 'element')) {
-		if (node.children.length === 1) return buildElement(ctx, child);
+export function buildElement(ctx: BuildContext, node: CstNodes['element' | 'bracket_element' | 'special_element']): FunctionArgument {
+	const { text, matched } = matchProduction(ctx, node);
+	switch (text) {
+		case 'element':
+			return buildElement(ctx, matched.children[0]);
+		case 'SETTINGS setting_list':
+			return createNodeOf(node, { kind: 'settingsArgument', settings: buildSettingList(ctx, matched.children[1]) });
+		case 'expression':
+			return buildExpression(ctx, matched.children[0]);
+		default:
+			return createNodeOf(node, { kind: 'aliasedExpression', expression: buildExpression(ctx, matched.children[0]), alias: nameOf(ctx, matched.children[matched.children.length - 1]) });
 	}
-	if (isTokenPart(child, 'SETTINGS')) return createNodeOf(node, { kind: 'settingsArgument', settings: buildSettingList(ctx, nodeOf(node, 'setting_list')) });
-	if (node.children.length === 1) return buildExpression(ctx, node);
-	const parts = partsOf(node);
-	const value = buildExpression(ctx, parts[0] as CstNode);
-	const aliasPart = parts[parts.length - 1];
-	return createNodeOf(node, { kind: 'aliasedExpression', expression: value, alias: nameOf(ctx, aliasPart) });
 }
 
 /** The items of an `element_list` as arguments. */
-export function buildElementList(ctx: BuildContext, node: CstNode | null): FunctionArgument[] {
+export function buildElementList(ctx: BuildContext, node: CstNodes['element_list'] | null): FunctionArgument[] {
 	return itemsOf(node, 'element').map((item) => buildElement(ctx, item));
 }
 
 /** The items of an `element_list` as expressions. */
-export function buildExpressionElements(ctx: BuildContext, node: CstNode | null): Expression[] {
+export function buildExpressionElements(ctx: BuildContext, node: CstNodes['element_list' | 'element'] | null): Expression[] {
 	return itemsOf(node, 'element').map((item) => buildElementExpression(ctx, item));
 }
 
 /** The items of an `expression_list`. */
-export function buildExpressionList(ctx: BuildContext, node: CstNode | null): Expression[] {
+export function buildExpressionList(ctx: BuildContext, node: CstNodes['expression_list'] | null): Expression[] {
 	return itemsOf(node, 'expression').map((item) => buildExpression(ctx, item));
 }
 
-export function buildQueryParameter(ctx: BuildContext, node: CstNode): QueryParameter {
+export function buildQueryParameter(ctx: BuildContext, node: CstNodes['query_parameter']): QueryParameter {
 	return createNodeOf(node, { kind: 'queryParameter', name: nameOf(ctx, nodeOf(node, 'name')), type: buildDataType(ctx, nodeOf(node, 'data_type')) });
 }
 
-function buildColumnsMatcher(ctx: BuildContext, node: CstNode, qualifier: readonly string[]): ColumnsMatcher {
+function buildColumnsMatcher(ctx: BuildContext, node: CstNodes['columns_matcher'], qualifier: readonly string[]): ColumnsMatcher {
 	const list = itemsOf(findNode(node, 'element_list'), 'element');
 	const transformers = buildTransformers(ctx, findNode(node, 'column_transformers'));
 	const only = list.length === 1 ? numberOrString(list[0]) : null;
@@ -491,27 +536,30 @@ function numberOrString(element: CstElement): CstToken | null {
 	return current.type === 'token' && (current.kind === 'STRING' || current.kind === 'NUMBER') ? current : null;
 }
 
-export function buildTransformers(ctx: BuildContext, node: CstNode | null): ColumnTransformer[] {
+export function buildTransformers(ctx: BuildContext, node: CstNodes['column_transformers'] | null): ColumnTransformer[] {
 	return itemsOf(node, 'column_transformer').map((item) => buildTransformer(ctx, item));
 }
 
-function buildTransformer(ctx: BuildContext, node: CstNode): ColumnTransformer {
-	const parts = partsOf(node);
-	const [first, second] = parts;
+function buildTransformer(ctx: BuildContext, node: CstNodes['column_transformer']): ColumnTransformer {
+	const { text, matched } = matchProduction(ctx, node);
 	const isStrict = hasPart(node, 'STRICT');
-	if (isTokenPart(first, 'APPLY')) {
-		if (isTokenPart(second, '(')) {
-			const [item, prefix] = itemsOf(findNode(node, 'element_list'), 'element').map((element) => buildElementExpression(ctx, element));
+	switch (text) {
+		case 'APPLY ( element_list )': {
+			const [item, prefix] = buildExpressionElements(ctx, matched.children[2]);
 			return createNodeOf(node, { kind: 'columnsApply', function: item, prefix: prefix ?? null });
 		}
-		const name = second as CstNode;
-		const third = parts[2];
-		if (isTokenPart(third, 'ARROW')) {
+		case 'APPLY name': {
+			const name = matched.children[1];
+			return createNodeOf(node, { kind: 'columnsApply', function: createNodeOf(name, { kind: 'columnReference', name: [nameOf(ctx, name)] }), prefix: null });
+		}
+		case 'APPLY name ARROW expression': {
+			const name = matched.children[1];
 			const parameter = createNodeOf(name, { kind: 'lambdaParameter', name: nameOf(ctx, name), alias: null });
-			const lambda = createNodeOfAt(node, name.start, node.end, { kind: 'lambda', parameters: [parameter], body: buildExpression(ctx, parts[3] as CstNode) });
+			const lambda = createNodeOfAt(node, name.start, node.end, { kind: 'lambda', parameters: [parameter], body: buildExpression(ctx, matched.children[3]) });
 			return createNodeOf(node, { kind: 'columnsApply', function: lambda, prefix: null });
 		}
-		if (isTokenPart(third, '(')) {
+		case 'APPLY name ( element_list )': {
+			const name = matched.children[1];
 			const call: FunctionCall = createNodeOfAt(node, name.start, node.end, {
 				kind: 'functionCall',
 				name: [nameOf(ctx, name)],
@@ -519,35 +567,37 @@ function buildTransformer(ctx: BuildContext, node: CstNode): ColumnTransformer {
 				hasStar: false,
 				isDistinct: false,
 				over: null,
-				parameters: buildElementList(ctx, findNode(node, 'element_list')),
+				parameters: buildElementList(ctx, matched.children[3]),
 				filter: null,
 				nullTreatment: null,
 			});
 			return createNodeOf(node, { kind: 'columnsApply', function: call, prefix: null });
 		}
-		return createNodeOf(node, { kind: 'columnsApply', function: createNodeOf(name, { kind: 'columnReference', name: [nameOf(ctx, name)] }), prefix: null });
+		case 'EXCEPT column_transformer_optional_STRICT STRING':
+			return createNodeOf(node, { kind: 'columnsExcept', isStrict, columns: [], pattern: stringOfToken(ctx, matched.children[2]) });
+		case 'EXCEPT column_transformer_optional_STRICT name': {
+			const name = matched.children[2];
+			return createNodeOf(node, { kind: 'columnsExcept', isStrict, columns: [createNodeOf(name, { kind: 'columnReference', name: [nameOf(ctx, name)] })], pattern: null });
+		}
+		case 'EXCEPT column_transformer_optional_STRICT ( element_list )':
+			return createNodeOf(node, { kind: 'columnsExcept', isStrict, columns: buildExpressionElements(ctx, matched.children[3]), pattern: null });
+		case 'REPLACE column_transformer_optional_STRICT ( replace_list )': {
+			const replacements = itemsOf(matched.children[3], 'replace_item').map((item) =>
+				createNodeOf(item, { kind: 'columnReplacement', expression: buildExpression(ctx, item.children[0]), name: nameOf(ctx, item.children[2]) }),
+			);
+			return createNodeOf(node, { kind: 'columnsReplace', isStrict, replacements });
+		}
+		case 'LIKE STRING':
+		case 'ILIKE STRING':
+			return createNodeOf(node, { kind: 'columnsLike', pattern: stringOfToken(ctx, matched.children[1]), isCaseInsensitive: text === 'ILIKE STRING' });
 	}
-	if (isTokenPart(first, 'EXCEPT')) {
-		const value = parts.find((part) => isNodePart(part, 'name') || isTokenPart(part, 'STRING'));
-		if (isTokenPart(value, 'STRING')) return createNodeOf(node, { kind: 'columnsExcept', isStrict, columns: [], pattern: stringOfToken(ctx, value) });
-		if (isNodePart(value, 'name')) return createNodeOf(node, { kind: 'columnsExcept', isStrict, columns: [createNodeOf(value, { kind: 'columnReference', name: [nameOf(ctx, value)] })], pattern: null });
-		return createNodeOf(node, { kind: 'columnsExcept', isStrict, columns: buildExpressionElements(ctx, findNode(node, 'element_list')), pattern: null });
-	}
-	if (isTokenPart(first, 'REPLACE')) {
-		const replacements = itemsOf(findNode(node, 'replace_list'), 'replace_item').map((item) =>
-			createNodeOf(item, { kind: 'columnReplacement', expression: buildExpression(ctx, item.children[0] as CstNode), name: nameOf(ctx, item.children[2]) }),
-		);
-		return createNodeOf(node, { kind: 'columnsReplace', isStrict, replacements });
-	}
-	if (isTokenPart(first, 'LIKE', 'ILIKE')) return createNodeOf(node, { kind: 'columnsLike', pattern: stringOfToken(ctx, second as CstToken), isCaseInsensitive: first.kind === 'ILIKE' });
-	throw unexpectedNode(node);
 }
 
 /**
  * A call: `f(args)`, `f(params)(args)` or `f(query)`, with FILTER, RESPECT NULLS or IGNORE NULLS and OVER. `f(*)` has the
  * star and no arguments. ALL before the arguments adds nothing.
  */
-export function buildFunctionCall(ctx: BuildContext, node: CstNode): FunctionCall {
+export function buildFunctionCall(ctx: BuildContext, node: CstNodes['function_call']): FunctionCall {
 	const head = nodeOf(node, 'function_head');
 	const name = [nameOf(ctx, nodeOf(head, 'name'))];
 	const lists = nodePartsOf(head, 'function_arguments');
@@ -582,7 +632,7 @@ export function buildFunctionCall(ctx: BuildContext, node: CstNode): FunctionCal
  * The arguments with the names before a lambda as its parameters: ClickHouse reads `arrayMap(x, y -> x + y, a, b)` as a
  * lambda of x and y. The grammar reads `x` there as an argument.
  */
-function mergeLambdaParameters(elements: readonly CstNode[], args: FunctionArgument[]): FunctionArgument[] {
+function mergeLambdaParameters(elements: readonly CstNodes['element' | 'special_element'][], args: FunctionArgument[]): FunctionArgument[] {
 	// A lambda in brackets keeps the names before it as arguments.
 	const index = args.findIndex((argument, position) => argument.kind === 'lambda' && argument.start === elements[position].start);
 	if (index <= 0) return args;
@@ -595,19 +645,19 @@ function mergeLambdaParameters(elements: readonly CstNode[], args: FunctionArgum
 }
 
 /** True for an element that is `*` alone, without a qualifier and transformers. */
-function isBareStar(element: CstNode): boolean {
+function isBareStar(element: CstNodes['element']): boolean {
 	let current: CstElement = element;
 	while (current.type === 'node' && current.children.length === 1) current = current.children[0];
 	return current.type === 'token' && current.kind === '*';
 }
 
-function buildOver(ctx: BuildContext, node: CstNode): WindowSpecification | WindowReference {
+function buildOver(ctx: BuildContext, node: CstNodes['over_clause']): WindowSpecification | WindowReference {
 	const name = findNode(node, 'name');
 	if (name !== null && node.children.length === 2) return createNodeOf(name, { kind: 'windowReference', name: nameOf(ctx, name) });
 	return buildWindowSpecification(ctx, nodeOf(node, 'window_specification'));
 }
 
-export function buildWindowSpecification(ctx: BuildContext, node: CstNode): WindowSpecification {
+export function buildWindowSpecification(ctx: BuildContext, node: CstNodes['window_specification']): WindowSpecification {
 	const name = findNode(node, 'name');
 	const partition = findNode(node, 'element_list');
 	const order = findNode(node, 'order_by_list');
@@ -622,7 +672,7 @@ export function buildWindowSpecification(ctx: BuildContext, node: CstNode): Wind
 }
 
 /** A frame with one bound has the implied end CURRENT ROW. */
-function buildWindowFrame(ctx: BuildContext, node: CstNode): WindowFrame {
+function buildWindowFrame(ctx: BuildContext, node: CstNodes['window_frame']): WindowFrame {
 	const unitToken = tokenPartsOf(node)[0];
 	const unit = unitToken.kind === 'ROWS' ? 'rows' : unitToken.kind === 'RANGE' ? 'range' : 'groups';
 	const bounds = nodePartsOf(node, 'frame_bound').map((bound) => buildFrameBound(ctx, bound));
@@ -630,7 +680,7 @@ function buildWindowFrame(ctx: BuildContext, node: CstNode): WindowFrame {
 	return createNodeOf(node, { kind: 'windowFrame', unit, startBound: bounds[0], endBound });
 }
 
-function buildFrameBound(ctx: BuildContext, node: CstNode): FrameBound {
+function buildFrameBound(ctx: BuildContext, node: CstNodes['frame_bound']): FrameBound {
 	const words = tokenPartsOf(node).map((token) => token.kind);
 	const value = findNode(node, 'between_frame_value');
 	if (words.includes('UNBOUNDED')) return createNodeOf(node, { kind: 'frameBound', boundType: words.includes('PRECEDING') ? 'unboundedPreceding' : 'unboundedFollowing', offset: null });
@@ -638,18 +688,18 @@ function buildFrameBound(ctx: BuildContext, node: CstNode): FrameBound {
 	return createNodeOf(node, { kind: 'frameBound', boundType: words.includes('PRECEDING') ? 'preceding' : 'following', offset: value === null ? null : buildExpression(ctx, value) });
 }
 
-export function directionOf(node: CstNode | null | CstElement): 'asc' | 'desc' | null {
+export function directionOf(node: CstNodes['sort_direction'] | null): 'asc' | 'desc' | null {
 	if (node === null) return null;
 	const token = onlyToken(node);
 	return token.kind === 'DESC' || token.kind === 'DESCENDING' ? 'desc' : 'asc';
 }
 
 /** The items of an `order_by_list` that is no ORDER BY ALL. */
-export function buildSortItems(ctx: BuildContext, node: CstNode): SortItem[] {
+export function buildSortItems(ctx: BuildContext, node: CstNodes['order_by_list']): SortItem[] {
 	return itemsOf(node, 'order_by_element').map((item) => buildSortItem(ctx, item));
 }
 
-export function buildSortItem(ctx: BuildContext, node: CstNode): SortItem {
+export function buildSortItem(ctx: BuildContext, node: CstNodes['order_by_element']): SortItem {
 	const nulls = nodeAfter(node, 'NULLS');
 	const nullsToken = partsOf(node).find((part) => isTokenPart(part, 'FIRST', 'LAST'));
 	const collation = partsOf(node).find((part) => isTokenPart(part, 'STRING'));
@@ -664,8 +714,8 @@ export function buildSortItem(ctx: BuildContext, node: CstNode): SortItem {
 	});
 }
 
-function buildWithFill(ctx: BuildContext, node: CstNode): WithFill {
-	const after = (kind: string) => {
+function buildWithFill(ctx: BuildContext, node: CstNodes['with_fill']): WithFill {
+	const after = (kind: 'FROM' | 'TO' | 'STEP' | 'STALENESS') => {
 		const part = nodeAfter(node, kind);
 		return part === null ? null : buildExpression(ctx, part);
 	};
@@ -673,9 +723,8 @@ function buildWithFill(ctx: BuildContext, node: CstNode): WithFill {
 }
 
 /** The calls whose arguments have keywords. */
-function buildSpecialFunction(ctx: BuildContext, node: CstNode): Expression {
-	const production = productionOf(ctx, node);
-	const keyword = node.children[0] as CstToken;
+function buildSpecialFunction(ctx: BuildContext, node: CstNodes['special_function']): Expression {
+	const [keyword] = node.children;
 	const word = ctx.source.slice(keyword.start, keyword.end);
 	const elements = nodePartsOf(node, 'special_element');
 	const list = findNode(node, 'special_element_list');
@@ -692,15 +741,15 @@ function buildSpecialFunction(ctx: BuildContext, node: CstNode): Expression {
 			if (list !== null) return call(listArguments());
 			const types = nodePartsOf(node, 'data_type');
 			const expression = buildExpression(ctx, nodeOf(node, 'expression'));
-			if (production.includes('bare_alias')) {
-				const alias = nodeOf(node, 'bare_alias');
+			const alias = findNode(node, 'bare_alias');
+			if (alias !== null) {
 				const aliased = createNodeOfAt(node, expression.start, alias.end, { kind: 'aliasedExpression', expression, alias: nameOf(ctx, alias) });
 				return createNodeOf(node, { kind: 'cast', expression: aliased, type: buildDataType(ctx, types[0]), isTry });
 			}
 			if (types.length === 2) {
 				// `CAST(x AS a AS T)`: the first AS names the value, because another AS follows.
-				const alias = types[0];
-				const aliased = createNodeOfAt(node, expression.start, alias.end, { kind: 'aliasedExpression', expression, alias: ctx.source.slice(alias.start, alias.end) });
+				const [name] = types;
+				const aliased = createNodeOfAt(node, expression.start, name.end, { kind: 'aliasedExpression', expression, alias: sourceText(ctx, name) });
 				return createNodeOf(node, { kind: 'cast', expression: aliased, type: buildDataType(ctx, types[1]), isTry });
 			}
 			return createNodeOf(node, { kind: 'cast', expression, type: buildDataType(ctx, types[0]), isTry });
@@ -753,7 +802,7 @@ const dateFunctions: Readonly<Record<string, '+' | '-' | 'difference'>> = Object
  * The calls of dates, as ClickHouse reads them: `DATE_ADD(unit, n, x)` is `x + INTERVAL n unit`, `DATE_ADD(x, y)` is
  * `x + y`, the calls of SUB are the same with `-`, and the unit word of DATEDIFF is a string with the interval kind.
  */
-function buildDateFunction(ctx: BuildContext, node: CstNode, word: string, args: FunctionArgument[], call: (args: FunctionArgument[]) => FunctionCall): Expression {
+function buildDateFunction(ctx: BuildContext, node: CstNodes['special_function'], word: string, args: FunctionArgument[], call: (args: FunctionArgument[]) => FunctionCall): Expression {
 	const operation = dateFunctions[word.toUpperCase()];
 	const [first, second, third] = args;
 	const unit = first !== undefined && first.kind === 'columnReference' && first.name.length === 1 ? intervalUnitOf(ctx.source.slice(first.start, first.end)) : null;
@@ -771,7 +820,7 @@ function buildDateFunction(ctx: BuildContext, node: CstNode, word: string, args:
 }
 
 /** `CASE [x] WHEN a THEN b ... [ELSE c] END`. */
-function buildCase(ctx: BuildContext, node: CstNode): Expression {
+function buildCase(ctx: BuildContext, node: CstNodes['case_expression']): Expression {
 	const parts = partsOf(node);
 	const argument = isNodePart(parts[1], 'element') ? buildElementExpression(ctx, parts[1]) : null;
 	const whenClauses = nodePartsOf(node, 'when_clause').map(
@@ -780,7 +829,7 @@ function buildCase(ctx: BuildContext, node: CstNode): Expression {
 			return createNodeOf(clause, { kind: 'whenClause', condition: buildElementExpression(ctx, condition), result: buildElementExpression(ctx, result) });
 		},
 	);
-	const elseNode = nodeAfter(node, 'ELSE');
+	const elseNode = findNode(childOf(node, 'case_expression_optional_ELSE_element'), 'element');
 	return createNodeOf(node, { kind: 'case', argument, whenClauses, defaultResult: elseNode === null ? null : buildElementExpression(ctx, elseNode) });
 }
 
@@ -807,18 +856,21 @@ export function intervalUnitOf(word: string): IntervalUnit | null {
 	return intervalUnits[word.toUpperCase()] ?? null;
 }
 
-function unitOf(ctx: BuildContext, node: CstNode): IntervalUnit {
+function unitOf(ctx: BuildContext, node: CstNodes['name']): IntervalUnit {
 	const unit = intervalUnitOf(nameOf(ctx, node));
 	if (unit === null) throw unexpectedNode(node);
 	return unit;
 }
 
 /** `INTERVAL value unit`, `INTERVAL 'text'` and `INTERVAL 'text' unit TO unit`. */
-function buildInterval(ctx: BuildContext, node: CstNode): Expression {
-	const [keyword, value] = node.children;
-	const names = nodePartsOf(node, 'name');
-	if (isTokenPart(keyword, 'INTERVAL_TEXT')) return createNodeOf(node, { kind: 'interval', value: buildStringToken(ctx, value as CstToken), unit: null, endUnit: null });
-	if (isTokenPart(keyword, 'INTERVAL_RANGE')) return createNodeOf(node, { kind: 'interval', value: buildStringToken(ctx, value as CstToken), unit: unitOf(ctx, names[0]), endUnit: unitOf(ctx, names[1]) });
-	return createNodeOf(node, { kind: 'interval', value: buildExpression(ctx, value as CstNode), unit: unitOf(ctx, names[0]), endUnit: null });
+function buildInterval(ctx: BuildContext, node: CstNodes['interval_expression']): Expression {
+	const { text, matched } = matchProduction(ctx, node);
+	switch (text) {
+		case 'INTERVAL_TEXT STRING':
+			return createNodeOf(node, { kind: 'interval', value: buildStringToken(ctx, matched.children[1]), unit: null, endUnit: null });
+		case 'INTERVAL_RANGE STRING name TO name':
+			return createNodeOf(node, { kind: 'interval', value: buildStringToken(ctx, matched.children[1]), unit: unitOf(ctx, matched.children[2]), endUnit: unitOf(ctx, matched.children[4]) });
+		case 'INTERVAL expression name':
+			return createNodeOf(node, { kind: 'interval', value: buildExpression(ctx, matched.children[1]), unit: unitOf(ctx, matched.children[2]), endUnit: null });
+	}
 }
-

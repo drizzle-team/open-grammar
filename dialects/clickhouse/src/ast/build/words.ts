@@ -1,4 +1,4 @@
-import type { CstNode, CstToken } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { createNodeOfAt, findNode, isNodePart, isTokenPart, itemsOf, type BuildContext } from '../cst.ts';
 import type { Expression } from '../types/expressions.ts';
 import type { WordClause, WordPair, WordValue } from '../types/definitions.ts';
@@ -6,11 +6,11 @@ import type { Setting } from '../types/queries.ts';
 import type { Statement } from '../types/statement.ts';
 import { parse } from '../../dialect.ts';
 import { buildExpression, buildQueryParameter } from './expressions.ts';
-import { buildNumber, nameOf, stringOfToken } from './names.ts';
+import { buildNumber, nameOf, stringOf } from './names.ts';
 
 /** An item of a word list at its top level: a word, a value, a symbol or a list in brackets. */
 export interface WordItem {
-	readonly node: CstNode;
+	readonly node: CstNodes['word_item'];
 	/** The text of a bare word in upper case, or null for a quoted name, a value or a symbol. */
 	readonly word: string | null;
 	/** The kind of a symbol, such as `,` or `=`, or null. A list in brackets is no symbol. */
@@ -18,13 +18,13 @@ export interface WordItem {
 }
 
 /** The items of a word list, in order. */
-export function wordItemsOf(ctx: BuildContext, node: CstNode | null): WordItem[] {
+export function wordItemsOf(ctx: BuildContext, node: CstNodes['word_list'] | null): WordItem[] {
 	return itemsOf(node, 'word_item').map((item): WordItem => {
 		const child = item.children[0];
 		if (child.type === 'token' && child.kind === 'SETTINGS_PROFILE') return { node: item, word: ctx.source.slice(child.start, child.end).toUpperCase().replace(/\s+/g, ' '), symbol: null };
 		if (child.type === 'token') return { node: item, word: null, symbol: child.kind === '(' || child.kind === '[' ? null : child.kind };
 		if (child.kind === 'name') {
-			const token = child.children[0] as CstToken;
+			const token = child.children[0];
 			return { node: item, word: token.kind === 'QUOTED_IDENT' ? null : ctx.source.slice(token.start, token.end).toUpperCase(), symbol: null };
 		}
 		return { node: item, word: null, symbol: null };
@@ -47,7 +47,7 @@ export function stringOfItem(ctx: BuildContext, item: WordItem | undefined): str
 	const child = item.node.children[0];
 	if (!isNodePart(child, 'constant')) return null;
 	const inner = child.children[0];
-	if (isNodePart(inner, 'string_constant')) return stringOfToken(ctx, inner.children[0] as CstToken);
+	if (isNodePart(inner, 'string_constant')) return stringOf(ctx, inner);
 	return null;
 }
 

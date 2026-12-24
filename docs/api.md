@@ -387,9 +387,9 @@ The entry point has no completion, no knowledge, no highlighting, no schema and 
 
 The view statements cost 1,148 bytes brotli of the query entry point.
 
-## Typed CST nodes of Postgres
+## Typed CST nodes
 
-`CstNodes` of `open-grammar/postgres` has one type for each grammar rule. The type is a union over the productions of the rule, and each member states the kind, the production and the children. `parse` returns the untyped `CstNode`, because a text with an error gives a repaired tree that the types do not describe. Cast a node of a text without errors one time, and every later read is typed.
+`CstNodes` of a dialect entry point, such as `open-grammar/postgres` or `open-grammar/sqlite`, has one type for each grammar rule of the dialect. Every dialect has its own `CstNodes`, and the readers are the same functions in all of them. The type of a rule is a union over the productions of the rule, and each member states the kind, the production and the children. `parse` returns the untyped `CstNode`, because a text with an error gives a repaired tree that the types do not describe. Cast a node of a text without errors one time, and every later read is typed.
 
 ```ts
 import { childOf, createCstTransform, findChild, parse, utils, type CstNodes } from 'open-grammar/postgres';
@@ -417,6 +417,8 @@ const transform = createCstTransform<CstNodes, Results>({
 });
 columns.map((column) => transform(column)); // [{ name: 'id', type: 'int[]' }, { name: 'name', type: 'text' }]
 ```
+
+A token keeps its own kind when the grammar reads it as something else. For example, SQLite reads the keyword `KEY` as a name in `select key from t`. The type of such a position lists every kind that can stand there, so `kind` of the token has a union type.
 
 The transform calls itself for each level of the tree, so a very deep tree can exceed the call stack.
 
