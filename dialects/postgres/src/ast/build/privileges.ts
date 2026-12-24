@@ -1,4 +1,5 @@
-import type { CstNode } from '../../../../../shared/parser/types.ts';
+import type { ProductionText } from '../../../../../shared/ast/typed-cst.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
 import { childOf, createNode, findChild, hasToken, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type {
@@ -28,7 +29,7 @@ import { buildRoleList, buildRoleSpecification } from './roles.ts';
 import { buildFunctionSignatureList } from './signatures.ts';
 
 /** Builds a `privileges` rule. `ALL` and `ALL PRIVILEGES` give one privilege with the name null. */
-export function buildPrivileges(ctx: BuildContext, node: CstNode): Privilege[] {
+export function buildPrivileges(ctx: BuildContext, node: CstNodes['privileges']): Privilege[] {
 	const list = findChild(node, 'privilege_list');
 	if (list !== null) return buildPrivilegeList(ctx, list);
 	const columns = findChild(node, 'columnList');
@@ -36,7 +37,7 @@ export function buildPrivileges(ctx: BuildContext, node: CstNode): Privilege[] {
 }
 
 /** Builds a privilege_list, also as the granted roles of a role grant. */
-export function buildPrivilegeList(ctx: BuildContext, node: CstNode): Privilege[] {
+export function buildPrivilegeList(ctx: BuildContext, node: CstNodes['privilege_list']): Privilege[] {
 	return childrenOfKind(node, 'privilege').map((item) => {
 		const first = item.children[0];
 		let name: string;
@@ -49,7 +50,7 @@ export function buildPrivilegeList(ctx: BuildContext, node: CstNode): Privilege[
 	});
 }
 
-const objectTypes: Record<string, GrantObjectType> = {
+const objectTypes: Partial<Record<ProductionText<CstNodes['privilege_target']>, GrantObjectType>> = {
 	qualified_name_list: 'table',
 	'TABLE qualified_name_list': 'table',
 	'SEQUENCE qualified_name_list': 'sequence',
@@ -79,7 +80,7 @@ const schemaObjectTypes: Record<string, GrantAllInSchemas['objectType']> = {
 };
 
 /** Builds a privilege_target. A target without an object type is `table`, as `TABLE` adds nothing. */
-export function buildGrantTarget(ctx: BuildContext, node: CstNode): GrantTarget {
+export function buildGrantTarget(ctx: BuildContext, node: CstNodes['privilege_target']): GrantTarget {
 	const production = productionOf(ctx, node);
 	const objectType = objectTypes[production];
 	if (objectType !== undefined) {
@@ -98,13 +99,13 @@ export function buildGrantTarget(ctx: BuildContext, node: CstNode): GrantTarget 
 		});
 	}
 	const second = node.children[1];
-	if (first.kind === 'ALL' && second.type === 'token' && schemaObjectTypes[second.kind] !== undefined) {
+	if (first.kind === 'ALL' && second?.type === 'token' && schemaObjectTypes[second.kind] !== undefined) {
 		return createNode<GrantAllInSchemas>(node, { kind: 'grantAllInSchemas', objectType: schemaObjectTypes[second.kind], schemas: buildNameList(ctx, childOf(node, 'name_list')) });
 	}
 	throw unexpectedNode(node);
 }
 
-function buildTargetNames(ctx: BuildContext, node: CstNode): QualifiedName[] {
+function buildTargetNames(ctx: BuildContext, node: CstNodes['privilege_target']): QualifiedName[] {
 	const qualified = findChild(node, 'qualified_name_list') ?? findChild(node, 'any_name_list');
 	if (qualified !== null) return buildQualifiedNameList(ctx, qualified);
 	const parameters = findChild(node, 'parameter_name_list');
@@ -125,7 +126,7 @@ const defaultObjectTypes: Record<string, DefaultPrivilegesTarget['objectType']> 
 };
 
 /** Builds a defacl_privilege_target. `ROUTINES` is `function`, as in Postgres. */
-function buildDefaultPrivilegesTarget(node: CstNode): DefaultPrivilegesTarget {
+function buildDefaultPrivilegesTarget(node: CstNodes['defacl_privilege_target']): DefaultPrivilegesTarget {
 	const first = node.children[0];
 	const objectType = first.type === 'token' ? defaultObjectTypes[first.kind] : undefined;
 	if (objectType === undefined) throw unexpectedNode(node);
@@ -133,23 +134,23 @@ function buildDefaultPrivilegesTarget(node: CstNode): DefaultPrivilegesTarget {
 }
 
 /** Builds a grantee_list. `GROUP` before a role adds nothing. */
-export function buildGranteeList(ctx: BuildContext, node: CstNode): RoleSpecification[] {
+export function buildGranteeList(ctx: BuildContext, node: CstNodes['grantee_list']): RoleSpecification[] {
 	return childrenOfKind(node, 'grantee').map((item) => buildRoleSpecification(ctx, childOf(item, 'RoleSpec')));
 }
 
 /** Builds an opt_granted_by. An empty clause gives null. */
-export function buildGrantedBy(ctx: BuildContext, node: CstNode): RoleSpecification | null {
+export function buildGrantedBy(ctx: BuildContext, node: CstNodes['opt_granted_by']): RoleSpecification | null {
 	const role = findChild(node, 'RoleSpec');
 	return role === null ? null : buildRoleSpecification(ctx, role);
 }
 
-function buildTarget(ctx: BuildContext, node: CstNode): GrantTarget {
+function buildTarget(ctx: BuildContext, node: CstNodes['GrantStmt' | 'RevokeStmt' | 'DefACLAction']): GrantTarget {
 	const target = findChild(node, 'privilege_target');
 	return target === null ? buildDefaultPrivilegesTarget(childOf(node, 'defacl_privilege_target')) : buildGrantTarget(ctx, target);
 }
 
 /** Builds a GrantStmt, or the GRANT form of DefACLAction. */
-export function buildGrant(ctx: BuildContext, node: CstNode): Grant {
+export function buildGrant(ctx: BuildContext, node: CstNodes['GrantStmt' | 'DefACLAction']): Grant {
 	const grantedBy = findChild(node, 'opt_granted_by');
 	return createNode<Grant>(node, {
 		kind: 'grant',
@@ -162,7 +163,7 @@ export function buildGrant(ctx: BuildContext, node: CstNode): Grant {
 }
 
 /** Builds a RevokeStmt, or a REVOKE form of DefACLAction. */
-export function buildRevoke(ctx: BuildContext, node: CstNode): Revoke {
+export function buildRevoke(ctx: BuildContext, node: CstNodes['RevokeStmt' | 'DefACLAction']): Revoke {
 	const grantedBy = findChild(node, 'opt_granted_by');
 	return createNode<Revoke>(node, {
 		kind: 'revoke',
@@ -176,7 +177,7 @@ export function buildRevoke(ctx: BuildContext, node: CstNode): Revoke {
 }
 
 /** Builds a GrantRoleStmt. `ADMIN OPTION` is `ADMIN TRUE`. */
-export function buildGrantRole(ctx: BuildContext, node: CstNode): GrantRole {
+export function buildGrantRole(ctx: BuildContext, node: CstNodes['GrantRoleStmt']): GrantRole {
 	const options = findChild(node, 'grant_role_opt_list');
 	return createNode<GrantRole>(node, {
 		kind: 'grantRole',
@@ -197,7 +198,7 @@ export function buildGrantRole(ctx: BuildContext, node: CstNode): GrantRole {
 }
 
 /** Builds a RevokeRoleStmt. `REVOKE x OPTION FOR` is the option `x` with `isEnabled: false`, as in Postgres. */
-export function buildRevokeRole(ctx: BuildContext, node: CstNode): RevokeRole {
+export function buildRevokeRole(ctx: BuildContext, node: CstNodes['RevokeRoleStmt']): RevokeRole {
 	const option = findChild(node, 'ColId');
 	return createNode<RevokeRole>(node, {
 		kind: 'revokeRole',
@@ -210,7 +211,7 @@ export function buildRevokeRole(ctx: BuildContext, node: CstNode): RevokeRole {
 }
 
 /** Builds an AlterDefaultPrivilegesStmt. `FOR USER` is `FOR ROLE`. */
-export function buildAlterDefaultPrivileges(ctx: BuildContext, node: CstNode): AlterDefaultPrivileges {
+export function buildAlterDefaultPrivileges(ctx: BuildContext, node: CstNodes['AlterDefaultPrivilegesStmt']): AlterDefaultPrivileges {
 	const action = childOf(node, 'DefACLAction');
 	return createNode<AlterDefaultPrivileges>(node, {
 		kind: 'alterDefaultPrivileges',

@@ -1,4 +1,4 @@
-import type { CstNode } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { integerOf, wordOf, type BuildContext } from '../cst.ts';
 import { childOf, createImpliedNode, createNode, findChild, hasToken, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type {
@@ -37,12 +37,12 @@ const identifierFlags: Record<string, [RoleFlag['flag'], boolean]> = {
 	noinherit: ['inherit', false],
 };
 
-function buildMembership(ctx: BuildContext, node: CstNode, relation: RoleMembership['relation']): RoleMembership {
+function buildMembership(ctx: BuildContext, node: CstNodes['CreateOptRoleElem' | 'AlterOptRoleElem'], relation: RoleMembership['relation']): RoleMembership {
 	return createNode<RoleMembership>(node, { kind: 'roleMembership', relation, roles: buildRoleList(ctx, childOf(node, 'role_list')) });
 }
 
 /** Builds a CreateOptRoleElem or AlterOptRoleElem. */
-function buildRoleOption(ctx: BuildContext, node: CstNode): RoleOption {
+function buildRoleOption(ctx: BuildContext, node: CstNodes['CreateOptRoleElem' | 'AlterOptRoleElem']): RoleOption {
 	const first = node.children[0];
 	if (first.type === 'node') {
 		if (first.kind !== 'AlterOptRoleElem') throw unexpectedNode(node);
@@ -81,7 +81,7 @@ function buildRoleOption(ctx: BuildContext, node: CstNode): RoleOption {
 	throw unexpectedNode(node);
 }
 
-function buildRoleOptions(ctx: BuildContext, node: CstNode): RoleOption[] {
+function buildRoleOptions(ctx: BuildContext, node: CstNodes['OptRoleList' | 'AlterOptRoleList']): RoleOption[] {
 	return node.children.map((item) => {
 		if (item.type !== 'node') throw unexpectedNode(node);
 		return buildRoleOption(ctx, item);
@@ -89,7 +89,7 @@ function buildRoleOptions(ctx: BuildContext, node: CstNode): RoleOption[] {
 }
 
 /** Builds a CreateRoleStmt, CreateUserStmt or CreateGroupStmt. */
-export function buildCreateRole(ctx: BuildContext, node: CstNode): CreateRole {
+export function buildCreateRole(ctx: BuildContext, node: CstNodes['CreateUserStmt' | 'CreateRoleStmt' | 'CreateGroupStmt']): CreateRole {
 	const optionList = childOf(node, 'OptRoleList');
 	const options = buildRoleOptions(ctx, optionList);
 	const hasLoginFlag = options.some((option) => option.kind === 'roleFlag' && option.flag === 'login');
@@ -100,7 +100,7 @@ export function buildCreateRole(ctx: BuildContext, node: CstNode): CreateRole {
 }
 
 /** Builds an AlterRoleStmt or AlterGroupStmt. */
-export function buildAlterRole(ctx: BuildContext, node: CstNode): AlterRole {
+export function buildAlterRole(ctx: BuildContext, node: CstNodes['AlterRoleStmt' | 'AlterGroupStmt']): AlterRole {
 	const role = buildRoleSpecification(ctx, childOf(node, 'RoleSpec'));
 	const addDrop = findChild(node, 'add_drop');
 	if (addDrop === null) {
@@ -113,7 +113,7 @@ export function buildAlterRole(ctx: BuildContext, node: CstNode): AlterRole {
 }
 
 /** Builds an AlterRoleSetStmt. */
-export function buildAlterRoleSetting(ctx: BuildContext, node: CstNode): AlterRoleSetting {
+export function buildAlterRoleSetting(ctx: BuildContext, node: CstNodes['AlterRoleSetStmt']): AlterRoleSetting {
 	const role = findChild(node, 'RoleSpec');
 	const database = findChild(childOf(node, 'opt_in_database'), 'name');
 	return createNode<AlterRoleSetting>(node, {
@@ -125,11 +125,11 @@ export function buildAlterRoleSetting(ctx: BuildContext, node: CstNode): AlterRo
 }
 
 /** Builds a DropRoleStmt: DROP ROLE, DROP USER or DROP GROUP. */
-export function buildDropRole(ctx: BuildContext, node: CstNode): DropRole {
+export function buildDropRole(ctx: BuildContext, node: CstNodes['DropRoleStmt']): DropRole {
 	return createNode<DropRole>(node, { kind: 'dropRole', hasIfExists: hasToken(node, 'IF_P'), roles: buildRoleList(ctx, childOf(node, 'role_list')) });
 }
 
-export function buildDropOwned(ctx: BuildContext, node: CstNode): DropOwned {
+export function buildDropOwned(ctx: BuildContext, node: CstNodes['DropOwnedStmt']): DropOwned {
 	return createNode<DropOwned>(node, {
 		kind: 'dropOwned',
 		roles: buildRoleList(ctx, childOf(node, 'role_list')),
@@ -137,7 +137,7 @@ export function buildDropOwned(ctx: BuildContext, node: CstNode): DropOwned {
 	});
 }
 
-export function buildReassignOwned(ctx: BuildContext, node: CstNode): ReassignOwned {
+export function buildReassignOwned(ctx: BuildContext, node: CstNodes['ReassignOwnedStmt']): ReassignOwned {
 	return createNode<ReassignOwned>(node, {
 		kind: 'reassignOwned',
 		roles: buildRoleList(ctx, childOf(node, 'role_list')),

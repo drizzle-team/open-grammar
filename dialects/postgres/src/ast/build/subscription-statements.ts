@@ -1,4 +1,4 @@
-import type { CstNode } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
 import { childOf, createNode, findChild, hasToken, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { AlterSubscription, CreateSubscription, DropSubscription } from '../types/access.ts';
@@ -7,30 +7,30 @@ import { buildDropBehavior } from './object-types.ts';
 import { buildDefinition } from './options.ts';
 import { buildOptionalDefinition } from './publication-statements.ts';
 
-function buildOptions(ctx: BuildContext, node: CstNode): CreateSubscription['options'] {
+function buildOptions(ctx: BuildContext, node: CstNodes['CreateSubscriptionStmt' | 'AlterSubscriptionStmt']): CreateSubscription['options'] {
 	const definition = findChild(node, 'definition');
 	if (definition !== null) return buildDefinition(ctx, definition);
 	const optional = findChild(node, 'opt_definition');
 	return optional === null ? [] : buildOptionalDefinition(ctx, optional);
 }
 
-function buildPublications(ctx: BuildContext, node: CstNode): string[] {
+function buildPublications(ctx: BuildContext, node: CstNodes['CreateSubscriptionStmt' | 'AlterSubscriptionStmt']): string[] {
 	const list = findChild(node, 'name_list');
 	return list === null ? [] : buildNameList(ctx, list);
 }
 
 /** The subscription name and, for the SERVER forms, the server name. */
-function buildNames(ctx: BuildContext, node: CstNode): { name: string; server: string | null } {
+function buildNames(ctx: BuildContext, node: CstNodes['CreateSubscriptionStmt' | 'AlterSubscriptionStmt']): { name: string; server: string | null } {
 	const names = childrenOfKind(node, 'name');
 	return { name: wordOf(ctx.source, names[0]), server: hasToken(node, 'SERVER') ? wordOf(ctx.source, names[1]) : null };
 }
 
-function buildConnection(ctx: BuildContext, node: CstNode): string | null {
+function buildConnection(ctx: BuildContext, node: CstNodes['CreateSubscriptionStmt' | 'AlterSubscriptionStmt']): string | null {
 	const connection = findChild(node, 'Sconst');
 	return connection === null ? null : wordOf(ctx.source, connection);
 }
 
-export function buildCreateSubscription(ctx: BuildContext, node: CstNode): CreateSubscription {
+export function buildCreateSubscription(ctx: BuildContext, node: CstNodes['CreateSubscriptionStmt']): CreateSubscription {
 	return createNode<CreateSubscription>(node, {
 		kind: 'createSubscription',
 		...buildNames(ctx, node),
@@ -41,19 +41,19 @@ export function buildCreateSubscription(ctx: BuildContext, node: CstNode): Creat
 }
 
 /** The action of an ALTER SUBSCRIPTION form by its keyword after the name, and the keyword after that. */
-function alterAction(node: CstNode): AlterSubscription['action'] {
+function alterAction(node: CstNodes['AlterSubscriptionStmt']): AlterSubscription['action'] {
 	const keyword = node.children[3];
 	const next = node.children[4];
 	if (keyword.type !== 'token') throw unexpectedNode(node);
 	switch (keyword.kind) {
 		case 'SET':
-			return next.type === 'token' && next.kind === 'PUBLICATION' ? 'setPublication' : 'setOptions';
+			return next?.type === 'token' && next.kind === 'PUBLICATION' ? 'setPublication' : 'setOptions';
 		case 'CONNECTION':
 			return 'connection';
 		case 'SERVER':
 			return 'server';
 		case 'REFRESH':
-			return next.type === 'token' && next.kind === 'SEQUENCES' ? 'refreshSequences' : 'refreshPublication';
+			return next?.type === 'token' && next.kind === 'SEQUENCES' ? 'refreshSequences' : 'refreshPublication';
 		case 'ADD_P':
 			return 'addPublication';
 		case 'DROP':
@@ -68,7 +68,7 @@ function alterAction(node: CstNode): AlterSubscription['action'] {
 	throw unexpectedNode(node);
 }
 
-export function buildAlterSubscription(ctx: BuildContext, node: CstNode): AlterSubscription {
+export function buildAlterSubscription(ctx: BuildContext, node: CstNodes['AlterSubscriptionStmt']): AlterSubscription {
 	return createNode<AlterSubscription>(node, {
 		kind: 'alterSubscription',
 		...buildNames(ctx, node),
@@ -79,7 +79,7 @@ export function buildAlterSubscription(ctx: BuildContext, node: CstNode): AlterS
 	});
 }
 
-export function buildDropSubscription(ctx: BuildContext, node: CstNode): DropSubscription {
+export function buildDropSubscription(ctx: BuildContext, node: CstNodes['DropSubscriptionStmt']): DropSubscription {
 	return createNode<DropSubscription>(node, {
 		kind: 'dropSubscription',
 		name: wordOf(ctx.source, childOf(node, 'name')),

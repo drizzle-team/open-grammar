@@ -1,4 +1,5 @@
-import type { CstNode } from '../../../../../shared/parser/types.ts';
+import type { ChildKind, ProductionText } from '../../../../../shared/ast/typed-cst.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
 import { childOf, createNode, findChild, findFilledChild, hasToken, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { Relation } from '../types/queries.ts';
@@ -10,7 +11,7 @@ import { buildRelationReference } from './utility-objects.ts';
 import { buildOptionalUtilityOptions, buildUtilityOptionList, flagOption } from './utility-options.ts';
 
 /** The options of `( utility_option_list )` or `opt_utility_option_list` in the node, or an empty list. */
-function buildOptions(ctx: BuildContext, node: CstNode): UtilityOption[] {
+function buildOptions(ctx: BuildContext, node: CstNodes['AnalyzeStmt' | 'VacuumStmt' | 'RepackStmt' | 'ReindexStmt' | 'CheckPointStmt']): UtilityOption[] {
 	const list = findChild(node, 'utility_option_list');
 	if (list !== null) return buildUtilityOptionList(ctx, list);
 	const optional = findChild(node, 'opt_utility_option_list');
@@ -18,7 +19,7 @@ function buildOptions(ctx: BuildContext, node: CstNode): UtilityOption[] {
 }
 
 /** The option of a keyword such as `VERBOSE` in an optional rule such as opt_verbose, or of a direct token. */
-function pushFlag(options: UtilityOption[], node: CstNode, ruleKind: string, tokenKind: string, name: string): void {
+function pushFlag(options: UtilityOption[], node: CstNodes['AnalyzeStmt' | 'VacuumStmt' | 'RepackStmt' | 'ReindexStmt'], ruleKind: ChildKind<CstNodes['AnalyzeStmt' | 'VacuumStmt' | 'RepackStmt' | 'ReindexStmt']>, tokenKind: string, name: string): void {
 	const rule = findFilledChild(node, ruleKind);
 	if (rule !== null) {
 		options.push(flagOption(rule, name));
@@ -28,7 +29,7 @@ function pushFlag(options: UtilityOption[], node: CstNode, ruleKind: string, tok
 	if (token !== undefined) options.push(flagOption(token, name));
 }
 
-function buildVacuumRelations(ctx: BuildContext, node: CstNode): VacuumRelation[] {
+function buildVacuumRelations(ctx: BuildContext, node: CstNodes['AnalyzeStmt' | 'VacuumStmt']): VacuumRelation[] {
 	const list = findChild(childOf(node, 'opt_vacuum_relation_list'), 'vacuum_relation_list');
 	if (list === null) return [];
 	return childrenOfKind(list, 'vacuum_relation').map((item) =>
@@ -41,7 +42,7 @@ function buildVacuumRelations(ctx: BuildContext, node: CstNode): VacuumRelation[
 }
 
 /** Builds a VacuumStmt. The keywords of the old syntax are options in the order of Postgres: full, freeze, verbose, analyze. */
-export function buildVacuum(ctx: BuildContext, node: CstNode): Vacuum {
+export function buildVacuum(ctx: BuildContext, node: CstNodes['VacuumStmt']): Vacuum {
 	const options = buildOptions(ctx, node);
 	pushFlag(options, node, 'opt_full', 'FULL', 'full');
 	pushFlag(options, node, 'opt_freeze', 'FREEZE', 'freeze');
@@ -51,14 +52,14 @@ export function buildVacuum(ctx: BuildContext, node: CstNode): Vacuum {
 }
 
 /** Builds an AnalyzeStmt. */
-export function buildAnalyze(ctx: BuildContext, node: CstNode): Analyze {
+export function buildAnalyze(ctx: BuildContext, node: CstNodes['AnalyzeStmt']): Analyze {
 	const options = buildOptions(ctx, node);
 	pushFlag(options, node, 'opt_verbose', 'VERBOSE', 'verbose');
 	return createNode<Analyze>(node, { kind: 'analyze', options, relations: buildVacuumRelations(ctx, node) });
 }
 
 /** Builds a RepackStmt: REPACK or CLUSTER. */
-export function buildRepack(ctx: BuildContext, node: CstNode): Repack {
+export function buildRepack(ctx: BuildContext, node: CstNodes['RepackStmt']): Repack {
 	const isCluster = hasToken(node, 'CLUSTER');
 	const options = buildOptions(ctx, node);
 	pushFlag(options, node, 'opt_verbose', 'VERBOSE', 'verbose');
@@ -78,14 +79,14 @@ export function buildRepack(ctx: BuildContext, node: CstNode): Repack {
 }
 
 /** Builds a ReindexStmt. `CONCURRENTLY` after the target is the option `concurrently` at the end of the list, as in Postgres. */
-export function buildReindex(ctx: BuildContext, node: CstNode): Reindex {
+export function buildReindex(ctx: BuildContext, node: CstNodes['ReindexStmt']): Reindex {
 	const options = buildOptions(ctx, node);
 	pushFlag(options, node, 'opt_concurrently', 'CONCURRENTLY', 'concurrently');
 	const relationTarget = findChild(node, 'reindex_target_relation');
 	const allTarget = findChild(node, 'reindex_target_all');
 	let target: Reindex['target'];
 	let relation: Relation | null = null;
-	let name: CstNode | null = null;
+	let name: CstNodes['ColId' | 'name'] | null = null;
 	if (relationTarget !== null) {
 		target = hasToken(relationTarget, 'INDEX') ? 'index' : 'table';
 		relation = buildRelationReference(ctx, childOf(node, 'qualified_name'));
@@ -102,16 +103,16 @@ export function buildReindex(ctx: BuildContext, node: CstNode): Reindex {
 }
 
 /** Builds a CheckPointStmt. */
-export function buildCheckpoint(ctx: BuildContext, node: CstNode): Checkpoint {
+export function buildCheckpoint(ctx: BuildContext, node: CstNodes['CheckPointStmt']): Checkpoint {
 	return createNode<Checkpoint>(node, { kind: 'checkpoint', options: buildOptions(ctx, node) });
 }
 
-function buildRelationList(ctx: BuildContext, node: CstNode): Relation[] {
+function buildRelationList(ctx: BuildContext, node: CstNodes['TruncateStmt' | 'LockStmt']): Relation[] {
 	return childrenOfKind(childOf(node, 'relation_expr_list'), 'relation_expr').map((item) => buildRelationExpression(ctx, item, null, null));
 }
 
 /** Builds a TruncateStmt. */
-export function buildTruncate(ctx: BuildContext, node: CstNode): Truncate {
+export function buildTruncate(ctx: BuildContext, node: CstNodes['TruncateStmt']): Truncate {
 	return createNode<Truncate>(node, {
 		kind: 'truncate',
 		relations: buildRelationList(ctx, node),
@@ -120,7 +121,7 @@ export function buildTruncate(ctx: BuildContext, node: CstNode): Truncate {
 	});
 }
 
-const lockModes: Record<string, LockMode> = {
+const lockModes: Partial<Record<ProductionText<CstNodes['lock_type']>, LockMode>> = {
 	'ACCESS SHARE': 'accessShare',
 	'ROW SHARE': 'rowShare',
 	'ROW EXCLUSIVE': 'rowExclusive',
@@ -132,7 +133,7 @@ const lockModes: Record<string, LockMode> = {
 };
 
 /** Builds a LockStmt. */
-export function buildLock(ctx: BuildContext, node: CstNode): Lock {
+export function buildLock(ctx: BuildContext, node: CstNodes['LockStmt']): Lock {
 	const type = findChild(childOf(node, 'opt_lock'), 'lock_type');
 	const mode = type === null ? 'accessExclusive' : lockModes[productionOf(ctx, type)];
 	if (mode === undefined) throw unexpectedNode(node);
@@ -140,7 +141,7 @@ export function buildLock(ctx: BuildContext, node: CstNode): Lock {
 }
 
 /** Builds a RefreshMatViewStmt. */
-export function buildRefreshMaterializedView(ctx: BuildContext, node: CstNode): RefreshMaterializedView {
+export function buildRefreshMaterializedView(ctx: BuildContext, node: CstNodes['RefreshMatViewStmt']): RefreshMaterializedView {
 	return createNode<RefreshMaterializedView>(node, {
 		kind: 'refreshMaterializedView',
 		isConcurrent: hasToken(childOf(node, 'opt_concurrently'), 'CONCURRENTLY'),
@@ -150,9 +151,9 @@ export function buildRefreshMaterializedView(ctx: BuildContext, node: CstNode): 
 }
 
 /** Builds a DiscardStmt. */
-export function buildDiscard(ctx: BuildContext, node: CstNode): Discard {
+export function buildDiscard(ctx: BuildContext, node: CstNodes['DiscardStmt']): Discard {
 	const production = productionOf(ctx, node);
-	const targets: Record<string, Discard['target']> = { 'DISCARD ALL': 'all', 'DISCARD TEMP': 'temporary', 'DISCARD TEMPORARY': 'temporary', 'DISCARD PLANS': 'plans', 'DISCARD SEQUENCES': 'sequences' };
+	const targets: Partial<Record<ProductionText<CstNodes['DiscardStmt']>, Discard['target']>> = { 'DISCARD ALL': 'all', 'DISCARD TEMP': 'temporary', 'DISCARD TEMPORARY': 'temporary', 'DISCARD PLANS': 'plans', 'DISCARD SEQUENCES': 'sequences' };
 	const target = targets[production];
 	if (target === undefined) throw unexpectedNode(node);
 	return createNode<Discard>(node, { kind: 'discard', target });

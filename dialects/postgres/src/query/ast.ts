@@ -83,10 +83,12 @@ import { buildOptionalRelationOptions, buildTableAccessMethod, buildTablespace }
 import { buildRoleList } from '../ast/build/roles.ts';
 import { buildInterval, buildTypeName } from '../ast/build/type-names.ts';
 import { buildCreateMaterializedView, buildCreateView } from '../ast/build/views.ts';
+import type { BuildContext } from '../ast/cst.ts';
 import type { Relation } from '../ast/types/queries.ts';
-import { defineAst, defineAstOfKind, defineOptionalAst, type AstDefinition } from './definition.ts';
+import type { CstNodes } from '../generated/cst.ts';
+import { defineAst, defineAstOfKind, defineOptionalAst } from './definition.ts';
 
-const buildRelation: AstDefinition<Relation>['build'] = (ctx, node) => buildRelationExpression(ctx, node, null, null);
+const buildRelation = (ctx: BuildContext, node: CstNodes['relation_expr']): Relation => buildRelationExpression(ctx, node, null, null);
 
 // Every export of this file is a definition, because the entry point exports the whole file as `ast`.
 // A definition comes after the definitions of its fields.

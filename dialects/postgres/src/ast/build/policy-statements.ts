@@ -1,4 +1,4 @@
-import type { CstNode } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { wordOf, type BuildContext } from '../cst.ts';
 import { childOf, createImpliedNode, createNode, findChild, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { AlterPolicy, CreatePolicy, RoleSpecification } from '../types/access.ts';
@@ -15,7 +15,7 @@ const commands: Record<string, CreatePolicy['command']> = {
 	DELETE_P: 'delete',
 };
 
-function buildCommand(node: CstNode): CreatePolicy['command'] {
+function buildCommand(node: CstNodes['RowSecurityDefaultForCmd']): CreatePolicy['command'] {
 	const command = findChild(node, 'row_security_cmd');
 	if (command === null) return 'all';
 	const token = command.children[0];
@@ -24,12 +24,12 @@ function buildCommand(node: CstNode): CreatePolicy['command'] {
 	return value;
 }
 
-function buildPolicyExpression(ctx: BuildContext, node: CstNode): Expression | null {
+function buildPolicyExpression(ctx: BuildContext, node: CstNodes['RowSecurityOptionalExpr' | 'RowSecurityOptionalWithCheck']): Expression | null {
 	return buildOptionalExpression(ctx, findChild(node, 'a_expr'));
 }
 
 /** Builds a CreatePolicyStmt. A missing `TO` gives an implied PUBLIC, as in Postgres. */
-export function buildCreatePolicy(ctx: BuildContext, node: CstNode): CreatePolicy {
+export function buildCreatePolicy(ctx: BuildContext, node: CstNodes['CreatePolicyStmt']): CreatePolicy {
 	const permissive = childOf(node, 'RowSecurityDefaultPermissive');
 	const toRole = childOf(node, 'RowSecurityDefaultToRole');
 	const roles = findChild(toRole, 'role_list');
@@ -47,7 +47,7 @@ export function buildCreatePolicy(ctx: BuildContext, node: CstNode): CreatePolic
 }
 
 /** Builds an AlterPolicyStmt. */
-export function buildAlterPolicy(ctx: BuildContext, node: CstNode): AlterPolicy {
+export function buildAlterPolicy(ctx: BuildContext, node: CstNodes['AlterPolicyStmt']): AlterPolicy {
 	const roles = findChild(childOf(node, 'RowSecurityOptionalToRole'), 'role_list');
 	return createNode<AlterPolicy>(node, {
 		kind: 'alterPolicy',

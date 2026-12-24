@@ -1,15 +1,16 @@
-import type { CstNode } from '../../../../../shared/parser/types.ts';
+import type { ProductionText } from '../../../../../shared/ast/typed-cst.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { childrenOfKind, nodeAt, wordOf, type BuildContext } from '../cst.ts';
-import { childOf, createNode, findFilledChild, hasToken, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import { childOf, createNode, findFilledChild, hasToken, matchProduction, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import { buildStatementNode } from '../builder.ts';
 import type { CreateRule, RuleAction } from '../types/routines.ts';
 import { buildQualifiedName } from './names.ts';
 import { buildWhere } from './queries.ts';
 
-const ruleEvents: Record<string, CreateRule['event']> = { SELECT: 'select', INSERT: 'insert', UPDATE: 'update', DELETE_P: 'delete' };
+const ruleEvents: Partial<Record<ProductionText<CstNodes['event']>, CreateRule['event']>> = { SELECT: 'select', INSERT: 'insert', UPDATE: 'update', DELETE_P: 'delete' };
 
 /** Builds a RuleStmt. `DO ALSO` and `DO` are one form, and `NOTHING` and `()` give no actions. */
-export function buildCreateRule(ctx: BuildContext, node: CstNode): CreateRule {
+export function buildCreateRule(ctx: BuildContext, node: CstNodes['RuleStmt']): CreateRule {
 	const event = ruleEvents[productionOf(ctx, childOf(node, 'event'))];
 	if (event === undefined) throw unexpectedNode(node);
 	return createNode<CreateRule>(node, {
@@ -24,15 +25,16 @@ export function buildCreateRule(ctx: BuildContext, node: CstNode): CreateRule {
 	});
 }
 
-function buildRuleActions(ctx: BuildContext, node: CstNode): RuleAction[] {
-	switch (productionOf(ctx, node)) {
+function buildRuleActions(ctx: BuildContext, node: CstNodes['RuleActionList']): RuleAction[] {
+	const { text, matched } = matchProduction(ctx, node);
+	switch (text) {
 		case 'NOTHING':
 			return [];
 		case 'RuleActionStmt':
-			return [buildRuleAction(ctx, childOf(node, 'RuleActionStmt'))];
+			return [buildRuleAction(ctx, childOf(matched, 'RuleActionStmt'))];
 		case '( RuleActionMulti )': {
 			const actions: RuleAction[] = [];
-			for (const item of childrenOfKind(childOf(node, 'RuleActionMulti'), 'RuleActionStmtOrEmpty')) {
+			for (const item of childrenOfKind(childOf(matched, 'RuleActionMulti'), 'RuleActionStmtOrEmpty')) {
 				if (item.children.length > 0) actions.push(buildRuleAction(ctx, childOf(item, 'RuleActionStmt')));
 			}
 			return actions;
@@ -41,7 +43,7 @@ function buildRuleActions(ctx: BuildContext, node: CstNode): RuleAction[] {
 	throw unexpectedNode(node);
 }
 
-function buildRuleAction(ctx: BuildContext, node: CstNode): RuleAction {
+function buildRuleAction(ctx: BuildContext, node: CstNodes['RuleActionStmt']): RuleAction {
 	// RuleActionStmt allows only SELECT, INSERT, UPDATE, DELETE and NOTIFY, so the built statement is one of them.
 	return buildStatementNode(ctx, nodeAt(node, 0)) as RuleAction;
 }

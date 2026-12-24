@@ -1,6 +1,7 @@
-import type { CstElement, CstNode } from '../../../../../shared/parser/types.ts';
+import type { CstElement } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { childrenOfKind, nodeAt, wordOf, type BuildContext } from '../cst.ts';
-import { childOf, createNode, findChild, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import { childOf, createNode, findChild, matchProduction, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { AllColumns, StringLiteral } from '../types/expressions.ts';
 import type { UtilityOption, UtilityOptionList, UtilityOptionValue } from '../types/utility.ts';
 import { buildStringLiteral } from './expressions.ts';
@@ -18,7 +19,7 @@ export function stringOption(cst: CstElement, name: string, value: StringLiteral
 }
 
 /** Builds a utility_option_list. */
-export function buildUtilityOptionList(ctx: BuildContext, list: CstNode): UtilityOption[] {
+export function buildUtilityOptionList(ctx: BuildContext, list: CstNodes['utility_option_list']): UtilityOption[] {
 	return childrenOfKind(list, 'utility_option_elem').map((item) => {
 		const name = childOf(item, 'utility_option_name');
 		const argument = childOf(item, 'utility_option_arg');
@@ -31,18 +32,19 @@ export function buildUtilityOptionList(ctx: BuildContext, list: CstNode): Utilit
 }
 
 /** Builds an opt_utility_option_list: `(options)` or nothing. */
-export function buildOptionalUtilityOptions(ctx: BuildContext, node: CstNode): UtilityOption[] {
+export function buildOptionalUtilityOptions(ctx: BuildContext, node: CstNodes['opt_utility_option_list']): UtilityOption[] {
 	const list = findChild(node, 'utility_option_list');
 	return list === null ? [] : buildUtilityOptionList(ctx, list);
 }
 
 /** Builds a utility_option_arg or copy_generic_opt_arg that is not empty. */
-function buildOptionArgument(ctx: BuildContext, node: CstNode): UtilityOptionValue {
-	switch (productionOf(ctx, node)) {
+function buildOptionArgument(ctx: BuildContext, node: CstNodes['utility_option_arg' | 'copy_generic_opt_arg']): UtilityOptionValue {
+	const { text, matched } = matchProduction(ctx, node);
+	switch (text) {
 		case 'opt_boolean_or_string':
-			return buildBooleanOrString(ctx, nodeAt(node, 0));
+			return buildBooleanOrString(ctx, nodeAt(matched, 0));
 		case 'NumericOnly':
-			return buildNumericOnly(ctx, nodeAt(node, 0));
+			return buildNumericOnly(ctx, nodeAt(matched, 0));
 		case '*':
 			return createNode<AllColumns>(node, { kind: 'allColumns', qualifier: [] });
 		case 'DEFAULT':
@@ -50,14 +52,14 @@ function buildOptionArgument(ctx: BuildContext, node: CstNode): UtilityOptionVal
 		case '( copy_generic_opt_arg_list )':
 			return createNode<UtilityOptionList>(node, {
 				kind: 'utilityOptionList',
-				values: childrenOfKind(childOf(node, 'copy_generic_opt_arg_list'), 'copy_generic_opt_arg_list_item').map((item) => buildBooleanOrString(ctx, nodeAt(item, 0))),
+				values: childrenOfKind(childOf(matched, 'copy_generic_opt_arg_list'), 'copy_generic_opt_arg_list_item').map((item) => buildBooleanOrString(ctx, nodeAt(item, 0))),
 			});
 	}
 	throw unexpectedNode(node);
 }
 
 /** Builds a copy_generic_opt_list: the options of `COPY ... (FORMAT csv, HEADER)`. */
-export function buildCopyGenericOptions(ctx: BuildContext, list: CstNode): UtilityOption[] {
+export function buildCopyGenericOptions(ctx: BuildContext, list: CstNodes['copy_generic_opt_list']): UtilityOption[] {
 	return childrenOfKind(list, 'copy_generic_opt_elem').map((item) => {
 		const label = findChild(item, 'ColLabel');
 		const argument = childOf(item, 'copy_generic_opt_arg');
@@ -70,7 +72,7 @@ export function buildCopyGenericOptions(ctx: BuildContext, list: CstNode): Utili
 }
 
 /** Builds a copy_opt_item of the old COPY syntax as the option of the list syntax that means the same. */
-export function buildCopyOldOption(ctx: BuildContext, node: CstNode): UtilityOption {
+export function buildCopyOldOption(ctx: BuildContext, node: CstNodes['copy_opt_item']): UtilityOption {
 	const production = productionOf(ctx, node);
 	const text = (name: string, value: string): UtilityOption => stringOption(node, name, createNode<StringLiteral>(node.children[0], { kind: 'stringLiteral', value }));
 	const withString = (name: string): UtilityOption => stringOption(node, name, buildStringLiteral(ctx, childOf(node, 'Sconst')));

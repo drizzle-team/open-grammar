@@ -2,6 +2,7 @@ import { rightSideOfRule, type Tables } from '../parser/tables.ts';
 import type { CstElement, CstNode, CstToken, ParsedStatement } from '../parser/types.ts';
 import { AstBuildError, AstNotImplementedError } from './errors.ts';
 import type { NodeBase } from './node.ts';
+import type { ChildKind, ChildOf, ChildTokenKind, FilledChildOf, MatchedProduction, NodeOfProduction, ProductionText } from './typed-cst.ts';
 
 /** Builds the AST of one statement of the type `S` from its CST node. */
 export type StatementBuilder<S> = (ctx: BuildContext<S>, node: CstNode) => S;
@@ -70,8 +71,18 @@ export function buildStatementWith<C extends { readonly builders: Readonly<Recor
  * the symbols, for example "a_expr AND a_expr" or "" for an empty production.
  * A list node takes the production of its last item, so a builder reads the items of a list node with a list helper of its dialect.
  */
-export function productionOf(ctx: SourceContext, node: CstNode): string {
-	return ctx.productionTexts[node.production] ?? '';
+export function productionOf<N extends CstNode>(ctx: SourceContext, node: N): ProductionText<N> {
+	return (ctx.productionTexts[node.production] ?? '') as ProductionText<N>;
+}
+
+/** True if the node has the production with the text. It narrows the node to that production, so a child of another production is a type error. */
+export function isProduction<N extends CstNode, Text extends ProductionText<N>>(ctx: SourceContext, node: N, text: Text): node is NodeOfProduction<N, Text> {
+	return productionOf(ctx, node) === text;
+}
+
+/** The node with its production text, for a `switch` over the text that narrows the node in each case. */
+export function matchProduction<N extends CstNode>(ctx: SourceContext, node: N): MatchedProduction<N> {
+	return { text: productionOf(ctx, node), matched: node } as unknown as MatchedProduction<N>;
 }
 
 /** The error for a CST shape that a builder does not expect. It is a bug in the builder. The shape lists the kinds of the children. */
@@ -80,25 +91,25 @@ export function unexpectedNode(node: CstElement): Error {
 	return new Error(`The AST builder does not expect the CST shape "${shape}".`);
 }
 
-/** The first child node of the given kind, or null. */
-export function findChild(node: CstNode, kind: string): CstNode | null {
+/** The first child node of the given kind, or null. For a node of the generated CST types, the kind must be one that a child can have. */
+export function findChild<N extends CstNode, Kind extends ChildKind<N>>(node: N, kind: Kind): ChildOf<N, Kind> | null {
 	for (const child of node.children) {
-		if (child.type === 'node' && child.kind === kind) return child;
+		if (child.type === 'node' && child.kind === kind) return child as ChildOf<N, Kind>;
 	}
 	return null;
 }
 
 /** The first child node of the given kind. Throws if the node has none. */
-export function childOf(node: CstNode, kind: string): CstNode {
+export function childOf<N extends CstNode, Kind extends ChildKind<N>>(node: N, kind: Kind): ChildOf<N, Kind> {
 	const child = findChild(node, kind);
 	if (child === null) throw unexpectedNode(node);
 	return child;
 }
 
 /** The first child node of the given kind that has children, or null. An empty optional rule counts as absent. */
-export function findFilledChild(node: CstNode, kind: string): CstNode | null {
-	const child = findChild(node, kind);
-	return child === null || child.children.length === 0 ? null : child;
+export function findFilledChild<N extends CstNode, Kind extends ChildKind<N>>(node: N, kind: Kind): FilledChildOf<N, Kind> | null {
+	const child: CstNode | null = findChild(node, kind);
+	return child === null || child.children.length === 0 ? null : (child as FilledChildOf<N, Kind>);
 }
 
 /** The child at the index, which must be a token. */
@@ -109,9 +120,9 @@ export function tokenAt(node: CstNode, index: number): CstToken {
 }
 
 /** True if the node has a direct child token of one of the kinds. List the lookahead kinds too, for example both NOT and NOT_LA. */
-export function hasToken(node: CstNode, ...kinds: string[]): boolean {
+export function hasToken<N extends CstNode>(node: N, ...kinds: ChildTokenKind<N>[]): boolean {
 	for (const child of node.children) {
-		if (child.type === 'token' && kinds.includes(child.kind)) return true;
+		if (child.type === 'token' && (kinds as string[]).includes(child.kind)) return true;
 	}
 	return false;
 }

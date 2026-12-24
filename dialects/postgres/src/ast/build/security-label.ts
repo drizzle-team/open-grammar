@@ -1,4 +1,4 @@
-import type { CstNode } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { wordOf, type BuildContext } from '../cst.ts';
 import { childOf, createNode, findChild, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { SecurityLabel, SecurityLabelObject } from '../types/access.ts';
@@ -11,7 +11,7 @@ import { buildLargeObjectReference, buildObjectName } from './utility-objects.ts
 const routineTypes: Record<string, ObjectType> = { FUNCTION: 'function', PROCEDURE: 'procedure', ROUTINE: 'routine' };
 
 /** The object type and the object of a SecLabelStmt. */
-function buildLabeledObject(ctx: BuildContext, node: CstNode): { objectType: ObjectType; object: SecurityLabelObject } {
+function buildLabeledObject(ctx: BuildContext, node: CstNodes['SecLabelStmt']): { objectType: ObjectType; object: SecurityLabelObject } {
 	const production = productionOf(ctx, node);
 	const keyword = production.split(' ')[4];
 	if (keyword === 'object_type_any_name') {
@@ -38,7 +38,7 @@ function buildLabeledObject(ctx: BuildContext, node: CstNode): { objectType: Obj
 }
 
 /** Builds a SecLabelStmt. `IS NULL` gives the label null, which removes the label. */
-export function buildSecurityLabel(ctx: BuildContext, node: CstNode): SecurityLabel {
+export function buildSecurityLabel(ctx: BuildContext, node: CstNodes['SecLabelStmt']): SecurityLabel {
 	const provider = findChild(childOf(node, 'opt_provider'), 'NonReservedWord_or_Sconst');
 	const label = findChild(childOf(node, 'security_label'), 'Sconst');
 	return createNode<SecurityLabel>(node, {

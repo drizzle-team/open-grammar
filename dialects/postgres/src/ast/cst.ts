@@ -1,5 +1,6 @@
 import { rightSideOfRule, type Tables } from '../../../../shared/parser/tables.ts';
 import { firstToken, type BuildContext as SharedBuildContext } from '../../../../shared/ast/cst.ts';
+import type { ChildAt, ChildKind, ChildOf } from '../../../../shared/ast/typed-cst.ts';
 import type { CstElement, CstNode, CstToken, LexToken } from '../../../../shared/parser/types.ts';
 import { tokenize, tokenValue } from '../lexer.ts';
 import { filterTokens } from '../token-filter.ts';
@@ -68,13 +69,13 @@ export const nestedListKinds: ReadonlySet<string> = new Set(['opt_array_bounds',
  * The child nodes of a node that have the given kind, for example the items of a list node.
  * A list rule that nests once per item gives its items in the written order too.
  */
-export function childrenOfKind(node: CstNode, kind: string): CstNode[] {
+export function childrenOfKind<N extends CstNode, Kind extends ChildKind<N>>(node: N, kind: Kind): ChildOf<N, Kind>[] {
 	const result: CstNode[] = [];
 	if (!nestedListKinds.has(node.kind)) {
 		for (const child of node.children) {
 			if (child.type === 'node' && child.kind === kind) result.push(child);
 		}
-		return result;
+		return result as ChildOf<N, Kind>[];
 	}
 	// A nested list can have 100,000 levels, so the walk uses a stack. It holds the children in reverse order.
 	const pending: CstElement[] = [];
@@ -87,14 +88,14 @@ export function childrenOfKind(node: CstNode, kind: string): CstNode[] {
 			for (let index = child.children.length - 1; index >= 0; index--) pending.push(child.children[index]);
 		}
 	}
-	return result;
+	return result as ChildOf<N, Kind>[];
 }
 
 /** The child at an index as a node. It throws if the child is a token, because the caller relies on the shape of the production. */
-export function nodeAt(node: CstNode, index: number): CstNode {
-	const child = node.children[index];
+export function nodeAt<N extends CstNode, Index extends number>(node: N, index: Index): ChildAt<N, Index> {
+	const child: CstElement | undefined = node.children[index];
 	if (!isNode(child)) throw new Error(`Child ${index} of ${node.kind} is not a node.`);
-	return child;
+	return child as ChildAt<N, Index>;
 }
 
 /**

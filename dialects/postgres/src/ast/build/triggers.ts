@@ -1,6 +1,6 @@
-import type { CstNode } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { childrenOfKind, integerOf, valueOf, wordOf, type BuildContext } from '../cst.ts';
-import { childOf, createNode, findChild, findFilledChild, hasToken, productionOf, sourceText, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import { childOf, createNode, findChild, findFilledChild, hasToken, matchProduction, sourceText, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { AlterEventTrigger, CreateEventTrigger, CreateTrigger, EventTriggerCondition, TriggerEvent, TriggerTransition } from '../types/routines.ts';
 import { buildConstraintAttributes } from './columns.ts';
 import { buildExpression, buildStringLiteral } from './expressions.ts';
@@ -9,12 +9,13 @@ import { buildNameList, buildQualifiedName } from './names.ts';
 const eventOrder: readonly TriggerEvent[] = ['insert', 'update', 'delete', 'truncate'];
 
 /** Builds a CreateTrigStmt: a plain trigger or a constraint trigger. */
-export function buildCreateTrigger(ctx: BuildContext, node: CstNode): CreateTrigger {
+export function buildCreateTrigger(ctx: BuildContext, node: CstNodes['CreateTrigStmt']): CreateTrigger {
 	const isConstraint = hasToken(node, 'CONSTRAINT');
 	const events = new Set<TriggerEvent>();
 	const updateColumns: string[] = [];
 	for (const event of childrenOfKind(childOf(node, 'TriggerEvents'), 'TriggerOneEvent')) {
-		switch (productionOf(ctx, event)) {
+		const { text, matched } = matchProduction(ctx, event);
+		switch (text) {
 			case 'INSERT':
 				events.add('insert');
 				break;
@@ -26,7 +27,7 @@ export function buildCreateTrigger(ctx: BuildContext, node: CstNode): CreateTrig
 				break;
 			case 'UPDATE OF columnList':
 				events.add('update');
-				updateColumns.push(...buildNameList(ctx, childOf(event, 'columnList')));
+				updateColumns.push(...buildNameList(ctx, childOf(matched, 'columnList')));
 				break;
 			case 'TRUNCATE':
 				events.add('truncate');
@@ -58,14 +59,14 @@ export function buildCreateTrigger(ctx: BuildContext, node: CstNode): CreateTrig
 	});
 }
 
-function buildTriggerTiming(node: CstNode): CreateTrigger['timing'] {
+function buildTriggerTiming(node: CstNodes['TriggerActionTime']): CreateTrigger['timing'] {
 	if (hasToken(node, 'BEFORE')) return 'before';
 	if (hasToken(node, 'AFTER')) return 'after';
 	if (hasToken(node, 'INSTEAD')) return 'insteadOf';
 	throw unexpectedNode(node);
 }
 
-function buildTransitions(ctx: BuildContext, node: CstNode | null): TriggerTransition[] {
+function buildTransitions(ctx: BuildContext, node: CstNodes['TriggerReferencing'] | null): TriggerTransition[] {
 	if (node === null) return [];
 	return childrenOfKind(childOf(node, 'TriggerTransitions'), 'TriggerTransition').map((item) =>
 		createNode<TriggerTransition>(item, {
@@ -78,15 +79,16 @@ function buildTransitions(ctx: BuildContext, node: CstNode | null): TriggerTrans
 }
 
 /** The trigger arguments as the strings that Postgres stores: an integer in decimal, a numeric constant as written. */
-function buildTriggerArguments(ctx: BuildContext, node: CstNode): string[] {
+function buildTriggerArguments(ctx: BuildContext, node: CstNodes['TriggerFuncArgs']): string[] {
 	return childrenOfKind(node, 'TriggerFuncArg').map((item) => {
-		switch (productionOf(ctx, item)) {
+		const { text, matched } = matchProduction(ctx, item);
+		switch (text) {
 			case 'Iconst':
 				return String(integerOf(ctx.source, item));
 			case 'FCONST':
 				return sourceText(ctx, item);
 			case 'Sconst':
-				return buildStringLiteral(ctx, childOf(item, 'Sconst')).value;
+				return buildStringLiteral(ctx, childOf(matched, 'Sconst')).value;
 			case 'ColLabel':
 				return wordOf(ctx.source, item);
 		}
@@ -95,7 +97,7 @@ function buildTriggerArguments(ctx: BuildContext, node: CstNode): string[] {
 }
 
 /** Builds a CreateEventTrigStmt. */
-export function buildCreateEventTrigger(ctx: BuildContext, node: CstNode): CreateEventTrigger {
+export function buildCreateEventTrigger(ctx: BuildContext, node: CstNodes['CreateEventTrigStmt']): CreateEventTrigger {
 	const conditions = findChild(node, 'event_trigger_when_list');
 	return createNode<CreateEventTrigger>(node, {
 		kind: 'createEventTrigger',
@@ -116,7 +118,7 @@ export function buildCreateEventTrigger(ctx: BuildContext, node: CstNode): Creat
 }
 
 /** Builds an AlterEventTrigStmt. */
-export function buildAlterEventTrigger(ctx: BuildContext, node: CstNode): AlterEventTrigger {
+export function buildAlterEventTrigger(ctx: BuildContext, node: CstNodes['AlterEventTrigStmt']): AlterEventTrigger {
 	const firing = childOf(node, 'enable_trigger');
 	return createNode<AlterEventTrigger>(node, {
 		kind: 'alterEventTrigger',

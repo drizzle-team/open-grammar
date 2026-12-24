@@ -4,6 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { actionFor, gotoFor, packNumbers, type Tables } from '../shared/parser/tables.ts';
 import { compileGrammar, type CompiledGrammar } from './compile.ts';
+import { renderCstTypesModule } from './cst-types.ts';
 import type { Grammar } from './grammar-reader.ts';
 import { renderKeywordsModule } from './keywords.ts';
 import { actionOf, buildAutomaton, describeConflicts, numberGrammar, type Automaton } from './lalr.ts';
@@ -138,8 +139,9 @@ function importPath(fromDir: string, file: string): string {
 /**
  * Writes the tables of a grammar definition into the output directory. It also writes the keyword list when the grammar
  * declares keywords, except for a grammar that keeps only some statements and adds no keywords: it uses the list of its base.
+ * With `hasCstTypes`, it also writes the types of the CST nodes.
  */
-async function generate(definitionFile: string, exportName: string | undefined, subset: SubsetOptions | undefined, outputDir: string): Promise<void> {
+async function generate(definitionFile: string, exportName: string | undefined, subset: SubsetOptions | undefined, outputDir: string, hasCstTypes: boolean): Promise<void> {
 	const definition = await loadDefinition(resolve(definitionFile), exportName);
 	const { compiled, tables, buildTime } = buildChecked(definition, subset);
 	const base = definition.kind === 'base' ? definition : definition.base;
@@ -153,6 +155,11 @@ async function generate(definitionFile: string, exportName: string | undefined, 
 	if (keywords.length > 0 && (compiled.subsetReport === undefined || keywords.length !== baseKeywords.length)) {
 		const path = join(outputDir, 'keywords.ts');
 		writeAtomically(path, renderKeywordsModule(keywords, Object.keys(base.keywordCategories ?? {}), header));
+		written.push(path);
+	}
+	if (hasCstTypes) {
+		const path = join(outputDir, 'cst.ts');
+		writeAtomically(path, renderCstTypesModule(tables, header, importPath(outputDir, join(repositoryDir, 'shared', 'ast', 'typed-cst.ts'))));
 		written.push(path);
 	}
 	console.log(`Built ${tables.stateCount} states and ${tables.ruleCount} rules in ${Math.round(buildTime)} ms.`);
@@ -179,20 +186,21 @@ if (import.meta.main) {
 			statements: { type: 'string' },
 			modes: { type: 'string' },
 			output: { type: 'string' },
+			'cst-types': { type: 'boolean', default: false },
 		},
 	});
 	const statements = listOption(values.statements);
 	const modes = listOption(values.modes);
 	try {
 		if (values.grammar === undefined || values.output === undefined) {
-			console.error('node generator/main.ts --grammar <file.ts> [--export <name>] [--statements <kind>,... [--modes <token>,...|none]] --output <dir>');
+			console.error('node generator/main.ts --grammar <file.ts> [--export <name>] [--statements <kind>,... [--modes <token>,...|none]] --output <dir> [--cst-types]');
 			process.exitCode = 2;
 		} else if (modes !== undefined && statements === undefined) {
 			console.error('The option --modes needs --statements.');
 			process.exitCode = 2;
 		} else {
 			const subset = statements === undefined ? undefined : { statements, modes: modes ?? [] };
-			await generate(values.grammar, values.export, subset, resolve(values.output));
+			await generate(values.grammar, values.export, subset, resolve(values.output), values['cst-types']);
 		}
 	} catch (error) {
 		console.error((error as Error).message);

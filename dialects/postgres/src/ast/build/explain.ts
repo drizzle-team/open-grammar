@@ -1,4 +1,4 @@
-import type { CstNode } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { nodeAt, type BuildContext } from '../cst.ts';
 import { childOf, createNode, findChild, findFilledChild } from '../../../../../shared/ast/cst.ts';
 import { buildStatementNode } from '../builder.ts';
@@ -6,7 +6,7 @@ import type { Explain, ExplainableStatement, UtilityOption } from '../types/util
 import { buildUtilityOptionList, flagOption } from './utility-options.ts';
 
 /** Builds an ExplainStmt. The keywords `ANALYZE` and `VERBOSE` of the old syntax are options without a value. */
-export function buildExplain(ctx: BuildContext, node: CstNode): Explain {
+export function buildExplain(ctx: BuildContext, node: CstNodes['ExplainStmt']): Explain {
 	const list = findChild(node, 'utility_option_list');
 	let options: UtilityOption[];
 	if (list !== null) {

@@ -1,6 +1,6 @@
-import type { CstNode } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
-import { childOf, createNode, findChild, findFilledChild, hasToken, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import { childOf, createNode, findChild, findFilledChild, hasToken, matchProduction, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { Expression } from '../types/expressions.ts';
 import type {
 	Assignment,
@@ -41,7 +41,7 @@ import {
 } from './queries.ts';
 
 /** Builds an insert_column_item or set_target: a column with optional subscripts or field names. */
-export function buildAssignmentTarget(ctx: BuildContext, node: CstNode): AssignmentTarget {
+export function buildAssignmentTarget(ctx: BuildContext, node: CstNodes['set_target' | 'insert_column_item']): AssignmentTarget {
 	return createNode<AssignmentTarget>(node, {
 		kind: 'assignmentTarget',
 		name: wordOf(ctx.source, childOf(node, 'ColId')),
@@ -49,19 +49,19 @@ export function buildAssignmentTarget(ctx: BuildContext, node: CstNode): Assignm
 	});
 }
 
-function buildInsertColumns(ctx: BuildContext, node: CstNode): AssignmentTarget[] {
+function buildInsertColumns(ctx: BuildContext, node: CstNodes['insert_rest' | 'merge_insert']): AssignmentTarget[] {
 	const list = findChild(node, 'insert_column_list');
 	return list === null ? [] : childrenOfKind(list, 'insert_column_item').map((item) => buildAssignmentTarget(ctx, item));
 }
 
-function buildOverriding(node: CstNode): 'user' | 'system' | null {
+function buildOverriding(node: CstNodes['insert_rest' | 'merge_insert']): 'user' | 'system' | null {
 	const kind = findChild(node, 'override_kind');
 	if (kind === null) return null;
 	return hasToken(kind, 'USER') ? 'user' : 'system';
 }
 
 /** Builds a set_clause_list. */
-export function buildSetClauses(ctx: BuildContext, list: CstNode): SetItem[] {
+export function buildSetClauses(ctx: BuildContext, list: CstNodes['set_clause_list']): SetItem[] {
 	return childrenOfKind(list, 'set_clause').map((clause) => {
 		const value = buildExpression(ctx, childOf(clause, 'a_expr'));
 		const targets = findChild(clause, 'set_target_list');
@@ -77,7 +77,7 @@ export function buildSetClauses(ctx: BuildContext, list: CstNode): SetItem[] {
 }
 
 /** Builds a returning_option. */
-export function buildReturningAlias(ctx: BuildContext, node: CstNode): ReturningAlias {
+export function buildReturningAlias(ctx: BuildContext, node: CstNodes['returning_option']): ReturningAlias {
 	return createNode<ReturningAlias>(node, {
 		kind: 'returningAlias',
 		row: hasToken(childOf(node, 'returning_option_kind'), 'OLD') ? 'old' : 'new',
@@ -86,7 +86,7 @@ export function buildReturningAlias(ctx: BuildContext, node: CstNode): Returning
 }
 
 /** Builds a returning_clause. An empty clause gives null. */
-export function buildReturning(ctx: BuildContext, node: CstNode): ReturningClause | null {
+export function buildReturning(ctx: BuildContext, node: CstNodes['returning_clause']): ReturningClause | null {
 	if (node.children.length === 0) return null;
 	const options = findChild(childOf(node, 'returning_with_clause'), 'returning_options');
 	return createNode<ReturningClause>(node, {
@@ -97,17 +97,17 @@ export function buildReturning(ctx: BuildContext, node: CstNode): ReturningClaus
 }
 
 /** Builds a `CURRENT OF` condition from the node that has the cursor name as a child. */
-export function buildCurrentOf(ctx: BuildContext, node: CstNode): CurrentOf {
+export function buildCurrentOf(ctx: BuildContext, node: CstNodes['where_or_current_clause']): CurrentOf {
 	return createNode<CurrentOf>(node, { kind: 'currentOf', cursorName: wordOf(ctx.source, childOf(node, 'cursor_name')) });
 }
 
 /** Builds a where_or_current_clause. */
-export function buildWhereOrCurrent(ctx: BuildContext, node: CstNode): Expression | CurrentOf | null {
+export function buildWhereOrCurrent(ctx: BuildContext, node: CstNodes['where_or_current_clause']): Expression | CurrentOf | null {
 	return findChild(node, 'cursor_name') === null ? buildWhere(ctx, node) : buildCurrentOf(ctx, node);
 }
 
 /** Builds an index_elem, as in `ON CONFLICT (...)` and in index definitions. */
-export function buildIndexElement(ctx: BuildContext, node: CstNode): IndexElement {
+export function buildIndexElement(ctx: BuildContext, node: CstNodes['index_elem']): IndexElement {
 	const options = childOf(node, 'index_elem_options');
 	const collation = findFilledChild(options, 'opt_collate');
 	const operatorClass = findFilledChild(options, 'opt_qualified_name') ?? findChild(options, 'any_name');
@@ -140,27 +140,28 @@ export function buildIndexElement(ctx: BuildContext, node: CstNode): IndexElemen
 }
 
 /** Builds an index_params or index_including_params. */
-export function buildIndexElementList(ctx: BuildContext, node: CstNode): IndexElement[] {
+export function buildIndexElementList(ctx: BuildContext, node: CstNodes['index_params' | 'index_including_params']): IndexElement[] {
 	return childrenOfKind(node, 'index_elem').map((item) => buildIndexElement(ctx, item));
 }
 
 /** Builds an opt_conf_expr. An empty target gives null. */
-export function buildConflictTarget(ctx: BuildContext, node: CstNode): ConflictTarget | ConflictConstraint | null {
-	switch (productionOf(ctx, node)) {
+export function buildConflictTarget(ctx: BuildContext, node: CstNodes['opt_conf_expr']): ConflictTarget | ConflictConstraint | null {
+	const { text, matched } = matchProduction(ctx, node);
+	switch (text) {
 		case '( index_params ) where_clause':
 			return createNode<ConflictTarget>(node, {
 				kind: 'conflictTarget',
-				elements: buildIndexElementList(ctx, childOf(node, 'index_params')),
-				where: buildWhere(ctx, childOf(node, 'where_clause')),
+				elements: buildIndexElementList(ctx, childOf(matched, 'index_params')),
+				where: buildWhere(ctx, childOf(matched, 'where_clause')),
 			});
 		case 'ON CONSTRAINT name':
-			return createNode<ConflictConstraint>(node, { kind: 'conflictConstraint', name: wordOf(ctx.source, childOf(node, 'name')) });
+			return createNode<ConflictConstraint>(node, { kind: 'conflictConstraint', name: wordOf(ctx.source, childOf(matched, 'name')) });
 	}
 	return null;
 }
 
 /** Builds an opt_on_conflict. An empty clause gives null. */
-export function buildOnConflict(ctx: BuildContext, node: CstNode): OnConflict | null {
+export function buildOnConflict(ctx: BuildContext, node: CstNodes['opt_on_conflict']): OnConflict | null {
 	if (node.children.length === 0) return null;
 	const assignments = findChild(node, 'set_clause_list');
 	const strength = findFilledChild(node, 'opt_for_locking_strength');
@@ -176,12 +177,12 @@ export function buildOnConflict(ctx: BuildContext, node: CstNode): OnConflict | 
 }
 
 /** Builds an insert_target. The node covers the name only, because the alias is a field of the INSERT node. */
-export function buildInsertTarget(ctx: BuildContext, node: CstNode): InsertTarget {
+export function buildInsertTarget(ctx: BuildContext, node: CstNodes['insert_target']): InsertTarget {
 	const name = childOf(node, 'qualified_name');
 	return createNode<InsertTarget>(name, { kind: 'insertTarget', name: buildQualifiedName(ctx, name) });
 }
 
-export function buildInsert(ctx: BuildContext, node: CstNode): Insert {
+export function buildInsert(ctx: BuildContext, node: CstNodes['InsertStmt']): Insert {
 	const target = childOf(node, 'insert_target');
 	const alias = findChild(target, 'ColId');
 	const rest = childOf(node, 'insert_rest');
@@ -199,7 +200,7 @@ export function buildInsert(ctx: BuildContext, node: CstNode): Insert {
 	});
 }
 
-export function buildUpdate(ctx: BuildContext, node: CstNode): Update {
+export function buildUpdate(ctx: BuildContext, node: CstNodes['UpdateStmt']): Update {
 	const from = childOf(node, 'from_clause');
 	return createNode<Update>(node, {
 		kind: 'update',
@@ -212,7 +213,7 @@ export function buildUpdate(ctx: BuildContext, node: CstNode): Update {
 	});
 }
 
-export function buildDelete(ctx: BuildContext, node: CstNode): Delete {
+export function buildDelete(ctx: BuildContext, node: CstNodes['DeleteStmt']): Delete {
 	const using = childOf(node, 'using_clause');
 	return createNode<Delete>(node, {
 		kind: 'delete',
@@ -225,17 +226,17 @@ export function buildDelete(ctx: BuildContext, node: CstNode): Delete {
 }
 
 /** Builds a merge_update. */
-export function buildMergeUpdate(ctx: BuildContext, node: CstNode): MergeUpdate {
+export function buildMergeUpdate(ctx: BuildContext, node: CstNodes['merge_update']): MergeUpdate {
 	return createNode<MergeUpdate>(node, { kind: 'mergeUpdate', assignments: buildSetClauses(ctx, childOf(node, 'set_clause_list')) });
 }
 
 /** Builds a merge_delete. */
-export function buildMergeDelete(_ctx: BuildContext, node: CstNode): MergeDelete {
+export function buildMergeDelete(_ctx: BuildContext, node: CstNodes['merge_delete']): MergeDelete {
 	return createNode<MergeDelete>(node, { kind: 'mergeDelete' });
 }
 
 /** Builds a merge_insert. */
-export function buildMergeInsert(ctx: BuildContext, node: CstNode): MergeInsert {
+export function buildMergeInsert(ctx: BuildContext, node: CstNodes['merge_insert']): MergeInsert {
 	const values = findChild(node, 'merge_values_clause');
 	return createNode<MergeInsert>(node, {
 		kind: 'mergeInsert',
@@ -246,7 +247,7 @@ export function buildMergeInsert(ctx: BuildContext, node: CstNode): MergeInsert 
 }
 
 /** Builds a merge_when_clause. */
-export function buildMergeWhenClause(ctx: BuildContext, node: CstNode): MergeWhenClause {
+export function buildMergeWhenClause(ctx: BuildContext, node: CstNodes['merge_when_clause']): MergeWhenClause {
 	const matched = findChild(node, 'merge_when_tgt_matched');
 	const match = matched !== null ? (hasToken(matched, 'SOURCE') ? 'notMatchedBySource' : 'matched') : 'notMatchedByTarget';
 	const condition = findChild(childOf(node, 'opt_merge_when_condition'), 'a_expr');
@@ -266,7 +267,7 @@ export function buildMergeWhenClause(ctx: BuildContext, node: CstNode): MergeWhe
 	return createNode<MergeWhenClause>(node, { kind: 'mergeWhenClause', match, condition: condition === null ? null : buildExpression(ctx, condition), action });
 }
 
-export function buildMerge(ctx: BuildContext, node: CstNode): Merge {
+export function buildMerge(ctx: BuildContext, node: CstNodes['MergeStmt']): Merge {
 	return createNode<Merge>(node, {
 		kind: 'merge',
 		with: buildOptionalWithClause(ctx, childOf(node, 'opt_with_clause')),

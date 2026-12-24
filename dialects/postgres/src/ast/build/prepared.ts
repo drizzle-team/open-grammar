@@ -1,4 +1,4 @@
-import type { CstNode } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
 import { childOf, createNode, createNodeAt, findChild, hasToken } from '../../../../../shared/ast/cst.ts';
 import type { CreateTableAsExecute, Deallocate, Execute, Prepare } from '../types/utility.ts';
@@ -10,7 +10,7 @@ import { buildOnCommit } from './tables.ts';
 import { buildTypeName } from './type-names.ts';
 
 /** Builds a PrepareStmt. */
-export function buildPrepare(ctx: BuildContext, node: CstNode): Prepare {
+export function buildPrepare(ctx: BuildContext, node: CstNodes['PrepareStmt']): Prepare {
 	const types = findChild(childOf(node, 'prep_type_clause'), 'type_list');
 	return createNode<Prepare>(node, {
 		kind: 'prepare',
@@ -21,7 +21,7 @@ export function buildPrepare(ctx: BuildContext, node: CstNode): Prepare {
 }
 
 /** Builds an ExecuteStmt: `EXECUTE name (parameters)`, also inside `CREATE TABLE ... AS EXECUTE`. */
-export function buildExecuteStatement(ctx: BuildContext, node: CstNode): Execute | CreateTableAsExecute {
+export function buildExecuteStatement(ctx: BuildContext, node: CstNodes['ExecuteStmt']): Execute | CreateTableAsExecute {
 	const execute = buildExecute(ctx, node);
 	if (!hasToken(node, 'CREATE')) return execute;
 	const target = childOf(node, 'create_as_target');
@@ -41,7 +41,7 @@ export function buildExecuteStatement(ctx: BuildContext, node: CstNode): Execute
 }
 
 /** The `EXECUTE name (parameters)` part of an ExecuteStmt. */
-function buildExecute(ctx: BuildContext, node: CstNode): Execute {
+function buildExecute(ctx: BuildContext, node: CstNodes['ExecuteStmt']): Execute {
 	const keyword = node.children.find((child) => child.type === 'token' && child.kind === 'EXECUTE');
 	const clause = childOf(node, 'execute_param_clause');
 	const name = childOf(node, 'name');
@@ -54,7 +54,7 @@ function buildExecute(ctx: BuildContext, node: CstNode): Execute {
 }
 
 /** Builds a DeallocateStmt. `PREPARE` adds nothing. */
-export function buildDeallocate(ctx: BuildContext, node: CstNode): Deallocate {
+export function buildDeallocate(ctx: BuildContext, node: CstNodes['DeallocateStmt']): Deallocate {
 	const name = findChild(node, 'name');
 	return createNode<Deallocate>(node, { kind: 'deallocate', name: name === null ? null : wordOf(ctx.source, name) });
 }

@@ -1,6 +1,6 @@
-import type { CstNode } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { childrenOfKind, integerOf, wordOf, type BuildContext } from '../cst.ts';
-import { childOf, createNode, findChild, findFilledChild, hasToken, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import { childOf, createNode, findChild, findFilledChild, hasToken, matchProduction, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type {
 	AlterTable,
 	AlterTableAction,
@@ -34,11 +34,11 @@ import { buildTypeName } from './type-names.ts';
 /** The fields of one action type, so that an object literal is checked against the action of its kind. */
 type ActionFields = AlterTableAction extends infer Action ? (Action extends AlterTableAction ? Omit<Action, 'start' | 'end' | 'cst'> : never) : never;
 
-function createAction(cst: CstNode, fields: ActionFields): AlterTableAction {
+function createAction(cst: CstNodes['alter_table_cmd' | 'partition_cmd' | 'index_partition_cmd'], fields: ActionFields): AlterTableAction {
 	return createNode<AlterTableAction>(cst, fields as Omit<AlterTableAction, 'start' | 'end' | 'cst'>);
 }
 
-function buildObjectType(node: CstNode): AlterTableObjectType {
+function buildObjectType(node: CstNodes['AlterTableStmt']): AlterTableObjectType {
 	if (hasToken(node, 'INDEX')) return 'index';
 	if (hasToken(node, 'SEQUENCE')) return 'sequence';
 	if (hasToken(node, 'MATERIALIZED')) return 'materializedView';
@@ -47,7 +47,7 @@ function buildObjectType(node: CstNode): AlterTableObjectType {
 }
 
 /** Builds an AlterTableStmt: ALTER TABLE, INDEX, SEQUENCE, VIEW, MATERIALIZED VIEW and FOREIGN TABLE with actions, and the ALL IN TABLESPACE forms. */
-export function buildAlterTable(ctx: BuildContext, node: CstNode): AlterTable | AlterTableMoveAll {
+export function buildAlterTable(ctx: BuildContext, node: CstNodes['AlterTableStmt']): AlterTable | AlterTableMoveAll {
 	const objectType = buildObjectType(node);
 	if (hasToken(node, 'ALL')) {
 		if (objectType !== 'table' && objectType !== 'index' && objectType !== 'materializedView') throw unexpectedNode(node);
@@ -65,7 +65,6 @@ export function buildAlterTable(ctx: BuildContext, node: CstNode): AlterTable | 
 	const relation = findChild(node, 'relation_expr');
 	const { name, isOnly } = relation === null ? { name: buildQualifiedName(ctx, childOf(node, 'qualified_name')), isOnly: false } : buildRelationName(ctx, relation);
 	const commands = findChild(node, 'alter_table_cmds');
-	const partitionCommand = findChild(node, 'partition_cmd') ?? findChild(node, 'index_partition_cmd');
 	return createNode<AlterTable>(node, {
 		kind: 'alterTable',
 		objectType,
@@ -75,11 +74,11 @@ export function buildAlterTable(ctx: BuildContext, node: CstNode): AlterTable | 
 		actions:
 			commands !== null
 				? childrenOfKind(commands, 'alter_table_cmd').map((command) => buildAlterTableCommand(ctx, command))
-				: [buildPartitionCommand(ctx, partitionCommand ?? node)],
+				: [buildPartitionCommand(ctx, findChild(node, 'partition_cmd') ?? childOf(node, 'index_partition_cmd'))],
 	});
 }
 
-function buildPartitionCommand(ctx: BuildContext, node: CstNode): AlterTableAction {
+function buildPartitionCommand(ctx: BuildContext, node: CstNodes['partition_cmd' | 'index_partition_cmd']): AlterTableAction {
 	const partition = buildQualifiedName(ctx, childOf(node, 'qualified_name'));
 	if (hasToken(node, 'ATTACH')) {
 		const bound = findChild(node, 'PartitionBoundSpec');
@@ -90,14 +89,14 @@ function buildPartitionCommand(ctx: BuildContext, node: CstNode): AlterTableActi
 	return createAction(node, { kind: 'detachPartition', partition, mode });
 }
 
-function firingOf(node: CstNode): TriggerFiring {
+function firingOf(node: CstNodes['alter_table_cmd']): TriggerFiring {
 	if (hasToken(node, 'DISABLE_P')) return 'disabled';
 	if (hasToken(node, 'ALWAYS')) return 'always';
 	return hasToken(node, 'REPLICA') ? 'replica' : 'enabled';
 }
 
-function buildAlterTableCommand(ctx: BuildContext, node: CstNode): AlterTableAction {
-	const production = productionOf(ctx, node);
+function buildAlterTableCommand(ctx: BuildContext, node: CstNodes['alter_table_cmd']): AlterTableAction {
+	const { text: production, matched } = matchProduction(ctx, node);
 	const nameNode = findChild(node, 'name');
 	const name = nameNode === null ? '' : wordOf(ctx.source, nameNode);
 	const columnNode = findChild(node, 'ColId');
@@ -109,48 +108,48 @@ function buildAlterTableCommand(ctx: BuildContext, node: CstNode): AlterTableAct
 		case 'ADD_P IF_P NOT EXISTS columnDef':
 		case 'ADD_P COLUMN columnDef':
 		case 'ADD_P COLUMN IF_P NOT EXISTS columnDef':
-			return createAction(node, { kind: 'addColumn', hasIfNotExists: hasIfExists, column: buildColumnDefinition(ctx, childOf(node, 'columnDef')) });
+			return createAction(node, { kind: 'addColumn', hasIfNotExists: hasIfExists, column: buildColumnDefinition(ctx, childOf(matched, 'columnDef')) });
 		case 'ALTER opt_column ColId alter_column_default': {
-			const value = findChild(childOf(node, 'alter_column_default'), 'a_expr');
+			const value = findChild(childOf(matched, 'alter_column_default'), 'a_expr');
 			return createAction(node, { kind: 'alterColumnDefault', column, expression: value === null ? null : buildExpression(ctx, value) });
 		}
 		case 'ALTER opt_column ColId DROP NOT NULL_P':
 		case 'ALTER opt_column ColId SET NOT NULL_P':
-			return createAction(node, { kind: 'alterColumnNotNull', column, isNotNull: hasToken(node, 'SET') });
+			return createAction(node, { kind: 'alterColumnNotNull', column, isNotNull: hasToken(matched, 'SET') });
 		case 'ALTER opt_column ColId SET EXPRESSION AS ( a_expr )':
-			return createAction(node, { kind: 'setExpression', column, expression: buildExpression(ctx, childOf(node, 'a_expr')) });
+			return createAction(node, { kind: 'setExpression', column, expression: buildExpression(ctx, childOf(matched, 'a_expr')) });
 		case 'ALTER opt_column ColId DROP EXPRESSION':
 		case 'ALTER opt_column ColId DROP EXPRESSION IF_P EXISTS':
 			return createAction(node, { kind: 'dropExpression', column, hasIfExists });
 		case 'ALTER opt_column ColId SET STATISTICS set_statistics_value':
 		case 'ALTER opt_column Iconst SET STATISTICS set_statistics_value': {
-			const number = findChild(node, 'Iconst');
+			const number = findChild(matched, 'Iconst');
 			return createAction(node, {
 				kind: 'setStatistics',
 				column: columnNode === null ? null : column,
 				columnNumber: number === null ? null : integerOf(ctx.source, number),
-				target: buildSetStatisticsValue(ctx, childOf(node, 'set_statistics_value')),
+				target: buildSetStatisticsValue(ctx, childOf(matched, 'set_statistics_value')),
 			});
 		}
 		case 'ALTER opt_column ColId SET reloptions':
 		case 'ALTER opt_column ColId RESET reloptions':
-			return createAction(node, { kind: 'alterColumnOptions', column, isReset: hasToken(node, 'RESET'), options: buildRelationOptions(ctx, childOf(node, 'reloptions')) });
+			return createAction(node, { kind: 'alterColumnOptions', column, isReset: hasToken(matched, 'RESET'), options: buildRelationOptions(ctx, childOf(matched, 'reloptions')) });
 		case 'ALTER opt_column ColId SET column_storage':
-			return createAction(node, { kind: 'setStorage', column, storage: buildKeywordOrName(ctx, childOf(node, 'column_storage')) });
+			return createAction(node, { kind: 'setStorage', column, storage: buildKeywordOrName(ctx, childOf(matched, 'column_storage')) });
 		case 'ALTER opt_column ColId SET column_compression':
-			return createAction(node, { kind: 'setCompression', column, compression: buildKeywordOrName(ctx, childOf(node, 'column_compression')) });
+			return createAction(node, { kind: 'setCompression', column, compression: buildKeywordOrName(ctx, childOf(matched, 'column_compression')) });
 		case 'ALTER opt_column ColId ADD_P GENERATED generated_when AS IDENTITY_P OptParenthesizedSeqOptList':
 			return createAction(node, {
 				kind: 'addIdentity',
 				column,
-				generation: buildIdentityGeneration(childOf(node, 'generated_when')),
-				options: buildSequenceOptions(ctx, childOf(node, 'OptParenthesizedSeqOptList')),
+				generation: buildIdentityGeneration(childOf(matched, 'generated_when')),
+				options: buildSequenceOptions(ctx, childOf(matched, 'OptParenthesizedSeqOptList')),
 			});
 		case 'ALTER opt_column ColId alter_identity_column_option_list':
 			return createAction(node, {
 				kind: 'setIdentity',
 				column,
-				options: childrenOfKind(childOf(node, 'alter_identity_column_option_list'), 'alter_identity_column_option').map((item) => buildIdentityOption(ctx, item)),
+				options: childrenOfKind(childOf(matched, 'alter_identity_column_option_list'), 'alter_identity_column_option').map((item) => buildIdentityOption(ctx, item)),
 			});
 		case 'ALTER opt_column ColId DROP IDENTITY_P':
 		case 'ALTER opt_column ColId DROP IDENTITY_P IF_P EXISTS':
@@ -159,22 +158,22 @@ function buildAlterTableCommand(ctx: BuildContext, node: CstNode): AlterTableAct
 		case 'DROP opt_column ColId opt_drop_behavior':
 			return createAction(node, { kind: 'dropColumn', column, hasIfExists, behavior: behavior() });
 		case 'ALTER opt_column ColId opt_set_data TYPE_P Typename opt_collate_clause alter_using': {
-			const collation = findFilledChild(node, 'opt_collate_clause');
-			const using = findChild(childOf(node, 'alter_using'), 'a_expr');
+			const collation = findFilledChild(matched, 'opt_collate_clause');
+			const using = findChild(childOf(matched, 'alter_using'), 'a_expr');
 			return createAction(node, {
 				kind: 'alterColumnType',
 				column,
-				type: buildTypeName(ctx, childOf(node, 'Typename')),
+				type: buildTypeName(ctx, childOf(matched, 'Typename')),
 				collation: collation === null ? null : buildQualifiedName(ctx, childOf(collation, 'any_name')),
 				using: using === null ? null : buildExpression(ctx, using),
 			});
 		}
 		case 'ALTER opt_column ColId alter_generic_options':
-			return createAction(node, { kind: 'alterColumnGenericOptions', column, options: buildGenericOptionChanges(ctx, childOf(node, 'alter_generic_options')) });
+			return createAction(node, { kind: 'alterColumnGenericOptions', column, options: buildGenericOptionChanges(ctx, childOf(matched, 'alter_generic_options')) });
 		case 'ADD_P TableConstraint':
-			return createAction(node, { kind: 'addConstraint', constraint: buildTableConstraint(ctx, childOf(node, 'TableConstraint')) });
+			return createAction(node, { kind: 'addConstraint', constraint: buildTableConstraint(ctx, childOf(matched, 'TableConstraint')) });
 		case 'ALTER CONSTRAINT name ConstraintAttributeSpec': {
-			const attributes = buildConstraintAttributes(childOf(node, 'ConstraintAttributeSpec'));
+			const attributes = buildConstraintAttributes(childOf(matched, 'ConstraintAttributeSpec'));
 			return createAction(node, {
 				kind: 'alterConstraint',
 				name,
@@ -218,24 +217,24 @@ function buildAlterTableCommand(ctx: BuildContext, node: CstNode): AlterTableAct
 			return createAction(node, { kind: 'setRuleState', firing: firingOf(node), rule: name });
 		case 'INHERIT qualified_name':
 		case 'NO INHERIT qualified_name':
-			return createAction(node, { kind: 'alterInherit', isRemoved: hasToken(node, 'NO'), parent: buildQualifiedName(ctx, childOf(node, 'qualified_name')) });
+			return createAction(node, { kind: 'alterInherit', isRemoved: hasToken(matched, 'NO'), parent: buildQualifiedName(ctx, childOf(matched, 'qualified_name')) });
 		case 'OF any_name':
-			return createAction(node, { kind: 'setOf', type: buildQualifiedName(ctx, childOf(node, 'any_name')) });
+			return createAction(node, { kind: 'setOf', type: buildQualifiedName(ctx, childOf(matched, 'any_name')) });
 		case 'NOT OF':
 			return createAction(node, { kind: 'setOf', type: null });
 		case 'OWNER TO RoleSpec':
-			return createAction(node, { kind: 'setOwner', owner: buildRoleSpecification(ctx, childOf(node, 'RoleSpec')) });
+			return createAction(node, { kind: 'setOwner', owner: buildRoleSpecification(ctx, childOf(matched, 'RoleSpec')) });
 		case 'SET ACCESS METHOD set_access_method_name': {
-			const method = findChild(childOf(node, 'set_access_method_name'), 'ColId');
+			const method = findChild(childOf(matched, 'set_access_method_name'), 'ColId');
 			return createAction(node, { kind: 'setAccessMethod', accessMethod: method === null ? null : wordOf(ctx.source, method) });
 		}
 		case 'SET TABLESPACE name':
 			return createAction(node, { kind: 'setTablespace', tablespace: name });
 		case 'SET reloptions':
 		case 'RESET reloptions':
-			return createAction(node, { kind: 'alterRelationOptions', isReset: hasToken(node, 'RESET'), options: buildRelationOptions(ctx, childOf(node, 'reloptions')) });
+			return createAction(node, { kind: 'alterRelationOptions', isReset: hasToken(matched, 'RESET'), options: buildRelationOptions(ctx, childOf(matched, 'reloptions')) });
 		case 'REPLICA IDENTITY_P replica_identity': {
-			const identity = childOf(node, 'replica_identity');
+			const identity = childOf(matched, 'replica_identity');
 			const index = findChild(identity, 'name');
 			const value = index !== null ? 'index' : hasToken(identity, 'NOTHING') ? 'nothing' : hasToken(identity, 'FULL') ? 'full' : 'default';
 			return createAction(node, { kind: 'setReplicaIdentity', identity: value, index: index === null ? null : wordOf(ctx.source, index) });
@@ -249,29 +248,30 @@ function buildAlterTableCommand(ctx: BuildContext, node: CstNode): AlterTableAct
 		case 'NO FORCE ROW LEVEL SECURITY':
 			return createAction(node, { kind: 'setRowSecurity', setting: 'noForce' });
 		case 'alter_generic_options':
-			return createAction(node, { kind: 'alterGenericOptions', options: buildGenericOptionChanges(ctx, childOf(node, 'alter_generic_options')) });
+			return createAction(node, { kind: 'alterGenericOptions', options: buildGenericOptionChanges(ctx, childOf(matched, 'alter_generic_options')) });
 	}
 	throw unexpectedNode(node);
 }
 
 /** Builds an alter_identity_column_option. `SET option` is the option. */
-function buildIdentityOption(ctx: BuildContext, node: CstNode): SequenceOption {
-	switch (productionOf(ctx, node)) {
+function buildIdentityOption(ctx: BuildContext, node: CstNodes['alter_identity_column_option']): SequenceOption {
+	const { text, matched } = matchProduction(ctx, node);
+	switch (text) {
 		case 'RESTART':
 		case 'RESTART opt_with NumericOnly': {
-			const value = findChild(node, 'NumericOnly');
+			const value = findChild(matched, 'NumericOnly');
 			return createNode<SequenceNumberOption>(node, { kind: 'sequenceNumberOption', option: 'restart', value: value === null ? null : buildNumericOnly(ctx, value) });
 		}
 		case 'SET SeqOptElem':
-			return buildSequenceOption(ctx, childOf(node, 'SeqOptElem'));
+			return buildSequenceOption(ctx, childOf(matched, 'SeqOptElem'));
 		case 'SET GENERATED generated_when':
-			return createNode<IdentityGenerationOption>(node, { kind: 'identityGenerationOption', generation: buildIdentityGeneration(childOf(node, 'generated_when')) });
+			return createNode<IdentityGenerationOption>(node, { kind: 'identityGenerationOption', generation: buildIdentityGeneration(childOf(matched, 'generated_when')) });
 	}
 	throw unexpectedNode(node);
 }
 
 /** Builds an alter_generic_options: `OPTIONS ([ADD | SET] name 'value' | DROP name, ...)`. */
-export function buildGenericOptionChanges(ctx: BuildContext, node: CstNode): GenericOptionChange[] {
+export function buildGenericOptionChanges(ctx: BuildContext, node: CstNodes['alter_generic_options']): GenericOptionChange[] {
 	return childrenOfKind(childOf(node, 'alter_generic_option_list'), 'alter_generic_option_elem').map((item) => {
 		const element = findChild(item, 'generic_option_elem');
 		const nameNode = element === null ? childOf(item, 'generic_option_name') : childOf(element, 'generic_option_name');

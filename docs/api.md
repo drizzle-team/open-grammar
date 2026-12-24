@@ -387,6 +387,39 @@ The entry point has no completion, no knowledge, no highlighting, no schema and 
 
 The view statements cost 1,148 bytes brotli of the query entry point.
 
+## Typed CST nodes of Postgres
+
+`CstNodes` of `open-grammar/postgres` has one type for each grammar rule. The type is a union over the productions of the rule, and each member states the kind, the production and the children. `parse` returns the untyped `CstNode`, because a text with an error gives a repaired tree that the types do not describe. Cast a node of a text without errors one time, and every later read is typed.
+
+```ts
+import { childOf, createCstTransform, findChild, parse, utils, type CstNodes } from 'open-grammar/postgres';
+
+const source = 'CREATE TABLE t (id int[], name text)';
+const columns = utils.cst.findAll(parse(source).statements[0].cst, 'columnDef') as CstNodes['columnDef'][];
+
+childOf(columns[0], 'ColId'); // CstNodes['ColId']
+findChild(columns[0], 'Typename'); // CstNodes['Typename'] | null
+// childOf(columns[0], 'where_clause') is a compile error, because columnDef has no such child.
+```
+
+`createCstTransform` builds any result from a CST. It takes one function for each rule that the result needs. A function gets the typed node of its rule and `transform`, which it calls on a child.
+
+```ts
+interface Results {
+	columnDef: { name: string; type: string };
+	ColId: string;
+	Typename: string;
+}
+const transform = createCstTransform<CstNodes, Results>({
+	columnDef: (node, transform) => ({ name: transform(childOf(node, 'ColId')), type: transform(childOf(node, 'Typename')) }),
+	ColId: (node) => source.slice(node.start, node.end),
+	Typename: (node) => source.slice(node.start, node.end),
+});
+columns.map((column) => transform(column)); // [{ name: 'id', type: 'int[]' }, { name: 'name', type: 'text' }]
+```
+
+The transform calls itself for each level of the tree, so a very deep tree can exceed the call stack.
+
 ## The SQLite entry point
 
 `open-grammar/sqlite` parses the SQL of SQLite 3.55.0 in its default build. It loads no code of the Postgres dialect.

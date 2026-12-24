@@ -1,6 +1,6 @@
-import type { CstNode } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { childrenOfKind, integerOf, nodeAt, wordOf, type BuildContext } from '../cst.ts';
-import { childOf, createNode, findChild, findFilledChild, hasToken, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import { childOf, createNode, findChild, findFilledChild, hasToken, matchProduction, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { DefinitionElement } from '../types/options.ts';
 import type {
 	CheckConstraint,
@@ -51,7 +51,7 @@ import { buildDefinition, buildNumericOnly } from './options.ts';
 import { buildSimpleTypeName, buildTypeName } from './type-names.ts';
 
 /** Builds a columnDef, or a columnOptions of a typed table or a partition, which has no type. `WITH OPTIONS` adds nothing. */
-export function buildColumnDefinition(ctx: BuildContext, node: CstNode): ColumnDefinition {
+export function buildColumnDefinition(ctx: BuildContext, node: CstNodes['columnDef' | 'columnOptions']): ColumnDefinition {
 	if (node.kind !== 'columnDef' && node.kind !== 'columnOptions') throw unexpectedNode(node);
 	const type = findChild(node, 'Typename');
 	const storage = findFilledChild(node, 'opt_column_storage');
@@ -71,13 +71,13 @@ export function buildColumnDefinition(ctx: BuildContext, node: CstNode): ColumnD
 }
 
 /** The value of column_storage or column_compression: the name, or `default` for DEFAULT. */
-export function buildKeywordOrName(ctx: BuildContext, node: CstNode): string {
+export function buildKeywordOrName(ctx: BuildContext, node: CstNodes['column_storage' | 'column_compression']): string {
 	const name = findChild(node, 'ColId');
 	return name === null ? 'default' : wordOf(ctx.source, name);
 }
 
 /** Builds a generic_option_list: `name 'value', ...`. */
-export function buildGenericOptions(ctx: BuildContext, list: CstNode): DefinitionElement[] {
+export function buildGenericOptions(ctx: BuildContext, list: CstNodes['generic_option_list']): DefinitionElement[] {
 	return childrenOfKind(list, 'generic_option_elem').map((item) =>
 		createNode<DefinitionElement>(item, {
 			kind: 'definitionElement',
@@ -89,8 +89,8 @@ export function buildGenericOptions(ctx: BuildContext, list: CstNode): Definitio
 }
 
 /** Builds an OptTableElementList, TableElementList, OptTypedTableElementList or TypedTableElementList. */
-export function buildTableElementList(ctx: BuildContext, node: CstNode): TableElement[] {
-	let list: CstNode | null = node;
+export function buildTableElementList(ctx: BuildContext, node: CstNodes['OptTableElementList' | 'OptTypedTableElementList']): TableElement[] {
+	let list: CstNodes['OptTableElementList' | 'TableElementList' | 'OptTypedTableElementList' | 'TypedTableElementList'] | null = node;
 	if (node.kind === 'OptTableElementList') list = findChild(node, 'TableElementList');
 	else if (node.kind === 'OptTypedTableElementList') list = findChild(node, 'TypedTableElementList');
 	if (list === null) return [];
@@ -113,7 +113,7 @@ export function buildTableElementList(ctx: BuildContext, node: CstNode): TableEl
 
 const tableLikeOptions: readonly TableLikeOption[] = ['comments', 'compression', 'constraints', 'defaults', 'generated', 'identity', 'indexes', 'statistics', 'storage'];
 
-function buildTableLikeClause(ctx: BuildContext, node: CstNode): TableLikeClause {
+function buildTableLikeClause(ctx: BuildContext, node: CstNodes['TableLikeClause']): TableLikeClause {
 	const included = new Set<TableLikeOption>();
 	let isIncluding = true;
 	for (const child of childOf(node, 'TableLikeOptionList').children) {
@@ -138,7 +138,7 @@ function buildTableLikeClause(ctx: BuildContext, node: CstNode): TableLikeClause
 }
 
 /** Builds a ColQualList: the column constraints and the collation of a column or a domain. */
-export function buildColumnConstraints(ctx: BuildContext, node: CstNode): ColumnConstraints {
+export function buildColumnConstraints(ctx: BuildContext, node: CstNodes['ColQualList']): ColumnConstraints {
 	const constraints: ColumnConstraintClause[] = [];
 	let collation: ColumnConstraints['collation'] = null;
 	for (const item of childrenOfKind(node, 'ColConstraint')) {
@@ -150,7 +150,7 @@ export function buildColumnConstraints(ctx: BuildContext, node: CstNode): Column
 }
 
 /** Builds a ColConstraint. The result is null for a COLLATE clause, which is no constraint. */
-export function buildColumnConstraint(ctx: BuildContext, node: CstNode): ColumnConstraintClause | null {
+export function buildColumnConstraint(ctx: BuildContext, node: CstNodes['ColConstraint']): ColumnConstraintClause | null {
 	if (hasToken(node, 'COLLATE')) return null;
 	const first = nodeAt(node, hasToken(node, 'CONSTRAINT') ? 2 : 0);
 	if (first.kind === 'ConstraintAttr') return buildConstraintAttribute(first);
@@ -158,8 +158,8 @@ export function buildColumnConstraint(ctx: BuildContext, node: CstNode): ColumnC
 	return buildColumnConstraintElement(ctx, node, first, name === null ? null : wordOf(ctx.source, name));
 }
 
-function buildConstraintAttribute(node: CstNode): ColumnConstraintAttribute {
-	const isNegated = hasToken(node, 'NOT', 'NOT_LA');
+function buildConstraintAttribute(node: CstNodes['ConstraintAttr']): ColumnConstraintAttribute {
+	const isNegated = hasToken(node, 'NOT');
 	let attribute: ColumnConstraintAttribute['attribute'];
 	if (hasToken(node, 'DEFERRABLE')) attribute = isNegated ? 'notDeferrable' : 'deferrable';
 	else if (hasToken(node, 'DEFERRED')) attribute = 'initiallyDeferred';
@@ -170,8 +170,8 @@ function buildConstraintAttribute(node: CstNode): ColumnConstraintAttribute {
 }
 
 /** Builds a ColConstraintElem. A named constraint takes the range of its ColConstraint. */
-function buildColumnConstraintElement(ctx: BuildContext, cst: CstNode, node: CstNode, name: string | null): ColumnConstraintClause {
-	const production = productionOf(ctx, node);
+function buildColumnConstraintElement(ctx: BuildContext, cst: CstNodes['ColConstraint'], node: CstNodes['ColConstraintElem'], name: string | null): ColumnConstraintClause {
+	const { text: production, matched } = matchProduction(ctx, node);
 	switch (production) {
 		case 'NOT NULL_P opt_no_inherit':
 			return createNode<ColumnNotNull>(cst, { kind: 'columnNotNull', name, isInheritable: !isNoInherit(node) });
@@ -181,43 +181,43 @@ function buildColumnConstraintElement(ctx: BuildContext, cst: CstNode, node: Cst
 			return createNode<ColumnUnique>(cst, {
 				kind: 'columnUnique',
 				name,
-				areNullsDistinct: buildNullsDistinct(childOf(node, 'opt_unique_null_treatment')),
-				options: buildOptionalDefinition(ctx, childOf(node, 'opt_definition')),
+				areNullsDistinct: buildNullsDistinct(childOf(matched, 'opt_unique_null_treatment')),
+				options: buildOptionalDefinition(ctx, childOf(matched, 'opt_definition')),
 				indexTablespace: buildIndexTablespace(ctx, node),
 			});
 		case 'PRIMARY KEY opt_definition OptConsTableSpace':
 			return createNode<ColumnPrimaryKey>(cst, {
 				kind: 'columnPrimaryKey',
 				name,
-				options: buildOptionalDefinition(ctx, childOf(node, 'opt_definition')),
+				options: buildOptionalDefinition(ctx, childOf(matched, 'opt_definition')),
 				indexTablespace: buildIndexTablespace(ctx, node),
 			});
 		case 'CHECK ( a_expr ) opt_no_inherit':
-			return createNode<ColumnCheck>(cst, { kind: 'columnCheck', name, expression: buildExpression(ctx, childOf(node, 'a_expr')), isInheritable: !isNoInherit(node) });
+			return createNode<ColumnCheck>(cst, { kind: 'columnCheck', name, expression: buildExpression(ctx, childOf(matched, 'a_expr')), isInheritable: !isNoInherit(node) });
 		case 'DEFAULT b_expr':
-			return createNode<ColumnDefault>(cst, { kind: 'columnDefault', name, expression: buildExpression(ctx, childOf(node, 'b_expr')) });
+			return createNode<ColumnDefault>(cst, { kind: 'columnDefault', name, expression: buildExpression(ctx, childOf(matched, 'b_expr')) });
 		case 'GENERATED generated_when AS IDENTITY_P OptParenthesizedSeqOptList':
 			return createNode<ColumnIdentity>(cst, {
 				kind: 'columnIdentity',
 				name,
-				generation: buildIdentityGeneration(childOf(node, 'generated_when')),
-				options: buildSequenceOptions(ctx, childOf(node, 'OptParenthesizedSeqOptList')),
+				generation: buildIdentityGeneration(childOf(matched, 'generated_when')),
+				options: buildSequenceOptions(ctx, childOf(matched, 'OptParenthesizedSeqOptList')),
 			});
 		case 'GENERATED generated_when AS ( a_expr ) opt_virtual_or_stored':
 			return createNode<ColumnGenerated>(cst, {
 				kind: 'columnGenerated',
 				name,
-				expression: buildExpression(ctx, childOf(node, 'a_expr')),
-				storage: hasToken(childOf(node, 'opt_virtual_or_stored'), 'STORED') ? 'stored' : 'virtual',
+				expression: buildExpression(ctx, childOf(matched, 'a_expr')),
+				storage: hasToken(childOf(matched, 'opt_virtual_or_stored'), 'STORED') ? 'stored' : 'virtual',
 			});
 		case 'REFERENCES qualified_name opt_column_list key_match key_actions': {
-			const actions = buildKeyActions(ctx, childOf(node, 'key_actions'));
+			const actions = buildKeyActions(ctx, childOf(matched, 'key_actions'));
 			return createNode<ColumnForeignKey>(cst, {
 				kind: 'columnForeignKey',
 				name,
-				table: buildQualifiedName(ctx, childOf(node, 'qualified_name')),
-				columns: buildOptionalColumnList(ctx, childOf(node, 'opt_column_list')),
-				match: buildKeyMatch(childOf(node, 'key_match')),
+				table: buildQualifiedName(ctx, childOf(matched, 'qualified_name')),
+				columns: buildOptionalColumnList(ctx, childOf(matched, 'opt_column_list')),
+				match: buildKeyMatch(childOf(matched, 'key_match')),
 				...actions,
 			});
 		}
@@ -225,43 +225,43 @@ function buildColumnConstraintElement(ctx: BuildContext, cst: CstNode, node: Cst
 	throw unexpectedNode(node);
 }
 
-function isNoInherit(node: CstNode): boolean {
+function isNoInherit(node: CstNodes['ColConstraintElem']): boolean {
 	return findFilledChild(node, 'opt_no_inherit') !== null;
 }
 
 /** opt_unique_null_treatment: only `NULLS NOT DISTINCT` makes nulls equal. */
-export function buildNullsDistinct(node: CstNode): boolean {
-	return !hasToken(node, 'NOT', 'NOT_LA');
+export function buildNullsDistinct(node: CstNodes['opt_unique_null_treatment' | 'ConstraintElem']): boolean {
+	return !hasToken(node, 'NOT');
 }
 
 /** Builds an opt_definition: `WITH (...)` or empty. */
-function buildOptionalDefinition(ctx: BuildContext, node: CstNode): DefinitionElement[] {
+function buildOptionalDefinition(ctx: BuildContext, node: CstNodes['opt_definition']): DefinitionElement[] {
 	const definition = findChild(node, 'definition');
 	return definition === null ? [] : buildDefinition(ctx, definition);
 }
 
 /** The tablespace of an OptConsTableSpace child: `USING INDEX TABLESPACE name`. */
-function buildIndexTablespace(ctx: BuildContext, node: CstNode): string | null {
+function buildIndexTablespace(ctx: BuildContext, node: CstNodes['ColConstraintElem' | 'ConstraintElem']): string | null {
 	const clause = findFilledChild(node, 'OptConsTableSpace');
 	return clause === null ? null : wordOf(ctx.source, childOf(clause, 'name'));
 }
 
 /** Builds a generated_when: `ALWAYS` or `BY DEFAULT`. */
-export function buildIdentityGeneration(node: CstNode): IdentityGeneration {
+export function buildIdentityGeneration(node: CstNodes['generated_when']): IdentityGeneration {
 	return hasToken(node, 'ALWAYS') ? 'always' : 'byDefault';
 }
 
 /** The names of an opt_column_list: `(columns)` or empty. */
-function buildOptionalColumnList(ctx: BuildContext, node: CstNode): string[] {
+function buildOptionalColumnList(ctx: BuildContext, node: CstNodes['opt_column_list']): string[] {
 	const list = findChild(node, 'columnList');
 	return list === null ? [] : buildNameList(ctx, list);
 }
 
-function buildKeyMatch(node: CstNode): ForeignKeyMatch {
+function buildKeyMatch(node: CstNodes['key_match']): ForeignKeyMatch {
 	return hasToken(node, 'FULL') ? 'full' : 'simple';
 }
 
-function buildKeyAction(node: CstNode | null): ReferentialAction {
+function buildKeyAction(node: CstNodes['key_update' | 'key_delete'] | null): ReferentialAction {
 	if (node === null) return 'noAction';
 	const action = childOf(node, 'key_action');
 	if (hasToken(action, 'RESTRICT')) return 'restrict';
@@ -272,7 +272,7 @@ function buildKeyAction(node: CstNode | null): ReferentialAction {
 }
 
 /** Builds key_actions. A missing action is `noAction`. */
-function buildKeyActions(ctx: BuildContext, node: CstNode): Pick<ColumnForeignKey, 'onUpdate' | 'onDelete' | 'onDeleteColumns'> {
+function buildKeyActions(ctx: BuildContext, node: CstNodes['key_actions']): Pick<ColumnForeignKey, 'onUpdate' | 'onDelete' | 'onDeleteColumns'> {
 	const update = findChild(node, 'key_update');
 	const deletion = findChild(node, 'key_delete');
 	const deleteColumns = deletion === null ? null : findChild(childOf(deletion, 'key_action'), 'opt_column_list');
@@ -296,7 +296,7 @@ interface ConstraintAttributes {
 }
 
 /** Reads a ConstraintAttributeSpec. NOT ENFORCED also marks the constraint as not validated, as in Postgres. */
-export function buildConstraintAttributes(node: CstNode): ConstraintAttributes {
+export function buildConstraintAttributes(node: CstNodes['ConstraintAttributeSpec']): ConstraintAttributes {
 	let isDeferrable = false;
 	let isInitiallyDeferred = false;
 	let isEnforced = true;
@@ -306,7 +306,7 @@ export function buildConstraintAttributes(node: CstNode): ConstraintAttributes {
 	let hasEnforcement = false;
 	let hasInheritance = false;
 	for (const item of childrenOfKind(node, 'ConstraintAttributeElem')) {
-		const isNegated = hasToken(item, 'NOT', 'NOT_LA');
+		const isNegated = hasToken(item, 'NOT');
 		if (hasToken(item, 'DEFERRABLE')) {
 			hasDeferral = true;
 			if (!isNegated) isDeferrable = true;
@@ -333,19 +333,19 @@ export function buildConstraintAttributes(node: CstNode): ConstraintAttributes {
 }
 
 /** Builds a TableConstraint: `[CONSTRAINT name] ConstraintElem`. */
-export function buildTableConstraint(ctx: BuildContext, node: CstNode): TableConstraint {
+export function buildTableConstraint(ctx: BuildContext, node: CstNodes['TableConstraint']): TableConstraint {
 	if (node.kind !== 'TableConstraint') throw unexpectedNode(node);
 	const nameNode = findChild(node, 'name');
 	const name = nameNode === null ? null : wordOf(ctx.source, nameNode);
 	const element = childOf(node, 'ConstraintElem');
 	const attributes = buildConstraintAttributes(childOf(element, 'ConstraintAttributeSpec'));
-	const production = productionOf(ctx, element);
+	const { text: production, matched } = matchProduction(ctx, element);
 	switch (production) {
 		case 'CHECK ( a_expr ) ConstraintAttributeSpec':
 			return createNode<CheckConstraint>(node, {
 				kind: 'checkConstraint',
 				name,
-				expression: buildExpression(ctx, childOf(element, 'a_expr')),
+				expression: buildExpression(ctx, childOf(matched, 'a_expr')),
 				isInheritable: attributes.isInheritable,
 				isEnforced: attributes.isEnforced,
 				isValidated: attributes.isValidated,
@@ -354,7 +354,7 @@ export function buildTableConstraint(ctx: BuildContext, node: CstNode): TableCon
 			return createNode<NotNullConstraint>(node, {
 				kind: 'notNullConstraint',
 				name,
-				column: wordOf(ctx.source, childOf(element, 'ColId')),
+				column: wordOf(ctx.source, childOf(matched, 'ColId')),
 				isInheritable: attributes.isInheritable,
 				isValidated: attributes.isValidated,
 			});
@@ -363,7 +363,7 @@ export function buildTableConstraint(ctx: BuildContext, node: CstNode): TableCon
 			return createNode<UniqueConstraint>(node, {
 				kind: 'uniqueConstraint',
 				name,
-				areNullsDistinct: buildNullsDistinct(findChild(element, 'opt_unique_null_treatment') ?? element),
+				areNullsDistinct: buildNullsDistinct(findChild(matched, 'opt_unique_null_treatment') ?? element),
 				...buildKeyFields(ctx, element),
 				deferral: attributes.deferral,
 			});
@@ -371,32 +371,32 @@ export function buildTableConstraint(ctx: BuildContext, node: CstNode): TableCon
 		case 'PRIMARY KEY ExistingIndex ConstraintAttributeSpec':
 			return createNode<PrimaryKeyConstraint>(node, { kind: 'primaryKeyConstraint', name, ...buildKeyFields(ctx, element), deferral: attributes.deferral });
 		case 'EXCLUDE access_method_clause ( ExclusionConstraintList ) opt_c_include opt_definition OptConsTableSpace OptWhereClause ConstraintAttributeSpec': {
-			const where = findChild(childOf(element, 'OptWhereClause'), 'a_expr');
+			const where = findChild(childOf(matched, 'OptWhereClause'), 'a_expr');
 			return createNode<ExclusionConstraint>(node, {
 				kind: 'exclusionConstraint',
 				name,
-				accessMethod: buildAccessMethod(ctx, childOf(element, 'access_method_clause')),
-				elements: childrenOfKind(childOf(element, 'ExclusionConstraintList'), 'ExclusionConstraintElem').map((item) => buildExclusionElement(ctx, item)),
+				accessMethod: buildAccessMethod(ctx, childOf(matched, 'access_method_clause')),
+				elements: childrenOfKind(childOf(matched, 'ExclusionConstraintList'), 'ExclusionConstraintElem').map((item) => buildExclusionElement(ctx, item)),
 				include: buildInclude(ctx, element),
-				options: buildOptionalDefinition(ctx, childOf(element, 'opt_definition')),
+				options: buildOptionalDefinition(ctx, childOf(matched, 'opt_definition')),
 				indexTablespace: buildIndexTablespace(ctx, element),
 				where: where === null ? null : buildExpression(ctx, where),
 				deferral: attributes.deferral,
 			});
 		}
 		case 'FOREIGN KEY ( columnList optionalPeriodName ) REFERENCES qualified_name opt_column_and_period_list key_match key_actions ConstraintAttributeSpec': {
-			const referenced = childOf(element, 'opt_column_and_period_list');
+			const referenced = childOf(matched, 'opt_column_and_period_list');
 			const referencedColumns = findChild(referenced, 'columnList');
 			return createNode<ForeignKeyConstraint>(node, {
 				kind: 'foreignKeyConstraint',
 				name,
-				columns: buildNameList(ctx, childOf(element, 'columnList')),
-				periodColumn: buildPeriodName(ctx, childOf(element, 'optionalPeriodName')),
-				referencedTable: buildQualifiedName(ctx, childOf(element, 'qualified_name')),
+				columns: buildNameList(ctx, childOf(matched, 'columnList')),
+				periodColumn: buildPeriodName(ctx, childOf(matched, 'optionalPeriodName')),
+				referencedTable: buildQualifiedName(ctx, childOf(matched, 'qualified_name')),
 				referencedColumns: referencedColumns === null ? [] : buildNameList(ctx, referencedColumns),
 				referencedPeriodColumn: referencedColumns === null ? null : buildPeriodName(ctx, childOf(referenced, 'optionalPeriodName')),
-				match: buildKeyMatch(childOf(element, 'key_match')),
-				...buildKeyActions(ctx, childOf(element, 'key_actions')),
+				match: buildKeyMatch(childOf(matched, 'key_match')),
+				...buildKeyActions(ctx, childOf(matched, 'key_actions')),
 				deferral: attributes.deferral,
 				isEnforced: attributes.isEnforced,
 				isValidated: attributes.isValidated,
@@ -407,7 +407,7 @@ export function buildTableConstraint(ctx: BuildContext, node: CstNode): TableCon
 }
 
 /** The fields that UNIQUE and PRIMARY KEY share. */
-function buildKeyFields(ctx: BuildContext, element: CstNode): Pick<UniqueConstraint, 'columns' | 'isWithoutOverlaps' | 'include' | 'options' | 'indexTablespace' | 'existingIndex'> {
+function buildKeyFields(ctx: BuildContext, element: CstNodes['ConstraintElem']): Pick<UniqueConstraint, 'columns' | 'isWithoutOverlaps' | 'include' | 'options' | 'indexTablespace' | 'existingIndex'> {
 	const existing = findChild(element, 'ExistingIndex');
 	if (existing !== null) {
 		return { columns: [], isWithoutOverlaps: false, include: [], options: [], indexTablespace: null, existingIndex: wordOf(ctx.source, childOf(existing, 'name')) };
@@ -422,24 +422,24 @@ function buildKeyFields(ctx: BuildContext, element: CstNode): Pick<UniqueConstra
 	};
 }
 
-function buildInclude(ctx: BuildContext, element: CstNode): string[] {
+function buildInclude(ctx: BuildContext, element: CstNodes['ConstraintElem']): string[] {
 	const list = findChild(childOf(element, 'opt_c_include'), 'columnList');
 	return list === null ? [] : buildNameList(ctx, list);
 }
 
-function buildPeriodName(ctx: BuildContext, node: CstNode): string | null {
+function buildPeriodName(ctx: BuildContext, node: CstNodes['optionalPeriodName']): string | null {
 	const column = findChild(node, 'columnElem');
 	return column === null ? null : wordOf(ctx.source, column);
 }
 
 /** Builds an access_method_clause. A missing clause is `btree`, the default index type of Postgres. */
-export function buildAccessMethod(ctx: BuildContext, node: CstNode): string {
+export function buildAccessMethod(ctx: BuildContext, node: CstNodes['access_method_clause']): string {
 	const name = findChild(node, 'name');
 	return name === null ? 'btree' : wordOf(ctx.source, name);
 }
 
 /** Builds an ExclusionConstraintElem. */
-export function buildExclusionElement(ctx: BuildContext, node: CstNode): ExclusionElement {
+export function buildExclusionElement(ctx: BuildContext, node: CstNodes['ExclusionConstraintElem']): ExclusionElement {
 	return createNode<ExclusionElement>(node, {
 		kind: 'exclusionElement',
 		element: buildIndexElement(ctx, childOf(node, 'index_elem')),
@@ -448,7 +448,7 @@ export function buildExclusionElement(ctx: BuildContext, node: CstNode): Exclusi
 }
 
 /** Builds an OptSeqOptList, SeqOptList or OptParenthesizedSeqOptList. */
-export function buildSequenceOptions(ctx: BuildContext, node: CstNode): SequenceOption[] {
+export function buildSequenceOptions(ctx: BuildContext, node: CstNodes['OptSeqOptList' | 'SeqOptList' | 'OptParenthesizedSeqOptList']): SequenceOption[] {
 	const list = node.kind === 'SeqOptList' ? node : findChild(node, 'SeqOptList');
 	if (list === null) return [];
 	return childrenOfKind(list, 'SeqOptElem').map((item) => buildSequenceOption(ctx, item));
@@ -464,7 +464,7 @@ const sequenceNumberOptions: Record<string, SequenceNumberOption['option']> = {
 };
 
 /** Builds a SeqOptElem. `INCREMENT BY`, `START WITH` and `RESTART WITH` are `INCREMENT`, `START` and `RESTART`. */
-export function buildSequenceOption(ctx: BuildContext, node: CstNode): SequenceOption {
+export function buildSequenceOption(ctx: BuildContext, node: CstNodes['SeqOptElem']): SequenceOption {
 	const first = node.children[0];
 	if (first.type !== 'token') throw unexpectedNode(node);
 	switch (first.kind) {
@@ -492,7 +492,7 @@ export function buildSequenceOption(ctx: BuildContext, node: CstNode): SequenceO
 }
 
 /** Builds a PartitionBoundSpec. */
-export function buildPartitionBound(ctx: BuildContext, node: CstNode): PartitionBound {
+export function buildPartitionBound(ctx: BuildContext, node: CstNodes['PartitionBoundSpec']): PartitionBound {
 	if (node.kind !== 'PartitionBoundSpec') throw unexpectedNode(node);
 	if (hasToken(node, 'DEFAULT')) return createNode<DefaultPartitionBound>(node, { kind: 'defaultPartitionBound' });
 	if (hasToken(node, 'IN_P')) return createNode<ListPartitionBound>(node, { kind: 'listPartitionBound', values: buildExpressionList(ctx, childOf(node, 'expr_list')) });

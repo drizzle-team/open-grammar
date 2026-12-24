@@ -1,6 +1,7 @@
-import type { CstElement, CstNode } from '../../../../../shared/parser/types.ts';
+import type { CstElement, CstToken } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
-import { productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import { isProduction, matchProduction, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { QualifiedName } from '../types/node.ts';
 
 const wordKinds = new Set([
@@ -21,17 +22,23 @@ const wordKinds = new Set([
 	'bare_label_keyword',
 ]);
 
+/** A node with a dotted name or a plain name, or a token of such a name. */
+type NameElement =
+	| CstToken
+	| CstNodes['any_name' | 'qualified_name' | 'func_name' | 'var_name' | 'attrs' | 'indirection' | 'indirection_el' | 'opt_qualified_name']
+	| CstNodes['ColId' | 'name' | 'attr_name' | 'type_function_name' | 'type_func_name_keyword'];
+
 /**
  * The parts of a dotted name: any_name, qualified_name, func_name, var_name, attrs, or a plain
  * name rule such as ColId. The indirection of qualified_name and func_name may hold only `.name` steps.
  */
-export function buildQualifiedName(ctx: BuildContext, node: CstElement): QualifiedName {
+export function buildQualifiedName(ctx: BuildContext, node: NameElement): QualifiedName {
 	const parts: string[] = [];
 	collectNameParts(ctx, node, parts);
 	return parts;
 }
 
-function collectNameParts(ctx: BuildContext, element: CstElement, parts: string[]): void {
+function collectNameParts(ctx: BuildContext, element: NameElement, parts: string[]): void {
 	if (element.type === 'token') {
 		if (element.kind === '.') return;
 		parts.push(wordOf(ctx.source, element));
@@ -52,7 +59,7 @@ function collectNameParts(ctx: BuildContext, element: CstElement, parts: string[
 			for (const child of element.children) collectNameParts(ctx, child, parts);
 			return;
 		case 'indirection_el':
-			if (productionOf(ctx, element) !== '. attr_name') throw unexpectedNode(element);
+			if (!isProduction(ctx, element, '. attr_name')) throw unexpectedNode(element);
 			collectNameParts(ctx, element.children[1], parts);
 			return;
 		default:
@@ -61,7 +68,7 @@ function collectNameParts(ctx: BuildContext, element: CstElement, parts: string[
 }
 
 /** The names of a list such as name_list, columnList or any_name_list of single names. */
-export function buildNameList(ctx: BuildContext, list: CstNode): string[] {
+export function buildNameList(ctx: BuildContext, list: CstNodes['name_list' | 'columnList']): string[] {
 	const names: string[] = [];
 	for (const child of list.children) {
 		if (child.type === 'node') names.push(wordOf(ctx.source, child));
@@ -70,13 +77,13 @@ export function buildNameList(ctx: BuildContext, list: CstNode): string[] {
 }
 
 /** The names of `opt_name_list`: `( name_list )` or empty. */
-export function buildOptionalNameList(ctx: BuildContext, node: CstNode): string[] {
+export function buildOptionalNameList(ctx: BuildContext, node: CstNodes['opt_name_list']): string[] {
 	const list = childrenOfKind(node, 'name_list')[0];
 	return list === undefined ? [] : buildNameList(ctx, list);
 }
 
 /** The items of qualified_name_list or any_name_list. */
-export function buildQualifiedNameList(ctx: BuildContext, list: CstNode): QualifiedName[] {
+export function buildQualifiedNameList(ctx: BuildContext, list: CstNodes['qualified_name_list' | 'any_name_list']): QualifiedName[] {
 	const names: QualifiedName[] = [];
 	for (const child of list.children) {
 		if (child.type === 'node') names.push(buildQualifiedName(ctx, child));
@@ -96,15 +103,12 @@ function operatorText(ctx: BuildContext, element: CstElement): string {
 }
 
 /**
- * The name of an operator rule: all_Op, MathOp, qual_Op, qual_all_Op, any_operator or subquery_Op.
+ * The name of an operator rule: qual_Op, qual_all_Op, any_operator or subquery_Op.
  * `OPERATOR(+)` gives `['+']`, `OPERATOR(s.+)` gives `['s', '+']`.
  * The LIKE forms of subquery_Op give the operators that Postgres uses for them.
  */
-export function buildOperatorName(ctx: BuildContext, node: CstNode): QualifiedName {
+export function buildOperatorName(ctx: BuildContext, node: CstNodes['qual_Op' | 'subquery_Op' | 'qual_all_Op' | 'any_operator']): QualifiedName {
 	switch (node.kind) {
-		case 'all_Op':
-		case 'MathOp':
-			return [operatorText(ctx, node)];
 		case 'any_operator': {
 			const parts: string[] = [];
 			for (const child of node.children) {
@@ -117,12 +121,13 @@ export function buildOperatorName(ctx: BuildContext, node: CstNode): QualifiedNa
 		case 'qual_Op':
 		case 'qual_all_Op':
 		case 'subquery_Op': {
-			switch (productionOf(ctx, node)) {
+			const { text, matched } = matchProduction(ctx, node);
+			switch (text) {
 				case 'Op':
 				case 'all_Op':
-					return [operatorText(ctx, node.children[0])];
+					return [operatorText(ctx, matched.children[0])];
 				case 'OPERATOR ( any_operator )':
-					return buildOperatorName(ctx, childrenOfKind(node, 'any_operator')[0]);
+					return buildOperatorName(ctx, childrenOfKind(matched, 'any_operator')[0]);
 				case 'LIKE':
 					return ['~~'];
 				case 'NOT_LA LIKE':

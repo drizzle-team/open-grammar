@@ -1,6 +1,10 @@
 export type * from '../../../shared/parser/types.ts';
 export type * from './ast/types/index.ts';
 export type { AstNode } from './ast/types/nodes.ts';
+export type { CstNodes } from './generated/cst.ts';
+export { childOf, findChild, findFilledChild, hasToken } from '../../../shared/ast/cst.ts';
+export { createCstTransform } from '../../../shared/ast/typed-cst.ts';
+export type { ChildAt, ChildKind, ChildOf, ChildTokenKind, CstProduction, CstTerminal, CstTransform, CstTransformFunctions, FilledChildOf, ProductionText } from '../../../shared/ast/typed-cst.ts';
 export { AstBuildError, AstNotImplementedError } from '../../../shared/ast/errors.ts';
 export type * from '../../../shared/completion/types.ts';
 export type { TextRange } from '../../../shared/ast/node.ts';

@@ -1,4 +1,4 @@
-import type { CstNode } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
 import { childOf, createNode, createNodeAt, findChild, hasToken, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { CastReference, Comment, DomainConstraintReference, ObjectReference, ObjectType, TransformReference } from '../types/utility.ts';
@@ -9,14 +9,14 @@ import { buildTypeName } from './type-names.ts';
 import { buildLargeObjectReference, buildObjectMember, buildObjectName, buildOperatorClassReference } from './utility-objects.ts';
 
 /** Builds a CommentStmt: `COMMENT ON type object IS 'text' | NULL`. */
-export function buildComment(ctx: BuildContext, node: CstNode): Comment {
+export function buildComment(ctx: BuildContext, node: CstNodes['CommentStmt']): Comment {
 	const { objectType, object } = buildCommentTarget(ctx, node);
 	const text = childOf(node, 'comment_text');
 	const value = findChild(text, 'Sconst');
 	return createNode<Comment>(node, { kind: 'comment', objectType, object, comment: value === null ? null : wordOf(ctx.source, value) });
 }
 
-function buildCommentTarget(ctx: BuildContext, node: CstNode): { objectType: ObjectType; object: ObjectReference } {
+function buildCommentTarget(ctx: BuildContext, node: CstNodes['CommentStmt']): { objectType: ObjectType; object: ObjectReference } {
 	const anyNameType = findChild(node, 'object_type_any_name');
 	if (anyNameType !== null) return { objectType: buildObjectTypeAnyName(ctx, anyNameType), object: buildObjectName(ctx, childOf(node, 'any_name')) };
 	const nameType = findChild(node, 'object_type_name');

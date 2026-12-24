@@ -1,6 +1,6 @@
-import type { CstNode } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { childrenOfKind, integerOf, wordOf, type BuildContext } from '../cst.ts';
-import { childOf, createNode, findChild, hasToken, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import { childOf, createNode, findChild, hasToken, matchProduction, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { TypeName } from '../types/expressions.ts';
 import type { DefinitionElement } from '../types/options.ts';
 import type {
@@ -27,7 +27,7 @@ import { buildTypeName } from './type-names.ts';
 import { buildOperatorClassReference } from './utility-objects.ts';
 
 /** Builds `CREATE OPERATOR any_operator definition` of a DefineStmt. */
-export function buildCreateOperator(ctx: BuildContext, node: CstNode): CreateOperator {
+export function buildCreateOperator(ctx: BuildContext, node: CstNodes['DefineStmt']): CreateOperator {
 	return createNode<CreateOperator>(node, {
 		kind: 'createOperator',
 		name: buildOperatorName(ctx, childOf(node, 'any_operator')),
@@ -36,7 +36,7 @@ export function buildCreateOperator(ctx: BuildContext, node: CstNode): CreateOpe
 }
 
 /** Builds a RemoveOperStmt: `DROP OPERATOR [IF EXISTS] signatures [CASCADE | RESTRICT]`. */
-export function buildDropOperator(ctx: BuildContext, node: CstNode): DropOperator {
+export function buildDropOperator(ctx: BuildContext, node: CstNodes['RemoveOperStmt']): DropOperator {
 	return createNode<DropOperator>(node, {
 		kind: 'dropOperator',
 		hasIfExists: hasToken(node, 'IF_P'),
@@ -46,7 +46,7 @@ export function buildDropOperator(ctx: BuildContext, node: CstNode): DropOperato
 }
 
 /** Builds an AlterOperatorStmt: `ALTER OPERATOR signature SET (options)`. */
-export function buildAlterOperator(ctx: BuildContext, node: CstNode): AlterOperator {
+export function buildAlterOperator(ctx: BuildContext, node: CstNodes['AlterOperatorStmt']): AlterOperator {
 	return createNode<AlterOperator>(node, {
 		kind: 'alterOperator',
 		operator: buildOperatorSignature(ctx, childOf(node, 'operator_with_argtypes')),
@@ -55,7 +55,7 @@ export function buildAlterOperator(ctx: BuildContext, node: CstNode): AlterOpera
 }
 
 /** Builds an operator_def_list of ALTER OPERATOR and ALTER TYPE. `name = NONE` is an option without a value, as in Postgres. */
-export function buildOperatorDefinitionList(ctx: BuildContext, node: CstNode): DefinitionElement[] {
+export function buildOperatorDefinitionList(ctx: BuildContext, node: CstNodes['operator_def_list']): DefinitionElement[] {
 	return childrenOfKind(node, 'operator_def_elem').map((item) => {
 		const value = findChild(item, 'operator_def_arg');
 		return createNode<DefinitionElement>(item, {
@@ -68,13 +68,13 @@ export function buildOperatorDefinitionList(ctx: BuildContext, node: CstNode): D
 }
 
 /** Builds `any_name USING name` of a statement node that holds it. The access method is the last `name` child. */
-export function buildStatementOperatorClass(ctx: BuildContext, node: CstNode): OperatorClassReference {
+export function buildStatementOperatorClass(ctx: BuildContext, node: CstNodes['CreateOpFamilyStmt' | 'AlterOpFamilyStmt' | 'DropOpFamilyStmt' | 'DropOpClassStmt' | 'AlterExtensionContentsStmt']): OperatorClassReference {
 	const names = childrenOfKind(node, 'name');
 	return buildOperatorClassReference(ctx, childOf(node, 'any_name'), names[names.length - 1]);
 }
 
 /** Builds a CreateOpClassStmt. */
-export function buildCreateOperatorClass(ctx: BuildContext, node: CstNode): CreateOperatorClass {
+export function buildCreateOperatorClass(ctx: BuildContext, node: CstNodes['CreateOpClassStmt']): CreateOperatorClass {
 	const family = childOf(node, 'opt_opfamily');
 	return createNode<CreateOperatorClass>(node, {
 		kind: 'createOperatorClass',
@@ -87,66 +87,67 @@ export function buildCreateOperatorClass(ctx: BuildContext, node: CstNode): Crea
 	});
 }
 
-function buildOperatorClassItems(ctx: BuildContext, node: CstNode): OperatorClassItem[] {
+function buildOperatorClassItems(ctx: BuildContext, node: CstNodes['opclass_item_list']): OperatorClassItem[] {
 	return childrenOfKind(node, 'opclass_item').map((item) => buildOperatorClassItem(ctx, item));
 }
 
-function buildOperatorClassItem(ctx: BuildContext, node: CstNode): OperatorClassItem {
+function buildOperatorClassItem(ctx: BuildContext, node: CstNodes['opclass_item']): OperatorClassItem {
 	const number = () => integerOf(ctx.source, childOf(node, 'Iconst'));
-	switch (productionOf(ctx, node)) {
+	const { text, matched } = matchProduction(ctx, node);
+	switch (text) {
 		case 'OPERATOR Iconst any_operator opclass_purpose':
 			return createNode<OperatorClassOperator>(node, {
 				kind: 'operatorClassOperator',
 				number: number(),
-				operator: buildOperatorName(ctx, childOf(node, 'any_operator')),
+				operator: buildOperatorName(ctx, childOf(matched, 'any_operator')),
 				operandTypes: null,
-				orderFamily: buildOrderFamily(ctx, childOf(node, 'opclass_purpose')),
+				orderFamily: buildOrderFamily(ctx, childOf(matched, 'opclass_purpose')),
 			});
 		case 'OPERATOR Iconst operator_with_argtypes opclass_purpose': {
-			const signature = childOf(node, 'operator_with_argtypes');
+			const signature = childOf(matched, 'operator_with_argtypes');
 			const operands = buildOperatorArgumentTypes(ctx, childOf(signature, 'oper_argtypes'));
 			return createNode<OperatorClassOperator>(node, {
 				kind: 'operatorClassOperator',
 				number: number(),
 				operator: buildOperatorName(ctx, childOf(signature, 'any_operator')),
 				operandTypes: [operands.leftType, operands.rightType],
-				orderFamily: buildOrderFamily(ctx, childOf(node, 'opclass_purpose')),
+				orderFamily: buildOrderFamily(ctx, childOf(matched, 'opclass_purpose')),
 			});
 		}
 		case 'FUNCTION Iconst function_with_argtypes':
 		case 'FUNCTION Iconst ( type_list ) function_with_argtypes': {
-			const types = findChild(node, 'type_list');
+			const types = findChild(matched, 'type_list');
 			return createNode<OperatorClassFunction>(node, {
 				kind: 'operatorClassFunction',
 				number: number(),
 				operandTypes: types === null ? [] : buildTypeList(ctx, types),
-				function: buildFunctionSignature(ctx, childOf(node, 'function_with_argtypes')),
+				function: buildFunctionSignature(ctx, childOf(matched, 'function_with_argtypes')),
 			});
 		}
 		case 'STORAGE Typename':
-			return createNode<OperatorClassStorage>(node, { kind: 'operatorClassStorage', type: buildTypeName(ctx, childOf(node, 'Typename')) });
+			return createNode<OperatorClassStorage>(node, { kind: 'operatorClassStorage', type: buildTypeName(ctx, childOf(matched, 'Typename')) });
 	}
 	throw unexpectedNode(node);
 }
 
 /** The family of `FOR ORDER BY family`. `FOR SEARCH` and an empty clause give null. */
-function buildOrderFamily(ctx: BuildContext, node: CstNode): OperatorClassOperator['orderFamily'] {
+function buildOrderFamily(ctx: BuildContext, node: CstNodes['opclass_purpose']): OperatorClassOperator['orderFamily'] {
 	const name = findChild(node, 'any_name');
 	return name === null ? null : buildQualifiedName(ctx, name);
 }
 
 /** Builds a type_list. */
-export function buildTypeList(ctx: BuildContext, node: CstNode): TypeName[] {
+export function buildTypeList(ctx: BuildContext, node: CstNodes['type_list']): TypeName[] {
 	return childrenOfKind(node, 'Typename').map((item) => buildTypeName(ctx, item));
 }
 
 /** Builds a CreateOpFamilyStmt. */
-export function buildCreateOperatorFamily(ctx: BuildContext, node: CstNode): CreateOperatorFamily {
+export function buildCreateOperatorFamily(ctx: BuildContext, node: CstNodes['CreateOpFamilyStmt']): CreateOperatorFamily {
 	return createNode<CreateOperatorFamily>(node, { kind: 'createOperatorFamily', operatorFamily: buildStatementOperatorClass(ctx, node) });
 }
 
 /** Builds an AlterOpFamilyStmt: `ADD items` or `DROP items`. */
-export function buildAlterOperatorFamily(ctx: BuildContext, node: CstNode): AlterOperatorFamilyAdd | AlterOperatorFamilyDrop {
+export function buildAlterOperatorFamily(ctx: BuildContext, node: CstNodes['AlterOpFamilyStmt']): AlterOperatorFamilyAdd | AlterOperatorFamilyDrop {
 	const operatorFamily = buildStatementOperatorClass(ctx, node);
 	const dropList = findChild(node, 'opclass_drop_list');
 	if (dropList === null) {
@@ -164,7 +165,7 @@ export function buildAlterOperatorFamily(ctx: BuildContext, node: CstNode): Alte
 }
 
 /** Builds a DropOpClassStmt or DropOpFamilyStmt. */
-export function buildDropOperatorClass(ctx: BuildContext, node: CstNode): DropOperatorClass {
+export function buildDropOperatorClass(ctx: BuildContext, node: CstNodes['DropOpFamilyStmt' | 'DropOpClassStmt']): DropOperatorClass {
 	return createNode<DropOperatorClass>(node, {
 		kind: 'dropOperatorClass',
 		isFamily: node.kind === 'DropOpFamilyStmt',

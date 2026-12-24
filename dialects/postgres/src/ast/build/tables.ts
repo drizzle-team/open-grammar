@@ -1,4 +1,4 @@
-import type { CstNode } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
 import { childOf, createNode, findChild, findFilledChild, hasToken, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { Expression } from '../types/expressions.ts';
@@ -12,18 +12,18 @@ import { buildRelationExpression, buildSelectStatement } from './queries.ts';
 import { buildHasData, buildOptionalColumns, buildOptionalRelationOptions, buildPersistence, buildTableAccessMethod, buildTablespace } from './relations.ts';
 
 /** The name and the ONLY flag of a relation_expr. `name *` is `name`. */
-export function buildRelationName(ctx: BuildContext, node: CstNode): { name: QualifiedName; isOnly: boolean } {
+export function buildRelationName(ctx: BuildContext, node: CstNodes['relation_expr']): { name: QualifiedName; isOnly: boolean } {
 	const relation = buildRelationExpression(ctx, node, null, null);
 	return { name: relation.name, isOnly: relation.isOnly };
 }
 
-export function buildOnCommit(node: CstNode): OnCommitAction | null {
+export function buildOnCommit(node: CstNodes['OnCommitOption']): OnCommitAction | null {
 	if (node.children.length === 0) return null;
 	if (hasToken(node, 'DROP')) return 'drop';
 	return hasToken(node, 'DELETE_P') ? 'deleteRows' : 'preserveRows';
 }
 
-function buildPartitionSpecification(ctx: BuildContext, node: CstNode): PartitionSpecification | null {
+function buildPartitionSpecification(ctx: BuildContext, node: CstNodes['OptPartitionSpec']): PartitionSpecification | null {
 	const spec = findChild(node, 'PartitionSpec');
 	if (spec === null) return null;
 	// Postgres compares the strategy without regard to case, so a quoted "LIST" is `list`.
@@ -36,7 +36,7 @@ function buildPartitionSpecification(ctx: BuildContext, node: CstNode): Partitio
 	});
 }
 
-function buildPartitionElement(ctx: BuildContext, node: CstNode): PartitionElement {
+function buildPartitionElement(ctx: BuildContext, node: CstNodes['part_elem']): PartitionElement {
 	const collation = findFilledChild(node, 'opt_collate');
 	const operatorClass = findFilledChild(node, 'opt_qualified_name');
 	let column: string | null = null;
@@ -63,7 +63,7 @@ function buildPartitionElement(ctx: BuildContext, node: CstNode): PartitionEleme
 }
 
 /** Builds a CreateStmt: CREATE TABLE with columns, `OF type` or `PARTITION OF parent`. */
-export function buildCreateTable(ctx: BuildContext, node: CstNode): CreateTable {
+export function buildCreateTable(ctx: BuildContext, node: CstNodes['CreateStmt']): CreateTable {
 	const names = childrenOfKind(node, 'qualified_name');
 	const isPartition = hasToken(node, 'PARTITION');
 	const ofType = !isPartition && hasToken(node, 'OF') ? childOf(node, 'any_name') : null;
@@ -90,7 +90,7 @@ export function buildCreateTable(ctx: BuildContext, node: CstNode): CreateTable 
 }
 
 /** Builds a CreateAsStmt: `CREATE TABLE name AS query`. */
-export function buildCreateTableAs(ctx: BuildContext, node: CstNode): CreateTableAs {
+export function buildCreateTableAs(ctx: BuildContext, node: CstNodes['CreateAsStmt']): CreateTableAs {
 	const target = childOf(node, 'create_as_target');
 	return createNode<CreateTableAs>(node, {
 		kind: 'createTableAs',

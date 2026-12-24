@@ -1,4 +1,4 @@
-import type { CstNode } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { childrenOfKind, integerOf, wordOf, type BuildContext } from '../cst.ts';
 import { childOf, createNode, findChild, hasToken } from '../../../../../shared/ast/cst.ts';
 import type { Expression } from '../types/expressions.ts';
@@ -9,7 +9,7 @@ import { buildOptionalNameList, buildQualifiedName } from './names.ts';
 import { buildFromList } from './queries.ts';
 
 /** Builds a CreateStatsStmt. */
-export function buildCreateStatistics(ctx: BuildContext, node: CstNode): CreateStatistics {
+export function buildCreateStatistics(ctx: BuildContext, node: CstNodes['CreateStatsStmt']): CreateStatistics {
 	const name = findChild(node, 'any_name') ?? findChild(childOf(node, 'opt_qualified_name'), 'any_name');
 	return createNode<CreateStatistics>(node, {
 		kind: 'createStatistics',
@@ -21,7 +21,7 @@ export function buildCreateStatistics(ctx: BuildContext, node: CstNode): CreateS
 	});
 }
 
-function buildStatisticsElement(ctx: BuildContext, node: CstNode): StatisticsElement {
+function buildStatisticsElement(ctx: BuildContext, node: CstNodes['stats_param']): StatisticsElement {
 	const name = findChild(node, 'ColId');
 	if (name !== null) return createNode<StatisticsElement>(node, { kind: 'statisticsElement', column: wordOf(ctx.source, name), expression: null });
 	const call = findChild(node, 'func_expr_windowless');
@@ -34,7 +34,7 @@ function buildStatisticsElement(ctx: BuildContext, node: CstNode): StatisticsEle
 }
 
 /** Builds an AlterStatsStmt. */
-export function buildAlterStatistics(ctx: BuildContext, node: CstNode): AlterStatistics {
+export function buildAlterStatistics(ctx: BuildContext, node: CstNodes['AlterStatsStmt']): AlterStatistics {
 	return createNode<AlterStatistics>(node, {
 		kind: 'alterStatistics',
 		name: buildQualifiedName(ctx, childOf(node, 'any_name')),
@@ -44,7 +44,7 @@ export function buildAlterStatistics(ctx: BuildContext, node: CstNode): AlterSta
 }
 
 /** The value of a set_statistics_value: a signed integer, or null for DEFAULT. */
-export function buildSetStatisticsValue(ctx: BuildContext, node: CstNode): number | null {
+export function buildSetStatisticsValue(ctx: BuildContext, node: CstNodes['set_statistics_value']): number | null {
 	const value = findChild(node, 'SignedIconst');
 	if (value === null) return null;
 	const magnitude = integerOf(ctx.source, childOf(value, 'Iconst'));

@@ -1,4 +1,5 @@
-import type { CstNode } from '../../../../../shared/parser/types.ts';
+import type { ProductionText } from '../../../../../shared/ast/typed-cst.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { integerOf, nodeAt, type BuildContext } from '../cst.ts';
 import { childOf, createImpliedNode, createNode, createNodeAt, findChild, findFilledChild, hasToken, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { Expression, IntegerLiteral, IntervalFields, TypeName } from '../types/expressions.ts';
@@ -13,7 +14,7 @@ interface TypeParts {
 }
 
 /** Builds a `Typename` node. */
-export function buildTypeName(ctx: BuildContext, node: CstNode): TypeName {
+export function buildTypeName(ctx: BuildContext, node: CstNodes['Typename']): TypeName {
 	if (node.kind !== 'Typename') throw unexpectedNode(node);
 	const simple = childOf(node, 'SimpleTypename');
 	const parts = buildSimpleTypeParts(ctx, simple, false);
@@ -21,8 +22,8 @@ export function buildTypeName(ctx: BuildContext, node: CstNode): TypeName {
 	const bounds = findChild(node, 'opt_array_bounds');
 	if (bounds !== null) {
 		// opt_array_bounds nests once per dimension, with the innermost node first.
-		const chain: CstNode[] = [];
-		for (let current: CstNode | null = bounds; current !== null && current.children.length > 0; current = findChild(current, 'opt_array_bounds')) {
+		const chain: CstNodes['opt_array_bounds'][] = [];
+		for (let current: CstNodes['opt_array_bounds'] | null = bounds; current !== null && current.children.length > 0; current = findChild(current, 'opt_array_bounds')) {
 			chain.push(current);
 		}
 		for (let index = chain.length - 1; index >= 0; index--) {
@@ -43,12 +44,12 @@ export function buildTypeName(ctx: BuildContext, node: CstNode): TypeName {
 }
 
 /** Builds a SimpleTypename node, as in XMLSERIALIZE. */
-export function buildSimpleTypeName(ctx: BuildContext, node: CstNode): TypeName {
+export function buildSimpleTypeName(ctx: BuildContext, node: CstNodes['SimpleTypename']): TypeName {
 	return createNode<TypeName>(node, { kind: 'typeName', ...buildSimpleTypeParts(ctx, node, false), arrayBounds: [], isSetOf: false, isColumnTypeReference: false });
 }
 
 /** Builds a `func_type` node: a Typename or `name%TYPE`. */
-export function buildFunctionType(ctx: BuildContext, node: CstNode): TypeName {
+export function buildFunctionType(ctx: BuildContext, node: CstNodes['func_type']): TypeName {
 	const typeName = findChild(node, 'Typename');
 	if (typeName !== null) return buildTypeName(ctx, typeName);
 	const name = [...buildQualifiedName(ctx, childOf(node, 'type_function_name')), ...buildQualifiedName(ctx, childOf(node, 'attrs'))];
@@ -67,21 +68,21 @@ export function buildFunctionType(ctx: BuildContext, node: CstNode): TypeName {
  * Builds a type of a typed literal (ConstTypename or ConstInterval), such as `date` in `date '2020-01-01'`.
  * The interval fields and precision can follow the string, so an interval type takes the range of the whole literal.
  */
-export function buildConstantTypeName(ctx: BuildContext, node: CstNode, cst: CstNode, modifiers: Expression[], intervalFields: IntervalFields | null): TypeName {
+export function buildConstantTypeName(ctx: BuildContext, node: CstNodes['ConstTypename' | 'ConstInterval'], cst: CstNodes['ConstTypename' | 'AexprConst' | 'zone_value'], modifiers: Expression[], intervalFields: IntervalFields | null): TypeName {
 	const parts = node.kind === 'ConstInterval' ? { name: ['interval'], modifiers, intervalFields } : buildSimpleTypeParts(ctx, node, true);
 	return createNode<TypeName>(cst, { kind: 'typeName', ...parts, arrayBounds: [], isSetOf: false, isColumnTypeReference: false });
 }
 
 /** Builds a type name from a function name, as in the typed literal `myschema.mytype 'x'`. */
-export function buildTypeNameFromParts(cst: CstNode, start: number, end: number, name: QualifiedName, modifiers: Expression[]): TypeName {
+export function buildTypeNameFromParts(cst: CstNodes['func_name' | 'AexprConst' | 'zone_value'], start: number, end: number, name: QualifiedName, modifiers: Expression[]): TypeName {
 	return createNodeAt<TypeName>(cst, start, end, { kind: 'typeName', name, modifiers, arrayBounds: [], intervalFields: null, isSetOf: false, isColumnTypeReference: false });
 }
 
-function impliedLength(cst: CstNode): IntegerLiteral {
+function impliedLength(cst: CstNodes['BitWithoutLength' | 'CharacterWithoutLength']): IntegerLiteral {
 	return createImpliedNode<IntegerLiteral>(cst, { kind: 'integerLiteral', value: 1 });
 }
 
-function optionalModifiers(ctx: BuildContext, node: CstNode | null): Expression[] {
+function optionalModifiers(ctx: BuildContext, node: CstNodes['opt_type_modifiers'] | null): Expression[] {
 	if (node === null) return [];
 	const list = findChild(node, 'expr_list');
 	return list === null ? [] : buildExpressionList(ctx, list);
@@ -91,7 +92,7 @@ function optionalModifiers(ctx: BuildContext, node: CstNode | null): Expression[
  * The name and modifiers of SimpleTypename or ConstTypename. Outside a typed literal, `char` and `bit`
  * without a length have the implied length 1, as in Postgres. In a typed literal they have no length.
  */
-function buildSimpleTypeParts(ctx: BuildContext, node: CstNode, isConstant: boolean): TypeParts {
+function buildSimpleTypeParts(ctx: BuildContext, node: CstNodes['SimpleTypename' | 'ConstTypename'], isConstant: boolean): TypeParts {
 	const child = nodeAt(node, 0);
 	switch (child.kind) {
 		case 'GenericType': {
@@ -146,7 +147,7 @@ function buildSimpleTypeParts(ctx: BuildContext, node: CstNode, isConstant: bool
 	throw unexpectedNode(child);
 }
 
-function buildNumericParts(ctx: BuildContext, node: CstNode): TypeParts {
+function buildNumericParts(ctx: BuildContext, node: CstNodes['Numeric']): TypeParts {
 	const first = node.children[0];
 	if (first.type !== 'token') throw unexpectedNode(node);
 	switch (first.kind) {
@@ -175,7 +176,7 @@ function buildNumericParts(ctx: BuildContext, node: CstNode): TypeParts {
 	throw unexpectedNode(node);
 }
 
-const intervalFieldNames: Record<string, IntervalFields> = {
+const intervalFieldNames: Partial<Record<ProductionText<CstNodes['opt_interval']>, IntervalFields>> = {
 	'YEAR_P': 'year',
 	'MONTH_P': 'month',
 	'DAY_P': 'day',
@@ -192,7 +193,7 @@ const intervalFieldNames: Record<string, IntervalFields> = {
 };
 
 /** The fields and the precision of `opt_interval`, such as `day to second(3)`. */
-export function buildInterval(ctx: BuildContext, node: CstNode): { fields: IntervalFields | null; modifiers: Expression[] } {
+export function buildInterval(ctx: BuildContext, node: CstNodes['opt_interval']): { fields: IntervalFields | null; modifiers: Expression[] } {
 	if (node.children.length === 0) return { fields: null, modifiers: [] };
 	const fields = intervalFieldNames[productionOf(ctx, node)];
 	if (fields === undefined) throw unexpectedNode(node);

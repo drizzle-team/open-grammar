@@ -1,4 +1,5 @@
 import type { CstElement, CstNode } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { wordOf, type BuildContext } from '../cst.ts';
 import { childOf, createNode, createNodeAt, findChild, hasToken, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { AlterObjectDepends, AlterObjectSchema, AlterOwner, DomainConstraintReference, ObjectReference, ObjectType, Rename } from '../types/utility.ts';
@@ -8,14 +9,14 @@ import { buildRoleSpecification } from './roles.ts';
 import { buildAlterTarget, buildObjectMember } from './utility-objects.ts';
 
 /** The children before the first child that starts the action, such as the token RENAME. */
-function splitAt(node: CstNode, isAction: (child: CstElement) => boolean): { target: CstElement[]; action: CstElement[] } {
+function splitAt(node: CstNodes['RenameStmt' | 'AlterOwnerStmt' | 'AlterObjectSchemaStmt' | 'AlterObjectDependsStmt'], isAction: (child: CstElement) => boolean): { target: CstElement[]; action: CstElement[] } {
 	const index = node.children.findIndex(isAction);
 	if (index < 0) throw unexpectedNode(node);
 	return { target: node.children.slice(0, index), action: node.children.slice(index) };
 }
 
 /** The last child node of one of the kinds, such as the new name at the end of a RENAME. */
-function lastNodeOf(node: CstNode, ...kinds: string[]): CstNode {
+function lastNodeOf(node: CstNodes['RenameStmt' | 'AlterObjectSchemaStmt' | 'AlterObjectDependsStmt'], ...kinds: string[]): CstNode {
 	for (let index = node.children.length - 1; index >= 0; index--) {
 		const child = node.children[index];
 		if (child.type === 'node' && kinds.includes(child.kind)) return child;
@@ -26,7 +27,7 @@ function lastNodeOf(node: CstNode, ...kinds: string[]): CstNode {
 const isToken = (kind: string) => (child: CstElement) => child.type === 'token' && child.kind === kind;
 
 /** Builds a RenameStmt. */
-export function buildRename(ctx: BuildContext, node: CstNode): Rename {
+export function buildRename(ctx: BuildContext, node: CstNodes['RenameStmt']): Rename {
 	const { target, action } = splitAt(node, isToken('RENAME'));
 	const alter = buildAlterTarget(ctx, node, target);
 	const newName = wordOf(ctx.source, lastNodeOf(node, 'name', 'RoleId'));
@@ -34,17 +35,18 @@ export function buildRename(ctx: BuildContext, node: CstNode): Rename {
 	let relationType: ObjectType | null = null;
 	let object: ObjectReference = alter.object;
 	const actionNodes = action.filter((child): child is CstNode => child.type === 'node');
-	const oldName = actionNodes.find((child) => child.kind === 'name');
+	const oldName = actionNodes.find((child): child is CstNodes['name'] => child.kind === 'name');
 	const isMember = actionNodes.length > 1 && oldName !== undefined;
 	if (isMember) {
-		const relation = alter.nodes[0];
+		// A form with an old name of a member has the relation or the domain of the member as its object.
+		const relation = alter.nodes[0] as CstNodes['relation_expr' | 'any_name' | 'qualified_name'];
 		if (hasToken(node, 'ATTRIBUTE')) {
 			objectType = 'attribute';
 			relationType = alter.objectType;
 			object = buildObjectMember(ctx, oldName, relation);
 		} else if (hasToken(node, 'CONSTRAINT')) {
 			objectType = alter.objectType === 'domain' ? 'domainConstraint' : 'tableConstraint';
-			object = alter.objectType === 'domain' ? buildDomainConstraint(ctx, oldName, relation) : buildObjectMember(ctx, oldName, relation);
+			object = alter.objectType === 'domain' ? buildDomainConstraint(ctx, oldName, relation as CstNodes['any_name']) : buildObjectMember(ctx, oldName, relation);
 		} else {
 			objectType = 'column';
 			relationType = alter.objectType;
@@ -63,7 +65,7 @@ export function buildRename(ctx: BuildContext, node: CstNode): Rename {
 	});
 }
 
-function buildDomainConstraint(ctx: BuildContext, name: CstNode, domain: CstNode): DomainConstraintReference {
+function buildDomainConstraint(ctx: BuildContext, name: CstNodes['name'], domain: CstNodes['any_name']): DomainConstraintReference {
 	return createNodeAt<DomainConstraintReference>(name, domain.start, name.end, {
 		kind: 'domainConstraintReference',
 		name: wordOf(ctx.source, name),
@@ -72,7 +74,7 @@ function buildDomainConstraint(ctx: BuildContext, name: CstNode, domain: CstNode
 }
 
 /** Builds an AlterObjectSchemaStmt: `ALTER type object SET SCHEMA schema`. */
-export function buildAlterObjectSchema(ctx: BuildContext, node: CstNode): AlterObjectSchema {
+export function buildAlterObjectSchema(ctx: BuildContext, node: CstNodes['AlterObjectSchemaStmt']): AlterObjectSchema {
 	const alter = buildAlterTarget(ctx, node, splitAt(node, isToken('SET')).target);
 	return createNode<AlterObjectSchema>(node, {
 		kind: 'alterObjectSchema',
@@ -84,7 +86,7 @@ export function buildAlterObjectSchema(ctx: BuildContext, node: CstNode): AlterO
 }
 
 /** Builds an AlterOwnerStmt: `ALTER type object OWNER TO role`. */
-export function buildAlterOwner(ctx: BuildContext, node: CstNode): AlterOwner {
+export function buildAlterOwner(ctx: BuildContext, node: CstNodes['AlterOwnerStmt']): AlterOwner {
 	const alter = buildAlterTarget(ctx, node, splitAt(node, isToken('OWNER')).target);
 	if (alter.hasIfExists) throw unexpectedNode(node);
 	return createNode<AlterOwner>(node, {
@@ -96,7 +98,7 @@ export function buildAlterOwner(ctx: BuildContext, node: CstNode): AlterOwner {
 }
 
 /** Builds an AlterObjectDependsStmt: `ALTER type object [NO] DEPENDS ON EXTENSION name`. */
-export function buildAlterObjectDepends(ctx: BuildContext, node: CstNode): AlterObjectDepends {
+export function buildAlterObjectDepends(ctx: BuildContext, node: CstNodes['AlterObjectDependsStmt']): AlterObjectDepends {
 	const { target } = splitAt(node, (child) => child.type === 'node' && child.kind === 'opt_no');
 	const alter = buildAlterTarget(ctx, node, target);
 	if (alter.hasIfExists) throw unexpectedNode(node);

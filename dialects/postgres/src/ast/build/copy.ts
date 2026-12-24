@@ -1,4 +1,4 @@
-import type { CstNode } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
 import { childOf, createNode, findChild, hasToken, productionOf } from '../../../../../shared/ast/cst.ts';
 import type { StringLiteral } from '../types/expressions.ts';
@@ -13,7 +13,7 @@ import { buildCopyGenericOptions, buildCopyOldOption, stringOption } from './uti
  * Builds a CopyStmt. The old options, a leading `BINARY` and `USING DELIMITERS` become the options
  * of the list syntax in the order of Postgres: `BINARY`, then `DELIMITERS`, then the other options.
  */
-export function buildCopy(ctx: BuildContext, node: CstNode): Copy {
+export function buildCopy(ctx: BuildContext, node: CstNodes['CopyStmt']): Copy {
 	const options: UtilityOption[] = [];
 	const binary = findChild(node, 'opt_binary');
 	if (binary !== null && binary.children.length > 0) {

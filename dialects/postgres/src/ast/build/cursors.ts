@@ -1,4 +1,4 @@
-import type { CstNode } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { integerOf, wordOf, type BuildContext } from '../cst.ts';
 import { childOf, createNode, findChild, hasToken, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { CloseCursor, CursorOption, DeclareCursor, Fetch } from '../types/utility.ts';
@@ -7,7 +7,7 @@ import { buildSelectStatement } from './queries.ts';
 const cursorOptionOrder: readonly CursorOption[] = ['binary', 'scroll', 'noScroll', 'insensitive', 'asensitive'];
 
 /** Builds a DeclareCursorStmt. A repeated option counts once, as in Postgres. */
-export function buildDeclareCursor(ctx: BuildContext, node: CstNode): DeclareCursor {
+export function buildDeclareCursor(ctx: BuildContext, node: CstNodes['DeclareCursorStmt']): DeclareCursor {
 	const tokens = childOf(node, 'cursor_options').children;
 	const written = new Set<CursorOption>();
 	tokens.forEach((child, index) => {
@@ -28,7 +28,7 @@ export function buildDeclareCursor(ctx: BuildContext, node: CstNode): DeclareCur
 }
 
 /** Builds a FetchStmt: FETCH or MOVE. */
-export function buildFetch(ctx: BuildContext, node: CstNode): Fetch {
+export function buildFetch(ctx: BuildContext, node: CstNodes['FetchStmt']): Fetch {
 	const args = childOf(node, 'fetch_args');
 	const first = args.children[0];
 	const keyword = first.type === 'token' ? first.kind : null;
@@ -56,7 +56,7 @@ export function buildFetch(ctx: BuildContext, node: CstNode): Fetch {
 }
 
 /** Builds a ClosePortalStmt. */
-export function buildCloseCursor(ctx: BuildContext, node: CstNode): CloseCursor {
+export function buildCloseCursor(ctx: BuildContext, node: CstNodes['ClosePortalStmt']): CloseCursor {
 	const name = findChild(node, 'cursor_name');
 	if (name === null && !hasToken(node, 'ALL')) throw unexpectedNode(node);
 	return createNode<CloseCursor>(node, { kind: 'closeCursor', name: name === null ? null : wordOf(ctx.source, name) });

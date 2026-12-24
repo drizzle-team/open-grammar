@@ -1,4 +1,4 @@
-import type { CstNode } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { childrenOfKind, type BuildContext } from '../cst.ts';
 import { childOf, createNode, findChild, hasToken, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { Drop, ObjectReference, ObjectType } from '../types/utility.ts';
@@ -7,7 +7,7 @@ import { buildTypeName } from './type-names.ts';
 import { buildObjectMember, buildObjectName } from './utility-objects.ts';
 
 /** Builds a DropStmt. */
-export function buildDrop(ctx: BuildContext, node: CstNode): Drop {
+export function buildDrop(ctx: BuildContext, node: CstNodes['DropStmt']): Drop {
 	let objectType: ObjectType;
 	let objects: ObjectReference[];
 	const anyNameType = findChild(node, 'object_type_any_name');

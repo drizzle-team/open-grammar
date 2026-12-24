@@ -1,6 +1,6 @@
-import type { CstNode } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
-import { childOf, createNode, hasToken, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import { childOf, createNode, hasToken, matchProduction, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { ObjectReference, ObjectType } from '../types/utility.ts';
 import type {
 	AlterExtensionMembers,
@@ -19,15 +19,16 @@ import { buildTypeName } from './type-names.ts';
 import { buildObjectName } from './utility-objects.ts';
 
 /** Builds a CreateExtensionStmt. `WITH` adds nothing. */
-export function buildCreateExtension(ctx: BuildContext, node: CstNode): CreateExtension {
+export function buildCreateExtension(ctx: BuildContext, node: CstNodes['CreateExtensionStmt']): CreateExtension {
 	return createNode<CreateExtension>(node, {
 		kind: 'createExtension',
 		hasIfNotExists: hasToken(node, 'IF_P'),
 		name: wordOf(ctx.source, childOf(node, 'name')),
 		options: childrenOfKind(childOf(node, 'create_extension_opt_list'), 'create_extension_opt_item').map((item) => {
-			switch (productionOf(ctx, item)) {
+			const { text, matched } = matchProduction(ctx, item);
+			switch (text) {
 				case 'SCHEMA name':
-					return createNode<ExtensionSchema>(item, { kind: 'extensionSchema', schema: wordOf(ctx.source, childOf(item, 'name')) });
+					return createNode<ExtensionSchema>(item, { kind: 'extensionSchema', schema: wordOf(ctx.source, childOf(matched, 'name')) });
 				case 'VERSION_P NonReservedWord_or_Sconst':
 					return buildVersion(ctx, item);
 				case 'CASCADE':
@@ -38,12 +39,12 @@ export function buildCreateExtension(ctx: BuildContext, node: CstNode): CreateEx
 	});
 }
 
-function buildVersion(ctx: BuildContext, node: CstNode): ExtensionVersion {
+function buildVersion(ctx: BuildContext, node: CstNodes['alter_extension_opt_item' | 'create_extension_opt_item']): ExtensionVersion {
 	return createNode<ExtensionVersion>(node, { kind: 'extensionVersion', version: buildWordOrString(ctx, childOf(node, 'NonReservedWord_or_Sconst')) });
 }
 
 /** Builds an AlterExtensionStmt: `ALTER EXTENSION name UPDATE [TO version]`. */
-export function buildAlterExtension(ctx: BuildContext, node: CstNode): AlterExtensionUpdate {
+export function buildAlterExtension(ctx: BuildContext, node: CstNodes['AlterExtensionStmt']): AlterExtensionUpdate {
 	return createNode<AlterExtensionUpdate>(node, {
 		kind: 'alterExtensionUpdate',
 		name: wordOf(ctx.source, childOf(node, 'name')),
@@ -54,7 +55,7 @@ export function buildAlterExtension(ctx: BuildContext, node: CstNode): AlterExte
 const routineObjectTypes: Record<string, ObjectType> = { FUNCTION: 'function', PROCEDURE: 'procedure', ROUTINE: 'routine' };
 
 /** Builds an AlterExtensionContentsStmt: `ALTER EXTENSION name ADD | DROP object`. */
-export function buildAlterExtensionMembers(ctx: BuildContext, node: CstNode): AlterExtensionMembers {
+export function buildAlterExtensionMembers(ctx: BuildContext, node: CstNodes['AlterExtensionContentsStmt']): AlterExtensionMembers {
 	// The words after `ALTER EXTENSION name add_drop` name the object type and the object.
 	const tail = productionOf(ctx, node).slice('ALTER EXTENSION name add_drop '.length);
 	let objectType: ObjectType;

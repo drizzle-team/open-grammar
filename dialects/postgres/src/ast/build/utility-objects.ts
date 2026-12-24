@@ -1,4 +1,5 @@
-import type { CstElement, CstNode } from '../../../../../shared/parser/types.ts';
+import type { CstElement } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { wordOf, type BuildContext } from '../cst.ts';
 import { createNode, createNodeAt, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { Relation } from '../types/queries.ts';
@@ -9,12 +10,12 @@ import { buildRelationExpression } from './queries.ts';
 import { buildAggregateSignature, buildFunctionSignature, buildOperatorSignature } from './signatures.ts';
 
 /** Builds a name rule such as any_name, name or RoleId as an object name. */
-export function buildObjectName(ctx: BuildContext, node: CstNode): ObjectName {
+export function buildObjectName(ctx: BuildContext, node: CstNodes['any_name' | 'name' | 'RoleId']): ObjectName {
 	return createNode<ObjectName>(node, { kind: 'objectName', name: node.kind === 'RoleId' ? [wordOf(ctx.source, node)] : buildQualifiedName(ctx, node) });
 }
 
 /** Builds a relation_expr, qualified_name or any_name as a relation. Only relation_expr can say `ONLY`. */
-export function buildRelationReference(ctx: BuildContext, node: CstNode): Relation {
+export function buildRelationReference(ctx: BuildContext, node: CstNodes['qualified_name' | 'relation_expr' | 'any_name']): Relation {
 	if (node.kind === 'relation_expr') return buildRelationExpression(ctx, node, null, null);
 	return createNode<Relation>(node, { kind: 'relation', name: buildQualifiedName(ctx, node), isOnly: false, alias: null, tableSample: null });
 }
@@ -23,14 +24,14 @@ export function buildRelationReference(ctx: BuildContext, node: CstNode): Relati
  * Builds `name ON table` of a trigger, policy, rule or table constraint, or the column, constraint or attribute
  * of a RENAME, which comes after its table. The node covers both names.
  */
-export function buildObjectMember(ctx: BuildContext, name: CstNode, relation: CstNode): ObjectMember {
+export function buildObjectMember(ctx: BuildContext, name: CstNodes['name'], relation: CstNodes['relation_expr' | 'any_name' | 'qualified_name']): ObjectMember {
 	const start = Math.min(name.start, relation.start);
 	const end = Math.max(name.end, relation.end);
 	return createNodeAt<ObjectMember>(name, start, end, { kind: 'objectMember', name: wordOf(ctx.source, name), relation: buildRelationReference(ctx, relation) });
 }
 
 /** Builds `name USING method` of an operator class or family. */
-export function buildOperatorClassReference(ctx: BuildContext, name: CstNode, method: CstNode): OperatorClassReference {
+export function buildOperatorClassReference(ctx: BuildContext, name: CstNodes['any_name'], method: CstNodes['name']): OperatorClassReference {
 	return createNodeAt<OperatorClassReference>(name, name.start, method.end, {
 		kind: 'operatorClassReference',
 		name: buildQualifiedName(ctx, name),
@@ -38,7 +39,7 @@ export function buildOperatorClassReference(ctx: BuildContext, name: CstNode, me
 	});
 }
 
-export function buildLargeObjectReference(ctx: BuildContext, node: CstNode): LargeObjectReference {
+export function buildLargeObjectReference(ctx: BuildContext, node: CstNodes['NumericOnly']): LargeObjectReference {
 	return createNode<LargeObjectReference>(node, { kind: 'largeObjectReference', id: buildNumericOnly(ctx, node) });
 }
 
@@ -85,21 +86,26 @@ const alterObjectTypes: Record<string, ObjectType> = {
 	VIEW: 'view',
 };
 
+type AlterStatement = CstNodes['RenameStmt' | 'AlterOwnerStmt' | 'AlterObjectSchemaStmt' | 'AlterObjectDependsStmt'];
+
+/** The child nodes that name the object of an ALTER statement. */
+type TargetNode = CstNodes['aggregate_with_argtypes' | 'function_with_argtypes' | 'operator_with_argtypes' | 'relation_expr' | 'qualified_name' | 'NumericOnly' | 'any_name' | 'name' | 'RoleId'];
+
 export interface AlterTarget {
 	readonly objectType: ObjectType;
 	readonly object: ObjectReference;
 	readonly hasIfExists: boolean;
 	/** The CST nodes of the object part, for the forms that name a member of the object. */
-	readonly nodes: readonly CstNode[];
+	readonly nodes: readonly TargetNode[];
 }
 
 /**
  * Builds the part `ALTER type [IF EXISTS] object` of RENAME, SET SCHEMA, OWNER TO and DEPENDS ON
  * from the children before the action. The object type comes from the keywords, the object from the child kinds.
  */
-export function buildAlterTarget(ctx: BuildContext, statement: CstNode, children: readonly CstElement[]): AlterTarget {
+export function buildAlterTarget(ctx: BuildContext, statement: AlterStatement, children: readonly CstElement[]): AlterTarget {
 	const keywords: string[] = [];
-	const nodes: CstNode[] = [];
+	const nodes: TargetNode[] = [];
 	let hasIfExists = false;
 	for (const child of children.slice(1)) {
 		if (child.type === 'token') {
@@ -108,7 +114,8 @@ export function buildAlterTarget(ctx: BuildContext, statement: CstNode, children
 		} else if (child.kind === 'opt_procedural') {
 			keywords.push('opt_procedural');
 		} else {
-			nodes.push(child);
+			// The other child nodes come after the start of the action.
+			nodes.push(child as TargetNode);
 		}
 	}
 	const objectType = alterObjectTypes[keywords.join(' ')];
@@ -116,7 +123,7 @@ export function buildAlterTarget(ctx: BuildContext, statement: CstNode, children
 	return { objectType, object: buildTargetObject(ctx, statement, objectType, nodes), hasIfExists, nodes };
 }
 
-function buildTargetObject(ctx: BuildContext, statement: CstNode, objectType: ObjectType, nodes: readonly CstNode[]): ObjectReference {
+function buildTargetObject(ctx: BuildContext, statement: AlterStatement, objectType: ObjectType, nodes: readonly TargetNode[]): ObjectReference {
 	const [first, second] = nodes;
 	if (first === undefined) throw unexpectedNode(statement);
 	switch (first.kind) {
@@ -133,8 +140,8 @@ function buildTargetObject(ctx: BuildContext, statement: CstNode, objectType: Ob
 			return buildLargeObjectReference(ctx, first);
 	}
 	if (second !== undefined) {
-		if (objectType === 'operatorClass' || objectType === 'operatorFamily') return buildOperatorClassReference(ctx, first, second);
-		return buildObjectMember(ctx, first, second);
+		if (objectType === 'operatorClass' || objectType === 'operatorFamily') return buildOperatorClassReference(ctx, first as CstNodes['any_name'], second as CstNodes['name']);
+		return buildObjectMember(ctx, first as CstNodes['name'], second as CstNodes['any_name' | 'qualified_name' | 'relation_expr']);
 	}
 	return buildObjectName(ctx, first);
 }

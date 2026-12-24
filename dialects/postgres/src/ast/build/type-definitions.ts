@@ -1,6 +1,6 @@
-import type { CstNode } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { childrenOfKind, valueOf, wordOf, type BuildContext } from '../cst.ts';
-import { childOf, createNode, createNodeAt, findChild, findFilledChild, hasToken, productionOf, tokenAt, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import { childOf, createNode, createNodeAt, findChild, findFilledChild, hasToken, matchProduction, tokenAt, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { DefinitionElement } from '../types/options.ts';
 import type {
 	AddAttribute,
@@ -47,29 +47,29 @@ import { buildAggregateArguments } from './signatures.ts';
 import { buildTypeName } from './type-names.ts';
 
 /** Builds a DefineStmt. Each construct of the rule has its own node kind. */
-export function buildDefineStatement(ctx: BuildContext, node: CstNode): RoutineStatement {
-	const production = productionOf(ctx, node);
+export function buildDefineStatement(ctx: BuildContext, node: CstNodes['DefineStmt']): RoutineStatement {
+	const { text: production, matched } = matchProduction(ctx, node);
 	const name = () => buildQualifiedName(ctx, childOf(node, 'any_name'));
 	const options = () => buildDefinition(ctx, childOf(node, 'definition'));
 	switch (production) {
 		case 'CREATE opt_or_replace AGGREGATE func_name aggr_args definition':
 			return createNode<CreateAggregate>(node, {
 				kind: 'createAggregate',
-				hasOrReplace: findFilledChild(node, 'opt_or_replace') !== null,
+				hasOrReplace: findFilledChild(matched, 'opt_or_replace') !== null,
 				isOldStyle: false,
-				name: buildQualifiedName(ctx, childOf(node, 'func_name')),
-				...buildAggregateArguments(ctx, childOf(node, 'aggr_args')),
+				name: buildQualifiedName(ctx, childOf(matched, 'func_name')),
+				...buildAggregateArguments(ctx, childOf(matched, 'aggr_args')),
 				options: options(),
 			});
 		case 'CREATE opt_or_replace AGGREGATE func_name old_aggr_definition':
 			return createNode<CreateAggregate>(node, {
 				kind: 'createAggregate',
-				hasOrReplace: findFilledChild(node, 'opt_or_replace') !== null,
+				hasOrReplace: findFilledChild(matched, 'opt_or_replace') !== null,
 				isOldStyle: true,
-				name: buildQualifiedName(ctx, childOf(node, 'func_name')),
+				name: buildQualifiedName(ctx, childOf(matched, 'func_name')),
 				parameters: [],
 				orderedParameters: [],
-				options: buildOldAggregateDefinition(ctx, childOf(node, 'old_aggr_definition')),
+				options: buildOldAggregateDefinition(ctx, childOf(matched, 'old_aggr_definition')),
 			});
 		case 'CREATE OPERATOR any_operator definition':
 			return buildCreateOperator(ctx, node);
@@ -81,10 +81,10 @@ export function buildDefineStatement(ctx: BuildContext, node: CstNode): RoutineS
 			return createNode<CreateCompositeType>(node, {
 				kind: 'createCompositeType',
 				name: name(),
-				attributes: buildFunctionColumns(ctx, findChild(childOf(node, 'OptTableFuncElementList'), 'TableFuncElementList')),
+				attributes: buildFunctionColumns(ctx, findChild(childOf(matched, 'OptTableFuncElementList'), 'TableFuncElementList')),
 			});
 		case 'CREATE TYPE_P any_name AS ENUM_P ( opt_enum_val_list )': {
-			const list = findChild(childOf(node, 'opt_enum_val_list'), 'enum_val_list');
+			const list = findChild(childOf(matched, 'opt_enum_val_list'), 'enum_val_list');
 			return createNode<CreateEnumType>(node, {
 				kind: 'createEnumType',
 				name: name(),
@@ -105,11 +105,11 @@ export function buildDefineStatement(ctx: BuildContext, node: CstNode): RoutineS
 		case 'CREATE COLLATION IF_P NOT EXISTS any_name definition':
 		case 'CREATE COLLATION any_name FROM any_name':
 		case 'CREATE COLLATION IF_P NOT EXISTS any_name FROM any_name': {
-			const names = childrenOfKind(node, 'any_name');
-			const definition = findChild(node, 'definition');
+			const names = childrenOfKind(matched, 'any_name');
+			const definition = findChild(matched, 'definition');
 			return createNode<CreateCollation>(node, {
 				kind: 'createCollation',
-				hasIfNotExists: hasToken(node, 'IF_P'),
+				hasIfNotExists: hasToken(matched, 'IF_P'),
 				name: buildQualifiedName(ctx, names[0]),
 				options: definition === null ? [] : buildDefinition(ctx, definition),
 				copiedFrom: names.length > 1 ? buildQualifiedName(ctx, names[1]) : null,
@@ -120,7 +120,7 @@ export function buildDefineStatement(ctx: BuildContext, node: CstNode): RoutineS
 }
 
 /** Builds `( IDENT = def_arg, ... )` of the old CREATE AGGREGATE syntax. */
-function buildOldAggregateDefinition(ctx: BuildContext, node: CstNode): DefinitionElement[] {
+function buildOldAggregateDefinition(ctx: BuildContext, node: CstNodes['old_aggr_definition']): DefinitionElement[] {
 	return childrenOfKind(childOf(node, 'old_aggr_list'), 'old_aggr_elem').map((item) =>
 		createNode<DefinitionElement>(item, {
 			kind: 'definitionElement',
@@ -132,7 +132,7 @@ function buildOldAggregateDefinition(ctx: BuildContext, node: CstNode): Definiti
 }
 
 /** Builds an AlterCompositeTypeStmt: `ALTER TYPE name` with attribute actions. */
-export function buildAlterCompositeType(ctx: BuildContext, node: CstNode): AlterCompositeType {
+export function buildAlterCompositeType(ctx: BuildContext, node: CstNodes['AlterCompositeTypeStmt']): AlterCompositeType {
 	return createNode<AlterCompositeType>(node, {
 		kind: 'alterCompositeType',
 		name: buildQualifiedName(ctx, childOf(node, 'any_name')),
@@ -140,25 +140,26 @@ export function buildAlterCompositeType(ctx: BuildContext, node: CstNode): Alter
 	});
 }
 
-function buildCompositeTypeAction(ctx: BuildContext, node: CstNode): CompositeTypeAction {
+function buildCompositeTypeAction(ctx: BuildContext, node: CstNodes['alter_type_cmd']): CompositeTypeAction {
 	const behavior = buildDropBehavior(ctx, childOf(node, 'opt_drop_behavior'));
-	switch (productionOf(ctx, node)) {
+	const { text, matched } = matchProduction(ctx, node);
+	switch (text) {
 		case 'ADD_P ATTRIBUTE TableFuncElement opt_drop_behavior':
 			return createNode<AddAttribute>(node, { kind: 'addAttribute', attribute: buildFunctionColumns(ctx, node)[0], behavior });
 		case 'DROP ATTRIBUTE IF_P EXISTS ColId opt_drop_behavior':
 		case 'DROP ATTRIBUTE ColId opt_drop_behavior':
 			return createNode<DropAttribute>(node, {
 				kind: 'dropAttribute',
-				hasIfExists: hasToken(node, 'IF_P'),
-				name: wordOf(ctx.source, childOf(node, 'ColId')),
+				hasIfExists: hasToken(matched, 'IF_P'),
+				name: wordOf(ctx.source, childOf(matched, 'ColId')),
 				behavior,
 			});
 		case 'ALTER ATTRIBUTE ColId opt_set_data TYPE_P Typename opt_collate_clause opt_drop_behavior': {
-			const collation = findFilledChild(node, 'opt_collate_clause');
+			const collation = findFilledChild(matched, 'opt_collate_clause');
 			return createNode<AlterAttributeType>(node, {
 				kind: 'alterAttributeType',
-				name: wordOf(ctx.source, childOf(node, 'ColId')),
-				type: buildTypeName(ctx, childOf(node, 'Typename')),
+				name: wordOf(ctx.source, childOf(matched, 'ColId')),
+				type: buildTypeName(ctx, childOf(matched, 'Typename')),
 				collation: collation === null ? null : buildQualifiedName(ctx, childOf(collation, 'any_name')),
 				behavior,
 			});
@@ -168,7 +169,7 @@ function buildCompositeTypeAction(ctx: BuildContext, node: CstNode): CompositeTy
 }
 
 /** Builds an AlterTypeStmt: `ALTER TYPE name SET (options)`. */
-export function buildAlterTypeOptions(ctx: BuildContext, node: CstNode): AlterTypeOptions {
+export function buildAlterTypeOptions(ctx: BuildContext, node: CstNodes['AlterTypeStmt']): AlterTypeOptions {
 	return createNode<AlterTypeOptions>(node, {
 		kind: 'alterTypeOptions',
 		name: buildQualifiedName(ctx, childOf(node, 'any_name')),
@@ -177,10 +178,10 @@ export function buildAlterTypeOptions(ctx: BuildContext, node: CstNode): AlterTy
 }
 
 /** Builds an AlterEnumStmt: `ADD VALUE` or `RENAME VALUE`. */
-export function buildAlterEnum(ctx: BuildContext, node: CstNode): AlterEnumAddValue | AlterEnumRenameValue {
+export function buildAlterEnum(ctx: BuildContext, node: CstNodes['AlterEnumStmt']): AlterEnumAddValue | AlterEnumRenameValue {
 	const name = buildQualifiedName(ctx, childOf(node, 'any_name'));
 	const labels = childrenOfKind(node, 'Sconst').map((item) => buildStringLiteral(ctx, item).value);
-	const production = productionOf(ctx, node);
+	const { text: production, matched } = matchProduction(ctx, node);
 	switch (production) {
 		case 'ALTER TYPE_P any_name ADD_P VALUE_P opt_if_not_exists Sconst':
 		case 'ALTER TYPE_P any_name ADD_P VALUE_P opt_if_not_exists Sconst BEFORE Sconst':
@@ -188,9 +189,9 @@ export function buildAlterEnum(ctx: BuildContext, node: CstNode): AlterEnumAddVa
 			return createNode<AlterEnumAddValue>(node, {
 				kind: 'alterEnumAddValue',
 				name,
-				hasIfNotExists: findFilledChild(node, 'opt_if_not_exists') !== null,
+				hasIfNotExists: findFilledChild(matched, 'opt_if_not_exists') !== null,
 				label: labels[0],
-				position: hasToken(node, 'BEFORE') ? 'before' : hasToken(node, 'AFTER') ? 'after' : null,
+				position: hasToken(matched, 'BEFORE') ? 'before' : hasToken(matched, 'AFTER') ? 'after' : null,
 				neighbor: labels[1] ?? null,
 			});
 		case 'ALTER TYPE_P any_name RENAME VALUE_P Sconst TO Sconst':
@@ -200,12 +201,12 @@ export function buildAlterEnum(ctx: BuildContext, node: CstNode): AlterEnumAddVa
 }
 
 /** Builds an AlterCollationStmt: `ALTER COLLATION name REFRESH VERSION`. */
-export function buildAlterCollation(ctx: BuildContext, node: CstNode): AlterCollationRefreshVersion {
+export function buildAlterCollation(ctx: BuildContext, node: CstNodes['AlterCollationStmt']): AlterCollationRefreshVersion {
 	return createNode<AlterCollationRefreshVersion>(node, { kind: 'alterCollationRefreshVersion', name: buildQualifiedName(ctx, childOf(node, 'any_name')) });
 }
 
 /** Builds a CreateDomainStmt. `AS` before the type adds nothing. */
-export function buildCreateDomain(ctx: BuildContext, node: CstNode): CreateDomain {
+export function buildCreateDomain(ctx: BuildContext, node: CstNodes['CreateDomainStmt']): CreateDomain {
 	const constraints = buildColumnConstraints(ctx, childOf(node, 'ColQualList'));
 	return createNode<CreateDomain>(node, {
 		kind: 'createDomain',
@@ -217,7 +218,7 @@ export function buildCreateDomain(ctx: BuildContext, node: CstNode): CreateDomai
 }
 
 /** Builds an AlterDomainStmt. */
-export function buildAlterDomain(ctx: BuildContext, node: CstNode): AlterDomain {
+export function buildAlterDomain(ctx: BuildContext, node: CstNodes['AlterDomainStmt']): AlterDomain {
 	return createNode<AlterDomain>(node, {
 		kind: 'alterDomain',
 		name: buildQualifiedName(ctx, childOf(node, 'any_name')),
@@ -225,13 +226,14 @@ export function buildAlterDomain(ctx: BuildContext, node: CstNode): AlterDomain 
 	});
 }
 
-function buildDomainAction(ctx: BuildContext, node: CstNode): DomainAction {
+function buildDomainAction(ctx: BuildContext, node: CstNodes['AlterDomainStmt']): DomainAction {
 	const constraintName = () => wordOf(ctx.source, childOf(node, 'name'));
 	// The action starts after the domain name.
 	const actionStart = node.children[3].start;
-	switch (productionOf(ctx, node)) {
+	const { text, matched } = matchProduction(ctx, node);
+	switch (text) {
 		case 'ALTER DOMAIN_P any_name alter_column_default': {
-			const clause = childOf(node, 'alter_column_default');
+			const clause = childOf(matched, 'alter_column_default');
 			const value = findChild(clause, 'a_expr');
 			if (value === null) return createNodeAt<DomainDropDefault>(node, actionStart, node.end, { kind: 'domainDropDefault' });
 			return createNodeAt<DomainSetDefault>(node, actionStart, node.end, { kind: 'domainSetDefault', value: buildExpression(ctx, value) });
@@ -241,16 +243,16 @@ function buildDomainAction(ctx: BuildContext, node: CstNode): DomainAction {
 		case 'ALTER DOMAIN_P any_name SET NOT NULL_P':
 			return createNodeAt<DomainSetNotNull>(node, actionStart, node.end, { kind: 'domainSetNotNull' });
 		case 'ALTER DOMAIN_P any_name ADD_P DomainConstraint': {
-			const constraint = childOf(node, 'DomainConstraint');
+			const constraint = childOf(matched, 'DomainConstraint');
 			return createNodeAt<DomainAddConstraint>(node, actionStart, node.end, { kind: 'domainAddConstraint', constraint: buildDomainConstraint(ctx, constraint) });
 		}
 		case 'ALTER DOMAIN_P any_name DROP CONSTRAINT name opt_drop_behavior':
 		case 'ALTER DOMAIN_P any_name DROP CONSTRAINT IF_P EXISTS name opt_drop_behavior':
 			return createNodeAt<DomainDropConstraint>(node, actionStart, node.end, {
 				kind: 'domainDropConstraint',
-				hasIfExists: hasToken(node, 'IF_P'),
+				hasIfExists: hasToken(matched, 'IF_P'),
 				name: constraintName(),
-				behavior: buildDropBehavior(ctx, childOf(node, 'opt_drop_behavior')),
+				behavior: buildDropBehavior(ctx, childOf(matched, 'opt_drop_behavior')),
 			});
 		case 'ALTER DOMAIN_P any_name VALIDATE CONSTRAINT name':
 			return createNodeAt<DomainValidateConstraint>(node, actionStart, node.end, { kind: 'domainValidateConstraint', name: constraintName() });
@@ -262,17 +264,18 @@ function buildDomainAction(ctx: BuildContext, node: CstNode): DomainAction {
  * Builds a DomainConstraint: `[CONSTRAINT name] CHECK (expression) attributes` or `[CONSTRAINT name] NOT NULL attributes`.
  * Postgres rejects the attributes that a domain constraint cannot have, so only `NOT VALID` and `NO INHERIT` of CHECK remain.
  */
-function buildDomainConstraint(ctx: BuildContext, node: CstNode): CheckConstraint | ColumnNotNull {
+function buildDomainConstraint(ctx: BuildContext, node: CstNodes['DomainConstraint']): CheckConstraint | ColumnNotNull {
 	const nameNode = findChild(node, 'name');
 	const name = nameNode === null ? null : wordOf(ctx.source, nameNode);
 	const element = childOf(node, 'DomainConstraintElem');
 	const attributes = buildConstraintAttributes(childOf(element, 'ConstraintAttributeSpec'));
-	switch (productionOf(ctx, element)) {
+	const { text, matched } = matchProduction(ctx, element);
+	switch (text) {
 		case 'CHECK ( a_expr ) ConstraintAttributeSpec':
 			return createNode<CheckConstraint>(node, {
 				kind: 'checkConstraint',
 				name,
-				expression: buildExpression(ctx, childOf(element, 'a_expr')),
+				expression: buildExpression(ctx, childOf(matched, 'a_expr')),
 				isInheritable: attributes.isInheritable,
 				isEnforced: true,
 				isValidated: attributes.isValidated,

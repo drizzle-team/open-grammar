@@ -14,6 +14,8 @@ export interface EntryPoint {
 export interface GrammarOutput {
 	readonly definition: string;
 	readonly output: string;
+	/** True when `npm run generate` also writes the types of the CST nodes. */
+	readonly hasCstTypes?: boolean;
 }
 
 export interface DialectEntry {
@@ -127,7 +129,7 @@ export const dialects: readonly DialectEntry[] = [
 			{ packagePath: './postgres/query', file: 'dialects/postgres/src/query/index.ts' },
 		],
 		grammars: [
-			{ definition: 'dialects/postgres/grammar/index.ts', output: 'dialects/postgres/src/generated' },
+			{ definition: 'dialects/postgres/grammar/index.ts', output: 'dialects/postgres/src/generated', hasCstTypes: true },
 			{ definition: 'dialects/postgres/grammar/query.ts', output: 'dialects/postgres/src/query/generated' },
 		],
 		example: postgresExample,

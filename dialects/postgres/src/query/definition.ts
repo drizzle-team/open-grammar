@@ -25,17 +25,20 @@ type FieldValueOf<Node, Name> = Node extends unknown ? (Name extends keyof Node 
 /** Accepts only names of fields of the node, each with a definition whose result fits the field. For a union, a field of one member is sufficient. */
 type FieldDefinitions<Node, Fields> = { readonly [Name in keyof Fields]: Name extends FieldNameOf<Node> ? AstDefinition<FieldValueOf<Node, Name>> : never };
 
-export const defineAst = <Result, Fields extends FieldDefinitions<Result, Fields> = {}>(mode: string, build: AstDefinition<Result>['build'], fields?: Fields): AstDefinition<Result, Fields> =>
+/** A builder of the node of one rule. `mode` names the rule, and the type does not check that the builder accepts the node of that rule. */
+type NodeBuilder<Result> = (ctx: BuildContext, node: never) => Result;
+
+export const defineAst = <Result, Fields extends FieldDefinitions<Result, Fields> = {}>(mode: string, build: NodeBuilder<Result>, fields?: Fields): AstDefinition<Result, Fields> =>
 	({ mode, build, fields: fields ?? {} }) as AstDefinition<Result, Fields>;
 
 /** Defines one node kind of a rule that can give more kinds. */
 export const defineAstOfKind = <Node extends { readonly kind: string }, Kind extends Node['kind'], Fields extends FieldDefinitions<Extract<Node, { readonly kind: Kind }>, Fields> = {}>(
 	mode: string,
-	build: AstDefinition<Node | null>['build'],
+	build: NodeBuilder<Node | null>,
 	kind: Kind,
 	fields?: Fields,
 ): AstDefinition<Extract<Node, { readonly kind: Kind }>, Fields> => ({ mode, build, kind, fields: fields ?? {} }) as unknown as AstDefinition<Extract<Node, { readonly kind: Kind }>, Fields>;
 
 /** Defines a node of a rule that can have no text. The result for no text is null. */
-export const defineOptionalAst = <Result, Fields extends FieldDefinitions<Result, Fields> = {}>(mode: string, build: AstDefinition<Result>['build'], fields?: Fields): AstDefinition<Result | null, Fields> =>
-	({ mode, build: (ctx, node) => (node.children.length === 0 ? null : build(ctx, node)), fields: fields ?? {} }) as AstDefinition<Result | null, Fields>;
+export const defineOptionalAst = <Result, Fields extends FieldDefinitions<Result, Fields> = {}>(mode: string, build: NodeBuilder<Result>, fields?: Fields): AstDefinition<Result | null, Fields> =>
+	({ mode, build: (ctx, node) => (node.children.length === 0 ? null : build(ctx, node as never)), fields: fields ?? {} }) as AstDefinition<Result | null, Fields>;

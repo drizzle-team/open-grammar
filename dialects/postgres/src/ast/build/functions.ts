@@ -1,6 +1,7 @@
-import type { CstNode } from '../../../../../shared/parser/types.ts';
+import type { ProductionText } from '../../../../../shared/ast/typed-cst.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { childrenOfKind, integerOf, nodeAt, wordOf, type BuildContext } from '../cst.ts';
-import { childOf, createImpliedNode, createNode, findChild, findFilledChild, hasToken, productionOf, tokenAt, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import { childOf, createImpliedNode, createNode, findChild, findFilledChild, hasToken, isProduction, productionOf, tokenAt, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type {
 	CastExpression,
 	CoalesceExpression,
@@ -59,13 +60,13 @@ import type {
 	XmlRoot,
 	XmlSerialize,
 } from '../types/expressions.ts';
-import { buildExpression, buildExpressionList, buildHasUniqueKeys, buildNormalForm, buildOptionalExpression } from './expressions.ts';
+import { buildExpression, buildExpressionList, buildHasUniqueKeys, buildNormalForm } from './expressions.ts';
 import { buildOperatorName, buildQualifiedName } from './names.ts';
 import { buildSelectStatement } from './queries.ts';
 import { buildSimpleTypeName, buildTypeName } from './type-names.ts';
 
 /** Builds func_expr, func_expr_windowless, func_application, func_expr_common_subexpr or json_aggregate_func. */
-export function buildFunctionExpression(ctx: BuildContext, node: CstNode): FunctionExpression {
+export function buildFunctionExpression(ctx: BuildContext, node: CstNodes['func_expr' | 'func_expr_windowless' | 'func_application' | 'func_expr_common_subexpr' | 'json_aggregate_func']): FunctionExpression {
 	switch (node.kind) {
 		case 'func_expr': {
 			const first = nodeAt(node, 0);
@@ -90,8 +91,8 @@ export function buildFunctionExpression(ctx: BuildContext, node: CstNode): Funct
 }
 
 /** Builds a func_application, with the clauses of func_expr when it has them. */
-function buildFunctionApplication(ctx: BuildContext, node: CstNode, outer: CstNode | null): FunctionCall {
-	const argumentNodes: CstNode[] = [];
+function buildFunctionApplication(ctx: BuildContext, node: CstNodes['func_application'], outer: CstNodes['func_expr'] | null): FunctionCall {
+	const argumentNodes: CstNodes['func_arg_expr'][] = [];
 	for (const child of node.children) {
 		if (child.type !== 'node') continue;
 		if (child.kind === 'func_arg_list') argumentNodes.push(...childrenOfKind(child, 'func_arg_expr'));
@@ -116,20 +117,20 @@ function buildFunctionApplication(ctx: BuildContext, node: CstNode, outer: CstNo
 }
 
 /** Builds a func_arg_expr: an expression or a named argument. */
-export function buildFunctionArgument(ctx: BuildContext, node: CstNode): FunctionArgument {
+export function buildFunctionArgument(ctx: BuildContext, node: CstNodes['func_arg_expr']): FunctionArgument {
 	const value = buildExpression(ctx, childOf(node, 'a_expr'));
 	const name = findChild(node, 'param_name');
 	if (name === null) return value;
 	return createNode<NamedArgument>(node, { kind: 'namedArgument', name: wordOf(ctx.source, name), value });
 }
 
-function buildFilter(ctx: BuildContext, node: CstNode): Expression | null {
+function buildFilter(ctx: BuildContext, node: CstNodes['filter_clause']): Expression | null {
 	const condition = findChild(node, 'a_expr');
 	return condition === null ? null : buildExpression(ctx, condition);
 }
 
 /** Builds an over_clause. An empty clause gives null. */
-export function buildOver(ctx: BuildContext, node: CstNode): WindowSpecification | WindowReference | null {
+export function buildOver(ctx: BuildContext, node: CstNodes['over_clause']): WindowSpecification | WindowReference | null {
 	if (node.children.length === 0) return null;
 	const specification = findChild(node, 'window_specification');
 	if (specification !== null) return buildWindowSpecification(ctx, specification);
@@ -137,7 +138,7 @@ export function buildOver(ctx: BuildContext, node: CstNode): WindowSpecification
 }
 
 /** Builds a window_specification. */
-export function buildWindowSpecification(ctx: BuildContext, node: CstNode): WindowSpecification {
+export function buildWindowSpecification(ctx: BuildContext, node: CstNodes['window_specification']): WindowSpecification {
 	const existing = findFilledChild(node, 'opt_existing_window_name');
 	const partition = findFilledChild(node, 'opt_partition_clause');
 	const sort = findFilledChild(node, 'opt_sort_clause');
@@ -152,7 +153,7 @@ export function buildWindowSpecification(ctx: BuildContext, node: CstNode): Wind
 }
 
 /** Builds a window_definition of the WINDOW clause. */
-export function buildWindowDefinition(ctx: BuildContext, node: CstNode): WindowDefinition {
+export function buildWindowDefinition(ctx: BuildContext, node: CstNodes['window_definition']): WindowDefinition {
 	return createNode<WindowDefinition>(node, {
 		kind: 'windowDefinition',
 		name: wordOf(ctx.source, childOf(node, 'ColId')),
@@ -161,7 +162,7 @@ export function buildWindowDefinition(ctx: BuildContext, node: CstNode): WindowD
 }
 
 /** Builds an opt_frame_clause that has text. */
-export function buildWindowFrame(ctx: BuildContext, node: CstNode): WindowFrame {
+export function buildWindowFrame(ctx: BuildContext, node: CstNodes['opt_frame_clause']): WindowFrame {
 	const unit = hasToken(node, 'RANGE') ? 'range' : hasToken(node, 'ROWS') ? 'rows' : 'groups';
 	const extent = childOf(node, 'frame_extent');
 	const bounds = childrenOfKind(extent, 'frame_bound').map((bound) => buildFrameBound(ctx, bound));
@@ -185,7 +186,7 @@ export function buildWindowFrame(ctx: BuildContext, node: CstNode): WindowFrame 
 }
 
 /** Builds a frame_bound. */
-export function buildFrameBound(ctx: BuildContext, node: CstNode): FrameBound {
+export function buildFrameBound(ctx: BuildContext, node: CstNodes['frame_bound']): FrameBound {
 	const offset = findChild(node, 'a_expr');
 	const isPreceding = hasToken(node, 'PRECEDING');
 	let boundType: FrameBound['boundType'];
@@ -196,12 +197,12 @@ export function buildFrameBound(ctx: BuildContext, node: CstNode): FrameBound {
 }
 
 /** Builds a sort_clause: `ORDER BY sortby_list`. */
-export function buildSortClause(ctx: BuildContext, node: CstNode): SortItem[] {
+export function buildSortClause(ctx: BuildContext, node: CstNodes['sort_clause']): SortItem[] {
 	return buildSortList(ctx, childOf(node, 'sortby_list'));
 }
 
 /** Builds the items of a sortby_list. */
-export function buildSortList(ctx: BuildContext, list: CstNode): SortItem[] {
+export function buildSortList(ctx: BuildContext, list: CstNodes['sortby_list']): SortItem[] {
 	return childrenOfKind(list, 'sortby').map((item) => {
 		const using = findChild(item, 'qual_all_Op');
 		const direction = findChild(item, 'opt_asc_desc');
@@ -216,7 +217,7 @@ export function buildSortList(ctx: BuildContext, list: CstNode): SortItem[] {
 }
 
 /** Builds opt_nulls_order. */
-export function buildNullsOrder(node: CstNode): 'first' | 'last' | null {
+export function buildNullsOrder(node: CstNodes['opt_nulls_order']): 'first' | 'last' | null {
 	if (node.children.length === 0) return null;
 	return hasToken(node, 'FIRST_P') ? 'first' : 'last';
 }
@@ -237,7 +238,7 @@ const sqlValueFunctions: Record<string, SqlValueFunctionName> = {
 };
 
 /** A call of a function in pg_catalog, for the forms of OVERLAY, SUBSTRING and JSON_OBJECT with commas. */
-function buildSystemFunctionCall(ctx: BuildContext, node: CstNode, name: string, argumentList: CstNode | null): FunctionCall {
+function buildSystemFunctionCall(ctx: BuildContext, node: CstNodes['func_expr_common_subexpr'], name: string, argumentList: CstNodes['func_arg_list'] | null): FunctionCall {
 	return createNode<FunctionCall>(node, {
 		kind: 'functionCall',
 		name: ['pg_catalog', name],
@@ -253,13 +254,13 @@ function buildSystemFunctionCall(ctx: BuildContext, node: CstNode, name: string,
 	});
 }
 
-function argumentListOf(node: CstNode): CstNode | null {
+function argumentListOf(node: CstNodes['func_expr_common_subexpr']): CstNodes['func_arg_list'] | null {
 	const optional = findChild(node, 'func_arg_list_opt');
 	if (optional !== null) return findChild(optional, 'func_arg_list');
 	return findChild(node, 'func_arg_list');
 }
 
-function buildSpecialFunction(ctx: BuildContext, node: CstNode): FunctionExpression {
+function buildSpecialFunction(ctx: BuildContext, node: CstNodes['func_expr_common_subexpr']): FunctionExpression {
 	const keyword = tokenAt(node, 0).kind;
 	const expressions = childrenOfKind(node, 'a_expr');
 	const expressionList = (): Expression[] => buildExpressionList(ctx, childOf(node, 'expr_list'));
@@ -301,9 +302,8 @@ function buildSpecialFunction(ctx: BuildContext, node: CstNode): FunctionExpress
 			return buildSubstring(ctx, node);
 		case 'TRIM': {
 			const list = childOf(node, 'trim_list');
-			const listProduction = productionOf(ctx, list);
 			const side = hasToken(node, 'LEADING') ? 'leading' : hasToken(node, 'TRAILING') ? 'trailing' : 'both';
-			const characters = listProduction === 'a_expr FROM expr_list' ? buildExpression(ctx, childOf(list, 'a_expr')) : null;
+			const characters = isProduction(ctx, list, 'a_expr FROM expr_list') ? buildExpression(ctx, list.children[0]) : null;
 			return createNode<TrimExpression>(node, { kind: 'trim', side, characters, arguments: buildExpressionList(ctx, childOf(list, 'expr_list')) });
 		}
 		case 'NULLIF':
@@ -462,7 +462,7 @@ function buildSpecialFunction(ctx: BuildContext, node: CstNode): FunctionExpress
 	throw unexpectedNode(node);
 }
 
-function buildSubstring(ctx: BuildContext, node: CstNode): SubstringExpression | SubstringSimilarExpression | FunctionCall {
+function buildSubstring(ctx: BuildContext, node: CstNodes['func_expr_common_subexpr']): SubstringExpression | SubstringSimilarExpression | FunctionCall {
 	const list = findChild(node, 'substr_list');
 	if (list === null) return buildSystemFunctionCall(ctx, node, 'substring', argumentListOf(node));
 	const parts = childrenOfKind(list, 'a_expr').map((part) => buildExpression(ctx, part));
@@ -482,7 +482,7 @@ function buildSubstring(ctx: BuildContext, node: CstNode): SubstringExpression |
 }
 
 /** Builds a labeled_expr_list of XMLATTRIBUTES or XMLFOREST. */
-export function buildLabeledExpressions(ctx: BuildContext, list: CstNode): LabeledExpression[] {
+export function buildLabeledExpressions(ctx: BuildContext, list: CstNodes['labeled_expr_list']): LabeledExpression[] {
 	return childrenOfKind(list, 'labeled_expr').map((item) => {
 		const label = findChild(item, 'ColLabel');
 		return createNode<LabeledExpression>(item, {
@@ -494,24 +494,24 @@ export function buildLabeledExpressions(ctx: BuildContext, list: CstNode): Label
 }
 
 /** The document of an xmlexists_argument: `PASSING [BY REF | BY VALUE] document [BY REF | BY VALUE]`. */
-export function buildXmlPassing(ctx: BuildContext, node: CstNode): Expression {
+export function buildXmlPassing(ctx: BuildContext, node: CstNodes['xmlexists_argument']): Expression {
 	return buildExpression(ctx, childOf(node, 'c_expr'));
 }
 
 /** Builds a json_format_clause. */
-export function buildJsonFormat(ctx: BuildContext, node: CstNode): JsonFormat {
+export function buildJsonFormat(ctx: BuildContext, node: CstNodes['json_format_clause']): JsonFormat {
 	const encoding = findChild(node, 'name');
 	return createNode<JsonFormat>(node, { kind: 'jsonFormat', encoding: encoding === null ? null : wordOf(ctx.source, encoding).toLowerCase() });
 }
 
 /** Builds a json_format_clause_opt. */
-export function buildOptionalJsonFormat(ctx: BuildContext, node: CstNode): JsonFormat | null {
+export function buildOptionalJsonFormat(ctx: BuildContext, node: CstNodes['json_format_clause_opt']): JsonFormat | null {
 	const clause = findChild(node, 'json_format_clause');
 	return clause === null ? null : buildJsonFormat(ctx, clause);
 }
 
 /** Builds a json_value_expr: an expression with an optional FORMAT clause. */
-export function buildJsonInput(ctx: BuildContext, node: CstNode): JsonInput {
+export function buildJsonInput(ctx: BuildContext, node: CstNodes['json_value_expr']): JsonInput {
 	return createNode<JsonInput>(node, {
 		kind: 'jsonInput',
 		expression: buildExpression(ctx, childOf(node, 'a_expr')),
@@ -520,7 +520,7 @@ export function buildJsonInput(ctx: BuildContext, node: CstNode): JsonInput {
 }
 
 /** Builds a json_returning_clause_opt. */
-export function buildJsonReturning(ctx: BuildContext, node: CstNode): JsonReturning | null {
+export function buildJsonReturning(ctx: BuildContext, node: CstNodes['json_returning_clause_opt']): JsonReturning | null {
 	if (node.children.length === 0) return null;
 	return createNode<JsonReturning>(node, {
 		kind: 'jsonReturning',
@@ -530,13 +530,13 @@ export function buildJsonReturning(ctx: BuildContext, node: CstNode): JsonReturn
 }
 
 /** Builds a json_name_and_value. */
-export function buildJsonKeyValue(ctx: BuildContext, node: CstNode): JsonKeyValue {
+export function buildJsonKeyValue(ctx: BuildContext, node: CstNodes['json_name_and_value']): JsonKeyValue {
 	const key = nodeAt(node, 0);
 	return createNode<JsonKeyValue>(node, { kind: 'jsonKeyValue', key: buildExpression(ctx, key), value: buildJsonInput(ctx, childOf(node, 'json_value_expr')) });
 }
 
 /** Builds a json_passing_clause_opt. */
-export function buildJsonPassing(ctx: BuildContext, node: CstNode): JsonArgument[] {
+export function buildJsonPassing(ctx: BuildContext, node: CstNodes['json_passing_clause_opt']): JsonArgument[] {
 	const list = findChild(node, 'json_arguments');
 	if (list === null) return [];
 	return childrenOfKind(list, 'json_argument').map((argument) =>
@@ -549,23 +549,23 @@ export function buildJsonPassing(ctx: BuildContext, node: CstNode): JsonArgument
 }
 
 /** Builds a json_wrapper_behavior. */
-export function buildJsonWrapper(node: CstNode): JsonWrapper | null {
+export function buildJsonWrapper(node: CstNodes['json_wrapper_behavior']): JsonWrapper | null {
 	if (node.children.length === 0) return null;
-	if (hasToken(node, 'WITHOUT', 'WITHOUT_LA')) return 'none';
+	if (hasToken(node, 'WITHOUT')) return 'none';
 	return hasToken(node, 'CONDITIONAL') ? 'conditional' : 'unconditional';
 }
 
 /** Builds a json_quotes_clause_opt. */
-export function buildJsonQuotes(node: CstNode): JsonQuotes | null {
+export function buildJsonQuotes(node: CstNodes['json_quotes_clause_opt']): JsonQuotes | null {
 	if (node.children.length === 0) return null;
 	return hasToken(node, 'OMIT') ? 'omit' : 'keep';
 }
 
-function buildJsonBehavior(ctx: BuildContext, node: CstNode): JsonBehavior {
+function buildJsonBehavior(ctx: BuildContext, node: CstNodes['json_behavior']): JsonBehavior {
 	const expression = findChild(node, 'a_expr');
 	if (expression !== null) return createNode<JsonBehavior>(node, { kind: 'jsonBehavior', behavior: 'default', expression: buildExpression(ctx, expression) });
 	const type = childOf(node, 'json_behavior_type');
-	const behaviors: Record<string, JsonBehavior['behavior']> = {
+	const behaviors: Partial<Record<ProductionText<CstNodes['json_behavior_type']>, JsonBehavior['behavior']>> = {
 		'ERROR_P': 'error',
 		'NULL_P': 'null',
 		'TRUE_P': 'true',
@@ -581,7 +581,7 @@ function buildJsonBehavior(ctx: BuildContext, node: CstNode): JsonBehavior {
 }
 
 /** Builds a json_behavior_clause_opt: `behavior ON EMPTY`, `behavior ON ERROR` or both. */
-export function buildJsonBehaviorClause(ctx: BuildContext, node: CstNode): { onEmpty: JsonBehavior | null; onError: JsonBehavior | null } {
+export function buildJsonBehaviorClause(ctx: BuildContext, node: CstNodes['json_behavior_clause_opt']): { onEmpty: JsonBehavior | null; onError: JsonBehavior | null } {
 	const behaviors = childrenOfKind(node, 'json_behavior').map((behavior) => buildJsonBehavior(ctx, behavior));
 	switch (productionOf(ctx, node)) {
 		case '':
@@ -597,15 +597,15 @@ export function buildJsonBehaviorClause(ctx: BuildContext, node: CstNode): { onE
 }
 
 /** Builds a json_on_error_clause_opt. */
-export function buildJsonOnError(ctx: BuildContext, node: CstNode): JsonBehavior | null {
+export function buildJsonOnError(ctx: BuildContext, node: CstNodes['json_on_error_clause_opt']): JsonBehavior | null {
 	const behavior = findChild(node, 'json_behavior');
 	return behavior === null ? null : buildJsonBehavior(ctx, behavior);
 }
 
 function buildJsonAggregate(
 	ctx: BuildContext,
-	node: CstNode,
-	cst: CstNode,
+	node: CstNodes['json_aggregate_func'],
+	cst: CstNodes['func_expr' | 'json_aggregate_func'],
 	filter: Expression | null,
 	over: WindowSpecification | WindowReference | null,
 ): JsonObjectAggregate | JsonArrayAggregate {

@@ -1,6 +1,6 @@
-import type { CstNode } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
-import { childOf, createNode, createNodeAt, findChild, findFilledChild, hasToken, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import { childOf, createNode, createNodeAt, findChild, findFilledChild, hasToken, matchProduction, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { QualifiedName } from '../types/node.ts';
 import type { CastReference, TransformReference } from '../types/utility.ts';
 import type {
@@ -20,7 +20,7 @@ import { buildFunctionSignature } from './signatures.ts';
 import { buildTypeName } from './type-names.ts';
 
 /** Builds `( Typename AS Typename )` from the node that holds it. The node covers the two types, as in COMMENT ON CAST. */
-export function buildCastReference(ctx: BuildContext, node: CstNode): CastReference {
+export function buildCastReference(ctx: BuildContext, node: CstNodes['CreateCastStmt' | 'DropCastStmt' | 'AlterExtensionContentsStmt']): CastReference {
 	const types = childrenOfKind(node, 'Typename');
 	return createNodeAt<CastReference>(node, types[0].start, types[1].end, {
 		kind: 'castReference',
@@ -30,7 +30,7 @@ export function buildCastReference(ctx: BuildContext, node: CstNode): CastRefere
 }
 
 /** Builds `FOR Typename LANGUAGE name` from the node that holds it. The language is the last `name` child, and the node starts at the type. */
-export function buildTransformReference(ctx: BuildContext, node: CstNode): TransformReference {
+export function buildTransformReference(ctx: BuildContext, node: CstNodes['CreateTransformStmt' | 'AlterExtensionContentsStmt' | 'DropTransformStmt']): TransformReference {
 	const languages = childrenOfKind(node, 'name');
 	const language = languages[languages.length - 1];
 	const type = childOf(node, 'Typename');
@@ -42,12 +42,12 @@ export function buildTransformReference(ctx: BuildContext, node: CstNode): Trans
 }
 
 /** Builds a handler_name: `name` or `name.attrs`. */
-function buildHandlerName(ctx: BuildContext, node: CstNode): QualifiedName {
+function buildHandlerName(ctx: BuildContext, node: CstNodes['handler_name']): QualifiedName {
 	return node.children.flatMap((child) => buildQualifiedName(ctx, child));
 }
 
 /** Builds a CreateCastStmt. */
-export function buildCreateCast(ctx: BuildContext, node: CstNode): CreateCast {
+export function buildCreateCast(ctx: BuildContext, node: CstNodes['CreateCastStmt']): CreateCast {
 	const production = productionOf(ctx, node);
 	const method = production.includes('WITHOUT FUNCTION') ? 'binary' : production.includes('INOUT') ? 'inOut' : 'function';
 	const signature = findChild(node, 'function_with_argtypes');
@@ -62,7 +62,7 @@ export function buildCreateCast(ctx: BuildContext, node: CstNode): CreateCast {
 }
 
 /** Builds a DropCastStmt. */
-export function buildDropCast(ctx: BuildContext, node: CstNode): DropCast {
+export function buildDropCast(ctx: BuildContext, node: CstNodes['DropCastStmt']): DropCast {
 	return createNode<DropCast>(node, {
 		kind: 'dropCast',
 		hasIfExists: findFilledChild(node, 'opt_if_exists') !== null,
@@ -72,7 +72,7 @@ export function buildDropCast(ctx: BuildContext, node: CstNode): DropCast {
 }
 
 /** Builds a CreateTransformStmt. The two functions can be written in either order. */
-export function buildCreateTransform(ctx: BuildContext, node: CstNode): CreateTransform {
+export function buildCreateTransform(ctx: BuildContext, node: CstNodes['CreateTransformStmt']): CreateTransform {
 	const elements = childOf(node, 'transform_element_list');
 	const functions = childrenOfKind(elements, 'function_with_argtypes').map((item) => buildFunctionSignature(ctx, item));
 	let fromSql = null;
@@ -103,7 +103,7 @@ export function buildCreateTransform(ctx: BuildContext, node: CstNode): CreateTr
 }
 
 /** Builds a DropTransformStmt. */
-export function buildDropTransform(ctx: BuildContext, node: CstNode): DropTransform {
+export function buildDropTransform(ctx: BuildContext, node: CstNodes['DropTransformStmt']): DropTransform {
 	return createNode<DropTransform>(node, {
 		kind: 'dropTransform',
 		hasIfExists: findFilledChild(node, 'opt_if_exists') !== null,
@@ -116,22 +116,23 @@ export function buildDropTransform(ctx: BuildContext, node: CstNode): DropTransf
  * Builds a CreatePLangStmt. Without `HANDLER`, Postgres runs it as CREATE EXTENSION, with `OR REPLACE` as `IF NOT EXISTS`.
  * `TRUSTED` then has no effect, and `PROCEDURAL` never has one.
  */
-export function buildCreateLanguage(ctx: BuildContext, node: CstNode): CreateLanguage | CreateExtension {
+export function buildCreateLanguage(ctx: BuildContext, node: CstNodes['CreatePLangStmt']): CreateLanguage | CreateExtension {
 	const hasOrReplace = findFilledChild(node, 'opt_or_replace') !== null;
 	const name = wordOf(ctx.source, childOf(node, 'name'));
-	switch (productionOf(ctx, node)) {
+	const { text, matched } = matchProduction(ctx, node);
+	switch (text) {
 		case 'CREATE opt_or_replace opt_trusted opt_procedural LANGUAGE name':
 			return createNode<CreateExtension>(node, { kind: 'createExtension', hasIfNotExists: hasOrReplace, name, options: [] });
 		case 'CREATE opt_or_replace opt_trusted opt_procedural LANGUAGE name HANDLER handler_name opt_inline_handler opt_validator': {
-			const inline = findFilledChild(node, 'opt_inline_handler');
-			const validator = findFilledChild(node, 'opt_validator');
+			const inline = findFilledChild(matched, 'opt_inline_handler');
+			const validator = findFilledChild(matched, 'opt_validator');
 			const validatorName = validator === null ? null : findChild(childOf(validator, 'validator_clause'), 'handler_name');
 			return createNode<CreateLanguage>(node, {
 				kind: 'createLanguage',
 				hasOrReplace,
-				isTrusted: findFilledChild(node, 'opt_trusted') !== null,
+				isTrusted: findFilledChild(matched, 'opt_trusted') !== null,
 				name,
-				handler: buildHandlerName(ctx, childOf(node, 'handler_name')),
+				handler: buildHandlerName(ctx, childOf(matched, 'handler_name')),
 				inlineHandler: inline === null ? null : buildHandlerName(ctx, childOf(inline, 'handler_name')),
 				validator: validatorName === null ? null : buildHandlerName(ctx, validatorName),
 			});
@@ -141,7 +142,7 @@ export function buildCreateLanguage(ctx: BuildContext, node: CstNode): CreateLan
 }
 
 /** Builds a CreateConversionStmt. */
-export function buildCreateConversion(ctx: BuildContext, node: CstNode): CreateConversion {
+export function buildCreateConversion(ctx: BuildContext, node: CstNodes['CreateConversionStmt']): CreateConversion {
 	const names = childrenOfKind(node, 'any_name');
 	const encodings = childrenOfKind(node, 'Sconst').map((item) => buildStringLiteral(ctx, item).value);
 	return createNode<CreateConversion>(node, {
@@ -155,7 +156,7 @@ export function buildCreateConversion(ctx: BuildContext, node: CstNode): CreateC
 }
 
 /** Builds a CreateAmStmt. */
-export function buildCreateAccessMethod(ctx: BuildContext, node: CstNode): CreateAccessMethod {
+export function buildCreateAccessMethod(ctx: BuildContext, node: CstNodes['CreateAmStmt']): CreateAccessMethod {
 	return createNode<CreateAccessMethod>(node, {
 		kind: 'createAccessMethod',
 		name: wordOf(ctx.source, childOf(node, 'name')),

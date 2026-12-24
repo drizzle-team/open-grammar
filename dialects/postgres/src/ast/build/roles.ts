@@ -1,10 +1,10 @@
-import type { CstNode } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
 import { childOf, createNode, findChild, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { RoleSpecification } from '../types/access.ts';
 
 /** Builds a RoleSpec. The name `public` is the pseudo role PUBLIC, also when it is quoted, as in Postgres. */
-export function buildRoleSpecification(ctx: BuildContext, node: CstNode): RoleSpecification {
+export function buildRoleSpecification(ctx: BuildContext, node: CstNodes['RoleSpec']): RoleSpecification {
 	const first = node.children[0];
 	if (first.type === 'node') {
 		const name = wordOf(ctx.source, first);
@@ -23,18 +23,18 @@ export function buildRoleSpecification(ctx: BuildContext, node: CstNode): RoleSp
 }
 
 /** Builds a role_list. */
-export function buildRoleList(ctx: BuildContext, node: CstNode): RoleSpecification[] {
+export function buildRoleList(ctx: BuildContext, node: CstNodes['role_list']): RoleSpecification[] {
 	return childrenOfKind(node, 'RoleSpec').map((item) => buildRoleSpecification(ctx, item));
 }
 
 /** Builds an auth_ident of a user mapping: a RoleSpec, or `USER`, which is CURRENT_USER. */
-export function buildAuthorizationIdentifier(ctx: BuildContext, node: CstNode): RoleSpecification {
+export function buildAuthorizationIdentifier(ctx: BuildContext, node: CstNodes['auth_ident']): RoleSpecification {
 	const role = findChild(node, 'RoleSpec');
 	if (role !== null) return buildRoleSpecification(ctx, role);
 	return createNode<RoleSpecification>(node, { kind: 'roleSpecification', roleType: 'currentUser', name: null });
 }
 
 /** The role name of a RoleId. The grammar check rejects PUBLIC and the CURRENT_USER forms there. */
-export function buildRoleName(ctx: BuildContext, node: CstNode): string {
+export function buildRoleName(ctx: BuildContext, node: CstNodes['RoleId']): string {
 	return wordOf(ctx.source, childOf(node, 'RoleSpec'));
 }

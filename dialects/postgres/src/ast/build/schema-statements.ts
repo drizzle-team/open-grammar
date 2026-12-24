@@ -1,4 +1,4 @@
-import type { CstNode } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { childrenOfKind, nodeAt, wordOf, type BuildContext } from '../cst.ts';
 import { childOf, createNode, findChild, findFilledChild, hasToken, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import { buildStatementNode } from '../builder.ts';
@@ -6,7 +6,7 @@ import type { CreateSchema, SchemaElement } from '../types/access.ts';
 import { buildRoleSpecification } from './roles.ts';
 
 /** Builds a CreateSchemaStmt. The schema elements are statements of other families. */
-export function buildCreateSchema(ctx: BuildContext, node: CstNode): CreateSchema {
+export function buildCreateSchema(ctx: BuildContext, node: CstNodes['CreateSchemaStmt']): CreateSchema {
 	const name = findChild(node, 'ColId') ?? findFilledChild(node, 'opt_single_name');
 	const role = findChild(node, 'RoleSpec');
 	return createNode<CreateSchema>(node, {
@@ -20,7 +20,7 @@ export function buildCreateSchema(ctx: BuildContext, node: CstNode): CreateSchem
 
 const schemaElementKinds = new Set(['createTable', 'createIndex', 'createSequence', 'createTrigger', 'grant', 'createView']);
 
-function buildSchemaElement(ctx: BuildContext, node: CstNode): SchemaElement {
+function buildSchemaElement(ctx: BuildContext, node: CstNodes['CreateSeqStmt' | 'CreateStmt' | 'ViewStmt' | 'IndexStmt' | 'CreateTrigStmt' | 'GrantStmt']): SchemaElement {
 	const statement = buildStatementNode(ctx, node);
 	if (!schemaElementKinds.has(statement.kind)) throw unexpectedNode(node);
 	return statement as SchemaElement;

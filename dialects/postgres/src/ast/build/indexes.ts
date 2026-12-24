@@ -1,4 +1,4 @@
-import type { CstNode } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { wordOf, type BuildContext } from '../cst.ts';
 import { childOf, createNode, findChild, hasToken } from '../../../../../shared/ast/cst.ts';
 import type { CreateIndex } from '../types/tables.ts';
@@ -9,7 +9,7 @@ import { buildOptionalRelationOptions, buildTablespace } from './relations.ts';
 import { buildRelationName } from './tables.ts';
 
 /** Builds an IndexStmt. */
-export function buildCreateIndex(ctx: BuildContext, node: CstNode): CreateIndex {
+export function buildCreateIndex(ctx: BuildContext, node: CstNodes['IndexStmt']): CreateIndex {
 	const name = findChild(node, 'name') ?? findChild(childOf(node, 'opt_single_name'), 'ColId');
 	const relation = buildRelationName(ctx, childOf(node, 'relation_expr'));
 	const include = findChild(childOf(node, 'opt_include'), 'index_including_params');

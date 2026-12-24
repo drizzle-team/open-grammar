@@ -1,4 +1,4 @@
-import type { CstNode } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { wordOf, type BuildContext } from '../cst.ts';
 import { childOf, createNode, findChild, hasToken, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type {
@@ -16,7 +16,7 @@ import type {
 import { buildTransactionModes } from './settings.ts';
 
 /** Builds a TransactionStmt or TransactionStmtLegacy. `BEGIN` and `START TRANSACTION`, `COMMIT` and `END`, `ROLLBACK` and `ABORT` give one form each. */
-export function buildTransaction(ctx: BuildContext, node: CstNode): TransactionStatement {
+export function buildTransaction(ctx: BuildContext, node: CstNodes['TransactionStmtLegacy' | 'TransactionStmt']): TransactionStatement {
 	const first = node.children[0];
 	if (first.type !== 'token') throw unexpectedNode(node);
 	const savepoint = findChild(node, 'ColId');
@@ -45,7 +45,7 @@ export function buildTransaction(ctx: BuildContext, node: CstNode): TransactionS
 }
 
 /** True for `AND CHAIN`. `AND NO CHAIN` and a missing clause are false. */
-function isChained(node: CstNode): boolean {
+function isChained(node: CstNodes['TransactionStmt' | 'TransactionStmtLegacy']): boolean {
 	const chain = childOf(node, 'opt_transaction_chain');
 	return hasToken(chain, 'CHAIN') && !hasToken(chain, 'NO');
 }
