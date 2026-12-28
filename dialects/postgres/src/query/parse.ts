@@ -54,6 +54,15 @@ export function parseAst<Result>(source: string, definition: AstDefinition<Resul
 }
 
 /**
+ * Builds the result of a definition from a CST node that the caller has, for example a node inside the CST of a larger text.
+ * The node must be a node of the rule where the definition starts, and it must come from a parse of this entry point.
+ * `source` is the text of that parse.
+ */
+export function buildAst<Result>(definition: AstDefinition<Result>, node: CstNode, source: string): Result {
+	return definition.build({ source, productionTexts, builders: {} }, node);
+}
+
+/**
  * Parses a text that holds one query or one view definition, for example the definition of a view. A semicolon can
  * follow it. A statement of another kind is a syntax error, and a second statement is an error too. A text without a
  * statement has no error, and its `ast` is null.

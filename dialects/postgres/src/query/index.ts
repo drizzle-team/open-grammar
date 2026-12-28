@@ -45,7 +45,7 @@ export { AstBuildError } from '../../../../shared/ast/errors.ts';
 export * as ast from './ast.ts';
 export { isSameAst, isSameNode, type SameAstOptions } from './compare.ts';
 export type { AstDefinition } from './definition.ts';
-export { parse, parseAst, type ParsedAst, type QueryStatement } from './parse.ts';
+export { buildAst, parse, parseAst, type ParsedAst, type QueryStatement } from './parse.ts';
 export { tokenize, tokenValue } from '../lexer.ts';
 export { childrenOf, walk, type KindVisitor, type NodeLike, type NodeOfKind, type NodePath, type VisitFunction, type VisitResult, type Visitor } from '../utils/ast.ts';
 export { applyEdits, type TextEdit } from '../../../../shared/ast/edits.ts';

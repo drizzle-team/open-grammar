@@ -7,7 +7,7 @@ import * as definitions from '../../dialects/postgres/src/query/ast.ts';
 import { defineAst, defineAstOfKind } from '../../dialects/postgres/src/query/definition.ts';
 import type { NodeTable } from '../../shared/ast/node-table.ts';
 import { nodeTable } from '../../dialects/postgres/src/generated/node-table.ts';
-import { applyEdits, ast, childrenOf, isSameAst, isSameNode, parseAst, readNames, tokenize, walk, type SameAstOptions } from '../../dialects/postgres/src/query/index.ts';
+import { applyEdits, ast, buildAst, childrenOf, isSameAst, isSameNode, parseAst, readNames, tokenize, utils, walk, type SameAstOptions } from '../../dialects/postgres/src/query/index.ts';
 
 test('parseAst parses one expression or one type name and nothing else', () => {
 	assert.equal(parseAst("lower(email) <> 'x'", ast.expression).ast?.kind, 'binaryExpression');
@@ -667,4 +667,12 @@ test('applyEdits replaces the ranges of edits in any order and rejects edits tha
 	assert.equal(applyEdits(source, []), source);
 	assert.throws(() => applyEdits(source, [{ start: 0, end: 8, text: '' }, { start: 7, end: 8, text: 'b' }]), { message: 'The edit from 7 to 8 overlaps an edit that ends at 8. Merge the two edits into one edit.' });
 	assert.throws(() => applyEdits(source, [{ start: 10, end: 20, text: '' }]), /outside of the text of length 15/);
+});
+
+test('a caller builds the expression of each CHECK clause of a column from the CST', () => {
+	const source = 'a int CHECK (a > 0) CHECK (a < 9)';
+	const { cst } = parseAst(source, ast.columnDefinition);
+	const expressions = utils.cst.findAll(cst, 'ColConstraintElem').map((clause) => buildAst(ast.expression, utils.cst.find(clause, 'a_expr')!, source));
+	assert.deepEqual(expressions.map((expression) => source.slice(expression.start, expression.end)), ['a > 0', 'a < 9']);
+	assert.deepEqual(expressions.map((expression) => expression.kind), ['binaryExpression', 'binaryExpression']);
 });
