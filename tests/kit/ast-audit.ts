@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util';
 import { dialects } from '../../dialects/index.ts';
 import { readProductionTexts } from '../../shared/ast/cst.ts';
 import { AstBuildError } from '../../shared/ast/errors.ts';
-import type { NodeField, NodeTable } from '../../shared/ast/node-table.ts';
+import type { NodeField, NodeTable } from './node-schema.ts';
 import { rightSideOfRule } from '../../shared/parser/tables.ts';
 import type { CstElement, CstNode, CstToken, ParsedStatement } from '../../shared/parser/types.ts';
 import type { AstKit, KitText, SourceToken } from './dialect.ts';

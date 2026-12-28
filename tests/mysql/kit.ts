@@ -6,7 +6,8 @@ import { unquote } from '../../dialects/mysql/src/ast/build/names.ts';
 import { parse, tokenize } from '../../dialects/mysql/src/dialect.ts';
 import { createDocument } from '../../dialects/mysql/src/document.ts';
 import { format, formatText } from '../../dialects/mysql/src/format.ts';
-import { nodeTable } from '../../dialects/mysql/src/generated/node-table.ts';
+import { schema } from '../../dialects/mysql/src/ast/schema.ts';
+import { nodeTableOf } from '../kit/node-schema.ts';
 import { tables } from '../../dialects/mysql/src/generated/tables.ts';
 import type { DialectKit, KeywordsWithoutEffect, KitText, Normalization, SourceToken } from '../kit/dialect.ts';
 import { readEntries } from './conformance/conformance.ts';
@@ -307,7 +308,7 @@ export const kit: DialectKit<MysqlTextOptions> = {
 	format,
 	formatText,
 	tables,
-	nodeTable,
+	nodeTable: nodeTableOf(schema),
 	audit: {
 		statementNode: (statement) => (kindOf(statement) === null ? null : statement.cst),
 		statementKind: (statement) => kindOf(statement) ?? '',

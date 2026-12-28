@@ -8,6 +8,5 @@
 		"rootDir": ".",
 		"outDir": "dist"
 	},
-	"include": ["dialects/*/src", "shared", "codemirror"],
-	"exclude": ["dialects/*/src/generated/node-table.ts", "shared/ast/node-table.ts"]
+	"include": ["dialects/*/src", "shared", "codemirror"]
 }

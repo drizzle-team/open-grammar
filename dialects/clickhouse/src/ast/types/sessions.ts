@@ -1,34 +1,23 @@
-import type { SharedBeginTransaction, SharedCommitTransaction, SharedRollbackTransaction } from '../../../../../shared/ast/utility.ts';
-import type { NodeBase } from '../../../../../shared/ast/node.ts';
-import type { Setting } from './queries.ts';
+import type { KindsOf, NodeOf } from '../schema.ts';
+import type { ClickhouseNodes } from './nodes.ts';
 
 /** `SET name = value, ...`: the settings of the session. */
-export interface SetSettings extends NodeBase {
-	readonly kind: 'setSettings';
-	readonly settings: readonly Setting[];
-}
+export interface SetSettings extends NodeOf<'setSettings'> {}
 
 /** `SET TIME ZONE 'zone'`, the setting session_timezone. */
-export interface SetTimeZone extends NodeBase {
-	readonly kind: 'setTimeZone';
-	readonly zone: string;
-}
+export interface SetTimeZone extends NodeOf<'setTimeZone'> {}
 
 /** `USE database`. */
-export interface Use extends NodeBase {
-	readonly kind: 'use';
-	readonly database: string;
-}
+export interface Use extends NodeOf<'use'> {}
 
 /** `BEGIN [TRANSACTION]` and `START TRANSACTION`. */
-export interface BeginTransaction extends SharedBeginTransaction {}
-export interface CommitTransaction extends SharedCommitTransaction {}
-export interface RollbackTransaction extends SharedRollbackTransaction {}
+export interface BeginTransaction extends NodeOf<'beginTransaction'> {}
+
+export interface CommitTransaction extends NodeOf<'commitTransaction'> {}
+
+export interface RollbackTransaction extends NodeOf<'rollbackTransaction'> {}
 
 /** `SET TRANSACTION SNAPSHOT n`, the version of the data that the transaction reads. */
-export interface SetTransactionSnapshot extends NodeBase {
-	readonly kind: 'setTransactionSnapshot';
-	readonly snapshot: string;
-}
+export interface SetTransactionSnapshot extends NodeOf<'setTransactionSnapshot'> {}
 
-export type SessionStatement = SetSettings | SetTimeZone | Use | BeginTransaction | CommitTransaction | RollbackTransaction | SetTransactionSnapshot;
+export type SessionStatement = ClickhouseNodes[KindsOf<'sessionStatement'>];

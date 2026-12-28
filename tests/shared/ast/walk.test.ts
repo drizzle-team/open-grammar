@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { buildAst } from '../../../dialects/postgres/src/ast/index.ts';
 import type { Statement } from '../../../dialects/postgres/src/ast/types/statement.ts';
 import { parse } from '../../../dialects/postgres/src/dialect.ts';
@@ -30,27 +28,8 @@ type NodesIn<V> = V extends readonly (infer Item)[] ? NodesIn<Item> : V extends 
 const isClosed: [Exclude<ChildTypes<AstNode>, AstNode>] extends [never] ? true : false = true;
 const holdsStatements: [Statement] extends [AstNode] ? true : false = true;
 
-test('the node union lists every node interface of the type files', () => {
+test('the Postgres node union holds every statement and every child node', () => {
 	assert.ok(isClosed && holdsStatements);
-	const typesDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'dialects', 'postgres', 'src', 'ast', 'types');
-	const union = readFileSync(join(typesDir, 'nodes.ts'), 'utf8');
-	const members = new Set([...union.matchAll(/^\t\| (\w+);?$/gm)].map((match) => match[1]));
-	const nodeInterfaces = /^export interface (\w+)\b[^{]*\{[^}]*?readonly kind: '/gm;
-	const sharedDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'shared', 'ast');
-	const sharedNodes = new Set(readdirSync(sharedDir).flatMap((file) => [...readFileSync(join(sharedDir, file), 'utf8').matchAll(nodeInterfaces)].map((match) => match[1])));
-	const declared: string[] = [];
-	for (const file of readdirSync(typesDir).filter((name) => name.endsWith('.ts') && name !== 'nodes.ts')) {
-		const source = readFileSync(join(typesDir, file), 'utf8');
-		for (const match of source.matchAll(/^export interface (\w+) extends NodeBase\b[^{]*\{[^}]*?readonly kind: '/gm)) declared.push(match[1]);
-		for (const match of source.matchAll(/^export interface (\w+) extends (\w+)/gm)) if (sharedNodes.has(match[2])) declared.push(match[1]);
-		for (const match of source.matchAll(/^export type \{ ([^}]+) \};$/gm)) declared.push(...match[1].split(', ').filter((name) => sharedNodes.has(name)));
-	}
-	assert.ok(declared.length > 400, `${declared.length} node interfaces`);
-	assert.deepEqual(
-		declared.filter((name) => !members.has(name)),
-		[],
-	);
-	assert.equal(members.size, declared.length);
 });
 
 test('a visitor function gets the node type of its kind, and enter and exit wrap it', () => {

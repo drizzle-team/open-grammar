@@ -1,97 +1,28 @@
-import type {
-	AllColumns as SharedAllColumns,
-	BooleanLiteral,
-	ColumnReference,
-	IntegerLiteral,
-	NullLiteral,
-	NumericLiteral,
-	SharedAndExpression,
-	SharedBetweenExpression,
-	SharedBinaryExpression,
-	SharedCaseExpression,
-	SharedCastExpression,
-	SharedDistinctFrom,
-	SharedExistsExpression,
-	SharedFrameBound,
-	SharedFunctionCall,
-	SharedInList,
-	SharedInSubquery,
-	SharedLikeExpression,
-	SharedNotExpression,
-	SharedNullTest,
-	SharedOrExpression,
-	SharedRowConstructor,
-	SharedScalarSubquery,
-	SharedSortItem,
-	SharedUnaryExpression,
-	SharedWhenClause,
-	SharedWindowDefinition,
-	SharedWindowFrame,
-	SharedWindowSpecification,
-	StringLiteral,
-	WindowReference,
-} from '../../../../../shared/ast/expressions.ts';
-import type { NodeBase } from '../../../../../shared/ast/node.ts';
+export type { BooleanLiteral, ColumnReference, IntegerLiteral, NullLiteral, NumericLiteral, StringLiteral, WindowReference } from '../../../../../shared/ast/expressions.ts';
+import type { KindsOf, NodeOf, intervalUnit } from '../schema.ts';
 import type { ClickhouseNodes } from './nodes.ts';
-import type { SelectStatement, Setting } from './queries.ts';
-
-export type { BooleanLiteral, ColumnReference, IntegerLiteral, NullLiteral, NumericLiteral, StringLiteral, WindowReference };
 
 /** `*`, `t.*` and `COLUMNS(...)` take transformers: `* EXCEPT (a) APPLY f`. */
-export interface AllColumns extends SharedAllColumns {
-	readonly transformers: readonly ColumnTransformer[];
-}
+export interface AllColumns extends NodeOf<'allColumns'> {}
 
 /** `COLUMNS('regexp')` or `COLUMNS(a, b)`, also after a qualifier: the columns that match. */
-export interface ColumnsMatcher extends NodeBase {
-	readonly kind: 'columnsMatcher';
-	readonly qualifier: QualifiedNameParts;
-	/** The regular expression of `COLUMNS('regexp')`, or null for a list. */
-	readonly pattern: string | null;
-	readonly columns: readonly Expression[];
-	readonly transformers: readonly ColumnTransformer[];
-}
-
-type QualifiedNameParts = readonly string[];
+export interface ColumnsMatcher extends NodeOf<'columnsMatcher'> {}
 
 /** `APPLY f`, `APPLY f(params)`, `APPLY(x -> expr)` and `APPLY x -> expr`: the function that each column goes through. */
-export interface ColumnsApply extends NodeBase {
-	readonly kind: 'columnsApply';
-	/** A name, a parametric call without arguments, or a lambda. */
-	readonly function: Expression;
-	/** The prefix of the names of the columns of `APPLY(f, 'prefix')`, an expression for a string. */
-	readonly prefix: Expression | null;
-}
+export interface ColumnsApply extends NodeOf<'columnsApply'> {}
 
 /** `EXCEPT [STRICT] (a, b)`, `EXCEPT a` or `EXCEPT 'regexp'`. */
-export interface ColumnsExcept extends NodeBase {
-	readonly kind: 'columnsExcept';
-	readonly isStrict: boolean;
-	readonly columns: readonly Expression[];
-	readonly pattern: string | null;
-}
+export interface ColumnsExcept extends NodeOf<'columnsExcept'> {}
 
 /** `REPLACE [STRICT] (expr AS name, ...)`. */
-export interface ColumnsReplace extends NodeBase {
-	readonly kind: 'columnsReplace';
-	readonly isStrict: boolean;
-	readonly replacements: readonly ColumnReplacement[];
-}
+export interface ColumnsReplace extends NodeOf<'columnsReplace'> {}
 
-export interface ColumnReplacement extends NodeBase {
-	readonly kind: 'columnReplacement';
-	readonly expression: Expression;
-	readonly name: string;
-}
+export interface ColumnReplacement extends NodeOf<'columnReplacement'> {}
 
 /** `LIKE 'pattern'` and `ILIKE 'pattern'` after `*`. */
-export interface ColumnsLike extends NodeBase {
-	readonly kind: 'columnsLike';
-	readonly pattern: string;
-	readonly isCaseInsensitive: boolean;
-}
+export interface ColumnsLike extends NodeOf<'columnsLike'> {}
 
-export type ColumnTransformer = ColumnsApply | ColumnsExcept | ColumnsReplace | ColumnsLike;
+export type ColumnTransformer = ClickhouseNodes[KindsOf<'columnTransformer'>];
 
 /**
  * An operator with two operands. The operator keeps its symbol, which ClickHouse rewrites into a function: `+` is plus,
@@ -99,386 +30,171 @@ export type ColumnTransformer = ColumnsApply | ColumnsExcept | ColumnsReplace | 
  * `==`), `<>` notEquals (also `!=`), `<`, `>`, `<=` and `>=`, and `~`, `~*`, `!~` and `!~*` the matches of a regular
  * expression (REGEXP is `~`).
  */
-export interface BinaryExpression extends SharedBinaryExpression<ClickhouseNodes> {}
+export interface BinaryExpression extends NodeOf<'binaryExpression'> {}
 
 /** `-x`, which ClickHouse calls negate. A minus before a number folds into the number, and `+x` is `x`. */
-export interface UnaryExpression extends SharedUnaryExpression<ClickhouseNodes> {}
+export interface UnaryExpression extends NodeOf<'unaryExpression'> {}
 
-export interface AndExpression extends SharedAndExpression<ClickhouseNodes> {}
-export interface OrExpression extends SharedOrExpression<ClickhouseNodes> {}
-export interface NotExpression extends SharedNotExpression<ClickhouseNodes> {}
+export interface AndExpression extends NodeOf<'and'> {}
+
+export interface OrExpression extends NodeOf<'or'> {}
+
+export interface NotExpression extends NodeOf<'not'> {}
 
 /** `IS [NOT] NULL`. `IS UNKNOWN` is `IS NULL`. */
-export interface NullTest extends SharedNullTest<ClickhouseNodes> {}
+export interface NullTest extends NodeOf<'nullTest'> {}
 
 /** `IS [NOT] TRUE` and `IS [NOT] FALSE`. */
-export interface BooleanTest extends NodeBase {
-	readonly kind: 'booleanTest';
-	readonly expression: Expression;
-	readonly value: boolean;
-	readonly isNegated: boolean;
-}
+export interface BooleanTest extends NodeOf<'booleanTest'> {}
 
 /** `IS [NOT] DISTINCT FROM`. `a <=> b` is `a IS NOT DISTINCT FROM b`. */
-export interface DistinctFrom extends SharedDistinctFrom<ClickhouseNodes> {}
+export interface DistinctFrom extends NodeOf<'distinctFrom'> {}
 
 /** `[NOT] LIKE` and `[NOT] ILIKE`. */
-export interface LikeExpression extends SharedLikeExpression<ClickhouseNodes> {
-	readonly isCaseInsensitive: boolean;
-}
+export interface LikeExpression extends NodeOf<'like'> {}
 
 /** `[NOT] SIMILAR TO`. */
-export interface SimilarTo extends NodeBase {
-	readonly kind: 'similarTo';
-	readonly expression: Expression;
-	readonly pattern: Expression;
-	readonly isNegated: boolean;
-}
+export interface SimilarTo extends NodeOf<'similarTo'> {}
 
-export interface BetweenExpression extends SharedBetweenExpression<ClickhouseNodes> {}
+export interface BetweenExpression extends NodeOf<'between'> {}
 
 /** `x [GLOBAL] [NOT] IN (a, b)`, also with one value in brackets. */
-export interface InList extends SharedInList<ClickhouseNodes> {
-	readonly isGlobal: boolean;
-}
+export interface InList extends NodeOf<'inList'> {}
 
 /** `x [GLOBAL] [NOT] IN (SELECT ...)`. */
-export interface InSubquery extends SharedInSubquery<ClickhouseNodes> {
-	readonly isGlobal: boolean;
-}
+export interface InSubquery extends NodeOf<'inSubquery'> {}
 
 /** `x [GLOBAL] [NOT] IN set`, where the set is a table, an array, a call or another expression without brackets. */
-export interface InExpression extends NodeBase {
-	readonly kind: 'inExpression';
-	readonly expression: Expression;
-	readonly set: Expression;
-	readonly isNegated: boolean;
-	readonly isGlobal: boolean;
-}
+export interface InExpression extends NodeOf<'inExpression'> {}
 
 /** `x op ANY (SELECT ...)` and `x op ALL (SELECT ...)`. SOME is ANY. */
-export interface SubqueryComparison extends NodeBase {
-	readonly kind: 'subqueryComparison';
-	readonly left: Expression;
-	readonly operator: string;
-	readonly quantifier: 'any' | 'all';
-	readonly query: SelectStatement;
-}
+export interface SubqueryComparison extends NodeOf<'subqueryComparison'> {}
 
 /**
  * `x op ALL (array)` and `x op SOME (array)` with a comparison, a match such as LIKE or `~`, or IS [NOT] DISTINCT FROM.
  * SOME is ANY. The operator is the symbol of a comparison, `~` for REGEXP, or the words of the match in upper case.
  */
-export interface ArrayComparison extends NodeBase {
-	readonly kind: 'arrayComparison';
-	readonly left: Expression;
-	readonly operator: string;
-	readonly quantifier: 'any' | 'all';
-	readonly array: Expression;
-	/** The ESCAPE of LIKE. */
-	readonly escape: Expression | null;
-}
+export interface ArrayComparison extends NodeOf<'arrayComparison'> {}
 
-export interface ExistsExpression extends SharedExistsExpression<ClickhouseNodes> {}
-export interface ScalarSubquery extends SharedScalarSubquery<ClickhouseNodes> {}
+export interface ExistsExpression extends NodeOf<'exists'> {}
+
+export interface ScalarSubquery extends NodeOf<'scalarSubquery'> {}
 
 /** `(a, b)`, `(a,)` and `()`: a tuple. */
-export interface RowConstructor extends SharedRowConstructor<ClickhouseNodes> {}
+export interface RowConstructor extends NodeOf<'row'> {}
 
 /** `[a, b]` and `ARRAY[a, b]`. */
-export interface ArrayLiteral extends NodeBase {
-	readonly kind: 'arrayLiteral';
-	readonly elements: readonly Expression[];
-}
+export interface ArrayLiteral extends NodeOf<'arrayLiteral'> {}
 
 /** `a[i]`, which ClickHouse calls arrayElement. `a[]` has no index. */
-export interface ArrayElement extends NodeBase {
-	readonly kind: 'arrayElement';
-	readonly expression: Expression;
-	readonly index: Expression | null;
-}
+export interface ArrayElement extends NodeOf<'arrayElement'> {}
 
 /** `t.1`, `t.-1` and `(expr).name`, which ClickHouse calls tupleElement. */
-export interface TupleElement extends NodeBase {
-	readonly kind: 'tupleElement';
-	readonly expression: Expression;
-	/** The position from 1, negative from the end, or null for a name. */
-	readonly index: number | null;
-	readonly name: string | null;
-}
+export interface TupleElement extends NodeOf<'tupleElement'> {}
 
 /** `x.:Type`, `x.^path` and `x.@path`: a subcolumn of a Dynamic or JSON column. */
-export interface Subcolumn extends NodeBase {
-	readonly kind: 'subcolumn';
-	readonly expression: Expression;
-	/** `:` for the values of one type, `^` for the sub-object, `@` for the paths of a column of the type. */
-	readonly operator: ':' | '^' | '@';
-	readonly name: string;
-}
+export interface Subcolumn extends NodeOf<'subcolumn'> {}
 
 /** `(expr).*`: the elements of a tuple as columns. */
-export interface TupleExpansion extends NodeBase {
-	readonly kind: 'tupleExpansion';
-	readonly expression: Expression;
-	readonly transformers: readonly ColumnTransformer[];
-}
+export interface TupleExpansion extends NodeOf<'tupleExpansion'> {}
 
 /** `a DESC` in the brackets of the key of a table, as `ORDER BY (a DESC, b)`. A grammar check allows it there only. */
-export interface OrderedKey extends NodeBase {
-	readonly kind: 'orderedKey';
-	readonly expression: Expression;
-	readonly direction: 'asc' | 'desc';
-}
+export interface OrderedKey extends NodeOf<'orderedKey'> {}
 
 /** `{name:Type}`, a value that the client gives with the query. */
-export interface QueryParameter extends NodeBase {
-	readonly kind: 'queryParameter';
-	readonly name: string;
-	readonly type: TypeName;
-}
+export interface QueryParameter extends NodeOf<'queryParameter'> {}
 
 /** `@@name`, a variable of the MySQL protocol. */
-export interface SystemVariable extends NodeBase {
-	readonly kind: 'systemVariable';
-	readonly name: string;
-}
+export interface SystemVariable extends NodeOf<'systemVariable'> {}
 
 /** `expr AS name` inside brackets, a call or an array, where a later part of the query can use the name. */
-export interface AliasedExpression extends NodeBase {
-	readonly kind: 'aliasedExpression';
-	readonly expression: Expression;
-	readonly alias: string;
-}
+export interface AliasedExpression extends NodeOf<'aliasedExpression'> {}
 
 /** `x -> body` and `(x, y) -> body`. */
-export interface Lambda extends NodeBase {
-	readonly kind: 'lambda';
-	readonly parameters: readonly LambdaParameter[];
-	readonly body: Expression;
-}
+export interface Lambda extends NodeOf<'lambda'> {}
 
 /** A parameter of a lambda, which can carry an alias: `(x AS y) -> y`. */
-export interface LambdaParameter extends NodeBase {
-	readonly kind: 'lambdaParameter';
-	readonly name: string;
-	readonly alias: string | null;
-}
+export interface LambdaParameter extends NodeOf<'lambdaParameter'> {}
 
 /** `condition ? result : alternative`, which ClickHouse calls if. */
-export interface Conditional extends NodeBase {
-	readonly kind: 'conditional';
-	readonly condition: Expression;
-	readonly result: Expression;
-	readonly alternative: Expression;
-}
+export interface Conditional extends NodeOf<'conditional'> {}
 
 /** `CAST(x AS T)`, `TRY_CAST(x AS T)` and `x::T`. `CAST(x, 'T')` is a call, because its type is a value. */
-export interface CastExpression extends SharedCastExpression<ClickhouseNodes> {
-	readonly isTry: boolean;
-}
+export interface CastExpression extends NodeOf<'cast'> {}
 
 /** `x AT TIME ZONE zone`, which ClickHouse calls toTimeZone, and `x AT LOCAL`, with the zone null. */
-export interface AtTimeZone extends NodeBase {
-	readonly kind: 'atTimeZone';
-	readonly expression: Expression;
-	readonly zone: Expression | null;
-}
+export interface AtTimeZone extends NodeOf<'atTimeZone'> {}
 
 /** `DATE 'text'` and `TIMESTAMP 'text'`, which ClickHouse calls toDate and toDateTime. */
-export interface TypedLiteral extends NodeBase {
-	readonly kind: 'typedLiteral';
-	readonly type: 'date' | 'timestamp';
-	readonly value: string;
-}
+export interface TypedLiteral extends NodeOf<'typedLiteral'> {}
 
 /** The kinds of an interval, as parseIntervalKind reads their words: `days`, `dd` and `sql_tsi_day` are `day`. */
-export type IntervalUnit = 'nanosecond' | 'microsecond' | 'millisecond' | 'second' | 'minute' | 'hour' | 'day' | 'week' | 'month' | 'quarter' | 'year';
+export type IntervalUnit = (typeof intervalUnit)[number];
 
 /**
  * `INTERVAL value unit`, `INTERVAL 'text'` with the units in the text, and `INTERVAL 'text' unit TO unit`. The unit is
  * null when the text holds the units.
  */
-export interface Interval extends NodeBase {
-	readonly kind: 'interval';
-	readonly value: Expression;
-	readonly unit: IntervalUnit | null;
-	readonly endUnit: IntervalUnit | null;
-}
+export interface Interval extends NodeOf<'interval'> {}
 
 /** `EXTRACT(unit FROM x)`. The unit keeps its spelling, because EXTRACT takes more words than the interval kinds. EXTRACT with commas is a call. */
-export interface Extract extends NodeBase {
-	readonly kind: 'extract';
-	readonly unit: string;
-	readonly expression: Expression;
-}
+export interface Extract extends NodeOf<'extract'> {}
 
 /** `TRIM([BOTH | LEADING | TRAILING] [chars] FROM x)`. TRIM without a side trims both sides. */
-export interface TrimExpression extends NodeBase {
-	readonly kind: 'trim';
-	readonly side: 'both' | 'leading' | 'trailing';
-	readonly characters: Expression | null;
-	readonly expression: Expression;
-}
+export interface TrimExpression extends NodeOf<'trim'> {}
 
-export interface CaseExpression extends SharedCaseExpression<ClickhouseNodes> {}
-export interface WhenClause extends SharedWhenClause<ClickhouseNodes> {}
+export interface CaseExpression extends NodeOf<'case'> {}
+
+export interface WhenClause extends NodeOf<'whenClause'> {}
 
 /**
  * A call: `f(x)`, the parametric `f(params)(x)` and an aggregate with DISTINCT, FILTER, RESPECT NULLS or IGNORE NULLS and
  * OVER. `count(*)` has the star and no arguments, as in the other dialects. The name keeps its spelling, and ClickHouse
  * compares it with or without case by the function.
  */
-export interface FunctionCall extends SharedFunctionCall<ClickhouseNodes> {
-	/** The parameters of a parametric function, as `0.5` of `quantile(0.5)(x)`, or null for a call with one list. */
-	readonly parameters: readonly FunctionArgument[] | null;
-	readonly filter: Expression | null;
-	readonly nullTreatment: 'respect' | 'ignore' | null;
-}
+export interface FunctionCall extends NodeOf<'functionCall'> {}
 
 /** An argument of a call: an expression, an expression with an alias, the settings of a table function or a query. */
-export type FunctionArgument = Expression | SettingsArgument;
+export type FunctionArgument = ClickhouseNodes[KindsOf<'functionArgument'>];
 
 /** `SETTINGS a = 1` among the arguments of a table function. */
-export interface SettingsArgument extends NodeBase {
-	readonly kind: 'settingsArgument';
-	readonly settings: readonly Setting[];
-}
+export interface SettingsArgument extends NodeOf<'settingsArgument'> {}
 
-export interface SortItem extends SharedSortItem<ClickhouseNodes> {
-	/** Null when not written. ASCENDING is ASC and DESCENDING is DESC. */
-	readonly direction: 'asc' | 'desc' | null;
-	readonly nulls: 'first' | 'last' | null;
-	/** The collation of `COLLATE 'name'`. */
-	readonly collation: string | null;
-	readonly fill: WithFill | null;
-}
+export interface SortItem extends NodeOf<'sortItem'> {}
 
 /** `WITH FILL [FROM a] [TO b] [STEP c] [STALENESS d]`. */
-export interface WithFill extends NodeBase {
-	readonly kind: 'withFill';
-	readonly from: Expression | null;
-	readonly to: Expression | null;
-	readonly step: Expression | null;
-	readonly staleness: Expression | null;
-}
+export interface WithFill extends NodeOf<'withFill'> {}
 
-export interface WindowSpecification extends SharedWindowSpecification<ClickhouseNodes> {}
+export interface WindowSpecification extends NodeOf<'windowSpecification'> {}
 
-export interface WindowFrame extends SharedWindowFrame<ClickhouseNodes> {
-	readonly unit: 'rows' | 'range' | 'groups';
-}
+export interface WindowFrame extends NodeOf<'windowFrame'> {}
 
-export interface FrameBound extends SharedFrameBound<ClickhouseNodes> {}
-export interface WindowDefinition extends SharedWindowDefinition<ClickhouseNodes> {}
+export interface FrameBound extends NodeOf<'frameBound'> {}
+
+export interface WindowDefinition extends NodeOf<'windowDefinition'> {}
 
 /**
  * A data type: a name with arguments, as ParserDataType reads it. The name keeps its spelling, and a name of several words,
  * such as `DOUBLE PRECISION` or `INT UNSIGNED`, has one space between its words.
  */
-export interface TypeName extends NodeBase {
-	readonly kind: 'typeName';
-	readonly name: string;
-	readonly arguments: readonly TypeArgument[];
-}
+export interface TypeName extends NodeOf<'typeName'> {}
 
 /** An argument of a type. */
-export type TypeArgument = Expression | TypeName | EnumElement | NamedTypeElement | TypeParameter | TypePathSkip;
+export type TypeArgument = ClickhouseNodes[KindsOf<'typeArgument'>];
 
 /** `'a' = 1` of an Enum. `'a'` alone, which takes the next value, is a string. */
-export interface EnumElement extends NodeBase {
-	readonly kind: 'enumElement';
-	readonly name: string;
-	readonly value: number;
-}
+export interface EnumElement extends NodeOf<'enumElement'> {}
 
 /** `a UInt8` of Tuple and Nested, `a.b UInt8` of JSON, and `SHARED path Type`. */
-export interface NamedTypeElement extends NodeBase {
-	readonly kind: 'namedTypeElement';
-	/** The name, or the path with dots. */
-	readonly name: string;
-	readonly type: TypeName;
-	readonly isShared: boolean;
-}
+export interface NamedTypeElement extends NodeOf<'namedTypeElement'> {}
 
 /** `name = value`, a parameter of Dynamic, JSON and other types. */
-export interface TypeParameter extends NodeBase {
-	readonly kind: 'typeParameter';
-	readonly name: string;
-	readonly value: Expression;
-}
+export interface TypeParameter extends NodeOf<'typeParameter'> {}
 
 /** `SKIP path` and `SKIP REGEXP 'pattern'` of JSON. */
-export interface TypePathSkip extends NodeBase {
-	readonly kind: 'typePathSkip';
-	readonly path: string | null;
-	readonly pattern: string | null;
-}
+export interface TypePathSkip extends NodeOf<'typePathSkip'> {}
 
 /** An expression of the AST. */
-export type Expression =
-	| IntegerLiteral
-	| NumericLiteral
-	| StringLiteral
-	| BooleanLiteral
-	| NullLiteral
-	| TypedLiteral
-	| ColumnReference
-	| AllColumns
-	| TupleExpansion
-	| ColumnsMatcher
-	| OrderedKey
-	| QueryParameter
-	| SystemVariable
-	| BinaryExpression
-	| UnaryExpression
-	| AndExpression
-	| OrExpression
-	| NotExpression
-	| NullTest
-	| BooleanTest
-	| DistinctFrom
-	| LikeExpression
-	| SimilarTo
-	| BetweenExpression
-	| InList
-	| InSubquery
-	| InExpression
-	| SubqueryComparison
-	| ArrayComparison
-	| ExistsExpression
-	| ScalarSubquery
-	| RowConstructor
-	| ArrayLiteral
-	| ArrayElement
-	| TupleElement
-	| Subcolumn
-	| AliasedExpression
-	| Lambda
-	| Conditional
-	| CastExpression
-	| AtTimeZone
-	| Interval
-	| Extract
-	| TrimExpression
-	| CaseExpression
-	| FunctionCall;
+export type Expression = ClickhouseNodes[KindsOf<'expression'>];
 
-export type ExpressionNode =
-	| Expression
-	| ColumnTransformer
-	| ColumnReplacement
-	| LambdaParameter
-	| WhenClause
-	| SettingsArgument
-	| SortItem
-	| WithFill
-	| WindowReference
-	| WindowSpecification
-	| WindowFrame
-	| FrameBound
-	| WindowDefinition
-	| TypeName
-	| EnumElement
-	| NamedTypeElement
-	| TypeParameter
-	| TypePathSkip;
+export type ExpressionNode = ClickhouseNodes[KindsOf<'expressionNode'>];

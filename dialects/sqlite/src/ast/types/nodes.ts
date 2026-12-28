@@ -1,4 +1,3 @@
-import type { DialectNodes } from '../../../../../shared/ast/node.ts';
 import type {
 	AllColumns,
 	AndExpression,
@@ -69,14 +68,15 @@ import type {
 	Values,
 	WithClause,
 } from './queries.ts';
-import type { Statement } from './statement.ts';
 import type {
 	AddColumn,
 	AddConstraint,
 	AlterColumnNotNull,
 	AlterTable,
+	AlterTableAction,
 	CheckConstraint,
 	ColumnCheck,
+	ColumnClause,
 	ColumnDefault,
 	ColumnDefinition,
 	ColumnForeignKey,
@@ -85,7 +85,6 @@ import type {
 	ColumnNull,
 	ColumnPrimaryKey,
 	ColumnUnique,
-	TableConstraint,
 	CreateIndex,
 	CreateTable,
 	CreateTableAs,
@@ -98,6 +97,9 @@ import type {
 	PrimaryKeyConstraint,
 	RenameColumn,
 	RenameTable,
+	TableConstraint,
+	TableStatement,
+	TriggerStep,
 	UniqueConstraint,
 } from './tables.ts';
 import type {
@@ -116,143 +118,145 @@ import type {
 	RollbackToSavepoint,
 	RollbackTransaction,
 	Savepoint,
+	UtilityStatement,
 	Vacuum,
 } from './utility.ts';
+import type {
+	Statement,
+} from './statement.ts';
+import type { KindsOf, NodeKind } from '../schema.ts';
 
-/** Every node type of the SQLite AST. A test checks that each node interface of the type files is in this union. */
-export type AstNode =
-	| AddColumn
-	| AddConstraint
-	| Alias
-	| AllColumns
-	| AlterColumnNotNull
-	| AlterTable
-	| Analyze
-	| AndExpression
-	| Assignment
-	| AssignmentTarget
-	| Attach
-	| BeginTransaction
-	| BetweenExpression
-	| BinaryExpression
-	| BlobLiteral
-	| BooleanLiteral
-	| CaseExpression
-	| CastExpression
-	| CheckConstraint
-	| CollateExpression
-	| ColumnCheck
-	| ColumnDefault
-	| ColumnDefinition
-	| ColumnForeignKey
-	| ColumnGenerated
-	| ColumnNotNull
-	| ColumnNull
-	| ColumnPrimaryKey
-	| ColumnReference
-	| ColumnUnique
-	| CommitTransaction
-	| CommonTableExpression
-	| ConflictTarget
-	| CreateIndex
-	| CreateTable
-	| CreateTableAs
-	| CreateTrigger
-	| CreateView
-	| CreateVirtualTable
-	| Delete
-	| Detach
-	| DistinctFrom
-	| Drop
-	| DropColumn
-	| DropConstraint
-	| ExistsExpression
-	| Explain
-	| ForeignKeyConstraint
-	| FrameBound
-	| FunctionCall
-	| FunctionSource
-	| IndexElement
-	| InList
-	| Insert
-	| InsertTarget
-	| InSubquery
-	| InTable
-	| IntegerLiteral
-	| Join
-	| LikeExpression
-	| MultipleAssignment
-	| NotExpression
-	| NullLiteral
-	| NullTest
-	| NumericLiteral
-	| ObjectName
-	| OnConflict
-	| OrExpression
-	| Parameter
-	| PatternMatch
-	| Pragma
-	| PrimaryKeyConstraint
-	| Raise
-	| Reindex
-	| Relation
-	| ReleaseSavepoint
-	| RenameColumn
-	| RenameTable
-	| ReturningClause
-	| RollbackToSavepoint
-	| RollbackTransaction
-	| RowConstructor
-	| Savepoint
-	| ScalarSubquery
-	| Select
-	| SetOperation
-	| SortItem
-	| SqlValueFunction
-	| StringLiteral
-	| SubquerySource
-	| Target
-	| TypeName
-	| UnaryExpression
-	| UniqueConstraint
-	| Update
-	| Vacuum
-	| Values
-	| WhenClause
-	| WindowDefinition
-	| WindowFrame
-	| WindowReference
-	| WindowSpecification
-	| WithClause;
+/** Every node type of the AST. */
+export type AstNode = SqliteNodes[NodeKind];
 
-/** The node types of SQLite, as the parameter of the shared nodes. */
-export interface SqliteNodes extends DialectNodes {
+/**
+ * The type of each kind and each group of the schema by its name there. The fields of the nodes take their types from this map,
+ * so that hover texts and errors show the names of the interfaces. The compiler reports a name of the schema that is missing here.
+ */
+export interface SqliteNodes {
 	readonly node: AstNode;
-	readonly statement: Statement;
+
 	readonly expression: Expression;
+	readonly numberValue: SqliteNodes[KindsOf<'numberValue'>];
 	readonly selectStatement: SelectStatement;
-	readonly preparableStatement: PreparableStatement;
-	readonly explainableStatement: ExplainableStatement;
 	readonly fromItem: FromItem;
+	readonly setItem: SetItem;
+	readonly preparableStatement: PreparableStatement;
+	readonly columnClause: ColumnClause;
+	readonly tableConstraint: TableConstraint;
+	readonly triggerStep: TriggerStep;
+	readonly alterTableAction: AlterTableAction;
+	readonly tableStatement: TableStatement;
+	readonly explainableStatement: ExplainableStatement;
+	readonly utilityStatement: UtilityStatement;
+	readonly statement: Statement;
+	readonly dataType: SqliteNodes[KindsOf<'dataType'>];
+	readonly functionArgument: SqliteNodes[KindsOf<'functionArgument'>];
+	readonly windowTarget: SqliteNodes[KindsOf<'windowTarget'>];
+	readonly groupingElement: SqliteNodes[KindsOf<'groupingElement'>];
+	readonly functionExpression: SqliteNodes[KindsOf<'functionExpression'>];
+
+	readonly addColumn: AddColumn;
+	readonly addConstraint: AddConstraint;
 	readonly alias: Alias;
-	readonly relation: Relation;
-	readonly target: Target;
-	readonly withClause: WithClause;
+	readonly allColumns: AllColumns;
+	readonly alterColumnNotNull: AlterColumnNotNull;
+	readonly alterTable: AlterTable;
+	readonly analyze: Analyze;
+	readonly and: AndExpression;
+	readonly assignment: Assignment;
+	readonly assignmentTarget: AssignmentTarget;
+	readonly attach: Attach;
+	readonly beginTransaction: BeginTransaction;
+	readonly between: BetweenExpression;
+	readonly binaryExpression: BinaryExpression;
+	readonly blobLiteral: BlobLiteral;
+	readonly booleanLiteral: BooleanLiteral;
+	readonly case: CaseExpression;
+	readonly cast: CastExpression;
+	readonly checkConstraint: CheckConstraint;
+	readonly collate: CollateExpression;
+	readonly columnCheck: ColumnCheck;
+	readonly columnDefault: ColumnDefault;
+	readonly columnDefinition: ColumnDefinition;
+	readonly columnForeignKey: ColumnForeignKey;
+	readonly columnGenerated: ColumnGenerated;
+	readonly columnNotNull: ColumnNotNull;
+	readonly columnNull: ColumnNull;
+	readonly columnPrimaryKey: ColumnPrimaryKey;
+	readonly columnReference: ColumnReference;
+	readonly columnUnique: ColumnUnique;
+	readonly commitTransaction: CommitTransaction;
 	readonly commonTableExpression: CommonTableExpression;
-	readonly groupingElement: Expression;
+	readonly conflictTarget: ConflictTarget;
+	readonly createIndex: CreateIndex;
+	readonly createTable: CreateTable;
+	readonly createTableAs: CreateTableAs;
+	readonly createTrigger: CreateTrigger;
+	readonly createView: CreateView;
+	readonly createVirtualTable: CreateVirtualTable;
+	readonly delete: Delete;
+	readonly detach: Detach;
+	readonly distinctFrom: DistinctFrom;
+	readonly drop: Drop;
+	readonly dropColumn: DropColumn;
+	readonly dropConstraint: DropConstraint;
+	readonly exists: ExistsExpression;
+	readonly explain: Explain;
+	readonly foreignKeyConstraint: ForeignKeyConstraint;
+	readonly frameBound: FrameBound;
+	readonly functionCall: FunctionCall;
+	readonly functionSource: FunctionSource;
+	readonly inList: InList;
+	readonly inSubquery: InSubquery;
+	readonly inTable: InTable;
+	readonly indexElement: IndexElement;
+	readonly insert: Insert;
+	readonly insertTarget: InsertTarget;
+	readonly integerLiteral: IntegerLiteral;
+	readonly join: Join;
+	readonly like: LikeExpression;
+	readonly multipleAssignment: MultipleAssignment;
+	readonly not: NotExpression;
+	readonly nullLiteral: NullLiteral;
+	readonly nullTest: NullTest;
+	readonly numericLiteral: NumericLiteral;
+	readonly objectName: ObjectName;
+	readonly onConflict: OnConflict;
+	readonly or: OrExpression;
+	readonly parameter: Parameter;
+	readonly patternMatch: PatternMatch;
+	readonly pragma: Pragma;
+	readonly primaryKeyConstraint: PrimaryKeyConstraint;
+	readonly raise: Raise;
+	readonly reindex: Reindex;
+	readonly relation: Relation;
+	readonly releaseSavepoint: ReleaseSavepoint;
+	readonly renameColumn: RenameColumn;
+	readonly renameTable: RenameTable;
+	readonly returning: ReturningClause;
+	readonly rollbackToSavepoint: RollbackToSavepoint;
+	readonly rollbackTransaction: RollbackTransaction;
+	readonly row: RowConstructor;
+	readonly savepoint: Savepoint;
+	readonly scalarSubquery: ScalarSubquery;
+	readonly select: Select;
+	readonly setOperation: SetOperation;
 	readonly sortItem: SortItem;
+	readonly sqlValueFunction: SqlValueFunction;
+	readonly stringLiteral: StringLiteral;
+	readonly subquerySource: SubquerySource;
+	readonly target: Target;
 	readonly typeName: TypeName;
-	readonly functionArgument: Expression;
-	readonly functionExpression: FunctionCall;
+	readonly unaryExpression: UnaryExpression;
+	readonly uniqueConstraint: UniqueConstraint;
+	readonly update: Update;
+	readonly vacuum: Vacuum;
+	readonly values: Values;
 	readonly whenClause: WhenClause;
 	readonly windowDefinition: WindowDefinition;
-	readonly windowSpecification: WindowSpecification;
 	readonly windowFrame: WindowFrame;
-	readonly frameBound: FrameBound;
-	readonly assignmentTarget: AssignmentTarget;
-	readonly setItem: SetItem;
-	readonly returning: ReturningClause;
-	readonly indexElement: IndexElement;
-	readonly columnDefinition: ColumnDefinition;
-	readonly tableConstraint: TableConstraint;
+	readonly windowReference: WindowReference;
+	readonly windowSpecification: WindowSpecification;
+	readonly with: WithClause;
 }

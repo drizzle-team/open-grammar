@@ -1,178 +1,156 @@
-import type { DialectNodes, NodeBase, QualifiedName } from './node.ts';
+import type { NodeFrom } from './node-schema.ts';
 
 /** ORDER BY and LIMIT after the body of a select. */
-export interface SharedSortAndLimit<D extends DialectNodes> {
-	readonly orderBy: readonly D['sortItem'][];
+export const sharedSortAndLimit = {
+	orderBy: 'sortItem[]',
 	/** `LIMIT n` and `FETCH FIRST n ROWS`. `LIMIT ALL` is null. */
-	readonly limit: D['expression'] | null;
-	readonly offset: D['expression'] | null;
-}
+	limit: 'expression?',
+	offset: 'expression?',
+} as const;
 
 /** The clauses that every form of a select can have after its body. */
-export interface SharedSelectTail<D extends DialectNodes> extends SharedSortAndLimit<D> {
-	readonly with: D['withClause'] | null;
-}
+export const sharedSelectTail = {
+	...sharedSortAndLimit,
+	with: 'with?',
+} as const;
 
 /** `SELECT ...`. `DISTINCT` is a field of the dialect. */
-export interface SharedSelect<D extends DialectNodes> extends NodeBase, SharedSelectTail<D> {
-	readonly kind: 'select';
-	readonly targets: readonly D['target'][];
-	readonly from: readonly D['fromItem'][];
-	readonly where: D['expression'] | null;
-	readonly groupBy: readonly D['groupingElement'][];
-	readonly having: D['expression'] | null;
-	readonly windows: readonly D['windowDefinition'][];
-}
+export const sharedSelect = {
+	...sharedSelectTail,
+	targets: 'target[]',
+	from: 'fromItem[]',
+	where: 'expression?',
+	groupBy: 'groupingElement[]',
+	having: 'expression?',
+	windows: 'windowDefinition[]',
+} as const;
 
 /** `VALUES (...), (...)`. WITH, ORDER BY and LIMIT are fields of the dialect, because SQLite has no ORDER BY on VALUES and ClickHouse no WITH. */
-export interface SharedValues<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'values';
-	readonly rows: readonly (readonly D['expression'][])[];
-}
+export const sharedValues = {
+	rows: 'expression[][]',
+} as const;
 
 /**
  * `UNION`, `INTERSECT` and `EXCEPT`. A missing quantifier and `DISTINCT` give `isAll: false`. WITH, ORDER BY and LIMIT of
  * the set operation are fields of the dialect, because ClickHouse gives them to the queries.
  */
-export interface SharedSetOperation<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'setOperation';
-	readonly operator: 'union' | 'intersect' | 'except';
-	readonly isAll: boolean;
-	readonly left: D['selectStatement'];
-	readonly right: D['selectStatement'];
-}
+export const sharedSetOperation = {
+	operator: ['union', 'intersect', 'except'],
+	isAll: 'boolean',
+	left: 'selectStatement',
+	right: 'selectStatement',
+} as const;
 
 /** An item of a select list or a RETURNING list: `expression [AS] alias`. */
-export interface SharedTarget<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'target';
-	readonly expression: D['expression'];
-	readonly alias: string | null;
-}
+export const sharedTarget = {
+	expression: 'expression',
+	alias: 'string?',
+} as const;
 
-export interface SharedWithClause<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'with';
-	readonly isRecursive: boolean;
-	readonly queries: readonly D['commonTableExpression'][];
-}
+export const sharedWith = {
+	isRecursive: 'boolean',
+	queries: 'commonTableExpression[]',
+} as const;
 
-export interface SharedCommonTableExpression<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'commonTableExpression';
-	readonly name: string;
-	readonly columns: readonly string[];
-	readonly query: D['preparableStatement'];
-}
+export const sharedCommonTableExpression = {
+	name: 'string',
+	columns: 'string[]',
+	query: 'preparableStatement',
+} as const;
 
 /** `AS name` after an item of FROM. */
-export interface SharedAlias extends NodeBase {
-	readonly kind: 'alias';
-	readonly name: string;
-}
+export const sharedAlias = {
+	name: 'string',
+} as const;
 
 /** A table, view or other relation in FROM or as the target of UPDATE and DELETE. */
-export interface SharedRelation<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'relation';
-	readonly name: QualifiedName;
-	readonly alias: D['alias'] | null;
-}
+export const sharedRelation = {
+	name: 'qualifiedName',
+	alias: 'alias?',
+} as const;
 
 /** `(SELECT ...) [alias]`. */
-export interface SharedSubquerySource<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'subquerySource';
-	readonly query: D['selectStatement'];
-	readonly alias: D['alias'] | null;
-}
+export const sharedSubquerySource = {
+	query: 'selectStatement',
+	alias: 'alias?',
+} as const;
 
 /** `f(x) [alias]`. */
-export interface SharedFunctionSource<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'functionSource';
-	readonly function: D['functionExpression'];
-	readonly alias: D['alias'] | null;
-}
+export const sharedFunctionSource = {
+	function: 'functionExpression',
+	alias: 'alias?',
+} as const;
 
 /** A join. The join types are a field of the dialect. */
-export interface SharedJoin<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'join';
-	readonly isNatural: boolean;
-	readonly left: D['fromItem'];
-	readonly right: D['fromItem'];
-	readonly on: D['expression'] | null;
-	readonly using: readonly string[];
-}
+export const sharedJoin = {
+	isNatural: 'boolean',
+	left: 'fromItem',
+	right: 'fromItem',
+	on: 'expression?',
+	using: 'string[]',
+} as const;
 
 /** A column as the target of an INSERT column list or an UPDATE SET item. */
-export interface SharedAssignmentTarget extends NodeBase {
-	readonly kind: 'assignmentTarget';
-	readonly name: string;
-}
+export const sharedAssignmentTarget = {
+	name: 'string',
+} as const;
 
 /** `target = value` in SET. */
-export interface SharedAssignment<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'assignment';
-	readonly target: D['assignmentTarget'];
-	readonly value: D['expression'];
-}
+export const sharedAssignment = {
+	target: 'assignmentTarget',
+	value: 'expression',
+} as const;
 
 /** `(a, b) = value` in SET, also with one target in the parentheses. */
-export interface SharedMultipleAssignment<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'multipleAssignment';
-	readonly targets: readonly D['assignmentTarget'][];
-	readonly value: D['expression'];
-}
+export const sharedMultipleAssignment = {
+	targets: 'assignmentTarget[]',
+	value: 'expression',
+} as const;
 
 /** `RETURNING targets`. */
-export interface SharedReturningClause<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'returning';
-	readonly targets: readonly D['target'][];
-}
+export const sharedReturning = {
+	targets: 'target[]',
+} as const;
 
 /** An item of an index column list, as in `ON CONFLICT (...)` and `CREATE INDEX`. `(a)` is the column `a`. */
-export interface SharedIndexElement<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'indexElement';
+export const sharedIndexElement = {
 	/** The column name, or null for an expression. */
-	readonly column: string | null;
+	column: 'string?',
 	/** The expression, or null for a column. */
-	readonly expression: D['expression'] | null;
+	expression: 'expression?',
 	/** Null when not written. */
-	readonly direction: 'asc' | 'desc' | null;
-}
+	direction: ['asc', 'desc', null],
+} as const;
 
 /** `ON CONFLICT (elements) [WHERE ...]`. */
-export interface SharedConflictTarget<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'conflictTarget';
-	readonly elements: readonly D['indexElement'][];
-	readonly where: D['expression'] | null;
-}
+export const sharedConflictTarget = {
+	elements: 'indexElement[]',
+	where: 'expression?',
+} as const;
 
 /** `ON CONFLICT ...`. The target and the action are fields of the dialect. */
-export interface SharedOnConflict<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'onConflict';
+export const sharedOnConflict = {
 	/** The SET items of `DO UPDATE`. */
-	readonly assignments: readonly D['setItem'][];
-	readonly where: D['expression'] | null;
-}
+	assignments: 'setItem[]',
+	where: 'expression?',
+} as const;
+
+export const insertTarget = {
+	name: 'qualifiedName',
+} as const;
 
 /** The table of INSERT, with the range of its written name. */
-export interface InsertTarget extends NodeBase {
-	readonly kind: 'insertTarget';
-	readonly name: QualifiedName;
-}
+export interface InsertTarget extends NodeFrom<'insertTarget', typeof insertTarget> {}
 
 /** INSERT. WITH, the alias of the table and RETURNING are fields of the dialect. */
-export interface SharedInsert<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'insert';
-	readonly table: InsertTarget;
-	readonly columns: readonly D['assignmentTarget'][];
+export const sharedInsert = {
+	table: 'insertTarget',
+	columns: 'assignmentTarget[]',
 	/** The rows to insert, or null for `DEFAULT VALUES`. */
-	readonly query: D['selectStatement'] | null;
-}
+	query: 'selectStatement?',
+} as const;
 
 /** UPDATE. WITH, the tables and RETURNING are fields of the dialect. */
-export interface SharedUpdate<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'update';
-	readonly assignments: readonly D['setItem'][];
-}
-
-/** DELETE. WITH, the tables and RETURNING are fields of the dialect. */
-export interface SharedDelete<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'delete';
-}
+export const sharedUpdate = {
+	assignments: 'setItem[]',
+} as const;

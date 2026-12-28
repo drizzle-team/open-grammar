@@ -1,5 +1,5 @@
 import type { SqlDocument } from '../../shared/document/sql-document.ts';
-import type { NodeTable } from '../../shared/ast/node-table.ts';
+import type { NodeTable } from './node-schema.ts';
 import type { FormatOptions } from '../../shared/format/format.ts';
 import type { Tables } from '../../shared/parser/tables.ts';
 import type { CstNode, CstToken, LexResult, ParsedStatement, ParseResult } from '../../shared/parser/types.ts';

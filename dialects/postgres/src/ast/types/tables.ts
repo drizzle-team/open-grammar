@@ -1,754 +1,277 @@
-import type { RoleSpecification } from './access.ts';
-import type { Expression, IntegerLiteral, NumericLiteral, StringLiteral, TypeName } from './expressions.ts';
-import type {
-	ReferentialAction,
-	SharedCheckConstraint,
-	SharedColumnCheck,
-	SharedColumnDefault,
-	SharedColumnDefinition,
-	SharedColumnForeignKey,
-	SharedColumnGenerated,
-	SharedColumnNotNull,
-	SharedColumnNull,
-	SharedColumnPrimaryKey,
-	SharedColumnUnique,
-	SharedCreateIndex,
-	SharedCreateTable,
-	SharedCreateTableAs,
-	SharedCreateView,
-	SharedSequenceOptions,
-} from '../../../../../shared/ast/tables.ts';
-import type { NodeBase, QualifiedName } from './node.ts';
+export type { ReferentialAction } from '../../../../../shared/ast/tables.ts';
+import type { KindsOf, NodeOf, alterTableObjectType, constraintDeferral, foreignKeyMatch, identityGeneration, onCommitAction, relationPersistence, tableLikeOption, triggerFiring } from '../schema.ts';
 import type { PostgresNodes } from './nodes.ts';
-import type { DefinitionElement } from './options.ts';
-import type { FromItem, IndexElement, SelectStatement } from './queries.ts';
-
-export type { ReferentialAction };
 
 /** `TEMP`, `TEMPORARY`, `LOCAL TEMP` and `GLOBAL TEMP` are all `temporary`. */
-export type RelationPersistence = 'permanent' | 'temporary' | 'unlogged';
+export type RelationPersistence = (typeof relationPersistence)[number];
 
 /**
  * `name type [STORAGE s] [COMPRESSION c] [OPTIONS (...)] clauses` in CREATE TABLE and ALTER TABLE ADD COLUMN.
  * Postgres accepts a repeated `NOT NULL`, `NULL` and `UNIQUE`. The first one is in the AST.
  */
-export interface ColumnDefinition extends SharedColumnDefinition<PostgresNodes> {
-	/** The storage mode as written, such as `plain`. `STORAGE DEFAULT` is `default`. */
-	readonly storage: string | null;
-	/** The compression method as written. `COMPRESSION DEFAULT` is `default`. */
-	readonly compression: string | null;
-	/** The foreign-data wrapper options of `OPTIONS (name 'value', ...)`. */
-	readonly options: readonly DefinitionElement[];
-	readonly default: ColumnDefault | null;
-	readonly generated: ColumnGenerated | null;
-	readonly identity: ColumnIdentity | null;
-	readonly notNull: ColumnNotNull | null;
-	readonly explicitNull: ColumnNull | null;
-	readonly checks: readonly ColumnCheck[];
-	readonly primaryKey: ColumnPrimaryKey | null;
-	readonly unique: ColumnUnique | null;
-	readonly references: readonly ColumnForeignKey[];
-}
+export interface ColumnDefinition extends NodeOf<'columnDefinition'> {}
 
 /** `[CONSTRAINT name] NOT NULL [NO INHERIT]` on a column. */
-export interface ColumnNotNull extends SharedColumnNotNull {
-	readonly name: string | null;
-	/** False for `NO INHERIT`. */
-	readonly isInheritable: boolean;
-}
+export interface ColumnNotNull extends NodeOf<'columnNotNull'> {}
 
 /** `[CONSTRAINT name] NULL` on a column. */
-export interface ColumnNull extends SharedColumnNull {
-	readonly name: string | null;
-}
+export interface ColumnNull extends NodeOf<'columnNull'> {}
 
 /** `[CONSTRAINT name] UNIQUE [NULLS [NOT] DISTINCT] [WITH (...)] [USING INDEX TABLESPACE t] [deferral]` on a column. */
-export interface ColumnUnique extends SharedColumnUnique {
-	readonly name: string | null;
-	/** False for `NULLS NOT DISTINCT`. */
-	readonly areNullsDistinct: boolean;
-	readonly options: readonly DefinitionElement[];
-	readonly indexTablespace: string | null;
-	readonly deferral: ConstraintDeferral;
-}
+export interface ColumnUnique extends NodeOf<'columnUnique'> {}
 
 /** `[CONSTRAINT name] PRIMARY KEY [WITH (...)] [USING INDEX TABLESPACE t] [deferral]` on a column. */
-export interface ColumnPrimaryKey extends SharedColumnPrimaryKey {
-	readonly name: string | null;
-	readonly options: readonly DefinitionElement[];
-	readonly indexTablespace: string | null;
-	readonly deferral: ConstraintDeferral;
-}
+export interface ColumnPrimaryKey extends NodeOf<'columnPrimaryKey'> {}
 
 /** `[CONSTRAINT name] CHECK (expression) [NO INHERIT] [[NOT] ENFORCED]` on a column. */
-export interface ColumnCheck extends SharedColumnCheck<PostgresNodes> {
-	/** False for `NO INHERIT`. */
-	readonly isInheritable: boolean;
-	/** False for `NOT ENFORCED`. */
-	readonly isEnforced: boolean;
-}
+export interface ColumnCheck extends NodeOf<'columnCheck'> {}
 
 /** `[CONSTRAINT name] DEFAULT expression` on a column. */
-export interface ColumnDefault extends SharedColumnDefault<PostgresNodes> {
-	readonly name: string | null;
-}
+export interface ColumnDefault extends NodeOf<'columnDefault'> {}
 
-export type IdentityGeneration = 'always' | 'byDefault';
+export type IdentityGeneration = (typeof identityGeneration)[number];
 
 /** `[CONSTRAINT name] GENERATED ALWAYS | BY DEFAULT AS IDENTITY [(sequence options)]` on a column. */
-export interface ColumnIdentity extends NodeBase {
-	readonly kind: 'columnIdentity';
-	readonly name: string | null;
-	readonly generation: IdentityGeneration;
-	readonly options: SequenceOptions | null;
-}
+export interface ColumnIdentity extends NodeOf<'columnIdentity'> {}
 
 /** `[CONSTRAINT name] GENERATED ALWAYS AS (expression) [STORED | VIRTUAL]`. A missing kind is `virtual`, as in Postgres. */
-export interface ColumnGenerated extends SharedColumnGenerated<PostgresNodes> {
-	readonly name: string | null;
-}
+export interface ColumnGenerated extends NodeOf<'columnGenerated'> {}
 
 /** `[CONSTRAINT name] REFERENCES table [(columns)] [MATCH ...] [ON UPDATE ...] [ON DELETE ...] [deferral] [[NOT] ENFORCED]` on a column. */
-export interface ColumnForeignKey extends SharedColumnForeignKey {
-	readonly name: string | null;
-	readonly columns: readonly string[];
-	readonly match: ForeignKeyMatch;
-	/** The columns of `ON DELETE SET NULL (columns)` and `ON DELETE SET DEFAULT (columns)`. */
-	readonly onDeleteColumns: readonly string[];
-	readonly deferral: ConstraintDeferral;
-	/** False for `NOT ENFORCED`. */
-	readonly isEnforced: boolean;
-}
+export interface ColumnForeignKey extends NodeOf<'columnForeignKey'> {}
 
 /** A clause of a column, which the column holds in the field of its kind. */
-export type ColumnClause =
-	| ColumnNotNull
-	| ColumnNull
-	| ColumnUnique
-	| ColumnPrimaryKey
-	| ColumnCheck
-	| ColumnDefault
-	| ColumnIdentity
-	| ColumnGenerated
-	| ColumnForeignKey;
+export type ColumnClause = PostgresNodes[KindsOf<'columnClause'>];
 
 /** `MATCH SIMPLE` and a missing clause are both `simple`. Postgres rejects `MATCH PARTIAL` in the grammar. */
-export type ForeignKeyMatch = 'simple' | 'full';
+export type ForeignKeyMatch = (typeof foreignKeyMatch)[number];
 
 /**
  * The deferral of a constraint. `INITIALLY DEFERRED` implies `DEFERRABLE`. `NOT DEFERRABLE`,
  * `INITIALLY IMMEDIATE` alone and a missing clause are `notDeferrable`.
  */
-export type ConstraintDeferral = 'notDeferrable' | 'deferrable' | 'initiallyDeferred';
+export type ConstraintDeferral = (typeof constraintDeferral)[number];
 
 /** `[CONSTRAINT name] CHECK (expression)` with `NO INHERIT`, `NOT VALID` and `[NOT] ENFORCED`. */
-export interface CheckConstraint extends SharedCheckConstraint<PostgresNodes> {
-	/** False for `NO INHERIT`. */
-	readonly isInheritable: boolean;
-	/** False for `NOT ENFORCED`. */
-	readonly isEnforced: boolean;
-	/** False for `NOT VALID` and for `NOT ENFORCED`, which implies it. */
-	readonly isValidated: boolean;
-}
+export interface CheckConstraint extends NodeOf<'checkConstraint'> {}
 
 /** `[CONSTRAINT name] NOT NULL column [NO INHERIT] [NOT VALID]` in a table element list. */
-export interface NotNullConstraint extends NodeBase {
-	readonly kind: 'notNullConstraint';
-	readonly name: string | null;
-	readonly column: string;
-	readonly isInheritable: boolean;
-	readonly isValidated: boolean;
-}
+export interface NotNullConstraint extends NodeOf<'notNullConstraint'> {}
 
 /** `[CONSTRAINT name] UNIQUE [NULLS [NOT] DISTINCT] (columns [WITHOUT OVERLAPS]) ...` or `UNIQUE USING INDEX name`. */
-export interface UniqueConstraint extends NodeBase {
-	readonly kind: 'uniqueConstraint';
-	readonly name: string | null;
-	readonly areNullsDistinct: boolean;
-	readonly columns: readonly string[];
-	/** True for `WITHOUT OVERLAPS` after the last column. */
-	readonly isWithoutOverlaps: boolean;
-	readonly include: readonly string[];
-	readonly options: readonly DefinitionElement[];
-	readonly indexTablespace: string | null;
-	/** The index of `USING INDEX name`. The columns are then empty. */
-	readonly existingIndex: string | null;
-	readonly deferral: ConstraintDeferral;
-}
+export interface UniqueConstraint extends NodeOf<'uniqueConstraint'> {}
 
 /** `[CONSTRAINT name] PRIMARY KEY (columns [WITHOUT OVERLAPS]) ...` or `PRIMARY KEY USING INDEX name`. */
-export interface PrimaryKeyConstraint extends NodeBase {
-	readonly kind: 'primaryKeyConstraint';
-	readonly name: string | null;
-	readonly columns: readonly string[];
-	readonly isWithoutOverlaps: boolean;
-	readonly include: readonly string[];
-	readonly options: readonly DefinitionElement[];
-	readonly indexTablespace: string | null;
-	readonly existingIndex: string | null;
-	readonly deferral: ConstraintDeferral;
-}
+export interface PrimaryKeyConstraint extends NodeOf<'primaryKeyConstraint'> {}
 
 /** `element WITH operator` in EXCLUDE. `WITH OPERATOR(op)` is `WITH op`. */
-export interface ExclusionElement extends NodeBase {
-	readonly kind: 'exclusionElement';
-	readonly element: IndexElement;
-	readonly operator: QualifiedName;
-}
+export interface ExclusionElement extends NodeOf<'exclusionElement'> {}
 
 /** `[CONSTRAINT name] EXCLUDE [USING method] (elements) ... [WHERE (predicate)]`. A missing method is `btree`. */
-export interface ExclusionConstraint extends NodeBase {
-	readonly kind: 'exclusionConstraint';
-	readonly name: string | null;
-	readonly accessMethod: string;
-	readonly elements: readonly ExclusionElement[];
-	readonly include: readonly string[];
-	readonly options: readonly DefinitionElement[];
-	readonly indexTablespace: string | null;
-	readonly where: Expression | null;
-	readonly deferral: ConstraintDeferral;
-}
+export interface ExclusionConstraint extends NodeOf<'exclusionConstraint'> {}
 
 /** `[CONSTRAINT name] FOREIGN KEY (columns [, PERIOD column]) REFERENCES table [(columns [, PERIOD column])] ...`. */
-export interface ForeignKeyConstraint extends NodeBase {
-	readonly kind: 'foreignKeyConstraint';
-	readonly name: string | null;
-	readonly columns: readonly string[];
-	/** The column of `PERIOD column` after the columns. */
-	readonly periodColumn: string | null;
-	readonly referencedTable: QualifiedName;
-	readonly referencedColumns: readonly string[];
-	readonly referencedPeriodColumn: string | null;
-	readonly match: ForeignKeyMatch;
-	readonly onUpdate: ReferentialAction;
-	readonly onDelete: ReferentialAction;
-	readonly onDeleteColumns: readonly string[];
-	readonly deferral: ConstraintDeferral;
-	readonly isEnforced: boolean;
-	readonly isValidated: boolean;
-}
+export interface ForeignKeyConstraint extends NodeOf<'foreignKeyConstraint'> {}
 
-export type TableConstraint = CheckConstraint | NotNullConstraint | UniqueConstraint | PrimaryKeyConstraint | ExclusionConstraint | ForeignKeyConstraint;
+export type TableConstraint = PostgresNodes[KindsOf<'tableConstraint'>];
 
-export type TableLikeOption = 'comments' | 'compression' | 'constraints' | 'defaults' | 'generated' | 'identity' | 'indexes' | 'statistics' | 'storage';
+export type TableLikeOption = (typeof tableLikeOption)[number];
 
 /**
  * `LIKE table INCLUDING ... EXCLUDING ...`. The clauses fold into the set of included options, in the order of
  * `TableLikeOption`, as Postgres folds them into a bit mask: `INCLUDING ALL EXCLUDING INDEXES` lists all options but `indexes`.
  */
-export interface TableLikeClause extends NodeBase {
-	readonly kind: 'tableLike';
-	readonly table: QualifiedName;
-	readonly including: readonly TableLikeOption[];
-}
+export interface TableLikeClause extends NodeOf<'tableLike'> {}
 
 /** `FOR VALUES WITH (MODULUS m, REMAINDER r)`, in either order. */
-export interface HashPartitionBound extends NodeBase {
-	readonly kind: 'hashPartitionBound';
-	readonly modulus: number;
-	readonly remainder: number;
-}
+export interface HashPartitionBound extends NodeOf<'hashPartitionBound'> {}
 
 /** `FOR VALUES IN (values)`. */
-export interface ListPartitionBound extends NodeBase {
-	readonly kind: 'listPartitionBound';
-	readonly values: readonly Expression[];
-}
+export interface ListPartitionBound extends NodeOf<'listPartitionBound'> {}
 
 /** `FOR VALUES FROM (values) TO (values)`. `MINVALUE` and `MAXVALUE` are column references, as in the Postgres parser. */
-export interface RangePartitionBound extends NodeBase {
-	readonly kind: 'rangePartitionBound';
-	readonly from: readonly Expression[];
-	readonly to: readonly Expression[];
-}
+export interface RangePartitionBound extends NodeOf<'rangePartitionBound'> {}
 
-export interface DefaultPartitionBound extends NodeBase {
-	readonly kind: 'defaultPartitionBound';
-}
+export interface DefaultPartitionBound extends NodeOf<'defaultPartitionBound'> {}
 
-export type PartitionBound = HashPartitionBound | ListPartitionBound | RangePartitionBound | DefaultPartitionBound;
+export type PartitionBound = PostgresNodes[KindsOf<'partitionBound'>];
 
 /** An item of `PARTITION BY strategy (...)`. `(a)` is the column `a`. */
-export interface PartitionElement extends NodeBase {
-	readonly kind: 'partitionElement';
-	/** The column name, or null for an expression. */
-	readonly column: string | null;
-	readonly expression: Expression | null;
-	readonly collation: QualifiedName | null;
-	readonly operatorClass: QualifiedName | null;
-}
+export interface PartitionElement extends NodeOf<'partitionElement'> {}
 
 /** `PARTITION BY LIST | RANGE | HASH (elements)`. */
-export interface PartitionSpecification extends NodeBase {
-	readonly kind: 'partitionSpecification';
-	readonly strategy: 'list' | 'range' | 'hash';
-	readonly elements: readonly PartitionElement[];
-}
+export interface PartitionSpecification extends NodeOf<'partitionSpecification'> {}
 
 /** The options of a sequence or of an identity column. */
-export interface SequenceOptions extends SharedSequenceOptions<PostgresNodes, IntegerLiteral | NumericLiteral> {
-	/** `LOGGED` or `UNLOGGED`. */
-	readonly persistence: 'logged' | 'unlogged' | null;
-}
+export interface SequenceOptions extends NodeOf<'sequenceOptions'> {}
 
 /** `ON COMMIT DROP | DELETE ROWS | PRESERVE ROWS`. */
-export type OnCommitAction = 'drop' | 'deleteRows' | 'preserveRows';
+export type OnCommitAction = (typeof onCommitAction)[number];
 
 /**
  * `CREATE [TEMPORARY | UNLOGGED] TABLE [IF NOT EXISTS] name (...)`, also `OF type` and `PARTITION OF parent`.
  * `WITHOUT OIDS` adds nothing.
  */
-export interface CreateTable extends SharedCreateTable<PostgresNodes> {
-	readonly likes: readonly TableLikeClause[];
-	readonly persistence: RelationPersistence;
-	/** The type of `OF type`. */
-	readonly ofType: QualifiedName | null;
-	/** The parent of `PARTITION OF parent`. */
-	readonly partitionOf: QualifiedName | null;
-	/** The bound of `PARTITION OF parent`. */
-	readonly partitionBound: PartitionBound | null;
-	readonly inherits: readonly QualifiedName[];
-	readonly partitionBy: PartitionSpecification | null;
-	readonly accessMethod: string | null;
-	readonly options: readonly DefinitionElement[];
-	readonly onCommit: OnCommitAction | null;
-	readonly tablespace: string | null;
-}
+export interface CreateTable extends NodeOf<'createTable'> {}
 
 /** `CREATE [TEMPORARY | UNLOGGED] TABLE [IF NOT EXISTS] name [(columns)] ... AS query [WITH [NO] DATA]`. */
-export interface CreateTableAs extends SharedCreateTableAs<PostgresNodes> {
-	readonly persistence: RelationPersistence;
-	readonly columns: readonly string[];
-	readonly accessMethod: string | null;
-	readonly options: readonly DefinitionElement[];
-	readonly onCommit: OnCommitAction | null;
-	readonly tablespace: string | null;
-	/** False for `WITH NO DATA`. `WITH DATA` and a missing clause are true. */
-	readonly hasData: boolean;
-}
+export interface CreateTableAs extends NodeOf<'createTableAs'> {}
 
 /** `CREATE [UNLOGGED] MATERIALIZED VIEW [IF NOT EXISTS] name [(columns)] ... AS query [WITH [NO] DATA]`. */
-export interface CreateMaterializedView extends NodeBase {
-	readonly kind: 'createMaterializedView';
-	readonly name: QualifiedName;
-	readonly isUnlogged: boolean;
-	readonly hasIfNotExists: boolean;
-	readonly columns: readonly string[];
-	readonly accessMethod: string | null;
-	readonly options: readonly DefinitionElement[];
-	readonly tablespace: string | null;
-	readonly query: SelectStatement;
-	readonly hasData: boolean;
-}
+export interface CreateMaterializedView extends NodeOf<'createMaterializedView'> {}
 
 /**
  * `CREATE [OR REPLACE] [TEMPORARY] [RECURSIVE] VIEW name [(columns)] [WITH (...)] AS query [WITH [CASCADED | LOCAL] CHECK OPTION]`.
  * `WITH CHECK OPTION` is `cascaded`. The query of a recursive view is the query as written.
  */
-export interface CreateView extends SharedCreateView<PostgresNodes> {
-	readonly hasOrReplace: boolean;
-	readonly persistence: RelationPersistence;
-	readonly isRecursive: boolean;
-	readonly options: readonly DefinitionElement[];
-	readonly checkOption: 'cascaded' | 'local' | null;
-}
+export interface CreateView extends NodeOf<'createView'> {}
 
 /**
  * `CREATE [UNIQUE] INDEX [CONCURRENTLY] [[IF NOT EXISTS] name] ON [ONLY] table [USING method] (elements) ...`.
  * A missing method is `btree`.
  */
-export interface CreateIndex extends SharedCreateIndex<PostgresNodes> {
-	readonly hasIfNotExists: boolean;
-	readonly where: Expression | null;
-	readonly isConcurrent: boolean;
-	readonly name: string | null;
-	readonly isOnly: boolean;
-	readonly accessMethod: string;
-	readonly include: readonly IndexElement[];
-	readonly areNullsDistinct: boolean;
-	readonly options: readonly DefinitionElement[];
-	readonly tablespace: string | null;
-}
+export interface CreateIndex extends NodeOf<'createIndex'> {}
 
 /** An item of CREATE STATISTICS. `(a)` is the column `a`. */
-export interface StatisticsElement extends NodeBase {
-	readonly kind: 'statisticsElement';
-	readonly column: string | null;
-	readonly expression: Expression | null;
-}
+export interface StatisticsElement extends NodeOf<'statisticsElement'> {}
 
 /** `CREATE STATISTICS [[IF NOT EXISTS] name] [(kinds)] ON elements FROM tables`. */
-export interface CreateStatistics extends NodeBase {
-	readonly kind: 'createStatistics';
-	readonly name: QualifiedName | null;
-	readonly hasIfNotExists: boolean;
-	/** The statistics kinds as written, such as `ndistinct`. */
-	readonly statisticsKinds: readonly string[];
-	readonly elements: readonly StatisticsElement[];
-	readonly from: readonly FromItem[];
-}
+export interface CreateStatistics extends NodeOf<'createStatistics'> {}
 
 /** `ALTER STATISTICS [IF EXISTS] name SET STATISTICS target`. `DEFAULT` is a null target. */
-export interface AlterStatistics extends NodeBase {
-	readonly kind: 'alterStatistics';
-	readonly name: QualifiedName;
-	readonly hasIfExists: boolean;
-	readonly target: number | null;
-}
+export interface AlterStatistics extends NodeOf<'alterStatistics'> {}
 
-export interface CreateSequence extends NodeBase {
-	readonly kind: 'createSequence';
-	readonly name: QualifiedName;
-	readonly persistence: RelationPersistence;
-	readonly hasIfNotExists: boolean;
-	readonly options: SequenceOptions | null;
-}
+export interface CreateSequence extends NodeOf<'createSequence'> {}
 
 /** `ALTER SEQUENCE [IF EXISTS] name options`. The forms with ALTER TABLE actions are `alterTable`. */
-export interface AlterSequence extends NodeBase {
-	readonly kind: 'alterSequence';
-	readonly name: QualifiedName;
-	readonly hasIfExists: boolean;
-	readonly options: SequenceOptions;
-}
+export interface AlterSequence extends NodeOf<'alterSequence'> {}
 
-export type AlterTableObjectType = 'table' | 'index' | 'sequence' | 'view' | 'materializedView' | 'foreignTable';
+export type AlterTableObjectType = (typeof alterTableObjectType)[number];
 
 /** `ALTER TABLE | INDEX | SEQUENCE | VIEW | MATERIALIZED VIEW | FOREIGN TABLE [IF EXISTS] [ONLY] name actions`. */
-export interface AlterTable extends NodeBase {
-	readonly kind: 'alterTable';
-	readonly objectType: AlterTableObjectType;
-	readonly name: QualifiedName;
-	/** True for `ONLY name`, which only TABLE and FOREIGN TABLE accept. */
-	readonly isOnly: boolean;
-	readonly hasIfExists: boolean;
-	readonly actions: readonly AlterTableAction[];
-}
+export interface AlterTable extends NodeOf<'alterTable'> {}
 
 /** `ALTER TABLE | INDEX | MATERIALIZED VIEW ALL IN TABLESPACE t [OWNED BY roles] SET TABLESPACE n [NOWAIT]`. */
-export interface AlterTableMoveAll extends NodeBase {
-	readonly kind: 'alterTableMoveAll';
-	readonly objectType: 'table' | 'index' | 'materializedView';
-	readonly tablespace: string;
-	readonly roles: readonly RoleSpecification[];
-	readonly newTablespace: string;
-	readonly isNoWait: boolean;
-}
+export interface AlterTableMoveAll extends NodeOf<'alterTableMoveAll'> {}
 
 /** `ADD [COLUMN] [IF NOT EXISTS] definition`. */
-export interface AlterTableAddColumn extends NodeBase {
-	readonly kind: 'addColumn';
-	readonly hasIfNotExists: boolean;
-	readonly column: ColumnDefinition;
-}
+export interface AlterTableAddColumn extends NodeOf<'addColumn'> {}
 
 /** `ALTER [COLUMN] c SET DEFAULT expression`, or `DROP DEFAULT` with a null expression. */
-export interface AlterTableColumnDefault extends NodeBase {
-	readonly kind: 'alterColumnDefault';
-	readonly column: string;
-	readonly expression: Expression | null;
-}
+export interface AlterTableColumnDefault extends NodeOf<'alterColumnDefault'> {}
 
 /** `ALTER [COLUMN] c SET NOT NULL` or `DROP NOT NULL`. */
-export interface AlterTableColumnNotNull extends NodeBase {
-	readonly kind: 'alterColumnNotNull';
-	readonly column: string;
-	readonly isNotNull: boolean;
-}
+export interface AlterTableColumnNotNull extends NodeOf<'alterColumnNotNull'> {}
 
 /** `ALTER [COLUMN] c SET EXPRESSION AS (expression)`. */
-export interface AlterTableSetExpression extends NodeBase {
-	readonly kind: 'setExpression';
-	readonly column: string;
-	readonly expression: Expression;
-}
+export interface AlterTableSetExpression extends NodeOf<'setExpression'> {}
 
 /** `ALTER [COLUMN] c DROP EXPRESSION [IF EXISTS]`. */
-export interface AlterTableDropExpression extends NodeBase {
-	readonly kind: 'dropExpression';
-	readonly column: string;
-	readonly hasIfExists: boolean;
-}
+export interface AlterTableDropExpression extends NodeOf<'dropExpression'> {}
 
 /** `ALTER [COLUMN] c SET STATISTICS target`, with a column name or a column number. `DEFAULT` is a null target. */
-export interface AlterTableSetStatistics extends NodeBase {
-	readonly kind: 'setStatistics';
-	readonly column: string | null;
-	readonly columnNumber: number | null;
-	readonly target: number | null;
-}
+export interface AlterTableSetStatistics extends NodeOf<'setStatistics'> {}
 
 /** `ALTER [COLUMN] c SET (options)` or `RESET (options)`. */
-export interface AlterTableColumnOptions extends NodeBase {
-	readonly kind: 'alterColumnOptions';
-	readonly column: string;
-	readonly isReset: boolean;
-	readonly options: readonly DefinitionElement[];
-}
+export interface AlterTableColumnOptions extends NodeOf<'alterColumnOptions'> {}
 
 /** `ALTER [COLUMN] c SET STORAGE mode`. `DEFAULT` is `default`. */
-export interface AlterTableSetStorage extends NodeBase {
-	readonly kind: 'setStorage';
-	readonly column: string;
-	readonly storage: string;
-}
+export interface AlterTableSetStorage extends NodeOf<'setStorage'> {}
 
 /** `ALTER [COLUMN] c SET COMPRESSION method`. `DEFAULT` is `default`. */
-export interface AlterTableSetCompression extends NodeBase {
-	readonly kind: 'setCompression';
-	readonly column: string;
-	readonly compression: string;
-}
+export interface AlterTableSetCompression extends NodeOf<'setCompression'> {}
 
 /** `ALTER [COLUMN] c ADD GENERATED ALWAYS | BY DEFAULT AS IDENTITY [(sequence options)]`. */
-export interface AlterTableAddIdentity extends NodeBase {
-	readonly kind: 'addIdentity';
-	readonly column: string;
-	readonly generation: IdentityGeneration;
-	readonly options: SequenceOptions | null;
-}
+export interface AlterTableAddIdentity extends NodeOf<'addIdentity'> {}
 
 /** `ALTER [COLUMN] c SET sequence option | RESTART [WITH n] | SET GENERATED ...`, one or more. `SET` before an option adds nothing. */
-export interface AlterTableSetIdentity extends NodeBase {
-	readonly kind: 'setIdentity';
-	readonly column: string;
-	/** The value of `SET GENERATED`, or null. */
-	readonly generation: IdentityGeneration | null;
-	readonly options: SequenceOptions;
-}
+export interface AlterTableSetIdentity extends NodeOf<'setIdentity'> {}
 
 /** `ALTER [COLUMN] c DROP IDENTITY [IF EXISTS]`. */
-export interface AlterTableDropIdentity extends NodeBase {
-	readonly kind: 'dropIdentity';
-	readonly column: string;
-	readonly hasIfExists: boolean;
-}
+export interface AlterTableDropIdentity extends NodeOf<'dropIdentity'> {}
 
 /** `DROP [COLUMN] [IF EXISTS] c [CASCADE | RESTRICT]`. */
-export interface AlterTableDropColumn extends NodeBase {
-	readonly kind: 'dropColumn';
-	readonly column: string;
-	readonly hasIfExists: boolean;
-	/** `RESTRICT` and a missing clause are both `restrict`. */
-	readonly behavior: 'cascade' | 'restrict';
-}
+export interface AlterTableDropColumn extends NodeOf<'dropColumn'> {}
 
 /** `ALTER [COLUMN] c [SET DATA] TYPE type [COLLATE collation] [USING expression]`. */
-export interface AlterTableColumnType extends NodeBase {
-	readonly kind: 'alterColumnType';
-	readonly column: string;
-	readonly type: TypeName;
-	readonly collation: QualifiedName | null;
-	readonly using: Expression | null;
-}
+export interface AlterTableColumnType extends NodeOf<'alterColumnType'> {}
 
 /**
  * An item of `OPTIONS (...)` in ALTER: `[ADD | SET] name 'value'` or `DROP name`.
  * An item without a keyword is `add`, as in Postgres.
  */
-export interface GenericOptionChange extends NodeBase {
-	readonly kind: 'genericOptionChange';
-	readonly action: 'add' | 'set' | 'drop';
-	readonly name: string;
-	readonly value: StringLiteral | null;
-}
+export interface GenericOptionChange extends NodeOf<'genericOptionChange'> {}
 
 /** `ALTER [COLUMN] c OPTIONS (...)` of a foreign table. */
-export interface AlterTableColumnGenericOptions extends NodeBase {
-	readonly kind: 'alterColumnGenericOptions';
-	readonly column: string;
-	readonly options: readonly GenericOptionChange[];
-}
+export interface AlterTableColumnGenericOptions extends NodeOf<'alterColumnGenericOptions'> {}
 
 /** `ADD table constraint`. */
-export interface AlterTableAddConstraint extends NodeBase {
-	readonly kind: 'addConstraint';
-	readonly constraint: TableConstraint;
-}
+export interface AlterTableAddConstraint extends NodeOf<'addConstraint'> {}
 
 /**
  * `ALTER CONSTRAINT name attributes` and `ALTER CONSTRAINT name INHERIT`.
  * A null field is not changed. Any deferral clause sets the whole deferral, so `INITIALLY IMMEDIATE` alone is `notDeferrable`.
  */
-export interface AlterTableAlterConstraint extends NodeBase {
-	readonly kind: 'alterConstraint';
-	readonly name: string;
-	readonly deferral: ConstraintDeferral | null;
-	readonly isEnforced: boolean | null;
-	/** True for `INHERIT`, false for `NO INHERIT`. */
-	readonly isInheritable: boolean | null;
-}
+export interface AlterTableAlterConstraint extends NodeOf<'alterConstraint'> {}
 
 /** `VALIDATE CONSTRAINT name`. */
-export interface AlterTableValidateConstraint extends NodeBase {
-	readonly kind: 'validateConstraint';
-	readonly name: string;
-}
+export interface AlterTableValidateConstraint extends NodeOf<'validateConstraint'> {}
 
 /** `DROP CONSTRAINT [IF EXISTS] name [CASCADE | RESTRICT]`. */
-export interface AlterTableDropConstraint extends NodeBase {
-	readonly kind: 'dropConstraint';
-	readonly name: string;
-	readonly hasIfExists: boolean;
-	/** `RESTRICT` and a missing clause are both `restrict`. */
-	readonly behavior: 'cascade' | 'restrict';
-}
+export interface AlterTableDropConstraint extends NodeOf<'dropConstraint'> {}
 
 /** `SET WITHOUT OIDS`, which Postgres accepts and ignores. */
-export interface AlterTableSetWithoutOids extends NodeBase {
-	readonly kind: 'setWithoutOids';
-}
+export interface AlterTableSetWithoutOids extends NodeOf<'setWithoutOids'> {}
 
 /** `CLUSTER ON index`, or `SET WITHOUT CLUSTER` with a null index. */
-export interface AlterTableCluster extends NodeBase {
-	readonly kind: 'setCluster';
-	readonly index: string | null;
-}
+export interface AlterTableCluster extends NodeOf<'setCluster'> {}
 
 /** `SET LOGGED` or `SET UNLOGGED`. */
-export interface AlterTableSetPersistence extends NodeBase {
-	readonly kind: 'setPersistence';
-	readonly persistence: 'logged' | 'unlogged';
-}
+export interface AlterTableSetPersistence extends NodeOf<'setPersistence'> {}
 
 /** `ENABLE`, `ENABLE ALWAYS`, `ENABLE REPLICA` and `DISABLE`. */
-export type TriggerFiring = 'enabled' | 'always' | 'replica' | 'disabled';
+export type TriggerFiring = (typeof triggerFiring)[number];
 
 /** `ENABLE | DISABLE TRIGGER name | ALL | USER` and `ENABLE ALWAYS | REPLICA TRIGGER name`. */
-export interface AlterTableTriggerState extends NodeBase {
-	readonly kind: 'setTriggerState';
-	readonly firing: TriggerFiring;
-	/** `all` and `user` are the keywords `ALL` and `USER`. */
-	readonly selection: 'named' | 'all' | 'user';
-	/** The trigger name, or null for `ALL` and `USER`. */
-	readonly trigger: string | null;
-}
+export interface AlterTableTriggerState extends NodeOf<'setTriggerState'> {}
 
 /** `ENABLE [ALWAYS | REPLICA] RULE name` and `DISABLE RULE name`. */
-export interface AlterTableRuleState extends NodeBase {
-	readonly kind: 'setRuleState';
-	readonly firing: TriggerFiring;
-	readonly rule: string;
-}
+export interface AlterTableRuleState extends NodeOf<'setRuleState'> {}
 
 /** `INHERIT parent` or `NO INHERIT parent`. */
-export interface AlterTableInherit extends NodeBase {
-	readonly kind: 'alterInherit';
-	readonly isRemoved: boolean;
-	readonly parent: QualifiedName;
-}
+export interface AlterTableInherit extends NodeOf<'alterInherit'> {}
 
 /** `OF type`, or `NOT OF` with a null type. */
-export interface AlterTableOf extends NodeBase {
-	readonly kind: 'setOf';
-	readonly type: QualifiedName | null;
-}
+export interface AlterTableOf extends NodeOf<'setOf'> {}
 
 /** `OWNER TO role`. */
-export interface AlterTableOwner extends NodeBase {
-	readonly kind: 'setOwner';
-	readonly owner: RoleSpecification;
-}
+export interface AlterTableOwner extends NodeOf<'setOwner'> {}
 
 /** `SET ACCESS METHOD name`. `DEFAULT` is null. */
-export interface AlterTableSetAccessMethod extends NodeBase {
-	readonly kind: 'setAccessMethod';
-	readonly accessMethod: string | null;
-}
+export interface AlterTableSetAccessMethod extends NodeOf<'setAccessMethod'> {}
 
 /** `SET TABLESPACE name`. */
-export interface AlterTableSetTablespace extends NodeBase {
-	readonly kind: 'setTablespace';
-	readonly tablespace: string;
-}
+export interface AlterTableSetTablespace extends NodeOf<'setTablespace'> {}
 
 /** `SET (options)` or `RESET (options)` of the relation. */
-export interface AlterTableRelationOptions extends NodeBase {
-	readonly kind: 'alterRelationOptions';
-	readonly isReset: boolean;
-	readonly options: readonly DefinitionElement[];
-}
+export interface AlterTableRelationOptions extends NodeOf<'alterRelationOptions'> {}
 
 /** `REPLICA IDENTITY NOTHING | FULL | DEFAULT | USING INDEX name`. */
-export interface AlterTableReplicaIdentity extends NodeBase {
-	readonly kind: 'setReplicaIdentity';
-	readonly identity: 'nothing' | 'full' | 'default' | 'index';
-	readonly index: string | null;
-}
+export interface AlterTableReplicaIdentity extends NodeOf<'setReplicaIdentity'> {}
 
 /** `ENABLE | DISABLE | FORCE | NO FORCE ROW LEVEL SECURITY`. */
-export interface AlterTableRowSecurity extends NodeBase {
-	readonly kind: 'setRowSecurity';
-	readonly setting: 'enable' | 'disable' | 'force' | 'noForce';
-}
+export interface AlterTableRowSecurity extends NodeOf<'setRowSecurity'> {}
 
 /** `OPTIONS (...)` of a foreign table. */
-export interface AlterTableGenericOptions extends NodeBase {
-	readonly kind: 'alterGenericOptions';
-	readonly options: readonly GenericOptionChange[];
-}
+export interface AlterTableGenericOptions extends NodeOf<'alterGenericOptions'> {}
 
 /** `ATTACH PARTITION name bound`. The bound is null in ALTER INDEX. */
-export interface AlterTableAttachPartition extends NodeBase {
-	readonly kind: 'attachPartition';
-	readonly partition: QualifiedName;
-	readonly bound: PartitionBound | null;
-}
+export interface AlterTableAttachPartition extends NodeOf<'attachPartition'> {}
 
 /** `DETACH PARTITION name [CONCURRENTLY | FINALIZE]`. */
-export interface AlterTableDetachPartition extends NodeBase {
-	readonly kind: 'detachPartition';
-	readonly partition: QualifiedName;
-	readonly mode: 'concurrently' | 'finalize' | null;
-}
+export interface AlterTableDetachPartition extends NodeOf<'detachPartition'> {}
 
-export type AlterTableAction =
-	| AlterTableAddColumn
-	| AlterTableColumnDefault
-	| AlterTableColumnNotNull
-	| AlterTableSetExpression
-	| AlterTableDropExpression
-	| AlterTableSetStatistics
-	| AlterTableColumnOptions
-	| AlterTableSetStorage
-	| AlterTableSetCompression
-	| AlterTableAddIdentity
-	| AlterTableSetIdentity
-	| AlterTableDropIdentity
-	| AlterTableDropColumn
-	| AlterTableColumnType
-	| AlterTableColumnGenericOptions
-	| AlterTableAddConstraint
-	| AlterTableAlterConstraint
-	| AlterTableValidateConstraint
-	| AlterTableDropConstraint
-	| AlterTableSetWithoutOids
-	| AlterTableCluster
-	| AlterTableSetPersistence
-	| AlterTableTriggerState
-	| AlterTableRuleState
-	| AlterTableInherit
-	| AlterTableOf
-	| AlterTableOwner
-	| AlterTableSetAccessMethod
-	| AlterTableSetTablespace
-	| AlterTableRelationOptions
-	| AlterTableReplicaIdentity
-	| AlterTableRowSecurity
-	| AlterTableGenericOptions
-	| AlterTableAttachPartition
-	| AlterTableDetachPartition;
+export type AlterTableAction = PostgresNodes[KindsOf<'alterTableAction'>];
 
 /** The statements of tables, columns, constraints, indexes, sequences, views, partitions and statistics. */
-export type TableStatement =
-	| CreateTable
-	| CreateTableAs
-	| CreateMaterializedView
-	| CreateView
-	| CreateIndex
-	| CreateStatistics
-	| AlterStatistics
-	| CreateSequence
-	| AlterSequence
-	| AlterTable
-	| AlterTableMoveAll;
+export type TableStatement = PostgresNodes[KindsOf<'tableStatement'>];

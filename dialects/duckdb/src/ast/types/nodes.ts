@@ -1,4 +1,3 @@
-import type { DialectNodes } from '../../../../../shared/ast/node.ts';
 import type {
 	AllColumns,
 	AndExpression,
@@ -89,13 +88,13 @@ import type {
 	ColumnDefinitionItem,
 	CommonTableExpression,
 	ConflictTarget,
-	Delete,
 	Cube,
+	Delete,
 	EmptyGroupingSet,
 	FromItem,
+	FunctionSource,
 	GroupingElement,
 	GroupingSets,
-	FunctionSource,
 	IndexElement,
 	Insert,
 	InsertTarget,
@@ -103,6 +102,7 @@ import type {
 	Join,
 	LockingClause,
 	Merge,
+	MergeAction,
 	MergeInsert,
 	MergeOtherAction,
 	MergeUpdate,
@@ -120,8 +120,8 @@ import type {
 	Select,
 	SelectStatement,
 	SetItem,
-	ShowSource,
 	SetOperation,
+	ShowSource,
 	SubquerySource,
 	Target,
 	Truncate,
@@ -144,8 +144,10 @@ import type {
 	AlterSchema,
 	AlterSequence,
 	AlterTable,
+	AlterTableAction,
 	CheckConstraint,
 	ColumnCheck,
+	ColumnClause,
 	ColumnDefault,
 	ColumnDefinition,
 	ColumnForeignKey,
@@ -189,6 +191,7 @@ import type {
 	TableConstraint,
 	TableLike,
 	TableLikeOption,
+	TableStatement,
 	TriggerReference,
 	UniqueConstraint,
 	UtilityOption,
@@ -219,6 +222,7 @@ import type {
 	LoadExtension,
 	Pragma,
 	Prepare,
+	PreparedStatement,
 	RegisterExternalResource,
 	ReleaseSavepoint,
 	ResetVariable,
@@ -228,254 +232,262 @@ import type {
 	SetVariable,
 	UpdateExtensions,
 	Use,
+	UtilityStatement,
 	Vacuum,
 } from './utility.ts';
-import type { Statement } from './statement.ts';
+import type {
+	Statement,
+} from './statement.ts';
+import type { KindsOf, NodeKind } from '../schema.ts';
 
-/** Every node type of the DuckDB AST. A test checks that each node interface of the type files is in this union. */
-export type AstNode =
-	| AddColumn
-	| AddConstraint
-	| Alias
-	| AllColumns
-	| AlterColumnDefault
-	| AlterColumnIdentity
-	| AlterColumnNotNull
-	| AlterColumnSetting
-	| AlterColumnType
-	| AlterDatabase
-	| AlterGenericOptions
-	| AlterSchema
-	| AlterSequence
-	| AlterTable
-	| AndExpression
-	| ArrayConstructor
-	| ArraySubquery
-	| ArrayType
-	| Assignment
-	| AssignmentTarget
-	| AtClause
-	| AtTimeZone
-	| Attach
-	| AttachExternalResource
-	| BeginTransaction
-	| BetweenExpression
-	| BinaryExpression
-	| BitStringLiteral
-	| BooleanLiteral
-	| BooleanTest
-	| Call
-	| CaseExpression
-	| CastExpression
-	| CheckConstraint
-	| Checkpoint
-	| CoalesceExpression
-	| CollateExpression
-	| CollationFor
-	| ColumnCheck
-	| ColumnDefault
-	| ColumnDefinition
-	| ColumnDefinitionItem
-	| ColumnForeignKey
-	| ColumnGenerated
-	| ColumnIdentity
-	| ColumnNotNull
-	| ColumnNull
-	| ColumnPrimaryKey
-	| ColumnReference
-	| ColumnTypeReference
-	| ColumnUnique
-	| ColumnsExpression
-	| Comment
-	| CommitTransaction
-	| CommonTableExpression
-	| ConflictTarget
-	| Connect
-	| ConstraintAction
-	| Copy
-	| Cube
-	| CopyDatabase
-	| CreateExtensionRepository
-	| CreateExternalResource
-	| CreateIndex
-	| CreateMacro
-	| CreateSchema
-	| CreateSecret
-	| CreateSequence
-	| CreateTable
-	| CreateTableAs
-	| CreateTableAsExecute
-	| CreateTrigger
-	| CreateType
-	| CreateView
-	| Deallocate
-	| DefaultValue
-	| Delete
-	| DestroyExternalResource
-	| Detach
-	| Disconnect
-	| DistinctFrom
-	| Drop
-	| EmptyGroupingSet
-	| DropColumn
-	| DropSecret
-	| EnumType
-	| Execute
-	| ExistsExpression
-	| Explain
-	| ExportDatabase
-	| ExternalResource
-	| FieldAccess
-	| ForeignKeyConstraint
-	| FrameBound
-	| FunctionCall
-	| FunctionSource
-	| GenericOptionChange
-	| GroupingExpression
-	| GroupingSets
-	| HexStringLiteral
-	| ImportDatabase
-	| InExpression
-	| InList
-	| InSubquery
-	| IndexElement
-	| Insert
-	| InsertTarget
-	| InstallExtension
-	| IntegerLiteral
-	| IntervalExpression
-	| Into
-	| IsOfType
-	| Join
-	| Lambda
-	| LikeExpression
-	| ListComprehension
-	| ListLiteral
-	| ListType
-	| LoadExtension
-	| LockingClause
-	| MacroDefinition
-	| MacroParameter
-	| MapEntry
-	| MapLiteral
-	| MapType
-	| Merge
-	| MergeInsert
-	| MergeOtherAction
-	| MergeUpdate
-	| MergeWhenClause
-	| MultipleAssignment
-	| NamedArgument
-	| Nearest
-	| NotExpression
-	| NullLiteral
-	| NullTest
-	| NumericLiteral
-	| ObjectName
-	| OnConflict
-	| OrExpression
-	| Overlaps
-	| Parameter
-	| PatternMatch
-	| Pivot
-	| PivotValue
-	| PositionalReference
-	| PostfixExpression
-	| Pragma
-	| Prepare
-	| PrimaryKeyConstraint
-	| QuantifiedComparison
-	| RegisterExternalResource
-	| Relation
-	| ReleaseSavepoint
-	| RenameColumn
-	| RenameConstraint
-	| RenameTable
-	| ResetVariable
-	| ReturningClause
-	| Rollup
-	| RollbackToSavepoint
-	| RollbackTransaction
-	| RowConstructor
-	| Sample
-	| Savepoint
-	| ScalarSubquery
-	| Select
-	| SequenceOptions
-	| SetOperation
-	| SetPartitionedBy
-	| SetSchema
-	| SetSortedBy
-	| SetTableOption
-	| SetVariable
-	| ShowSource
-	| Slice
-	| SortItem
-	| SortList
-	| StarRename
-	| StarReplace
-	| StringLiteral
-	| StructField
-	| StructLiteral
-	| StructType
-	| SubquerySource
-	| Subscript
-	| TableLike
-	| TableLikeOption
-	| Target
-	| TreatExpression
-	| TriggerReference
-	| Truncate
-	| TupleType
-	| TypeField
-	| TypeName
-	| UnaryExpression
-	| UnionType
-	| UniqueConstraint
-	| UnpackExpression
-	| Unpivot
-	| UnpivotValue
-	| Update
-	| UpdateExtensions
-	| Use
-	| UtilityOption
-	| Vacuum
-	| Values
-	| WhenClause
-	| WindowDefinition
-	| WindowFrame
-	| WindowReference
-	| WindowSpecification
-	| WithClause;
+/** Every node type of the AST. */
+export type AstNode = DuckdbNodes[NodeKind];
 
-/** The node types of DuckDB, as the parameter of the shared nodes. */
-export interface DuckdbNodes extends DialectNodes {
+/**
+ * The type of each kind and each group of the schema by its name there. The fields of the nodes take their types from this map,
+ * so that hover texts and errors show the names of the interfaces. The compiler reports a name of the schema that is missing here.
+ */
+export interface DuckdbNodes {
 	readonly node: AstNode;
-	readonly statement: Statement;
+
 	readonly expression: Expression;
 	readonly selectStatement: SelectStatement;
-	readonly preparableStatement: PreparableStatement;
-	readonly explainableStatement: ExplainableStatement;
-	readonly fromItem: FromItem;
-	readonly alias: Alias;
-	readonly relation: Relation;
-	readonly target: Target;
-	readonly withClause: WithClause;
-	readonly commonTableExpression: CommonTableExpression;
-	readonly groupingElement: GroupingElement;
-	readonly sortItem: SortItem;
-	readonly typeName: Type;
+	readonly type: Type;
 	readonly functionArgument: FunctionArgument;
-	readonly functionExpression: FunctionCall;
+	readonly fromItem: FromItem;
+	readonly setItem: SetItem;
+	readonly mergeAction: MergeAction;
+	readonly preparableStatement: PreparableStatement;
+	readonly groupingElement: GroupingElement;
+	readonly utilityOptionValue: DuckdbNodes[KindsOf<'utilityOptionValue'>];
+	readonly columnClause: ColumnClause;
+	readonly tableConstraint: TableConstraint;
+	readonly schemaElement: DuckdbNodes[KindsOf<'schemaElement'>];
+	readonly macroBody: DuckdbNodes[KindsOf<'macroBody'>];
+	readonly triggerStatement: DuckdbNodes[KindsOf<'triggerStatement'>];
+	readonly alterTableAction: AlterTableAction;
+	readonly schemaAction: DuckdbNodes[KindsOf<'schemaAction'>];
+	readonly tableStatement: TableStatement;
+	readonly preparedStatement: PreparedStatement;
+	readonly utilityStatement: UtilityStatement;
+	readonly explainableStatement: ExplainableStatement;
+	readonly statement: Statement;
+	readonly dataType: DuckdbNodes[KindsOf<'dataType'>];
+	readonly windowTarget: DuckdbNodes[KindsOf<'windowTarget'>];
+	readonly functionExpression: DuckdbNodes[KindsOf<'functionExpression'>];
+	readonly numberValue: DuckdbNodes[KindsOf<'numberValue'>];
+
+	readonly addColumn: AddColumn;
+	readonly addConstraint: AddConstraint;
+	readonly alias: Alias;
+	readonly allColumns: AllColumns;
+	readonly alterColumnDefault: AlterColumnDefault;
+	readonly alterColumnIdentity: AlterColumnIdentity;
+	readonly alterColumnNotNull: AlterColumnNotNull;
+	readonly alterColumnSetting: AlterColumnSetting;
+	readonly alterColumnType: AlterColumnType;
+	readonly alterDatabase: AlterDatabase;
+	readonly alterGenericOptions: AlterGenericOptions;
+	readonly alterSchema: AlterSchema;
+	readonly alterSequence: AlterSequence;
+	readonly alterTable: AlterTable;
+	readonly and: AndExpression;
+	readonly arrayConstructor: ArrayConstructor;
+	readonly arraySubquery: ArraySubquery;
+	readonly arrayType: ArrayType;
+	readonly assignment: Assignment;
+	readonly assignmentTarget: AssignmentTarget;
+	readonly atClause: AtClause;
+	readonly atTimeZone: AtTimeZone;
+	readonly attach: Attach;
+	readonly attachExternalResource: AttachExternalResource;
+	readonly beginTransaction: BeginTransaction;
+	readonly between: BetweenExpression;
+	readonly binaryExpression: BinaryExpression;
+	readonly bitStringLiteral: BitStringLiteral;
+	readonly booleanLiteral: BooleanLiteral;
+	readonly booleanTest: BooleanTest;
+	readonly call: Call;
+	readonly case: CaseExpression;
+	readonly cast: CastExpression;
+	readonly checkConstraint: CheckConstraint;
+	readonly checkpoint: Checkpoint;
+	readonly coalesce: CoalesceExpression;
+	readonly collate: CollateExpression;
+	readonly collationFor: CollationFor;
+	readonly columnCheck: ColumnCheck;
+	readonly columnDefault: ColumnDefault;
+	readonly columnDefinition: ColumnDefinition;
+	readonly columnDefinitionItem: ColumnDefinitionItem;
+	readonly columnForeignKey: ColumnForeignKey;
+	readonly columnGenerated: ColumnGenerated;
+	readonly columnIdentity: ColumnIdentity;
+	readonly columnNotNull: ColumnNotNull;
+	readonly columnNull: ColumnNull;
+	readonly columnPrimaryKey: ColumnPrimaryKey;
+	readonly columnReference: ColumnReference;
+	readonly columnTypeReference: ColumnTypeReference;
+	readonly columnUnique: ColumnUnique;
+	readonly columns: ColumnsExpression;
+	readonly comment: Comment;
+	readonly commitTransaction: CommitTransaction;
+	readonly commonTableExpression: CommonTableExpression;
+	readonly conflictTarget: ConflictTarget;
+	readonly connect: Connect;
+	readonly constraintAction: ConstraintAction;
+	readonly copy: Copy;
+	readonly copyDatabase: CopyDatabase;
+	readonly createExtensionRepository: CreateExtensionRepository;
+	readonly createExternalResource: CreateExternalResource;
+	readonly createIndex: CreateIndex;
+	readonly createMacro: CreateMacro;
+	readonly createSchema: CreateSchema;
+	readonly createSecret: CreateSecret;
+	readonly createSequence: CreateSequence;
+	readonly createTable: CreateTable;
+	readonly createTableAs: CreateTableAs;
+	readonly createTableAsExecute: CreateTableAsExecute;
+	readonly createTrigger: CreateTrigger;
+	readonly createType: CreateType;
+	readonly createView: CreateView;
+	readonly cube: Cube;
+	readonly deallocate: Deallocate;
+	readonly default: DefaultValue;
+	readonly delete: Delete;
+	readonly destroyExternalResource: DestroyExternalResource;
+	readonly detach: Detach;
+	readonly disconnect: Disconnect;
+	readonly distinctFrom: DistinctFrom;
+	readonly drop: Drop;
+	readonly dropColumn: DropColumn;
+	readonly dropSecret: DropSecret;
+	readonly emptyGroupingSet: EmptyGroupingSet;
+	readonly enumType: EnumType;
+	readonly execute: Execute;
+	readonly exists: ExistsExpression;
+	readonly explain: Explain;
+	readonly exportDatabase: ExportDatabase;
+	readonly externalResource: ExternalResource;
+	readonly fieldAccess: FieldAccess;
+	readonly foreignKeyConstraint: ForeignKeyConstraint;
+	readonly frameBound: FrameBound;
+	readonly functionCall: FunctionCall;
+	readonly functionSource: FunctionSource;
+	readonly genericOptionChange: GenericOptionChange;
+	readonly grouping: GroupingExpression;
+	readonly groupingSets: GroupingSets;
+	readonly hexStringLiteral: HexStringLiteral;
+	readonly importDatabase: ImportDatabase;
+	readonly inExpression: InExpression;
+	readonly inList: InList;
+	readonly inSubquery: InSubquery;
+	readonly indexElement: IndexElement;
+	readonly insert: Insert;
+	readonly insertTarget: InsertTarget;
+	readonly installExtension: InstallExtension;
+	readonly integerLiteral: IntegerLiteral;
+	readonly interval: IntervalExpression;
+	readonly into: Into;
+	readonly isOfType: IsOfType;
+	readonly join: Join;
+	readonly lambda: Lambda;
+	readonly like: LikeExpression;
+	readonly listComprehension: ListComprehension;
+	readonly listLiteral: ListLiteral;
+	readonly listType: ListType;
+	readonly loadExtension: LoadExtension;
+	readonly lockingClause: LockingClause;
+	readonly macroDefinition: MacroDefinition;
+	readonly macroParameter: MacroParameter;
+	readonly mapEntry: MapEntry;
+	readonly mapLiteral: MapLiteral;
+	readonly mapType: MapType;
+	readonly merge: Merge;
+	readonly mergeInsert: MergeInsert;
+	readonly mergeOtherAction: MergeOtherAction;
+	readonly mergeUpdate: MergeUpdate;
+	readonly mergeWhenClause: MergeWhenClause;
+	readonly multipleAssignment: MultipleAssignment;
+	readonly namedArgument: NamedArgument;
+	readonly nearest: Nearest;
+	readonly not: NotExpression;
+	readonly nullLiteral: NullLiteral;
+	readonly nullTest: NullTest;
+	readonly numericLiteral: NumericLiteral;
+	readonly objectName: ObjectName;
+	readonly onConflict: OnConflict;
+	readonly or: OrExpression;
+	readonly overlaps: Overlaps;
+	readonly parameter: Parameter;
+	readonly patternMatch: PatternMatch;
+	readonly pivot: Pivot;
+	readonly pivotValue: PivotValue;
+	readonly positionalReference: PositionalReference;
+	readonly postfixExpression: PostfixExpression;
+	readonly pragma: Pragma;
+	readonly prepare: Prepare;
+	readonly primaryKeyConstraint: PrimaryKeyConstraint;
+	readonly quantifiedComparison: QuantifiedComparison;
+	readonly registerExternalResource: RegisterExternalResource;
+	readonly relation: Relation;
+	readonly releaseSavepoint: ReleaseSavepoint;
+	readonly renameColumn: RenameColumn;
+	readonly renameConstraint: RenameConstraint;
+	readonly renameTable: RenameTable;
+	readonly resetVariable: ResetVariable;
+	readonly returning: ReturningClause;
+	readonly rollbackToSavepoint: RollbackToSavepoint;
+	readonly rollbackTransaction: RollbackTransaction;
+	readonly rollup: Rollup;
+	readonly row: RowConstructor;
+	readonly sample: Sample;
+	readonly savepoint: Savepoint;
+	readonly scalarSubquery: ScalarSubquery;
+	readonly select: Select;
+	readonly sequenceOptions: SequenceOptions;
+	readonly setOperation: SetOperation;
+	readonly setPartitionedBy: SetPartitionedBy;
+	readonly setSchema: SetSchema;
+	readonly setSortedBy: SetSortedBy;
+	readonly setTableOption: SetTableOption;
+	readonly setVariable: SetVariable;
+	readonly showSource: ShowSource;
+	readonly slice: Slice;
+	readonly sortItem: SortItem;
+	readonly sortList: SortList;
+	readonly starRename: StarRename;
+	readonly starReplace: StarReplace;
+	readonly stringLiteral: StringLiteral;
+	readonly structField: StructField;
+	readonly structLiteral: StructLiteral;
+	readonly structType: StructType;
+	readonly subquerySource: SubquerySource;
+	readonly subscript: Subscript;
+	readonly tableLike: TableLike;
+	readonly tableLikeOption: TableLikeOption;
+	readonly target: Target;
+	readonly treat: TreatExpression;
+	readonly triggerReference: TriggerReference;
+	readonly truncate: Truncate;
+	readonly tupleType: TupleType;
+	readonly typeField: TypeField;
+	readonly typeName: TypeName;
+	readonly unaryExpression: UnaryExpression;
+	readonly unionType: UnionType;
+	readonly uniqueConstraint: UniqueConstraint;
+	readonly unpack: UnpackExpression;
+	readonly unpivot: Unpivot;
+	readonly unpivotValue: UnpivotValue;
+	readonly update: Update;
+	readonly updateExtensions: UpdateExtensions;
+	readonly use: Use;
+	readonly utilityOption: UtilityOption;
+	readonly vacuum: Vacuum;
+	readonly values: Values;
 	readonly whenClause: WhenClause;
 	readonly windowDefinition: WindowDefinition;
-	readonly windowSpecification: WindowSpecification;
 	readonly windowFrame: WindowFrame;
-	readonly frameBound: FrameBound;
-	readonly assignmentTarget: AssignmentTarget;
-	readonly setItem: SetItem;
-	readonly returning: ReturningClause;
-	readonly indexElement: IndexElement;
-	readonly columnDefinition: ColumnDefinition;
-	readonly tableConstraint: TableConstraint;
+	readonly windowReference: WindowReference;
+	readonly windowSpecification: WindowSpecification;
+	readonly with: WithClause;
 }

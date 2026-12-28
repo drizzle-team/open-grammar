@@ -60,12 +60,13 @@
 		"dist/dialects/sqlite",
 		"dist/dialects/libsql",
 		"dist/dialects/*/src/ast/types/**/*.d.ts",
+		"dist/dialects/*/src/ast/schema.d.ts",
 		"NOTICE",
 		"CHANGELOG.md"
 	],
 	"sideEffects": false,
 	"scripts": {
-		"build": "tsc -p tsconfig.build.json",
+		"build": "tsc -p tsconfig.build.json && node tools/add-field-comments.ts",
 		"generate": "node tools/generate.ts",
 		"grammar:import": "node dialects/postgres/import/import.ts",
 		"grammar:import:sqlite": "node dialects/sqlite/import/import.ts",

@@ -1,387 +1,148 @@
-import type { NodeBase, QualifiedName } from '../../../../../shared/ast/node.ts';
-import type { SharedCreateTrigger } from '../../../../../shared/ast/tables.ts';
-import type { BitValueLiteral, Expression, HexadecimalLiteral, IntervalUnit, LocalVariable, StringLiteral, TypeName, UserVariable } from './expressions.ts';
-import type { SelectStatement } from './queries.ts';
-import type { AccountName } from './security.ts';
-import type { Statement } from './statement.ts';
+import type { KindsOf, NodeOf, eventStatus } from '../schema.ts';
+import type { MysqlNodes } from './nodes.ts';
 
 /** A parameter of a procedure or a function. The mode is null when not written, which is IN. */
-export interface RoutineParameter extends NodeBase {
-	readonly kind: 'routineParameter';
-	readonly mode: 'in' | 'out' | 'inOut' | null;
-	readonly name: string;
-	readonly type: TypeName;
-	/** The COLLATE of the type, or null. */
-	readonly collation: string | null;
-}
+export interface RoutineParameter extends NodeOf<'routineParameter'> {}
 
 /** A library of a JavaScript routine with its alias. AS adds nothing. */
-export interface LibraryReference extends NodeBase {
-	readonly kind: 'libraryReference';
-	readonly name: QualifiedName;
-	readonly alias: string | null;
-}
-
-/**
- * The characteristics of a routine. A field is null, or the list is empty, if the statement does not give the characteristic.
- * MySQL accepts a repeated characteristic. The last one counts.
- */
-interface RoutineCharacteristics {
-	readonly comment: StringLiteral | null;
-	/** `LANGUAGE {SQL | name}`, such as JAVASCRIPT. The name keeps the spelling of the source. */
-	readonly language: string | null;
-	/** `DETERMINISTIC` is true and `NOT DETERMINISTIC` is false. */
-	readonly isDeterministic: boolean | null;
-	/** `CONTAINS SQL`, `NO SQL`, `READS SQL DATA` and `MODIFIES SQL DATA`. */
-	readonly dataAccess: 'containsSql' | 'noSql' | 'readsSqlData' | 'modifiesSqlData' | null;
-	/** `SQL SECURITY {DEFINER | INVOKER}`. */
-	readonly security: 'definer' | 'invoker' | null;
-	/** `USING (libraries)` of a JavaScript routine of 9.x. */
-	readonly libraries: readonly LibraryReference[];
-}
+export interface LibraryReference extends NodeOf<'libraryReference'> {}
 
 /**
  * The text of a program in another language after AS, such as the JavaScript of `AS $$ ... $$`, or the bytes of a library of
  * WebAssembly. `$$ ... $$` is a string.
  */
-export type ProgramText = StringLiteral | HexadecimalLiteral | BitValueLiteral;
+export type ProgramText = MysqlNodes[KindsOf<'programText'>];
 
 /** `CREATE [DEFINER = account] PROCEDURE [IF NOT EXISTS] name (parameters) [characteristics] body`. */
-export interface CreateProcedure extends NodeBase, RoutineCharacteristics {
-	readonly kind: 'createProcedure';
-	readonly definer: AccountName | null;
-	readonly hasIfNotExists: boolean;
-	readonly name: QualifiedName;
-	readonly parameters: readonly RoutineParameter[];
-	readonly body: ProgramStatement | ProgramText;
-}
+export interface CreateProcedure extends NodeOf<'createProcedure'> {}
 
 /** `CREATE [DEFINER = account] FUNCTION [IF NOT EXISTS] name (parameters) RETURNS type [characteristics] body`. */
-export interface CreateFunction extends NodeBase, RoutineCharacteristics {
-	readonly kind: 'createStoredFunction';
-	readonly definer: AccountName | null;
-	readonly hasIfNotExists: boolean;
-	readonly name: QualifiedName;
-	readonly parameters: readonly RoutineParameter[];
-	readonly returnType: TypeName;
-	/** The COLLATE of the return type, or null. */
-	readonly returnCollation: string | null;
-	readonly body: ProgramStatement | ProgramText;
-}
+export interface CreateFunction extends NodeOf<'createStoredFunction'> {}
 
 /** `CREATE [AGGREGATE] FUNCTION [IF NOT EXISTS] name RETURNS {STRING | INTEGER | REAL | DECIMAL} SONAME 'library'`. */
-export interface CreateLoadableFunction extends NodeBase {
-	readonly kind: 'createLoadableFunction';
-	readonly isAggregate: boolean;
-	readonly hasIfNotExists: boolean;
-	readonly name: QualifiedName;
-	readonly returnType: 'string' | 'integer' | 'real' | 'decimal';
-	readonly library: StringLiteral;
-}
+export interface CreateLoadableFunction extends NodeOf<'createLoadableFunction'> {}
 
 /** `{FOLLOWS | PRECEDES} trigger` of CREATE TRIGGER. */
-export interface TriggerOrder extends NodeBase {
-	readonly kind: 'triggerOrder';
-	readonly order: 'follows' | 'precedes';
-	readonly trigger: string;
-}
+export interface TriggerOrder extends NodeOf<'triggerOrder'> {}
 
 /** `CREATE [DEFINER = account] TRIGGER [IF NOT EXISTS] name timing event ON table FOR EACH ROW [order] body`. */
-export interface CreateTrigger extends SharedCreateTrigger {
-	readonly definer: AccountName | null;
-	readonly hasIfNotExists: boolean;
-	readonly name: QualifiedName;
-	readonly timing: 'before' | 'after';
-	readonly event: 'insert' | 'update' | 'delete';
-	readonly order: TriggerOrder | null;
-	readonly body: ProgramStatement;
-}
+export interface CreateTrigger extends NodeOf<'createTrigger'> {}
 
 /** `AT time` of an event. */
-export interface EventAt extends NodeBase {
-	readonly kind: 'eventAt';
-	readonly time: Expression;
-}
+export interface EventAt extends NodeOf<'eventAt'> {}
 
 /** `EVERY n unit [STARTS time] [ENDS time]` of an event. */
-export interface EventEvery extends NodeBase {
-	readonly kind: 'eventEvery';
-	readonly interval: Expression;
-	readonly unit: IntervalUnit;
-	readonly starts: Expression | null;
-	readonly ends: Expression | null;
-}
+export interface EventEvery extends NodeOf<'eventEvery'> {}
 
-export type EventSchedule = EventAt | EventEvery;
+export type EventSchedule = MysqlNodes[KindsOf<'eventSchedule'>];
 
 /** The state of an event. DISABLE ON SLAVE is DISABLE ON REPLICA. */
-export type EventStatus = 'enable' | 'disable' | 'disableOnReplica';
+export type EventStatus = (typeof eventStatus)[number];
 
 /**
  * `CREATE [DEFINER = account] EVENT [IF NOT EXISTS] name ON SCHEDULE schedule [ON COMPLETION [NOT] PRESERVE] [status]
  * [COMMENT 'text'] DO body`. NOT PRESERVE and ENABLE are the defaults, as the manual page "CREATE EVENT Statement" says.
  */
-export interface CreateEvent extends NodeBase {
-	readonly kind: 'createEvent';
-	readonly definer: AccountName | null;
-	readonly hasIfNotExists: boolean;
-	readonly name: QualifiedName;
-	readonly schedule: EventSchedule;
-	/** True for ON COMPLETION PRESERVE. */
-	readonly isPreserved: boolean;
-	readonly status: EventStatus;
-	readonly comment: StringLiteral | null;
-	readonly body: ProgramStatement;
-}
+export interface CreateEvent extends NodeOf<'createEvent'> {}
 
 /**
  * `ALTER [DEFINER = account] EVENT name [ON SCHEDULE ...] [ON COMPLETION ...] [RENAME TO name] [status] [COMMENT ...] [DO body]`.
  * A null field is a part that the statement does not change.
  */
-export interface AlterEvent extends NodeBase {
-	readonly kind: 'alterEvent';
-	readonly definer: AccountName | null;
-	readonly name: QualifiedName;
-	readonly schedule: EventSchedule | null;
-	readonly isPreserved: boolean | null;
-	readonly newName: QualifiedName | null;
-	readonly status: EventStatus | null;
-	readonly comment: StringLiteral | null;
-	readonly body: ProgramStatement | null;
-}
+export interface AlterEvent extends NodeOf<'alterEvent'> {}
 
 /** `CREATE LIBRARY [IF NOT EXISTS] name {LANGUAGE name | COMMENT 'text'} ... AS text` of 9.x. */
-export interface CreateLibrary extends NodeBase {
-	readonly kind: 'createLibrary';
-	readonly hasIfNotExists: boolean;
-	readonly name: QualifiedName;
-	readonly language: string | null;
-	readonly comment: StringLiteral | null;
-	readonly body: ProgramText;
-}
+export interface CreateLibrary extends NodeOf<'createLibrary'> {}
 
 /** `ALTER LIBRARY name COMMENT 'text'`. */
-export interface AlterLibrary extends NodeBase {
-	readonly kind: 'alterLibrary';
-	readonly name: QualifiedName;
-	readonly comment: StringLiteral;
-}
+export interface AlterLibrary extends NodeOf<'alterLibrary'> {}
 
 /** `ALTER {PROCEDURE | FUNCTION} name [characteristics]`. */
-export interface AlterRoutine extends NodeBase, RoutineCharacteristics {
-	readonly kind: 'alterRoutine';
-	readonly routineType: 'procedure' | 'function';
-	readonly name: QualifiedName;
-}
+export interface AlterRoutine extends NodeOf<'alterRoutine'> {}
 
 /** An error number of a condition, such as `1051`. */
-export interface ErrorCondition extends NodeBase {
-	readonly kind: 'errorCondition';
-	readonly code: number;
-}
+export interface ErrorCondition extends NodeOf<'errorCondition'> {}
 
 /** `SQLSTATE [VALUE] 'value'`. VALUE adds nothing. */
-export interface SqlStateCondition extends NodeBase {
-	readonly kind: 'sqlStateCondition';
-	readonly sqlState: string;
-}
+export interface SqlStateCondition extends NodeOf<'sqlStateCondition'> {}
 
 /** The name of a condition of DECLARE ... CONDITION. */
-export interface NamedCondition extends NodeBase {
-	readonly kind: 'namedCondition';
-	readonly name: string;
-}
+export interface NamedCondition extends NodeOf<'namedCondition'> {}
 
 /** `SQLWARNING`, `NOT FOUND` and `SQLEXCEPTION` of a handler. */
-export interface ConditionClass extends NodeBase {
-	readonly kind: 'conditionClass';
-	readonly conditionClass: 'sqlWarning' | 'notFound' | 'sqlException';
-}
+export interface ConditionClass extends NodeOf<'conditionClass'> {}
 
-export type HandlerCondition = ErrorCondition | SqlStateCondition | NamedCondition | ConditionClass;
+export type HandlerCondition = MysqlNodes[KindsOf<'handlerCondition'>];
 
 /** `DECLARE names type [DEFAULT value]`. */
-export interface DeclareVariables extends NodeBase {
-	readonly kind: 'declareVariables';
-	readonly names: readonly string[];
-	readonly type: TypeName;
-	readonly collation: string | null;
-	readonly default: Expression | null;
-}
+export interface DeclareVariables extends NodeOf<'declareVariables'> {}
 
 /** `DECLARE name CONDITION FOR {error number | SQLSTATE 'value'}`. */
-export interface DeclareCondition extends NodeBase {
-	readonly kind: 'declareCondition';
-	readonly name: string;
-	readonly condition: ErrorCondition | SqlStateCondition;
-}
+export interface DeclareCondition extends NodeOf<'declareCondition'> {}
 
 /** `DECLARE name CURSOR FOR query`. */
-export interface DeclareCursor extends NodeBase {
-	readonly kind: 'declareCursor';
-	readonly name: string;
-	readonly query: SelectStatement;
-}
+export interface DeclareCursor extends NodeOf<'declareCursor'> {}
 
 /** `DECLARE {CONTINUE | EXIT} HANDLER FOR conditions statement`. */
-export interface DeclareHandler extends NodeBase {
-	readonly kind: 'declareHandler';
-	readonly action: 'continue' | 'exit';
-	readonly conditions: readonly HandlerCondition[];
-	readonly statement: ProgramStatement;
-}
+export interface DeclareHandler extends NodeOf<'declareHandler'> {}
 
-export type Declaration = DeclareVariables | DeclareCondition | DeclareCursor | DeclareHandler;
+export type Declaration = MysqlNodes[KindsOf<'declaration'>];
 
 /** `[label:] BEGIN [declarations] [statements] END [label]`. The label after END repeats the label before BEGIN. */
-export interface Block extends NodeBase {
-	readonly kind: 'block';
-	readonly label: string | null;
-	readonly declarations: readonly Declaration[];
-	readonly statements: readonly ProgramStatement[];
-}
+export interface Block extends NodeOf<'block'> {}
 
 /** `condition THEN statements` of IF and of CASE. */
-export interface ConditionalBranch extends NodeBase {
-	readonly kind: 'conditionalBranch';
-	readonly condition: Expression;
-	readonly statements: readonly ProgramStatement[];
-}
+export interface ConditionalBranch extends NodeOf<'conditionalBranch'> {}
 
 /** `IF condition THEN statements [ELSEIF ...] [ELSE statements] END IF`. */
-export interface IfStatement extends NodeBase {
-	readonly kind: 'ifStatement';
-	/** The IF branch and the ELSEIF branches, in the written order. */
-	readonly branches: readonly ConditionalBranch[];
-	/** The statements of ELSE, or an empty list. */
-	readonly otherwise: readonly ProgramStatement[];
-}
+export interface IfStatement extends NodeOf<'ifStatement'> {}
 
 /** `CASE [value] WHEN ... THEN statements ... [ELSE statements] END CASE`. A WHEN is a value to compare, or a condition without a value. */
-export interface CaseStatement extends NodeBase {
-	readonly kind: 'caseStatement';
-	readonly value: Expression | null;
-	readonly branches: readonly ConditionalBranch[];
-	readonly otherwise: readonly ProgramStatement[];
-}
+export interface CaseStatement extends NodeOf<'caseStatement'> {}
 
 /** `[label:] LOOP statements END LOOP [label]`. */
-export interface LoopStatement extends NodeBase {
-	readonly kind: 'loopStatement';
-	readonly label: string | null;
-	readonly statements: readonly ProgramStatement[];
-}
+export interface LoopStatement extends NodeOf<'loopStatement'> {}
 
 /** `[label:] WHILE condition DO statements END WHILE [label]`. */
-export interface WhileStatement extends NodeBase {
-	readonly kind: 'whileStatement';
-	readonly label: string | null;
-	readonly condition: Expression;
-	readonly statements: readonly ProgramStatement[];
-}
+export interface WhileStatement extends NodeOf<'whileStatement'> {}
 
 /** `[label:] REPEAT statements UNTIL condition END REPEAT [label]`. */
-export interface RepeatStatement extends NodeBase {
-	readonly kind: 'repeatStatement';
-	readonly label: string | null;
-	readonly statements: readonly ProgramStatement[];
-	readonly condition: Expression;
-}
+export interface RepeatStatement extends NodeOf<'repeatStatement'> {}
 
 /** `LEAVE label` and `ITERATE label`. */
-export interface LabelJump extends NodeBase {
-	readonly kind: 'labelJump';
-	readonly jump: 'leave' | 'iterate';
-	readonly label: string;
-}
+export interface LabelJump extends NodeOf<'labelJump'> {}
 
 /** `RETURN value`. */
-export interface Return extends NodeBase {
-	readonly kind: 'return';
-	readonly value: Expression;
-}
+export interface Return extends NodeOf<'return'> {}
 
 /** `OPEN cursor` and `CLOSE cursor`. */
-export interface CursorStatement extends NodeBase {
-	readonly kind: 'cursorStatement';
-	readonly action: 'open' | 'close';
-	readonly cursor: string;
-}
+export interface CursorStatement extends NodeOf<'cursorStatement'> {}
 
 /** `FETCH [[NEXT] FROM] cursor INTO variables`. NEXT and FROM add nothing. */
-export interface FetchCursor extends NodeBase {
-	readonly kind: 'fetchCursor';
-	readonly cursor: string;
-	readonly variables: readonly LocalVariable[];
-}
+export interface FetchCursor extends NodeOf<'fetchCursor'> {}
 
 /** A statement of a program body. */
-export type ProgramStatement =
-	| Statement
-	| Block
-	| IfStatement
-	| CaseStatement
-	| LoopStatement
-	| WhileStatement
-	| RepeatStatement
-	| LabelJump
-	| Return
-	| CursorStatement
-	| FetchCursor;
+export type ProgramStatement = MysqlNodes[KindsOf<'programStatement'>];
 
 /** A condition item of SIGNAL and RESIGNAL, such as `MESSAGE_TEXT = 'text'`. The name is in camelCase, such as `messageText`. */
-export interface SignalItem extends NodeBase {
-	readonly kind: 'signalItem';
-	readonly name: string;
-	readonly value: Expression;
-}
+export interface SignalItem extends NodeOf<'signalItem'> {}
 
 /** `SIGNAL condition [SET items]`. */
-export interface Signal extends NodeBase {
-	readonly kind: 'signal';
-	readonly condition: SqlStateCondition | NamedCondition;
-	readonly items: readonly SignalItem[];
-}
+export interface Signal extends NodeOf<'signal'> {}
 
 /** `RESIGNAL [condition] [SET items]`. */
-export interface Resignal extends NodeBase {
-	readonly kind: 'resignal';
-	readonly condition: SqlStateCondition | NamedCondition | null;
-	readonly items: readonly SignalItem[];
-}
+export interface Resignal extends NodeOf<'resignal'> {}
 
 /**
  * `target = item` of GET DIAGNOSTICS. The item is in camelCase, such as `number`, `rowCount`, `messageText` and
  * `returnedSqlstate`.
  */
-export interface DiagnosticsItem extends NodeBase {
-	readonly kind: 'diagnosticsItem';
-	readonly target: LocalVariable | UserVariable;
-	readonly item: string;
-}
+export interface DiagnosticsItem extends NodeOf<'diagnosticsItem'> {}
 
 /**
  * `GET [CURRENT | STACKED] DIAGNOSTICS items` and `GET ... DIAGNOSTICS CONDITION n items`. CURRENT is the default, so it
  * is `current` when not written.
  */
-export interface GetDiagnostics extends NodeBase {
-	readonly kind: 'getDiagnostics';
-	readonly area: 'current' | 'stacked';
-	/** The number of the condition, or null for the items of the statement. */
-	readonly condition: Expression | null;
-	readonly items: readonly DiagnosticsItem[];
-}
+export interface GetDiagnostics extends NodeOf<'getDiagnostics'> {}
 
-export type ProgramDefinitionStatement =
-	| CreateProcedure
-	| CreateFunction
-	| CreateLoadableFunction
-	| CreateTrigger
-	| CreateEvent
-	| AlterEvent
-	| CreateLibrary
-	| AlterLibrary
-	| AlterRoutine
-	| Signal
-	| Resignal
-	| GetDiagnostics;
+export type ProgramDefinitionStatement = MysqlNodes[KindsOf<'programDefinitionStatement'>];

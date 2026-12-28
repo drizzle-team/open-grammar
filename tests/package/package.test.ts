@@ -5,14 +5,16 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 import { dialects, type DialectEntry } from '../../dialects/index.ts';
 
 const repositoryDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const distDir = join(repositoryDir, 'dist');
 
-// The build takes about 2 seconds, so the test always builds and never tests an old dist/.
+// The build takes a few seconds, so the test always builds and never tests an old dist/.
 rmSync(distDir, { recursive: true, force: true });
 execFileSync(process.execPath, [join(repositoryDir, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', join(repositoryDir, 'tsconfig.build.json')], { stdio: 'inherit' });
+execFileSync(process.execPath, [join(repositoryDir, 'tools', 'add-field-comments.ts')], { stdio: 'inherit' });
 
 const files = readdirSync(distDir, { recursive: true, encoding: 'utf8' }).map((file) => join(distDir, file));
 
@@ -37,6 +39,19 @@ test('the entry points load through the package name in plain Node, and the one-
 		viewReads: ['t'],
 		codemirrorMembers: ['completion', 'completionSource', 'diagnostics', 'extension', 'highlighting', 'inlineSuggestions', 'keymap', 'nameDiagnostics'],
 	});
+});
+
+test('the published types keep the comments of the fields that a schema takes from another file', () => {
+	const commentOf = (dialect: string, typeName: string, fieldName: string): string => {
+		const program = ts.createProgram([join(distDir, 'dialects', dialect, 'src', 'index.d.ts')], { module: ts.ModuleKind.NodeNext, target: ts.ScriptTarget.ES2022, strict: true, types: [] });
+		const checker = program.getTypeChecker();
+		const entry = checker.getSymbolAtLocation(program.getSourceFile(program.getRootFileNames()[0])!)!;
+		const exported = checker.getExportsOfModule(entry).find((symbol) => symbol.name === typeName)!;
+		const type = checker.getDeclaredTypeOfSymbol(exported.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(exported) : exported);
+		return ts.displayPartsToString(type.getProperty(fieldName)!.getDocumentationComment(checker));
+	};
+	assert.equal(commentOf('libsql', 'CreateTable', 'isStrict'), 'True for `STRICT`.');
+	assert.equal(commentOf('postgres', 'SequenceOptions', 'minValue'), '`NO MINVALUE` is `none`.');
 });
 
 test('the build holds no WebAssembly and imports neither Node modules nor PGlite', () => {

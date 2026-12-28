@@ -9,7 +9,7 @@ The AST follows ADR 0001. This document makes its rules concrete. `dialects/post
 ## Nodes
 
 - A node is a plain object. `kind` is the first field and is a camelCase noun, such as `select` or `binaryExpression`. Field names are camelCase full words.
-- Each node type is an `interface` that extends `NodeBase` or a shared node, and has only `readonly` fields and `readonly T[]` lists.
+- The schema of the dialect defines each node (see "The schema"). Each node type is an `interface` with the type of its schema entry, and has only `readonly` fields and `readonly T[]` lists.
 - `NodeBase` gives `start` and `end` (UTF-16 offsets) and `cst`, the CST element of the node. `cst` is not enumerable, so `JSON.stringify` and `assert.deepStrictEqual` skip it.
 - Every field is always present. An absent single child is `null`. An absent list is `[]`. Never use `undefined` or optional fields.
 - A boolean reads as a yes/no question: `isNegated`, `isLateral`, `hasOrdinality`, `hasUniqueKeys`. It is `false` when the clause is absent, or null if the clause also has a form that says no (see "Clauses").
@@ -32,18 +32,61 @@ A clause of a statement or of a column is a field with a name. The AST does not 
 
 The same concept has the same field name and the same node kind in all dialects.
 
-## Shared nodes
+## The schema
 
-ADR 0006 gives the rules. The shared nodes are in `shared/ast/`: `expressions.ts`, `queries.ts`, `tables.ts` and `utility.ts`. A Postgres node of a shared construct extends its shared node with `PostgresNodes` (`dialects/postgres/src/ast/types/nodes.ts`) and adds the fields that only Postgres has:
+`dialects/<name>/src/ast/schema.ts` is the only source of the node shapes of a dialect. The TypeScript types, the check of the node shape in the audit and the child fields of the walk come from it. ADR 0009 gives the reasons.
 
 ```ts
-export interface Relation extends SharedRelation<PostgresNodes> {
-	readonly isOnly: boolean;
-	readonly tableSample: TableSample | null;
-}
+export const schema = defineNodes({
+	groups: {
+		fromItem: ['relation', 'subquerySource', 'functionSource', 'rowsFrom', 'xmlTable', 'jsonTable', 'join'],
+	},
+	nodes: {
+		tableSample: {
+			method: 'qualifiedName',
+			arguments: 'expression[]',
+			repeatable: 'expression?',
+		},
+	},
+});
 ```
 
-A shared node without children, such as `ColumnReference`, is re-exported as it is. The shared constructs are the literals except bit strings, column references, `*`, parameters, the operators, AND, OR, NOT, IS NULL, IS DISTINCT FROM, LIKE, BETWEEN, IN, EXISTS, subqueries, rows, CASE, CAST, COLLATE, function calls, sort items and windows; SELECT, VALUES, the set operations, targets, WITH, FROM items (relation, subquery, function, join), the SET items, RETURNING, index elements, ON CONFLICT, INSERT, UPDATE and DELETE; column definitions with their constraints, CHECK in a table, CREATE TABLE, CREATE TABLE AS, CREATE VIEW, CREATE INDEX and CREATE TRIGGER; and BEGIN, COMMIT, ROLLBACK, the savepoint statements, DROP with its `objectName`, and EXPLAIN. A new shared construct moves the fields that all dialects have into a shared node, and a new child type of a shared node gets a key in `DialectNodes`.
+`nodes` has the fields of each kind. `groups` names the unions of kinds, and a group can hold other groups. The value of a field is one of these forms:
+
+- A name: a kind, a group, or one of `string`, `number`, `boolean` and `qualifiedName`. After the name, `?` allows null and `[]` makes a list. `'number?[]'` is a list whose items can be null.
+- `['asc', 'desc', null]`: one of these words, here with null.
+- `{ listOf: ['insert', 'update'] }`: a list of words.
+- `{ words: ['none', null], or: 'numberValue' }`: one of these words or the named type, here also with null.
+- `{ anyOf: ['typeName', 'string'] }`: one of several named types.
+
+The comment of a field is in the schema, and the editor shows it on the field of the type. The comment of a node is on its interface in `types/`, because TypeScript shows no comment of a schema key on an interface. `npm run build` runs `tools/add-field-comments.ts`, because TypeScript leaves the comments of a spread object from another file out of the published types.
+
+To add a node:
+
+1. Add the kind with its fields to `nodes`, and add the kind to its groups.
+2. Add the interface to the type file of its family: `export interface TableSample extends NodeOf<'tableSample'> {}`. The compiler prints this name in messages.
+3. Add a line for the kind to the map in `types/nodes.ts`. A missing line and a line with the type of another kind are compiler errors.
+4. Run `npm run generate -- <dialect>`, which writes the child fields.
+
+To change a field, change it in the schema and run the generator. The compiler reports a wrong name in the schema at its field.
+
+The package does not export the schema at run time, because it would add about 10 KB gzip to the Postgres entries. An import of it from `src/` must be `import type`, except in the schema of another dialect.
+
+## Shared nodes
+
+ADR 0006 gives the rules. The fields of the shared nodes are objects in `shared/ast/`: `expressions.ts`, `queries.ts`, `tables.ts` and `utility.ts`. The schema of a dialect spreads the object and adds the fields that only this dialect has:
+
+```ts
+relation: {
+	...sharedRelation,
+	isOnly: 'boolean',
+	tableSample: 'tableSample?',
+},
+```
+
+A name in a shared object means the kind or the group of the dialect that spreads the object. `alias: 'alias?'` in `sharedRelation` is the alias node of Postgres in the Postgres schema and the alias node of SQLite in the SQLite schema.
+
+A shared node without fields of a dialect, such as `ColumnReference`, has its interface in `shared/ast/`, and the dialects re-export it. The shared constructs are the literals except bit strings, column references, `*`, parameters, the operators, AND, OR, NOT, IS NULL, IS DISTINCT FROM, LIKE, BETWEEN, IN, EXISTS, subqueries, rows, CASE, CAST, COLLATE, function calls, sort items and windows; SELECT, VALUES, the set operations, targets, WITH, FROM items (relation, subquery, function, join), the SET items, RETURNING, index elements, ON CONFLICT, INSERT, UPDATE and DELETE; column definitions with their constraints, CHECK in a table, CREATE TABLE, CREATE TABLE AS, CREATE VIEW, CREATE INDEX and CREATE TRIGGER; and BEGIN, COMMIT, ROLLBACK, the savepoint statements, DROP with its `objectName`, and EXPLAIN. A new shared construct moves the fields that all dialects have into a shared node, and each dialect with the construct must have a kind or a group for each name in the shared node.
 
 ## Names
 
@@ -106,7 +149,8 @@ The parser builds the CST without recursion, so a long statement gives a deep CS
 
 Files of a family (here `tables` as an example):
 
-- `dialects/postgres/src/ast/types/tables.ts`: the node interfaces and the union `TableStatement`. The union is part of `Statement` in `types/statement.ts`, and `types/index.ts` exports the file. Replace `never` with the union of the family.
+- `dialects/postgres/src/ast/schema.ts`: the fields of the nodes and the group `tableStatement`, which is part of the group `statement`.
+- `dialects/postgres/src/ast/types/tables.ts`: the interface of each node with its comment, and the type `TableStatement` of the group. `types/index.ts` exports the file.
 - `dialects/postgres/src/ast/statements/tables.ts`: the builders of the statement kinds of the family, as the record `tableBuilders`. `index.ts` puts the records of all families into `postgresBuilders`. Nothing registers on load, so the package has no side effects, and an entry point imports only the families that it needs.
 - `tests/postgres/ast/tables.test.ts`: the tests. A new helper of shared use goes into `dialects/postgres/src/ast/build/`.
 
@@ -143,7 +187,7 @@ Rules that several families use have one owner. The owner writes the types into 
 - C: role names (`RoleSpec`, `role_list`) and privileges, also for OWNER TO and policies.
 - D: setting values (`var_value`, `var_list`, `set_rest`), also for ALTER ROLE SET and function SET clauses, and the object types of DROP, COMMENT and SECURITY LABEL (`object_type_any_name`, `object_type_name`).
 
-Testing: use `tests/postgres/ast/helpers.ts`. Compare `statementData(sql)` or `expressionData(text)` (the AST without offsets) with the expected data written out, add a few offset checks, and use `assertSameAst` for spellings that must give one AST. Then run `node tests/kit/ast-audit.ts postgres`. The audit checks that every value token of the source (identifiers, strings, numbers, parameters and operators) is in the AST, after the normalizations in the tables of `tests/postgres/kit.ts`. It checks the node shape against the table of the node kinds in `src/generated/node-table.ts`, and it finds keywords that the AST ignores. After a change of a node interface, run `npm run generate -- <dialect>`. Add a row to these tables only for a normalization that the design describes. An exception other than `AstNotImplementedError` on SQL that Postgres accepts is a bug, and the count for the family must be zero. `node tests/kit/ast-audit.ts postgres --kinds` lists every statement kind with its corpus count and builder state, and `node tests/postgres/conformance/mutate.ts --audit` runs the audit on the broken statements that Postgres accepts.
+Testing: use `tests/postgres/ast/helpers.ts`. Compare `statementData(sql)` or `expressionData(text)` (the AST without offsets) with the expected data written out, add a few offset checks, and use `assertSameAst` for spellings that must give one AST. Then run `node tests/kit/ast-audit.ts postgres`. The audit checks that every value token of the source (identifiers, strings, numbers, parameters and operators) is in the AST, after the normalizations in the tables of `tests/postgres/kit.ts`. It checks the node shape against the schema, and it finds keywords that the AST ignores. After a change of the schema, run `npm run generate -- <dialect>`. Add a row to these tables only for a normalization that the design describes. An exception other than `AstNotImplementedError` on SQL that Postgres accepts is a bug, and the count for the family must be zero. `node tests/kit/ast-audit.ts postgres --kinds` lists every statement kind with its corpus count and builder state, and `node tests/postgres/conformance/mutate.ts --audit` runs the audit on the broken statements that Postgres accepts.
 
 ## Statement families
 
@@ -283,7 +327,7 @@ The chains that the parser nests on one side are loops, as in Postgres: the oper
 
 ## libSQL
 
-The nodes of libSQL are in `dialects/libsql/src/ast/types/nodes.ts`, with `LibsqlNodes`, and its builders in `dialects/libsql/src/ast/index.ts`. A libSQL statement has the node of SQLite, except where libSQL adds a field or a node:
+The schema of libSQL in `dialects/libsql/src/ast/schema.ts` spreads the schema of SQLite and replaces the groups and nodes that differ. The names in an inherited node then mean the groups of libSQL: `alterTable` has the fields of SQLite, and its `actions` can hold the `alterColumn` of libSQL. The types with `LibsqlNodes` are in `dialects/libsql/src/ast/types/nodes.ts`, and the builders are in `dialects/libsql/src/ast/index.ts`. A libSQL statement has the node of SQLite, except where libSQL adds a field or a node:
 
 - `beginTransaction` has `isReadOnly`, true for `BEGIN READONLY`. Its `mode` is then `deferred`, because libSQL starts it as a DEFERRED transaction.
 - `createTable` has `hasRandomRowid`, true for the option `RANDOM ROWID`.

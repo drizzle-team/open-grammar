@@ -4,6 +4,8 @@ status: accepted
 
 # Dialects share the AST nodes of the SQL that they share, with the node types of the dialect as a parameter
 
+> Note of 2026-12-28: ADR 0009 changes how a shared node is written. A shared node is an object with fields that the schema of a dialect spreads, so the type parameter and `DialectNodes` do not exist. The rules for what is shared are still valid.
+
 ADR 0001 gives one AST for Postgres. A second dialect, SQLite, has most of the same constructs, and the shared parts (the name analysis, the document knowledge, the summary) must work on both. We decided that a node type is shared when the construct means the same in all dialects that have it. A shared node takes the node types of the dialect as a parameter, so that its children have the exact types of that dialect. A dialect extends a shared node with its own fields and adds its own nodes to its unions. The shared parts read the union of the nodes of all dialects.
 
 ```ts

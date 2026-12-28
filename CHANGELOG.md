@@ -11,6 +11,7 @@ The first release. The API can change in any 0.x release.
   - CREATE TABLE has `columns`, `constraints` and `likes` in place of `elements`. ClickHouse also has `indexes`, `projections` and `codecs`.
   - The options of a sequence are one `sequenceOptions` node.
   - The options of roles, functions, transactions, extensions, default privileges and foreign data wrappers, the characteristics of MySQL routines, the authentication of MySQL accounts and the common MySQL table options are fields of the statement.
+  - The maps of the node types `SqliteNodes`, `LibsqlNodes`, `DuckdbNodes`, `ClickhouseNodes` and `MysqlNodes` have a key for each node kind and each group. The key `withClause` is now `with`. `ClickhouseNodes` and `MysqlNodes` have no `returning`, `MysqlNodes` has no `functionExpression`, and `typeName` of `DuckdbNodes` is the node of that kind and not the union `Type`.
   - A statement that repeats a clause, when the server rejects the repeat, has no AST: `AstBuildError` names the clause.
   - A repeat that the server accepts has the clause that the server uses. This is the last one for the transaction modes of Postgres, DEFAULT in SQLite and libSQL, `USING COMPRESSION` in DuckDB, and the column attributes, routine characteristics and table options of MySQL.
   - `walk`, `childrenOf` and the other helpers of `utils.ast` throw an error for a node kind that the dialect does not have.

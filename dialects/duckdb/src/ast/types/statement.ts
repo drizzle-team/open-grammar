@@ -1,6 +1,5 @@
-import type { Delete, Insert, Merge, SelectStatement, Update } from './queries.ts';
-import type { TableStatement } from './tables.ts';
-import type { UtilityStatement } from './utility.ts';
+import type { KindsOf } from '../schema.ts';
+import type { DuckdbNodes } from './nodes.ts';
 
 /** The AST of one statement. */
-export type Statement = SelectStatement | Insert | Update | Delete | Merge | TableStatement | UtilityStatement;
+export type Statement = DuckdbNodes[KindsOf<'statement'>];

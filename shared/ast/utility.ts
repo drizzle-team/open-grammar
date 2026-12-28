@@ -1,52 +1,39 @@
-import type { DialectNodes, NodeBase, QualifiedName } from './node.ts';
+import type { NodeFrom } from './node-schema.ts';
 
-/** `BEGIN`. The modes of the transaction are fields of the dialect. */
-export interface SharedBeginTransaction extends NodeBase {
-	readonly kind: 'beginTransaction';
-}
-
-/** `COMMIT` and `END`. */
-export interface SharedCommitTransaction extends NodeBase {
-	readonly kind: 'commitTransaction';
-}
-
-/** `ROLLBACK` without `TO`. */
-export interface SharedRollbackTransaction extends NodeBase {
-	readonly kind: 'rollbackTransaction';
-}
+export const savepoint = {
+	name: 'string',
+} as const;
 
 /** `SAVEPOINT name`. */
-export interface Savepoint extends NodeBase {
-	readonly kind: 'savepoint';
-	readonly name: string;
-}
+export interface Savepoint extends NodeFrom<'savepoint', typeof savepoint> {}
+
+export const releaseSavepoint = {
+	name: 'string',
+} as const;
 
 /** `RELEASE [SAVEPOINT] name`. */
-export interface ReleaseSavepoint extends NodeBase {
-	readonly kind: 'releaseSavepoint';
-	readonly name: string;
-}
+export interface ReleaseSavepoint extends NodeFrom<'releaseSavepoint', typeof releaseSavepoint> {}
+
+export const rollbackToSavepoint = {
+	name: 'string',
+} as const;
 
 /** `ROLLBACK [TRANSACTION] TO [SAVEPOINT] name`. */
-export interface RollbackToSavepoint extends NodeBase {
-	readonly kind: 'rollbackToSavepoint';
-	readonly name: string;
-}
+export interface RollbackToSavepoint extends NodeFrom<'rollbackToSavepoint', typeof rollbackToSavepoint> {}
+
+export const objectName = {
+	name: 'qualifiedName',
+} as const;
 
 /** A dotted or single name of an object, such as a schema, a collation or a column `t.a`. */
-export interface ObjectName extends NodeBase {
-	readonly kind: 'objectName';
-	readonly name: QualifiedName;
-}
+export interface ObjectName extends NodeFrom<'objectName', typeof objectName> {}
 
 /** `DROP type [IF EXISTS] objects`. The object types and the objects are fields of the dialect. */
-export interface SharedDrop extends NodeBase {
-	readonly kind: 'drop';
-	readonly hasIfExists: boolean;
-}
+export const sharedDrop = {
+	hasIfExists: 'boolean',
+} as const;
 
 /** `EXPLAIN statement`. */
-export interface SharedExplain<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'explain';
-	readonly statement: D['explainableStatement'];
-}
+export const sharedExplain = {
+	statement: 'explainableStatement',
+} as const;

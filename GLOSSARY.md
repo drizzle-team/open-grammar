@@ -121,11 +121,15 @@ The object that a dialect gives to the shared parts: the parse dialect plus the 
 _Avoid_: dialect support, language service
 
 **Shared node**:
-An AST node type that all dialects use for a construct that means the same in each of them, such as `SharedSelect` or `ColumnReference`. It lives in `shared/ast/`. A shared node with children takes the dialect nodes as its parameter, and a dialect extends it with its own fields.
+The fields of an AST node that all dialects use for a construct that means the same in each of them, such as `sharedSelect` or `columnReference`. It lives in `shared/ast/`. The node schema of a dialect spreads it and adds the fields of the dialect.
 _Avoid_: common node, base node, core node
 
+**Node schema**:
+The object in `ast/schema.ts` of a dialect with the fields of each node kind and the groups of kinds. The node types, the shape check of the tests and the child fields of the walk come from it.
+_Avoid_: node table, node definitions
+
 **Dialect nodes**:
-The map of the node types of one dialect, such as `PostgresNodes`: its expression union, its select union, its type name and the others. A shared node reads the types of its children from this map.
+The map from each node kind and each group of one dialect to its named type, such as `PostgresNodes`. The types of the fields come from this map.
 _Avoid_: node registry, type map
 
 **Union of all dialects**:

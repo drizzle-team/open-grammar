@@ -1,147 +1,80 @@
-import type {
-	InsertTarget,
-	SharedAlias,
-	SharedAssignment,
-	SharedAssignmentTarget,
-	SharedCommonTableExpression,
-	SharedConflictTarget,
-	SharedDelete,
-	SharedFunctionSource,
-	SharedIndexElement,
-	SharedInsert,
-	SharedJoin,
-	SharedMultipleAssignment,
-	SharedOnConflict,
-	SharedRelation,
-	SharedReturningClause,
-	SharedSelect,
-	SharedSetOperation,
-	SharedSubquerySource,
-	SharedTarget,
-	SharedUpdate,
-	SharedValues,
-	SharedSelectTail,
-	SharedWithClause,
-} from '../../../../../shared/ast/queries.ts';
-import type { QualifiedName } from '../../../../../shared/ast/node.ts';
-import type { Expression } from './expressions.ts';
+export type { InsertTarget } from '../../../../../shared/ast/queries.ts';
+import type { KindsOf, NodeOf, conflictAction } from '../schema.ts';
 import type { SqliteNodes } from './nodes.ts';
 
-export type { InsertTarget };
-
 /** `SELECT ...`. In a compound select, ORDER BY and LIMIT belong to the `setOperation`. */
-export interface Select extends SharedSelect<SqliteNodes> {
-	/** True for `DISTINCT`. `ALL` and no word are false. */
-	readonly isDistinct: boolean;
-}
+export interface Select extends NodeOf<'select'> {}
 
 /** `VALUES (...), (...)`. SQLite has no ORDER BY or LIMIT on VALUES: in a compound select they belong to the `setOperation`. */
-export interface Values extends SharedValues<SqliteNodes> {
-	readonly with: WithClause | null;
-}
+export interface Values extends NodeOf<'values'> {}
 
 /** `UNION`, `UNION ALL`, `INTERSECT` and `EXCEPT`. */
-export interface SetOperation extends SharedSetOperation<SqliteNodes>, SharedSelectTail<SqliteNodes> {}
+export interface SetOperation extends NodeOf<'setOperation'> {}
 
-export type SelectStatement = Select | Values | SetOperation;
+export type SelectStatement = SqliteNodes[KindsOf<'selectStatement'>];
 
 /** An item of a select list or a RETURNING list: `expression [AS] alias`. */
-export interface Target extends SharedTarget<SqliteNodes> {}
+export interface Target extends NodeOf<'target'> {}
 
-export interface WithClause extends SharedWithClause<SqliteNodes> {}
+export interface WithClause extends NodeOf<'with'> {}
 
-export interface CommonTableExpression extends SharedCommonTableExpression<SqliteNodes> {
-	readonly materialized: 'materialized' | 'notMaterialized' | null;
-}
+export interface CommonTableExpression extends NodeOf<'commonTableExpression'> {}
 
 /** `AS name` or `name` after an item of FROM. */
-export interface Alias extends SharedAlias {}
+export interface Alias extends NodeOf<'alias'> {}
 
 /** A table or view in FROM or as the target of UPDATE and DELETE. */
-export interface Relation extends SharedRelation<SqliteNodes> {
-	/** The index of `INDEXED BY name`, or null. */
-	readonly indexedBy: string | null;
-	/** False for `NOT INDEXED`, which keeps SQLite from using an index of the table. */
-	readonly canUseIndex: boolean;
-}
+export interface Relation extends NodeOf<'relation'> {}
 
 /** `(SELECT ...) [alias]`. */
-export interface SubquerySource extends SharedSubquerySource<SqliteNodes> {}
+export interface SubquerySource extends NodeOf<'subquerySource'> {}
 
 /** A table-valued function in FROM: `f(x) [alias]`. */
-export interface FunctionSource extends SharedFunctionSource<SqliteNodes> {}
+export interface FunctionSource extends NodeOf<'functionSource'> {}
 
 /**
  * A join. A comma in FROM is a join of the chain, as `JOIN` is: `FROM a, b` is `FROM a JOIN b`, and the condition of a later
  * join sees `a`. So the FROM list of SQLite has one item at most. Parentheses around a join keep their alias.
  */
-export interface Join extends SharedJoin<SqliteNodes> {
-	readonly joinType: 'inner' | 'left' | 'right' | 'full' | 'cross';
-	readonly alias: Alias | null;
-}
+export interface Join extends NodeOf<'join'> {}
 
-export type FromItem = Relation | SubquerySource | FunctionSource | Join;
+export type FromItem = SqliteNodes[KindsOf<'fromItem'>];
 
 /** A column as the target of an INSERT column list or an UPDATE SET item. */
-export interface AssignmentTarget extends SharedAssignmentTarget {}
+export interface AssignmentTarget extends NodeOf<'assignmentTarget'> {}
 
 /** `target = value` in SET. */
-export interface Assignment extends SharedAssignment<SqliteNodes> {}
+export interface Assignment extends NodeOf<'assignment'> {}
 
 /** `(a, b) = value` in SET. */
-export interface MultipleAssignment extends SharedMultipleAssignment<SqliteNodes> {}
+export interface MultipleAssignment extends NodeOf<'multipleAssignment'> {}
 
-export type SetItem = Assignment | MultipleAssignment;
+export type SetItem = SqliteNodes[KindsOf<'setItem'>];
 
 /** `RETURNING targets`. */
-export interface ReturningClause extends SharedReturningClause<SqliteNodes> {}
+export interface ReturningClause extends NodeOf<'returning'> {}
 
 /** An item of the column list of `ON CONFLICT (...)` and of PRIMARY KEY and UNIQUE in a table. `(a)` is the column `a`. */
-export interface IndexElement extends SharedIndexElement<SqliteNodes> {
-	readonly collation: QualifiedName | null;
-	readonly nulls: 'first' | 'last' | null;
-}
+export interface IndexElement extends NodeOf<'indexElement'> {}
 
 /** `ON CONFLICT (elements) [WHERE ...]`. */
-export interface ConflictTarget extends SharedConflictTarget<SqliteNodes> {}
+export interface ConflictTarget extends NodeOf<'conflictTarget'> {}
 
 /** `ON CONFLICT [target] DO NOTHING` and `ON CONFLICT [target] DO UPDATE SET ...`. Only the last clause can have no target. */
-export interface OnConflict extends SharedOnConflict<SqliteNodes> {
-	readonly target: ConflictTarget | null;
-	readonly action: 'nothing' | 'update';
-}
+export interface OnConflict extends NodeOf<'onConflict'> {}
 
 /**
  * The action of `OR ...` after INSERT and UPDATE, and of `ON CONFLICT ...` on a constraint. It is null when the text has none:
  * then a statement takes the action of the constraint, and a constraint takes `abort`.
  */
-export type ConflictAction = 'rollback' | 'abort' | 'fail' | 'ignore' | 'replace';
+export type ConflictAction = (typeof conflictAction)[number];
 
 /** `INSERT`, `REPLACE` and `INSERT OR ...`. `REPLACE` is `INSERT OR REPLACE`. */
-export interface Insert extends SharedInsert<SqliteNodes> {
-	readonly with: WithClause | null;
-	readonly alias: string | null;
-	readonly returning: ReturningClause | null;
-	readonly conflictAction: ConflictAction | null;
-	/** The ON CONFLICT clauses in the written order. */
-	readonly upserts: readonly OnConflict[];
-}
+export interface Insert extends NodeOf<'insert'> {}
 
-export interface Update extends SharedUpdate<SqliteNodes> {
-	readonly with: WithClause | null;
-	readonly table: Relation;
-	readonly from: readonly FromItem[];
-	readonly returning: ReturningClause | null;
-	readonly conflictAction: ConflictAction | null;
-	readonly where: Expression | null;
-}
+export interface Update extends NodeOf<'update'> {}
 
-export interface Delete extends SharedDelete<SqliteNodes> {
-	readonly with: WithClause | null;
-	readonly table: Relation;
-	readonly returning: ReturningClause | null;
-	readonly where: Expression | null;
-}
+export interface Delete extends NodeOf<'delete'> {}
 
 /** The statements of a WITH query. */
-export type PreparableStatement = SelectStatement;
+export type PreparableStatement = SqliteNodes[KindsOf<'preparableStatement'>];

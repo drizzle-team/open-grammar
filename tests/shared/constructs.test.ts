@@ -3,10 +3,14 @@
 // (ADR 0006), apart from the `sharedNodeDifferences` of the kit of a dialect. The fields of a dialect, which can have the
 // same name in two dialects, are not compared.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import ts from 'typescript';
+import { isDeepStrictEqual } from 'node:util';
 import { dialects } from '../../dialects/index.ts';
+import * as expressions from '../../shared/ast/expressions.ts';
+import type { FieldSchema, NodeSchema } from '../../shared/ast/node-schema.ts';
+import * as queries from '../../shared/ast/queries.ts';
+import * as tables from '../../shared/ast/tables.ts';
+import * as utility from '../../shared/ast/utility.ts';
 import type { AstKit, DialectKit } from '../kit/dialect.ts';
 
 /** The kits of the dialects with an AST. A kit without an editor has the format too. */
@@ -16,6 +20,7 @@ const kits: Readonly<Record<string, ConstructKit>> = Object.fromEntries(
 	await Promise.all(dialects.flatMap((dialect) => (dialect.kit === null ? [] : [dialect.kit])).map(async (path) => [path.split('/')[1], ((await import(new URL(`../../${path}`, import.meta.url).href)) as { kit: ConstructKit }).kit] as const)),
 );
 const reference = 'postgres';
+const schemas = await Promise.all(Object.keys(kits).map(async (name) => ({ name, ...((await import(new URL(`../../dialects/${name}/src/ast/schema.ts`, import.meta.url).href)) as { schema: NodeSchema }).schema })));
 
 interface Construct {
 	readonly sql: string;
@@ -56,35 +61,14 @@ const constructs: readonly Construct[] = [
 	{ sql: 'select a, -- first\n/* b */ b\n-- own\n, c from t -- tail\nwhere x; -- end\n-- last', dialects: all },
 ];
 
-/** The fields of each shared node kind, read from the interfaces of `shared/ast/`, with the fields of the interfaces that they extend. */
-function sharedFields(): Map<string, Set<string>> {
-	const interfaces = new Map<string, { readonly kind: string | null; readonly fields: string[]; readonly bases: string[] }>();
-	for (const name of ['expressions', 'queries', 'tables', 'utility']) {
-		const file = new URL(`../../shared/ast/${name}.ts`, import.meta.url);
-		const source = ts.createSourceFile(name, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest);
-		for (const statement of source.statements) {
-			if (!ts.isInterfaceDeclaration(statement)) continue;
-			let kind: string | null = null;
-			const fields: string[] = [];
-			for (const member of statement.members) {
-				if (!ts.isPropertySignature(member) || !ts.isIdentifier(member.name)) continue;
-				if (member.name.text === 'kind' && member.type !== undefined && ts.isLiteralTypeNode(member.type) && ts.isStringLiteral(member.type.literal)) kind = member.type.literal.text;
-				else fields.push(member.name.text);
-			}
-			const bases = (statement.heritageClauses ?? []).flatMap((clause) => clause.types.map((type) => type.expression.getText(source)));
-			interfaces.set(statement.name.text, { kind, fields, bases });
-		}
-	}
-	const fieldsOf = (name: string): string[] => {
-		const item = interfaces.get(name);
-		return item === undefined ? [] : [...item.fields, ...item.bases.flatMap(fieldsOf)];
-	};
-	const result = new Map<string, Set<string>>();
-	for (const [name, item] of interfaces) if (item.kind !== null) result.set(item.kind, new Set(fieldsOf(name)));
-	return result;
-}
-
-const shared = sharedFields();
+/** The shared fields of each node kind. The object of the kind `select` is `sharedSelect`, and a node without parts of the dialect, such as `savepoint`, has the name of its kind. */
+const sharedNodes = new Map(
+	Object.entries({ ...expressions, ...queries, ...tables, ...utility })
+		.filter(([, value]) => !Array.isArray(value))
+		.map(([name, fields]) => [name.replace(/^shared(.)/, (_, first: string) => first.toLowerCase()), fields as Readonly<Record<string, FieldSchema>>] as const)
+		.filter(([kind]) => schemas.some(({ nodes }) => Object.hasOwn(nodes, kind))),
+);
+const shared = new Map([...sharedNodes].map(([kind, fields]) => [kind, new Set(Object.keys(fields))]));
 
 /** The differences of the shared fields between two ASTs. Two nodes of other kinds than the shared ones are not compared. */
 function differences(left: unknown, right: unknown, path: string, into: string[]): void {
@@ -117,9 +101,24 @@ function astsOf(kit: ConstructKit, sql: string): unknown[] {
 	return document.statements.filter((statement) => statement.end > statement.start).map((statement) => document.ast(statement));
 }
 
-test('the shared nodes have the fields of their interfaces', () => {
+test('the shared nodes have the fields of their objects', () => {
 	assert.deepEqual([...(shared.get('select') ?? [])].sort(), ['from', 'groupBy', 'having', 'limit', 'offset', 'orderBy', 'targets', 'where', 'windows', 'with']);
 	assert.ok(shared.size > 50, `${shared.size} shared node kinds`);
+});
+
+/** The fields of a dialect that differ from the shared field, each with the reason. */
+const changedSharedFields: Readonly<Record<string, string>> = {
+	'clickhouse insert.query': 'The rows of VALUES are no select statement in ClickHouse.',
+	'mysql columnDefinition.type': 'A column of MySQL always has a type.',
+};
+
+test('a node of a dialect keeps the fields of its shared node, apart from the listed ones', () => {
+	const changed = schemas.flatMap(({ name, nodes }) =>
+		[...sharedNodes]
+			.filter(([kind]) => Object.hasOwn(nodes, kind))
+			.flatMap(([kind, fields]) => Object.keys(fields).filter((field) => !isDeepStrictEqual(nodes[kind][field], fields[field])).map((field) => `${name} ${kind}.${field}`)),
+	);
+	assert.deepEqual(changed.sort(), Object.keys(changedSharedFields));
 });
 
 test('each dialect that has a shared construct formats it with the layout of Postgres, apart from the format differences of its kit', () => {

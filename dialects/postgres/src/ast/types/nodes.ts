@@ -1,4 +1,326 @@
 import type {
+	AllColumns,
+	AllFieldsSelection,
+	AndExpression,
+	ArrayComparison,
+	ArrayConstructor,
+	ArraySubquery,
+	AtLocal,
+	AtTimeZone,
+	BetweenExpression,
+	BinaryExpression,
+	BitStringLiteral,
+	BooleanLiteral,
+	BooleanTest,
+	CaseExpression,
+	CastExpression,
+	CoalesceExpression,
+	CollateExpression,
+	CollationFor,
+	ColumnReference,
+	DefaultValue,
+	DistinctFrom,
+	DocumentTest,
+	ExistsExpression,
+	Expression,
+	ExtractExpression,
+	FieldSelection,
+	FrameBound,
+	FunctionArgument,
+	FunctionCall,
+	FunctionExpression,
+	GreatestExpression,
+	GroupingExpression,
+	InList,
+	InSubquery,
+	Indirection,
+	IndirectionStep,
+	IntegerLiteral,
+	JsonArgument,
+	JsonArrayAggregate,
+	JsonArrayConstructor,
+	JsonArrayQuery,
+	JsonBehavior,
+	JsonExists,
+	JsonFormat,
+	JsonInput,
+	JsonKeyValue,
+	JsonObjectAggregate,
+	JsonObjectConstructor,
+	JsonParse,
+	JsonQuery,
+	JsonReturning,
+	JsonScalar,
+	JsonSerialize,
+	JsonTest,
+	JsonValue,
+	LabeledExpression,
+	LeastExpression,
+	LikeExpression,
+	Literal,
+	MergeActionFunction,
+	NamedArgument,
+	NormalizeExpression,
+	NormalizedTest,
+	NotExpression,
+	NullIfExpression,
+	NullLiteral,
+	NullTest,
+	NumericLiteral,
+	OrExpression,
+	OverlapsExpression,
+	OverlayExpression,
+	Parameter,
+	PositionExpression,
+	RowConstructor,
+	ScalarSubquery,
+	SimilarToExpression,
+	Slice,
+	SortItem,
+	SpecialFunction,
+	SqlValueFunction,
+	StringLiteral,
+	SubqueryComparison,
+	Subscript,
+	SubstringExpression,
+	SubstringSimilarExpression,
+	TreatExpression,
+	TrimExpression,
+	TypeName,
+	UnaryExpression,
+	WhenClause,
+	WindowDefinition,
+	WindowFrame,
+	WindowReference,
+	WindowSpecification,
+	XmlConcat,
+	XmlElement,
+	XmlExists,
+	XmlForest,
+	XmlParse,
+	XmlProcessingInstruction,
+	XmlRoot,
+	XmlSerialize,
+} from './expressions.ts';
+import type {
+	Alias,
+	Assignment,
+	AssignmentTarget,
+	CommonTableExpression,
+	ConflictConstraint,
+	ConflictTarget,
+	Cube,
+	CurrentOf,
+	CycleClause,
+	Delete,
+	Distinct,
+	EmptyGroupingSet,
+	FromItem,
+	FunctionColumn,
+	FunctionSource,
+	GroupingElement,
+	GroupingSets,
+	IndexElement,
+	Insert,
+	InsertTarget,
+	IntoClause,
+	Join,
+	JsonTable,
+	JsonTableColumn,
+	JsonTableExistsColumn,
+	JsonTableNestedColumns,
+	JsonTableValueColumn,
+	LockingClause,
+	Merge,
+	MergeDelete,
+	MergeDoNothing,
+	MergeInsert,
+	MergeUpdate,
+	MergeWhenClause,
+	MultipleAssignment,
+	OnConflict,
+	OrdinalityColumn,
+	PreparableStatement,
+	Relation,
+	ReturningAlias,
+	ReturningClause,
+	Rollup,
+	RowsFrom,
+	RowsFromItem,
+	SearchClause,
+	Select,
+	SelectStatement,
+	SetItem,
+	SetOperation,
+	SubquerySource,
+	TableSample,
+	Target,
+	Update,
+	Values,
+	WithClause,
+	XmlNamespace,
+	XmlTable,
+	XmlTableColumn,
+} from './queries.ts';
+import type {
+	AlterSequence,
+	AlterStatistics,
+	AlterTable,
+	AlterTableAction,
+	AlterTableAddColumn,
+	AlterTableAddConstraint,
+	AlterTableAddIdentity,
+	AlterTableAlterConstraint,
+	AlterTableAttachPartition,
+	AlterTableCluster,
+	AlterTableColumnDefault,
+	AlterTableColumnGenericOptions,
+	AlterTableColumnNotNull,
+	AlterTableColumnOptions,
+	AlterTableColumnType,
+	AlterTableDetachPartition,
+	AlterTableDropColumn,
+	AlterTableDropConstraint,
+	AlterTableDropExpression,
+	AlterTableDropIdentity,
+	AlterTableGenericOptions,
+	AlterTableInherit,
+	AlterTableMoveAll,
+	AlterTableOf,
+	AlterTableOwner,
+	AlterTableRelationOptions,
+	AlterTableReplicaIdentity,
+	AlterTableRowSecurity,
+	AlterTableRuleState,
+	AlterTableSetAccessMethod,
+	AlterTableSetCompression,
+	AlterTableSetExpression,
+	AlterTableSetIdentity,
+	AlterTableSetPersistence,
+	AlterTableSetStatistics,
+	AlterTableSetStorage,
+	AlterTableSetTablespace,
+	AlterTableSetWithoutOids,
+	AlterTableTriggerState,
+	AlterTableValidateConstraint,
+	CheckConstraint,
+	ColumnCheck,
+	ColumnClause,
+	ColumnDefault,
+	ColumnDefinition,
+	ColumnForeignKey,
+	ColumnGenerated,
+	ColumnIdentity,
+	ColumnNotNull,
+	ColumnNull,
+	ColumnPrimaryKey,
+	ColumnUnique,
+	CreateIndex,
+	CreateMaterializedView,
+	CreateSequence,
+	CreateStatistics,
+	CreateTable,
+	CreateTableAs,
+	CreateView,
+	DefaultPartitionBound,
+	ExclusionConstraint,
+	ExclusionElement,
+	ForeignKeyConstraint,
+	GenericOptionChange,
+	HashPartitionBound,
+	ListPartitionBound,
+	NotNullConstraint,
+	PartitionBound,
+	PartitionElement,
+	PartitionSpecification,
+	PrimaryKeyConstraint,
+	RangePartitionBound,
+	SequenceOptions,
+	StatisticsElement,
+	TableConstraint,
+	TableLikeClause,
+	TableStatement,
+	UniqueConstraint,
+} from './tables.ts';
+import type {
+	AddAttribute,
+	AggregateSignature,
+	AlterAttributeType,
+	AlterCollationRefreshVersion,
+	AlterCompositeType,
+	AlterDomain,
+	AlterEnumAddValue,
+	AlterEnumRenameValue,
+	AlterEventTrigger,
+	AlterExtensionMembers,
+	AlterExtensionUpdate,
+	AlterFunction,
+	AlterOperator,
+	AlterOperatorFamilyAdd,
+	AlterOperatorFamilyDrop,
+	AlterTextSearchConfiguration,
+	AlterTextSearchDictionary,
+	AlterTypeOptions,
+	AtomicBlock,
+	CompositeTypeAction,
+	CreateAccessMethod,
+	CreateAggregate,
+	CreateBaseType,
+	CreateCast,
+	CreateCollation,
+	CreateCompositeType,
+	CreateConversion,
+	CreateDomain,
+	CreateEnumType,
+	CreateEventTrigger,
+	CreateExtension,
+	CreateFunction,
+	CreateLanguage,
+	CreateOperator,
+	CreateOperatorClass,
+	CreateOperatorFamily,
+	CreateRangeType,
+	CreateRule,
+	CreateShellType,
+	CreateTextSearchConfiguration,
+	CreateTextSearchDictionary,
+	CreateTextSearchParser,
+	CreateTextSearchTemplate,
+	CreateTransform,
+	CreateTrigger,
+	DomainAction,
+	DomainAddConstraint,
+	DomainDropConstraint,
+	DomainDropDefault,
+	DomainDropNotNull,
+	DomainSetDefault,
+	DomainSetNotNull,
+	DomainValidateConstraint,
+	DropAggregate,
+	DropAttribute,
+	DropCast,
+	DropFunction,
+	DropOperator,
+	DropOperatorClass,
+	DropTransform,
+	EventTriggerCondition,
+	FunctionDefinition,
+	FunctionParameter,
+	FunctionReturn,
+	FunctionSignature,
+	OperatorClassFunction,
+	OperatorClassItem,
+	OperatorClassOperator,
+	OperatorClassStorage,
+	OperatorFamilyDropItem,
+	OperatorSignature,
+	ReturnsTable,
+	RoutineStatement,
+	RuleAction,
+	TriggerTransition,
+} from './routines.ts';
+import type {
+	AccessStatement,
 	AlterDatabase,
 	AlterDatabaseRefreshCollation,
 	AlterDatabaseSetting,
@@ -38,10 +360,12 @@ import type {
 	GrantObjects,
 	GrantRole,
 	GrantRoutines,
+	GrantTarget,
 	ImportForeignSchema,
 	Privilege,
 	PublicationAllSequences,
 	PublicationAllTables,
+	PublicationObject,
 	PublicationSchema,
 	PublicationTable,
 	ReassignOwned,
@@ -49,311 +373,10 @@ import type {
 	RevokeRole,
 	RoleGrantOption,
 	RoleSpecification,
+	SchemaElement,
 	SecurityLabel,
+	SecurityLabelObject,
 } from './access.ts';
-import type {
-	AllColumns,
-	AllFieldsSelection,
-	AndExpression,
-	ArrayComparison,
-	ArrayConstructor,
-	ArraySubquery,
-	AtLocal,
-	AtTimeZone,
-	BetweenExpression,
-	BinaryExpression,
-	BitStringLiteral,
-	BooleanLiteral,
-	BooleanTest,
-	CaseExpression,
-	CastExpression,
-	CoalesceExpression,
-	CollateExpression,
-	CollationFor,
-	ColumnReference,
-	DefaultValue,
-	DistinctFrom,
-	DocumentTest,
-	ExistsExpression,
-	ExtractExpression,
-	FieldSelection,
-	FrameBound,
-	FunctionCall,
-	GreatestExpression,
-	GroupingExpression,
-	InList,
-	InSubquery,
-	Indirection,
-	IntegerLiteral,
-	JsonArgument,
-	JsonArrayAggregate,
-	JsonArrayConstructor,
-	JsonArrayQuery,
-	JsonBehavior,
-	JsonExists,
-	JsonFormat,
-	JsonInput,
-	JsonKeyValue,
-	JsonObjectAggregate,
-	JsonObjectConstructor,
-	JsonParse,
-	JsonQuery,
-	JsonReturning,
-	JsonScalar,
-	JsonSerialize,
-	JsonTest,
-	JsonValue,
-	LabeledExpression,
-	LeastExpression,
-	LikeExpression,
-	MergeActionFunction,
-	NamedArgument,
-	NormalizeExpression,
-	NormalizedTest,
-	NotExpression,
-	NullIfExpression,
-	NullLiteral,
-	NullTest,
-	NumericLiteral,
-	OrExpression,
-	OverlapsExpression,
-	OverlayExpression,
-	Parameter,
-	PositionExpression,
-	RowConstructor,
-	ScalarSubquery,
-	SimilarToExpression,
-	Slice,
-	SortItem,
-	SqlValueFunction,
-	StringLiteral,
-	SubqueryComparison,
-	Subscript,
-	SubstringExpression,
-	SubstringSimilarExpression,
-	TreatExpression,
-	TrimExpression,
-	TypeName,
-	UnaryExpression,
-	WhenClause,
-	WindowDefinition,
-	WindowFrame,
-	WindowReference,
-	WindowSpecification,
-	XmlConcat,
-	XmlElement,
-	XmlExists,
-	XmlForest,
-	XmlParse,
-	XmlProcessingInstruction,
-	XmlRoot,
-	XmlSerialize,
-} from './expressions.ts';
-import type {
-	DefinitionElement,
-	KeywordArgument,
-	OperatorArgument,
-} from './options.ts';
-import type {
-	Alias,
-	Assignment,
-	AssignmentTarget,
-	CommonTableExpression,
-	ConflictConstraint,
-	ConflictTarget,
-	Cube,
-	CurrentOf,
-	CycleClause,
-	Delete,
-	Distinct,
-	EmptyGroupingSet,
-	FunctionColumn,
-	FunctionSource,
-	GroupingSets,
-	IndexElement,
-	Insert,
-	IntoClause,
-	Join,
-	JsonTable,
-	JsonTableExistsColumn,
-	JsonTableNestedColumns,
-	JsonTableValueColumn,
-	LockingClause,
-	Merge,
-	MergeDelete,
-	MergeDoNothing,
-	MergeInsert,
-	MergeUpdate,
-	MergeWhenClause,
-	MultipleAssignment,
-	OnConflict,
-	OrdinalityColumn,
-	Relation,
-	ReturningAlias,
-	ReturningClause,
-	Rollup,
-	RowsFrom,
-	RowsFromItem,
-	SearchClause,
-	Select,
-	SetOperation,
-	SubquerySource,
-	TableSample,
-	Target,
-	Update,
-	Values,
-	WithClause,
-	XmlNamespace,
-	XmlTable,
-	XmlTableColumn,
-} from './queries.ts';
-import type {
-	AddAttribute,
-	AggregateSignature,
-	AlterAttributeType,
-	AlterCollationRefreshVersion,
-	AlterCompositeType,
-	AlterDomain,
-	AlterEnumAddValue,
-	AlterEnumRenameValue,
-	AlterEventTrigger,
-	AlterExtensionMembers,
-	AlterExtensionUpdate,
-	AlterFunction,
-	AlterOperator,
-	AlterOperatorFamilyAdd,
-	AlterOperatorFamilyDrop,
-	AlterTextSearchConfiguration,
-	AlterTextSearchDictionary,
-	AlterTypeOptions,
-	AtomicBlock,
-	CreateAccessMethod,
-	CreateAggregate,
-	CreateBaseType,
-	CreateCast,
-	CreateCollation,
-	CreateCompositeType,
-	CreateConversion,
-	CreateDomain,
-	CreateEnumType,
-	CreateEventTrigger,
-	CreateExtension,
-	CreateFunction,
-	CreateLanguage,
-	CreateOperator,
-	CreateOperatorClass,
-	CreateOperatorFamily,
-	CreateRangeType,
-	CreateRule,
-	CreateShellType,
-	CreateTextSearchConfiguration,
-	CreateTextSearchDictionary,
-	CreateTextSearchParser,
-	CreateTextSearchTemplate,
-	CreateTransform,
-	CreateTrigger,
-	DomainAddConstraint,
-	DomainDropConstraint,
-	DomainDropDefault,
-	DomainDropNotNull,
-	DomainSetDefault,
-	DomainSetNotNull,
-	DomainValidateConstraint,
-	DropAggregate,
-	DropAttribute,
-	DropCast,
-	DropFunction,
-	DropOperator,
-	DropOperatorClass,
-	DropTransform,
-	EventTriggerCondition,
-	FunctionDefinition,
-	FunctionParameter,
-	FunctionReturn,
-	FunctionSignature,
-	OperatorClassFunction,
-	OperatorClassOperator,
-	OperatorClassStorage,
-	OperatorFamilyDropItem,
-	OperatorSignature,
-	ReturnsTable,
-	TriggerTransition,
-} from './routines.ts';
-import type {
-	AlterSequence,
-	AlterStatistics,
-	AlterTable,
-	AlterTableAddColumn,
-	AlterTableAddConstraint,
-	AlterTableAddIdentity,
-	AlterTableAlterConstraint,
-	AlterTableAttachPartition,
-	AlterTableCluster,
-	AlterTableColumnDefault,
-	AlterTableColumnGenericOptions,
-	AlterTableColumnNotNull,
-	AlterTableColumnOptions,
-	AlterTableColumnType,
-	AlterTableDetachPartition,
-	AlterTableDropColumn,
-	AlterTableDropConstraint,
-	AlterTableDropExpression,
-	AlterTableDropIdentity,
-	AlterTableGenericOptions,
-	AlterTableInherit,
-	AlterTableMoveAll,
-	AlterTableOf,
-	AlterTableOwner,
-	AlterTableRelationOptions,
-	AlterTableReplicaIdentity,
-	AlterTableRowSecurity,
-	AlterTableRuleState,
-	AlterTableSetAccessMethod,
-	AlterTableSetCompression,
-	AlterTableSetExpression,
-	AlterTableSetIdentity,
-	AlterTableSetPersistence,
-	AlterTableSetStatistics,
-	AlterTableSetStorage,
-	AlterTableSetTablespace,
-	AlterTableSetWithoutOids,
-	AlterTableTriggerState,
-	AlterTableValidateConstraint,
-	CheckConstraint,
-	ColumnCheck,
-	ColumnDefault,
-	ColumnDefinition,
-	ColumnForeignKey,
-	ColumnGenerated,
-	ColumnIdentity,
-	ColumnNotNull,
-	ColumnNull,
-	ColumnPrimaryKey,
-	ColumnUnique,
-	CreateIndex,
-	CreateMaterializedView,
-	CreateSequence,
-	CreateStatistics,
-	CreateTable,
-	CreateTableAs,
-	CreateView,
-	DefaultPartitionBound,
-	ExclusionConstraint,
-	ExclusionElement,
-	ForeignKeyConstraint,
-	GenericOptionChange,
-	HashPartitionBound,
-	ListPartitionBound,
-	NotNullConstraint,
-	PartitionElement,
-	PartitionSpecification,
-	PrimaryKeyConstraint,
-	RangePartitionBound,
-	SequenceOptions,
-	StatisticsElement,
-	TableLikeClause,
-	UniqueConstraint,
-} from './tables.ts';
 import type {
 	AlterObjectDepends,
 	AlterObjectSchema,
@@ -387,6 +410,7 @@ import type {
 	Notify,
 	ObjectMember,
 	ObjectName,
+	ObjectReference,
 	OperatorClassReference,
 	Prepare,
 	PrepareTransaction,
@@ -409,460 +433,502 @@ import type {
 	SetTransaction,
 	SetTransactionSnapshot,
 	SetValue,
+	SettingChange,
+	SettingReset,
+	SettingValue,
 	Show,
+	TransactionStatement,
 	TransformReference,
 	Truncate,
 	Unlisten,
 	UtilityOption,
 	UtilityOptionList,
+	UtilityOptionValue,
+	UtilityStatement,
 	Vacuum,
 	VacuumRelation,
 	WaitForLsn,
 } from './utility.ts';
-import type { DialectNodes } from '../../../../../shared/ast/node.ts';
-import type { Expression, FunctionArgument, FunctionExpression } from './expressions.ts';
-import type { FromItem, GroupingElement, InsertTarget, PreparableStatement, SelectStatement, SetItem } from './queries.ts';
-import type { Statement } from './statement.ts';
-import type { TableConstraint } from './tables.ts';
+import type {
+	DefinitionArgument,
+	DefinitionElement,
+	KeywordArgument,
+	OperatorArgument,
+} from './options.ts';
+import type {
+	Statement,
+} from './statement.ts';
+import type { KindsOf, NodeKind } from '../schema.ts';
 
-/** Every node type of the Postgres AST. A test checks that each node interface of the type files is in this union. */
-export type AstNode =
-	| AddAttribute
-	| AggregateSignature
-	| Alias
-	| AllColumns
-	| AllFieldsSelection
-	| AlterAttributeType
-	| AlterCollationRefreshVersion
-	| AlterCompositeType
-	| AlterDatabase
-	| AlterDatabaseRefreshCollation
-	| AlterDatabaseSetting
-	| AlterDefaultPrivileges
-	| AlterDomain
-	| AlterEnumAddValue
-	| AlterEnumRenameValue
-	| AlterEventTrigger
-	| AlterExtensionMembers
-	| AlterExtensionUpdate
-	| AlterForeignDataWrapper
-	| AlterForeignServer
-	| AlterFunction
-	| AlterObjectDepends
-	| AlterObjectSchema
-	| AlterOperator
-	| AlterOperatorFamilyAdd
-	| AlterOperatorFamilyDrop
-	| AlterOwner
-	| AlterPolicy
-	| AlterPublication
-	| AlterRole
-	| AlterRoleSetting
-	| AlterSequence
-	| AlterStatistics
-	| AlterSubscription
-	| AlterSystem
-	| AlterTable
-	| AlterTableAddColumn
-	| AlterTableAddConstraint
-	| AlterTableAddIdentity
-	| AlterTableAlterConstraint
-	| AlterTableAttachPartition
-	| AlterTableCluster
-	| AlterTableColumnDefault
-	| AlterTableColumnGenericOptions
-	| AlterTableColumnNotNull
-	| AlterTableColumnOptions
-	| AlterTableColumnType
-	| AlterTableDetachPartition
-	| AlterTableDropColumn
-	| AlterTableDropConstraint
-	| AlterTableDropExpression
-	| AlterTableDropIdentity
-	| AlterTableGenericOptions
-	| AlterTableInherit
-	| AlterTableMoveAll
-	| AlterTableOf
-	| AlterTableOwner
-	| AlterTableRelationOptions
-	| AlterTableReplicaIdentity
-	| AlterTableRowSecurity
-	| AlterTableRuleState
-	| AlterTableSetAccessMethod
-	| AlterTableSetCompression
-	| AlterTableSetExpression
-	| AlterTableSetIdentity
-	| AlterTableSetPersistence
-	| AlterTableSetStatistics
-	| AlterTableSetStorage
-	| AlterTableSetTablespace
-	| AlterTableSetWithoutOids
-	| AlterTableTriggerState
-	| AlterTableValidateConstraint
-	| AlterTablespace
-	| AlterTextSearchConfiguration
-	| AlterTextSearchDictionary
-	| AlterTypeOptions
-	| AlterUserMapping
-	| Analyze
-	| AndExpression
-	| ArrayComparison
-	| ArrayConstructor
-	| ArraySubquery
-	| Assignment
-	| AssignmentTarget
-	| AtLocal
-	| AtTimeZone
-	| AtomicBlock
-	| BeginTransaction
-	| BetweenExpression
-	| BinaryExpression
-	| BitStringLiteral
-	| BooleanLiteral
-	| BooleanTest
-	| Call
-	| CaseExpression
-	| CastExpression
-	| CastReference
-	| CheckConstraint
-	| Checkpoint
-	| CloseCursor
-	| CoalesceExpression
-	| CollateExpression
-	| CollationFor
-	| ColumnCheck
-	| ColumnDefault
-	| ColumnDefinition
-	| ColumnForeignKey
-	| ColumnGenerated
-	| ColumnIdentity
-	| ColumnNotNull
-	| ColumnNull
-	| ColumnPrimaryKey
-	| ColumnReference
-	| ColumnUnique
-	| Comment
-	| CommitPrepared
-	| CommitTransaction
-	| CommonTableExpression
-	| ConflictConstraint
-	| ConflictTarget
-	| Copy
-	| CreateAccessMethod
-	| CreateAggregate
-	| CreateBaseType
-	| CreateCast
-	| CreateCollation
-	| CreateCompositeType
-	| CreateConversion
-	| CreateDatabase
-	| CreateDomain
-	| CreateEnumType
-	| CreateEventTrigger
-	| CreateExtension
-	| CreateForeignDataWrapper
-	| ForeignDataWrapperFunction
-	| CreateForeignServer
-	| CreateForeignTable
-	| CreateFunction
-	| CreateIndex
-	| CreateLanguage
-	| CreateMaterializedView
-	| CreateOperator
-	| CreateOperatorClass
-	| CreateOperatorFamily
-	| CreatePolicy
-	| CreatePublication
-	| CreateRangeType
-	| CreateRole
-	| CreateRule
-	| CreateSchema
-	| CreateSequence
-	| CreateShellType
-	| CreateStatistics
-	| CreateSubscription
-	| CreateTable
-	| CreateTableAs
-	| CreateTableAsExecute
-	| CreateTablespace
-	| CreateTextSearchConfiguration
-	| CreateTextSearchDictionary
-	| CreateTextSearchParser
-	| CreateTextSearchTemplate
-	| CreateTransform
-	| CreateTrigger
-	| CreateUserMapping
-	| CreateView
-	| Cube
-	| CurrentOf
-	| CycleClause
-	| DatabaseOption
-	| Deallocate
-	| DeclareCursor
-	| DefaultPartitionBound
-	| DefaultPrivilegesTarget
-	| DefaultValue
-	| DefinitionElement
-	| Delete
-	| Discard
-	| Distinct
-	| DistinctFrom
-	| Do
-	| DocumentTest
-	| DomainAddConstraint
-	| DomainConstraintReference
-	| DomainDropConstraint
-	| DomainDropDefault
-	| DomainDropNotNull
-	| DomainSetDefault
-	| DomainSetNotNull
-	| DomainValidateConstraint
-	| Drop
-	| DropAggregate
-	| DropAttribute
-	| DropCast
-	| DropDatabase
-	| DropFunction
-	| DropOperator
-	| DropOperatorClass
-	| DropOwned
-	| DropRole
-	| DropSubscription
-	| DropTablespace
-	| DropTransform
-	| DropUserMapping
-	| EmptyGroupingSet
-	| EventTriggerCondition
-	| ExclusionConstraint
-	| ExclusionElement
-	| Execute
-	| ExistsExpression
-	| Explain
-	| ExtractExpression
-	| Fetch
-	| FieldSelection
-	| ForeignKeyConstraint
-	| FrameBound
-	| FunctionCall
-	| FunctionColumn
-	| FunctionDefinition
-	| FunctionParameter
-	| FunctionReturn
-	| FunctionSignature
-	| FunctionSource
-	| GenericOptionChange
-	| Grant
-	| GrantAllInSchemas
-	| GrantLargeObjects
-	| GrantObjects
-	| GrantRole
-	| GrantRoutines
-	| GreatestExpression
-	| GroupingExpression
-	| GroupingSets
-	| HashPartitionBound
-	| ImportForeignSchema
-	| InList
-	| InSubquery
-	| IndexElement
-	| Indirection
-	| Insert
-	| InsertTarget
-	| IntegerLiteral
-	| IntoClause
-	| Join
-	| JsonArgument
-	| JsonArrayAggregate
-	| JsonArrayConstructor
-	| JsonArrayQuery
-	| JsonBehavior
-	| JsonExists
-	| JsonFormat
-	| JsonInput
-	| JsonKeyValue
-	| JsonObjectAggregate
-	| JsonObjectConstructor
-	| JsonParse
-	| JsonQuery
-	| JsonReturning
-	| JsonScalar
-	| JsonSerialize
-	| JsonTable
-	| JsonTableExistsColumn
-	| JsonTableNestedColumns
-	| JsonTableValueColumn
-	| JsonTest
-	| JsonValue
-	| KeywordArgument
-	| LabeledExpression
-	| LargeObjectReference
-	| LeastExpression
-	| LikeExpression
-	| ListPartitionBound
-	| Listen
-	| Load
-	| Lock
-	| LockingClause
-	| Merge
-	| MergeActionFunction
-	| MergeDelete
-	| MergeDoNothing
-	| MergeInsert
-	| MergeUpdate
-	| MergeWhenClause
-	| MultipleAssignment
-	| NamedArgument
-	| NormalizeExpression
-	| NormalizedTest
-	| NotExpression
-	| NotNullConstraint
-	| Notify
-	| NullIfExpression
-	| NullLiteral
-	| NullTest
-	| NumericLiteral
-	| ObjectMember
-	| ObjectName
-	| OnConflict
-	| OperatorArgument
-	| OperatorClassFunction
-	| OperatorClassOperator
-	| OperatorClassReference
-	| OperatorClassStorage
-	| OperatorFamilyDropItem
-	| OperatorSignature
-	| OrExpression
-	| OrdinalityColumn
-	| OverlapsExpression
-	| OverlayExpression
-	| Parameter
-	| PartitionElement
-	| PartitionSpecification
-	| PositionExpression
-	| Prepare
-	| PrepareTransaction
-	| PrimaryKeyConstraint
-	| Privilege
-	| PublicationAllSequences
-	| PublicationAllTables
-	| PublicationSchema
-	| PublicationTable
-	| RangePartitionBound
-	| ReassignOwned
-	| RefreshMaterializedView
-	| Reindex
-	| Relation
-	| ReleaseSavepoint
-	| Rename
-	| Repack
-	| ResetAllSettings
-	| ResetSetting
-	| ResetStatement
-	| ReturningAlias
-	| ReturningClause
-	| ReturnsTable
-	| Revoke
-	| RevokeRole
-	| RoleGrantOption
-	| RoleSpecification
-	| RollbackPrepared
-	| RollbackToSavepoint
-	| RollbackTransaction
-	| Rollup
-	| RowConstructor
-	| RowsFrom
-	| RowsFromItem
-	| Savepoint
-	| ScalarSubquery
-	| SearchClause
-	| SecurityLabel
-	| Select
-	| SequenceOptions
-	| SetConstraints
-	| SetDefault
-	| SetFromCurrent
-	| SetOperation
-	| SetStatement
-	| SetTransaction
-	| SetTransactionSnapshot
-	| SetValue
-	| Show
-	| SimilarToExpression
-	| Slice
-	| SortItem
-	| SqlValueFunction
-	| StatisticsElement
-	| StringLiteral
-	| SubqueryComparison
-	| SubquerySource
-	| Subscript
-	| SubstringExpression
-	| SubstringSimilarExpression
-	| TableLikeClause
-	| TableSample
-	| Target
-	| TransformReference
-	| TreatExpression
-	| TriggerTransition
-	| TrimExpression
-	| Truncate
-	| TypeName
-	| UnaryExpression
-	| UniqueConstraint
-	| Unlisten
-	| Update
-	| UtilityOption
-	| UtilityOptionList
-	| Vacuum
-	| VacuumRelation
-	| Values
-	| WaitForLsn
-	| WhenClause
-	| WindowDefinition
-	| WindowFrame
-	| WindowReference
-	| WindowSpecification
-	| WithClause
-	| XmlConcat
-	| XmlElement
-	| XmlExists
-	| XmlForest
-	| XmlNamespace
-	| XmlParse
-	| XmlProcessingInstruction
-	| XmlRoot
-	| XmlSerialize
-	| XmlTable
-	| XmlTableColumn;
+/** Every node type of the AST. */
+export type AstNode = PostgresNodes[NodeKind];
 
-/** The node types of Postgres, as the parameter of the shared nodes. */
-export interface PostgresNodes extends DialectNodes {
+/**
+ * The type of each kind and each group of the schema by its name there. The fields of the nodes take their types from this map,
+ * so that hover texts and errors show the names of the interfaces. The compiler reports a name of the schema that is missing here.
+ */
+export interface PostgresNodes {
 	readonly node: AstNode;
-	readonly statement: Statement;
+
 	readonly expression: Expression;
-	readonly selectStatement: SelectStatement;
-	readonly preparableStatement: PreparableStatement;
-	readonly explainableStatement: ExplainableStatement;
-	readonly fromItem: FromItem;
-	readonly alias: Alias;
-	readonly relation: Relation;
-	readonly target: Target;
-	readonly withClause: WithClause;
-	readonly commonTableExpression: CommonTableExpression;
-	readonly groupingElement: GroupingElement;
-	readonly sortItem: SortItem;
-	readonly typeName: TypeName;
-	readonly functionArgument: FunctionArgument;
+	readonly literal: Literal;
 	readonly functionExpression: FunctionExpression;
+	readonly specialFunction: SpecialFunction;
+	readonly indirectionStep: IndirectionStep;
+	readonly selectStatement: SelectStatement;
+	readonly functionArgument: FunctionArgument;
+	readonly windowTarget: PostgresNodes[KindsOf<'windowTarget'>];
+	readonly xmlTableItem: PostgresNodes[KindsOf<'xmlTableItem'>];
+	readonly jsonTableColumn: JsonTableColumn;
+	readonly fromItem: FromItem;
+	readonly groupingElement: GroupingElement;
+	readonly setItem: SetItem;
+	readonly conflictArbiter: PostgresNodes[KindsOf<'conflictArbiter'>];
+	readonly rowCondition: PostgresNodes[KindsOf<'rowCondition'>];
+	readonly mergeOperation: PostgresNodes[KindsOf<'mergeOperation'>];
+	readonly preparableStatement: PreparableStatement;
+	readonly columnClause: ColumnClause;
+	readonly tableConstraint: TableConstraint;
+	readonly partitionBound: PartitionBound;
+	readonly alterTableAction: AlterTableAction;
+	readonly tableStatement: TableStatement;
+	readonly statement: Statement;
+	readonly routineStatement: RoutineStatement;
+	readonly accessStatement: AccessStatement;
+	readonly utilityStatement: UtilityStatement;
+	readonly transactionStatement: TransactionStatement;
+	readonly blockStatement: PostgresNodes[KindsOf<'blockStatement'>];
+	readonly numberValue: PostgresNodes[KindsOf<'numberValue'>];
+	readonly settingChange: SettingChange;
+	readonly settingReset: SettingReset;
+	readonly settingAction: PostgresNodes[KindsOf<'settingAction'>];
+	readonly functionResult: PostgresNodes[KindsOf<'functionResult'>];
+	readonly functionBody: PostgresNodes[KindsOf<'functionBody'>];
+	readonly compositeTypeAction: CompositeTypeAction;
+	readonly domainConstraint: PostgresNodes[KindsOf<'domainConstraint'>];
+	readonly domainAction: DomainAction;
+	readonly operatorClassItem: OperatorClassItem;
+	readonly objectReference: ObjectReference;
+	readonly ruleAction: RuleAction;
+	readonly grantTarget: GrantTarget;
+	readonly privilegeStatement: PostgresNodes[KindsOf<'privilegeStatement'>];
+	readonly passwordValue: PostgresNodes[KindsOf<'passwordValue'>];
+	readonly schemaElement: SchemaElement;
+	readonly optionValue: PostgresNodes[KindsOf<'optionValue'>];
+	readonly publicationObject: PublicationObject;
+	readonly securityLabelObject: SecurityLabelObject;
+	readonly settingValue: SettingValue;
+	readonly utilityOptionValue: UtilityOptionValue;
+	readonly systemSetting: PostgresNodes[KindsOf<'systemSetting'>];
+	readonly explainableStatement: ExplainableStatement;
+	readonly definitionArgument: DefinitionArgument;
+	readonly dataType: PostgresNodes[KindsOf<'dataType'>];
+
+	readonly addAttribute: AddAttribute;
+	readonly addColumn: AlterTableAddColumn;
+	readonly addConstraint: AlterTableAddConstraint;
+	readonly addIdentity: AlterTableAddIdentity;
+	readonly aggregateSignature: AggregateSignature;
+	readonly alias: Alias;
+	readonly allColumns: AllColumns;
+	readonly allFieldsSelection: AllFieldsSelection;
+	readonly alterAttributeType: AlterAttributeType;
+	readonly alterCollationRefreshVersion: AlterCollationRefreshVersion;
+	readonly alterColumnDefault: AlterTableColumnDefault;
+	readonly alterColumnGenericOptions: AlterTableColumnGenericOptions;
+	readonly alterColumnNotNull: AlterTableColumnNotNull;
+	readonly alterColumnOptions: AlterTableColumnOptions;
+	readonly alterColumnType: AlterTableColumnType;
+	readonly alterCompositeType: AlterCompositeType;
+	readonly alterConstraint: AlterTableAlterConstraint;
+	readonly alterDatabase: AlterDatabase;
+	readonly alterDatabaseRefreshCollation: AlterDatabaseRefreshCollation;
+	readonly alterDatabaseSetting: AlterDatabaseSetting;
+	readonly alterDefaultPrivileges: AlterDefaultPrivileges;
+	readonly alterDomain: AlterDomain;
+	readonly alterEnumAddValue: AlterEnumAddValue;
+	readonly alterEnumRenameValue: AlterEnumRenameValue;
+	readonly alterEventTrigger: AlterEventTrigger;
+	readonly alterExtensionMembers: AlterExtensionMembers;
+	readonly alterExtensionUpdate: AlterExtensionUpdate;
+	readonly alterForeignDataWrapper: AlterForeignDataWrapper;
+	readonly alterForeignServer: AlterForeignServer;
+	readonly alterFunction: AlterFunction;
+	readonly alterGenericOptions: AlterTableGenericOptions;
+	readonly alterInherit: AlterTableInherit;
+	readonly alterObjectDepends: AlterObjectDepends;
+	readonly alterObjectSchema: AlterObjectSchema;
+	readonly alterOperator: AlterOperator;
+	readonly alterOperatorFamilyAdd: AlterOperatorFamilyAdd;
+	readonly alterOperatorFamilyDrop: AlterOperatorFamilyDrop;
+	readonly alterOwner: AlterOwner;
+	readonly alterPolicy: AlterPolicy;
+	readonly alterPublication: AlterPublication;
+	readonly alterRelationOptions: AlterTableRelationOptions;
+	readonly alterRole: AlterRole;
+	readonly alterRoleSetting: AlterRoleSetting;
+	readonly alterSequence: AlterSequence;
+	readonly alterStatistics: AlterStatistics;
+	readonly alterSubscription: AlterSubscription;
+	readonly alterSystem: AlterSystem;
+	readonly alterTable: AlterTable;
+	readonly alterTableMoveAll: AlterTableMoveAll;
+	readonly alterTablespace: AlterTablespace;
+	readonly alterTextSearchConfiguration: AlterTextSearchConfiguration;
+	readonly alterTextSearchDictionary: AlterTextSearchDictionary;
+	readonly alterTypeOptions: AlterTypeOptions;
+	readonly alterUserMapping: AlterUserMapping;
+	readonly analyze: Analyze;
+	readonly and: AndExpression;
+	readonly arrayComparison: ArrayComparison;
+	readonly arrayConstructor: ArrayConstructor;
+	readonly arraySubquery: ArraySubquery;
+	readonly assignment: Assignment;
+	readonly assignmentTarget: AssignmentTarget;
+	readonly atLocal: AtLocal;
+	readonly atTimeZone: AtTimeZone;
+	readonly atomicBlock: AtomicBlock;
+	readonly attachPartition: AlterTableAttachPartition;
+	readonly beginTransaction: BeginTransaction;
+	readonly between: BetweenExpression;
+	readonly binaryExpression: BinaryExpression;
+	readonly bitStringLiteral: BitStringLiteral;
+	readonly booleanLiteral: BooleanLiteral;
+	readonly booleanTest: BooleanTest;
+	readonly call: Call;
+	readonly case: CaseExpression;
+	readonly cast: CastExpression;
+	readonly castReference: CastReference;
+	readonly checkConstraint: CheckConstraint;
+	readonly checkpoint: Checkpoint;
+	readonly closeCursor: CloseCursor;
+	readonly coalesce: CoalesceExpression;
+	readonly collate: CollateExpression;
+	readonly collationFor: CollationFor;
+	readonly columnCheck: ColumnCheck;
+	readonly columnDefault: ColumnDefault;
+	readonly columnDefinition: ColumnDefinition;
+	readonly columnForeignKey: ColumnForeignKey;
+	readonly columnGenerated: ColumnGenerated;
+	readonly columnIdentity: ColumnIdentity;
+	readonly columnNotNull: ColumnNotNull;
+	readonly columnNull: ColumnNull;
+	readonly columnPrimaryKey: ColumnPrimaryKey;
+	readonly columnReference: ColumnReference;
+	readonly columnUnique: ColumnUnique;
+	readonly comment: Comment;
+	readonly commitPrepared: CommitPrepared;
+	readonly commitTransaction: CommitTransaction;
+	readonly commonTableExpression: CommonTableExpression;
+	readonly conflictConstraint: ConflictConstraint;
+	readonly conflictTarget: ConflictTarget;
+	readonly copy: Copy;
+	readonly createAccessMethod: CreateAccessMethod;
+	readonly createAggregate: CreateAggregate;
+	readonly createBaseType: CreateBaseType;
+	readonly createCast: CreateCast;
+	readonly createCollation: CreateCollation;
+	readonly createCompositeType: CreateCompositeType;
+	readonly createConversion: CreateConversion;
+	readonly createDatabase: CreateDatabase;
+	readonly createDomain: CreateDomain;
+	readonly createEnumType: CreateEnumType;
+	readonly createEventTrigger: CreateEventTrigger;
+	readonly createExtension: CreateExtension;
+	readonly createForeignDataWrapper: CreateForeignDataWrapper;
+	readonly createForeignServer: CreateForeignServer;
+	readonly createForeignTable: CreateForeignTable;
+	readonly createFunction: CreateFunction;
+	readonly createIndex: CreateIndex;
+	readonly createLanguage: CreateLanguage;
+	readonly createMaterializedView: CreateMaterializedView;
+	readonly createOperator: CreateOperator;
+	readonly createOperatorClass: CreateOperatorClass;
+	readonly createOperatorFamily: CreateOperatorFamily;
+	readonly createPolicy: CreatePolicy;
+	readonly createPublication: CreatePublication;
+	readonly createRangeType: CreateRangeType;
+	readonly createRole: CreateRole;
+	readonly createRule: CreateRule;
+	readonly createSchema: CreateSchema;
+	readonly createSequence: CreateSequence;
+	readonly createShellType: CreateShellType;
+	readonly createStatistics: CreateStatistics;
+	readonly createSubscription: CreateSubscription;
+	readonly createTable: CreateTable;
+	readonly createTableAs: CreateTableAs;
+	readonly createTableAsExecute: CreateTableAsExecute;
+	readonly createTablespace: CreateTablespace;
+	readonly createTextSearchConfiguration: CreateTextSearchConfiguration;
+	readonly createTextSearchDictionary: CreateTextSearchDictionary;
+	readonly createTextSearchParser: CreateTextSearchParser;
+	readonly createTextSearchTemplate: CreateTextSearchTemplate;
+	readonly createTransform: CreateTransform;
+	readonly createTrigger: CreateTrigger;
+	readonly createUserMapping: CreateUserMapping;
+	readonly createView: CreateView;
+	readonly cube: Cube;
+	readonly currentOf: CurrentOf;
+	readonly cycleClause: CycleClause;
+	readonly databaseOption: DatabaseOption;
+	readonly deallocate: Deallocate;
+	readonly declareCursor: DeclareCursor;
+	readonly default: DefaultValue;
+	readonly defaultPartitionBound: DefaultPartitionBound;
+	readonly defaultPrivilegesTarget: DefaultPrivilegesTarget;
+	readonly definitionElement: DefinitionElement;
+	readonly delete: Delete;
+	readonly detachPartition: AlterTableDetachPartition;
+	readonly discard: Discard;
+	readonly distinct: Distinct;
+	readonly distinctFrom: DistinctFrom;
+	readonly do: Do;
+	readonly documentTest: DocumentTest;
+	readonly domainAddConstraint: DomainAddConstraint;
+	readonly domainConstraintReference: DomainConstraintReference;
+	readonly domainDropConstraint: DomainDropConstraint;
+	readonly domainDropDefault: DomainDropDefault;
+	readonly domainDropNotNull: DomainDropNotNull;
+	readonly domainSetDefault: DomainSetDefault;
+	readonly domainSetNotNull: DomainSetNotNull;
+	readonly domainValidateConstraint: DomainValidateConstraint;
+	readonly drop: Drop;
+	readonly dropAggregate: DropAggregate;
+	readonly dropAttribute: DropAttribute;
+	readonly dropCast: DropCast;
+	readonly dropColumn: AlterTableDropColumn;
+	readonly dropConstraint: AlterTableDropConstraint;
+	readonly dropDatabase: DropDatabase;
+	readonly dropExpression: AlterTableDropExpression;
+	readonly dropFunction: DropFunction;
+	readonly dropIdentity: AlterTableDropIdentity;
+	readonly dropOperator: DropOperator;
+	readonly dropOperatorClass: DropOperatorClass;
+	readonly dropOwned: DropOwned;
+	readonly dropRole: DropRole;
+	readonly dropSubscription: DropSubscription;
+	readonly dropTablespace: DropTablespace;
+	readonly dropTransform: DropTransform;
+	readonly dropUserMapping: DropUserMapping;
+	readonly emptyGroupingSet: EmptyGroupingSet;
+	readonly eventTriggerCondition: EventTriggerCondition;
+	readonly exclusionConstraint: ExclusionConstraint;
+	readonly exclusionElement: ExclusionElement;
+	readonly execute: Execute;
+	readonly exists: ExistsExpression;
+	readonly explain: Explain;
+	readonly extract: ExtractExpression;
+	readonly fetch: Fetch;
+	readonly fieldSelection: FieldSelection;
+	readonly foreignDataWrapperFunction: ForeignDataWrapperFunction;
+	readonly foreignKeyConstraint: ForeignKeyConstraint;
+	readonly frameBound: FrameBound;
+	readonly functionCall: FunctionCall;
+	readonly functionColumn: FunctionColumn;
+	readonly functionDefinition: FunctionDefinition;
+	readonly functionParameter: FunctionParameter;
+	readonly functionReturn: FunctionReturn;
+	readonly functionSignature: FunctionSignature;
+	readonly functionSource: FunctionSource;
+	readonly genericOptionChange: GenericOptionChange;
+	readonly grant: Grant;
+	readonly grantAllInSchemas: GrantAllInSchemas;
+	readonly grantLargeObjects: GrantLargeObjects;
+	readonly grantObjects: GrantObjects;
+	readonly grantRole: GrantRole;
+	readonly grantRoutines: GrantRoutines;
+	readonly greatest: GreatestExpression;
+	readonly grouping: GroupingExpression;
+	readonly groupingSets: GroupingSets;
+	readonly hashPartitionBound: HashPartitionBound;
+	readonly importForeignSchema: ImportForeignSchema;
+	readonly inList: InList;
+	readonly inSubquery: InSubquery;
+	readonly indexElement: IndexElement;
+	readonly indirection: Indirection;
+	readonly insert: Insert;
+	readonly insertTarget: InsertTarget;
+	readonly integerLiteral: IntegerLiteral;
+	readonly into: IntoClause;
+	readonly join: Join;
+	readonly jsonArgument: JsonArgument;
+	readonly jsonArray: JsonArrayConstructor;
+	readonly jsonArrayAggregate: JsonArrayAggregate;
+	readonly jsonArrayQuery: JsonArrayQuery;
+	readonly jsonBehavior: JsonBehavior;
+	readonly jsonExists: JsonExists;
+	readonly jsonFormat: JsonFormat;
+	readonly jsonInput: JsonInput;
+	readonly jsonKeyValue: JsonKeyValue;
+	readonly jsonObject: JsonObjectConstructor;
+	readonly jsonObjectAggregate: JsonObjectAggregate;
+	readonly jsonParse: JsonParse;
+	readonly jsonQuery: JsonQuery;
+	readonly jsonReturning: JsonReturning;
+	readonly jsonScalar: JsonScalar;
+	readonly jsonSerialize: JsonSerialize;
+	readonly jsonTable: JsonTable;
+	readonly jsonTableExistsColumn: JsonTableExistsColumn;
+	readonly jsonTableNestedColumns: JsonTableNestedColumns;
+	readonly jsonTableValueColumn: JsonTableValueColumn;
+	readonly jsonTest: JsonTest;
+	readonly jsonValue: JsonValue;
+	readonly keywordArgument: KeywordArgument;
+	readonly labeledExpression: LabeledExpression;
+	readonly largeObjectReference: LargeObjectReference;
+	readonly least: LeastExpression;
+	readonly like: LikeExpression;
+	readonly listPartitionBound: ListPartitionBound;
+	readonly listen: Listen;
+	readonly load: Load;
+	readonly lock: Lock;
+	readonly lockingClause: LockingClause;
+	readonly merge: Merge;
+	readonly mergeAction: MergeActionFunction;
+	readonly mergeDelete: MergeDelete;
+	readonly mergeDoNothing: MergeDoNothing;
+	readonly mergeInsert: MergeInsert;
+	readonly mergeUpdate: MergeUpdate;
+	readonly mergeWhenClause: MergeWhenClause;
+	readonly multipleAssignment: MultipleAssignment;
+	readonly namedArgument: NamedArgument;
+	readonly normalize: NormalizeExpression;
+	readonly normalizedTest: NormalizedTest;
+	readonly not: NotExpression;
+	readonly notNullConstraint: NotNullConstraint;
+	readonly notify: Notify;
+	readonly nullIf: NullIfExpression;
+	readonly nullLiteral: NullLiteral;
+	readonly nullTest: NullTest;
+	readonly numericLiteral: NumericLiteral;
+	readonly objectMember: ObjectMember;
+	readonly objectName: ObjectName;
+	readonly onConflict: OnConflict;
+	readonly operatorArgument: OperatorArgument;
+	readonly operatorClassFunction: OperatorClassFunction;
+	readonly operatorClassOperator: OperatorClassOperator;
+	readonly operatorClassReference: OperatorClassReference;
+	readonly operatorClassStorage: OperatorClassStorage;
+	readonly operatorFamilyDropItem: OperatorFamilyDropItem;
+	readonly operatorSignature: OperatorSignature;
+	readonly or: OrExpression;
+	readonly ordinalityColumn: OrdinalityColumn;
+	readonly overlaps: OverlapsExpression;
+	readonly overlay: OverlayExpression;
+	readonly parameter: Parameter;
+	readonly partitionElement: PartitionElement;
+	readonly partitionSpecification: PartitionSpecification;
+	readonly position: PositionExpression;
+	readonly prepare: Prepare;
+	readonly prepareTransaction: PrepareTransaction;
+	readonly primaryKeyConstraint: PrimaryKeyConstraint;
+	readonly privilege: Privilege;
+	readonly publicationAllSequences: PublicationAllSequences;
+	readonly publicationAllTables: PublicationAllTables;
+	readonly publicationSchema: PublicationSchema;
+	readonly publicationTable: PublicationTable;
+	readonly rangePartitionBound: RangePartitionBound;
+	readonly reassignOwned: ReassignOwned;
+	readonly refreshMaterializedView: RefreshMaterializedView;
+	readonly reindex: Reindex;
+	readonly relation: Relation;
+	readonly releaseSavepoint: ReleaseSavepoint;
+	readonly rename: Rename;
+	readonly repack: Repack;
+	readonly reset: ResetStatement;
+	readonly resetAllSettings: ResetAllSettings;
+	readonly resetSetting: ResetSetting;
+	readonly returning: ReturningClause;
+	readonly returningAlias: ReturningAlias;
+	readonly returnsTable: ReturnsTable;
+	readonly revoke: Revoke;
+	readonly revokeRole: RevokeRole;
+	readonly roleGrantOption: RoleGrantOption;
+	readonly roleSpecification: RoleSpecification;
+	readonly rollbackPrepared: RollbackPrepared;
+	readonly rollbackToSavepoint: RollbackToSavepoint;
+	readonly rollbackTransaction: RollbackTransaction;
+	readonly rollup: Rollup;
+	readonly row: RowConstructor;
+	readonly rowsFrom: RowsFrom;
+	readonly rowsFromItem: RowsFromItem;
+	readonly savepoint: Savepoint;
+	readonly scalarSubquery: ScalarSubquery;
+	readonly searchClause: SearchClause;
+	readonly securityLabel: SecurityLabel;
+	readonly select: Select;
+	readonly sequenceOptions: SequenceOptions;
+	readonly set: SetStatement;
+	readonly setAccessMethod: AlterTableSetAccessMethod;
+	readonly setCluster: AlterTableCluster;
+	readonly setCompression: AlterTableSetCompression;
+	readonly setConstraints: SetConstraints;
+	readonly setDefault: SetDefault;
+	readonly setExpression: AlterTableSetExpression;
+	readonly setFromCurrent: SetFromCurrent;
+	readonly setIdentity: AlterTableSetIdentity;
+	readonly setOf: AlterTableOf;
+	readonly setOperation: SetOperation;
+	readonly setOwner: AlterTableOwner;
+	readonly setPersistence: AlterTableSetPersistence;
+	readonly setReplicaIdentity: AlterTableReplicaIdentity;
+	readonly setRowSecurity: AlterTableRowSecurity;
+	readonly setRuleState: AlterTableRuleState;
+	readonly setStatistics: AlterTableSetStatistics;
+	readonly setStorage: AlterTableSetStorage;
+	readonly setTablespace: AlterTableSetTablespace;
+	readonly setTransaction: SetTransaction;
+	readonly setTransactionSnapshot: SetTransactionSnapshot;
+	readonly setTriggerState: AlterTableTriggerState;
+	readonly setValue: SetValue;
+	readonly setWithoutOids: AlterTableSetWithoutOids;
+	readonly show: Show;
+	readonly similarTo: SimilarToExpression;
+	readonly slice: Slice;
+	readonly sortItem: SortItem;
+	readonly sqlValueFunction: SqlValueFunction;
+	readonly statisticsElement: StatisticsElement;
+	readonly stringLiteral: StringLiteral;
+	readonly subqueryComparison: SubqueryComparison;
+	readonly subquerySource: SubquerySource;
+	readonly subscript: Subscript;
+	readonly substring: SubstringExpression;
+	readonly substringSimilar: SubstringSimilarExpression;
+	readonly tableLike: TableLikeClause;
+	readonly tableSample: TableSample;
+	readonly target: Target;
+	readonly transformReference: TransformReference;
+	readonly treat: TreatExpression;
+	readonly triggerTransition: TriggerTransition;
+	readonly trim: TrimExpression;
+	readonly truncate: Truncate;
+	readonly typeName: TypeName;
+	readonly unaryExpression: UnaryExpression;
+	readonly uniqueConstraint: UniqueConstraint;
+	readonly unlisten: Unlisten;
+	readonly update: Update;
+	readonly utilityOption: UtilityOption;
+	readonly utilityOptionList: UtilityOptionList;
+	readonly vacuum: Vacuum;
+	readonly vacuumRelation: VacuumRelation;
+	readonly validateConstraint: AlterTableValidateConstraint;
+	readonly values: Values;
+	readonly waitForLsn: WaitForLsn;
 	readonly whenClause: WhenClause;
 	readonly windowDefinition: WindowDefinition;
-	readonly windowSpecification: WindowSpecification;
 	readonly windowFrame: WindowFrame;
-	readonly frameBound: FrameBound;
-	readonly assignmentTarget: AssignmentTarget;
-	readonly setItem: SetItem;
-	readonly returning: ReturningClause;
-	readonly indexElement: IndexElement;
-	readonly columnDefinition: ColumnDefinition;
-	readonly tableConstraint: TableConstraint;
+	readonly windowReference: WindowReference;
+	readonly windowSpecification: WindowSpecification;
+	readonly with: WithClause;
+	readonly xmlConcat: XmlConcat;
+	readonly xmlElement: XmlElement;
+	readonly xmlExists: XmlExists;
+	readonly xmlForest: XmlForest;
+	readonly xmlNamespace: XmlNamespace;
+	readonly xmlParse: XmlParse;
+	readonly xmlProcessingInstruction: XmlProcessingInstruction;
+	readonly xmlRoot: XmlRoot;
+	readonly xmlSerialize: XmlSerialize;
+	readonly xmlTable: XmlTable;
+	readonly xmlTableColumn: XmlTableColumn;
 }

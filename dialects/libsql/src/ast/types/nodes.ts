@@ -1,74 +1,61 @@
-import type { NodeBase } from '../../../../../shared/ast/node.ts';
-import type { SharedExplain } from '../../../../../shared/ast/utility.ts';
-import type { BlobLiteral, StringLiteral } from '../../../../sqlite/src/ast/types/expressions.ts';
-import type { AstNode as SqliteAstNode, SqliteNodes } from '../../../../sqlite/src/ast/types/nodes.ts';
-import type { Statement as SqliteStatement } from '../../../../sqlite/src/ast/types/statement.ts';
-import type * as sqlite from '../../../../sqlite/src/ast/types/tables.ts';
-import type * as sqliteUtility from '../../../../sqlite/src/ast/types/utility.ts';
+import type { SqliteNodes } from '../../../../sqlite/src/ast/types/nodes.ts';
+import type { KindsOf, NodeKind, NodeOf } from '../schema.ts';
 
 /** `BEGIN READONLY` is a deferred transaction with `isReadOnly`, because libSQL starts it as a DEFERRED one. */
-export interface BeginTransaction extends sqliteUtility.BeginTransaction {
-	readonly isReadOnly: boolean;
-}
+export interface BeginTransaction extends NodeOf<'beginTransaction'> {}
 
 /** CREATE TABLE with the libSQL option `RANDOM ROWID`. */
-export interface CreateTable extends sqlite.CreateTable {
-	readonly hasRandomRowid: boolean;
-}
+export interface CreateTable extends NodeOf<'createTable'> {}
 
 /** CREATE INDEX with the names of `USING name, ...` after the index name. The list is empty without USING. */
-export interface CreateIndex extends sqlite.CreateIndex {
-	readonly indexType: readonly string[];
-}
+export interface CreateIndex extends NodeOf<'createIndex'> {}
 
 /** `ALTER COLUMN name TO definition`: the column gets the name, the type and the constraints of the definition. */
-export interface AlterColumn extends NodeBase {
-	readonly kind: 'alterColumn';
-	readonly column: string;
-	readonly definition: sqlite.ColumnDefinition;
-}
+export interface AlterColumn extends NodeOf<'alterColumn'> {}
 
-export type AlterTableAction = sqlite.AlterTableAction | AlterColumn;
+export type AlterTableAction = LibsqlNodes[KindsOf<'alterTableAction'>];
 
-export interface AlterTable extends Omit<sqlite.AlterTable, 'actions'> {
-	readonly actions: readonly AlterTableAction[];
-}
+export interface AlterTable extends NodeOf<'alterTable'> {}
 
 /** DROP with the libSQL object type `function`. */
-export interface Drop extends Omit<sqliteUtility.Drop, 'objectType'> {
-	readonly objectType: sqliteUtility.Drop['objectType'] | 'function';
-}
+export interface Drop extends NodeOf<'drop'> {}
 
 /**
  * `CREATE FUNCTION [IF NOT EXISTS] name LANGUAGE language AS body`: a function whose body is code in the language,
  * such as WebAssembly, in a string or a blob. It is no Postgres `createFunction`, because it has no parameters and no return type.
  */
-export interface CreateUserFunction extends NodeBase {
-	readonly kind: 'createUserFunction';
-	readonly hasIfNotExists: boolean;
-	readonly name: string;
-	readonly language: string;
-	readonly body: StringLiteral | BlobLiteral;
-}
+export interface CreateUserFunction extends NodeOf<'createUserFunction'> {}
 
-export interface Explain extends SharedExplain<LibsqlNodes> {
-	readonly isQueryPlan: boolean;
-}
-
-/** The SQLite nodes that libSQL replaces with its own. */
-type ReplacedNode = sqliteUtility.BeginTransaction | sqlite.CreateTable | sqlite.CreateIndex | sqlite.AlterTable | sqliteUtility.Drop | sqliteUtility.Explain;
+export interface Explain extends NodeOf<'explain'> {}
 
 /** The AST of one libSQL statement. */
-export type Statement = Exclude<SqliteStatement, ReplacedNode> | BeginTransaction | CreateTable | CreateIndex | AlterTable | Drop | Explain | CreateUserFunction;
+export type Statement = LibsqlNodes[KindsOf<'statement'>];
 
-export type ExplainableStatement = Exclude<Statement, Explain>;
+export type ExplainableStatement = LibsqlNodes[KindsOf<'explainableStatement'>];
 
 /** Every node type of the libSQL AST. */
-export type AstNode = Exclude<SqliteAstNode, ReplacedNode> | BeginTransaction | CreateTable | CreateIndex | AlterTable | AlterColumn | Drop | Explain | CreateUserFunction;
+export type AstNode = LibsqlNodes[NodeKind];
 
-/** The node types of libSQL, as the parameter of the shared nodes: those of SQLite with the statements of libSQL. */
-export interface LibsqlNodes extends Omit<SqliteNodes, 'node' | 'statement' | 'explainableStatement'> {
+/** The nodes and groups that have other fields or members than in SQLite, also those that only hold such a node. */
+interface ChangedNodes {
 	readonly node: AstNode;
-	readonly statement: Statement;
+
+	readonly alterTableAction: AlterTableAction;
 	readonly explainableStatement: ExplainableStatement;
+	readonly functionCode: LibsqlNodes[KindsOf<'functionCode'>];
+	readonly statement: Statement;
+	readonly tableStatement: LibsqlNodes[KindsOf<'tableStatement'>];
+	readonly utilityStatement: LibsqlNodes[KindsOf<'utilityStatement'>];
+
+	readonly alterColumn: AlterColumn;
+	readonly alterTable: AlterTable;
+	readonly beginTransaction: BeginTransaction;
+	readonly createIndex: CreateIndex;
+	readonly createTable: CreateTable;
+	readonly createUserFunction: CreateUserFunction;
+	readonly drop: Drop;
+	readonly explain: Explain;
 }
+
+/** The type of each kind and each group of the libSQL schema by its name there. The other nodes are those of SQLite. */
+export interface LibsqlNodes extends Omit<SqliteNodes, keyof ChangedNodes>, ChangedNodes {}

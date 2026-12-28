@@ -5,8 +5,8 @@ import { PGlite } from '@electric-sql/pglite';
 import ts from 'typescript';
 import * as definitions from '../../dialects/postgres/src/query/ast.ts';
 import { defineAst, defineAstOfKind } from '../../dialects/postgres/src/query/definition.ts';
-import type { NodeTable } from '../../shared/ast/node-table.ts';
-import { nodeTable } from '../../dialects/postgres/src/generated/node-table.ts';
+import { schema } from '../../dialects/postgres/src/ast/schema.ts';
+import { nodeTableOf } from '../kit/node-schema.ts';
 import { applyEdits, ast, buildAst, childrenOf, isSameAst, isSameNode, parseAst, readNames, tokenize, utils, walk, type SameAstOptions } from '../../dialects/postgres/src/query/index.ts';
 
 test('parseAst parses one expression or one type name and nothing else', () => {
@@ -253,6 +253,7 @@ const partsWithoutDefinition: Readonly<Record<string, readonly string[]>> = {
 
 test('a definition of one node kind has a definition for each field that holds nodes, apart from the listed fields', () => {
 	const { checker, results } = types;
+	const nodeTable = nodeTableOf(schema);
 	const actual: Record<string, readonly string[]> = {};
 	for (const [name, result] of results) {
 		const nodes = (result.isUnion() ? result.types : [result]).filter((type) => type.getProperty('kind') !== undefined);
@@ -264,7 +265,7 @@ test('a definition of one node kind has a definition for each field that holds n
 			assert.deepEqual(fields, [], name);
 			continue;
 		}
-		const missing = Object.entries((nodeTable as NodeTable)[kindOf(node)])
+		const missing = Object.entries(nodeTable[kindOf(node)])
 			.filter(([field, { kinds }]) => kinds !== undefined && !fields.includes(field))
 			.map(([field]) => field);
 		if (missing.length > 0) actual[name] = missing.sort();

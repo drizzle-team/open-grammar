@@ -1,8 +1,5 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import type { AstNode, Statement } from '../../../dialects/sqlite/src/index.ts';
 import { assertSameAst, ast } from './helpers.ts';
 
@@ -13,27 +10,8 @@ type NodesIn<V> = V extends readonly (infer Item)[] ? NodesIn<Item> : V extends 
 const isClosed: [Exclude<ChildTypes<AstNode>, AstNode>] extends [never] ? true : false = true;
 const holdsStatements: [Statement] extends [AstNode] ? true : false = true;
 
-test('the SQLite node union lists every node interface of the type files', () => {
+test('the SQLite node union holds every statement and every child node', () => {
 	assert.ok(isClosed && holdsStatements);
-	const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-	const typesDir = join(root, 'dialects', 'sqlite', 'src', 'ast', 'types');
-	const sharedDir = join(root, 'shared', 'ast');
-	const members = new Set([...readFileSync(join(typesDir, 'nodes.ts'), 'utf8').matchAll(/^\t\| (\w+);?$/gm)].map((match) => match[1]));
-	const sharedNodes = new Set(readdirSync(sharedDir).flatMap((file) => [...readFileSync(join(sharedDir, file), 'utf8').matchAll(/^export interface (\w+)\b[^{]*\{[^}]*?readonly kind: '/gm)].map((match) => match[1])));
-	const declared: string[] = [];
-	for (const file of readdirSync(typesDir).filter((name) => name.endsWith('.ts') && name !== 'nodes.ts')) {
-		const source = readFileSync(join(typesDir, file), 'utf8');
-		const aliases = new Map([...source.matchAll(/\b(\w+) as (\w+),/g)].map((match) => [match[2], match[1]]));
-		for (const match of source.matchAll(/^export interface (\w+) extends NodeBase\b[^{]*\{[^}]*?readonly kind: '/gm)) declared.push(match[1]);
-		for (const match of source.matchAll(/^export interface (\w+) extends (\w+)/gm)) if (sharedNodes.has(aliases.get(match[2]) ?? match[2])) declared.push(match[1]);
-		for (const match of source.matchAll(/^export type \{ ([^}]+) \};$/gm)) declared.push(...match[1].split(', ').filter((name) => sharedNodes.has(name)));
-	}
-	assert.ok(declared.length > 70, `${declared.length} node interfaces`);
-	assert.deepEqual(
-		declared.filter((name) => !members.has(name)),
-		[],
-	);
-	assert.equal(members.size, declared.length);
 });
 
 test('keyword case, white space and comments do not change the AST', () => {

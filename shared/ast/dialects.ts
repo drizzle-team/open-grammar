@@ -19,7 +19,7 @@ export type Expression = AllDialectNodes['expression'];
 export type SelectStatement = AllDialectNodes['selectStatement'];
 export type FromItem = AllDialectNodes['fromItem'];
 export type SetItem = AllDialectNodes['setItem'];
-export type TypeName = AllDialectNodes['typeName'];
+export type TypeName = AllDialectNodes['dataType'];
 export type TableConstraint = AllDialectNodes['tableConstraint'];
 
 export type AllColumns = NodeOfKind<'allColumns'>;

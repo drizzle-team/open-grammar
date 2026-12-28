@@ -1,217 +1,97 @@
-import type {
-	AllColumns,
-	BooleanLiteral,
-	ColumnReference as SharedColumnReference,
-	IntegerLiteral,
-	NullLiteral,
-	NumericLiteral,
-	Parameter as SharedParameter,
-	SharedAndExpression,
-	SharedBetweenExpression,
-	SharedBinaryExpression,
-	SharedCaseExpression,
-	SharedCastExpression,
-	SharedCollateExpression,
-	SharedDistinctFrom,
-	SharedExistsExpression,
-	SharedFrameBound,
-	SharedFunctionCall,
-	SharedInList,
-	SharedInSubquery,
-	SharedLikeExpression,
-	SharedNotExpression,
-	SharedNullTest,
-	SharedOrExpression,
-	SharedRowConstructor,
-	SharedScalarSubquery,
-	SharedSortItem,
-	SharedUnaryExpression,
-	SharedWhenClause,
-	SharedWindowDefinition,
-	SharedWindowFrame,
-	SharedWindowSpecification,
-	StringLiteral,
-	WindowReference,
-	FrameExclusion,
-} from '../../../../../shared/ast/expressions.ts';
-import type { NodeBase, QualifiedName } from '../../../../../shared/ast/node.ts';
+export type { AllColumns, BooleanLiteral, IntegerLiteral, NullLiteral, NumericLiteral, StringLiteral, WindowReference } from '../../../../../shared/ast/expressions.ts';
+import type { KindsOf, NodeOf } from '../schema.ts';
 import type { SqliteNodes } from './nodes.ts';
 
-export type { AllColumns, BooleanLiteral, IntegerLiteral, NullLiteral, NumericLiteral, StringLiteral, WindowReference };
-
 /** `X'0aff'`. */
-export interface BlobLiteral extends NodeBase {
-	readonly kind: 'blobLiteral';
-	/** The hexadecimal digits in lower case. */
-	readonly value: string;
-}
+export interface BlobLiteral extends NodeOf<'blobLiteral'> {}
 
 /**
  * A column, such as `a`, `t.a` or `s.t.a`. Each part keeps the spelling of the source without its quotes.
  * SQLite compares names without regard to the case of ASCII letters.
  */
-export interface ColumnReference extends SharedColumnReference {
-	/**
-	 * The value that SQLite reads a name of one part as when no column has the name: `'stringLiteral'` for a name in double quotes,
-	 * and `'booleanLiteral'` for `true` and `false` without quotes. Null for the other names.
-	 */
-	readonly withoutColumn: 'stringLiteral' | 'booleanLiteral' | null;
-}
+export interface ColumnReference extends NodeOf<'columnReference'> {}
 
 /**
  * `?`, `?5`, `:name`, `@name`, `$name` and `#name`. The number is the one that SQLite binds: `?` takes the number after the
  * highest number before it, and a name takes a number at its first use.
  */
-export interface Parameter extends SharedParameter {
-	/** The name with its first character, such as `:id`, or null for `?` and `?5`. */
-	readonly name: string | null;
-}
+export interface Parameter extends NodeOf<'parameter'> {}
 
 /** `CURRENT_DATE`, `CURRENT_TIME` and `CURRENT_TIMESTAMP`. */
-export interface SqlValueFunction extends NodeBase {
-	readonly kind: 'sqlValueFunction';
-	readonly function: 'currentDate' | 'currentTime' | 'currentTimestamp';
-}
+export interface SqlValueFunction extends NodeOf<'sqlValueFunction'> {}
 
 /** An operator with two operands: the comparisons, the arithmetic, `||`, `->` and `->>`. `!=` is `<>`, and `==` is `=`. */
-export interface BinaryExpression extends SharedBinaryExpression<SqliteNodes> {}
+export interface BinaryExpression extends NodeOf<'binaryExpression'> {}
 
 /** `-x`, `+x` and `~x`. A minus before a number is folded into the number. */
-export interface UnaryExpression extends SharedUnaryExpression<SqliteNodes> {}
+export interface UnaryExpression extends NodeOf<'unaryExpression'> {}
 
-export interface AndExpression extends SharedAndExpression<SqliteNodes> {}
+export interface AndExpression extends NodeOf<'and'> {}
 
-export interface OrExpression extends SharedOrExpression<SqliteNodes> {}
+export interface OrExpression extends NodeOf<'or'> {}
 
-export interface NotExpression extends SharedNotExpression<SqliteNodes> {}
+export interface NotExpression extends NodeOf<'not'> {}
 
 /** `IS [NOT] NULL`, `ISNULL`, `NOTNULL` and `NOT NULL`. */
-export interface NullTest extends SharedNullTest<SqliteNodes> {}
+export interface NullTest extends NodeOf<'nullTest'> {}
 
 /** `IS [NOT]` with an operand other than NULL, and `IS [NOT] DISTINCT FROM`. `a IS b` is `a IS NOT DISTINCT FROM b`. */
-export interface DistinctFrom extends SharedDistinctFrom<SqliteNodes> {}
+export interface DistinctFrom extends NodeOf<'distinctFrom'> {}
 
 /** `[NOT] LIKE`. */
-export interface LikeExpression extends SharedLikeExpression<SqliteNodes> {}
+export interface LikeExpression extends NodeOf<'like'> {}
 
 /** `[NOT] GLOB`, `[NOT] REGEXP` and `[NOT] MATCH`. SQLite calls the function of the operator with the pattern as the first argument. */
-export interface PatternMatch extends NodeBase {
-	readonly kind: 'patternMatch';
-	readonly operator: 'glob' | 'regexp' | 'match';
-	readonly expression: Expression;
-	readonly pattern: Expression;
-	readonly escape: Expression | null;
-	readonly isNegated: boolean;
-}
+export interface PatternMatch extends NodeOf<'patternMatch'> {}
 
-export interface BetweenExpression extends SharedBetweenExpression<SqliteNodes> {}
+export interface BetweenExpression extends NodeOf<'between'> {}
 
 /** `x [NOT] IN (a, b)`. The list can be empty. */
-export interface InList extends SharedInList<SqliteNodes> {}
+export interface InList extends NodeOf<'inList'> {}
 
-export interface InSubquery extends SharedInSubquery<SqliteNodes> {}
+export interface InSubquery extends NodeOf<'inSubquery'> {}
 
 /** `x [NOT] IN table` and `x [NOT] IN function(arguments)` with a table-valued function. */
-export interface InTable extends NodeBase {
-	readonly kind: 'inTable';
-	readonly expression: Expression;
-	readonly table: QualifiedName;
-	/** The arguments of a table-valued function, or null for a table. `x IN f()` has an empty list. */
-	readonly arguments: readonly Expression[] | null;
-	readonly isNegated: boolean;
-}
+export interface InTable extends NodeOf<'inTable'> {}
 
-export interface ExistsExpression extends SharedExistsExpression<SqliteNodes> {}
+export interface ExistsExpression extends NodeOf<'exists'> {}
 
-export interface ScalarSubquery extends SharedScalarSubquery<SqliteNodes> {}
+export interface ScalarSubquery extends NodeOf<'scalarSubquery'> {}
 
 /** `(a, b)`. */
-export interface RowConstructor extends SharedRowConstructor<SqliteNodes> {}
+export interface RowConstructor extends NodeOf<'row'> {}
 
-export interface CaseExpression extends SharedCaseExpression<SqliteNodes> {}
+export interface CaseExpression extends NodeOf<'case'> {}
 
-export interface WhenClause extends SharedWhenClause<SqliteNodes> {}
+export interface WhenClause extends NodeOf<'whenClause'> {}
 
 /** `CAST(x AS type)`. */
-export interface CastExpression extends SharedCastExpression<SqliteNodes> {}
+export interface CastExpression extends NodeOf<'cast'> {}
 
 /** `x COLLATE name`. The collation has one part. */
-export interface CollateExpression extends SharedCollateExpression<SqliteNodes> {}
+export interface CollateExpression extends NodeOf<'collate'> {}
 
 /** `f(x)` and aggregate and window calls. */
-export interface FunctionCall extends SharedFunctionCall<SqliteNodes> {
-	/** The `ORDER BY` inside the argument list. */
-	readonly orderBy: readonly SortItem[];
-	readonly filter: Expression | null;
-}
+export interface FunctionCall extends NodeOf<'functionCall'> {}
 
 /** `RAISE(IGNORE)` and `RAISE(ROLLBACK | ABORT | FAIL, message)` in a trigger. */
-export interface Raise extends NodeBase {
-	readonly kind: 'raise';
-	readonly action: 'ignore' | 'rollback' | 'abort' | 'fail';
-	/** The message, or null for `IGNORE`. */
-	readonly message: Expression | null;
-}
+export interface Raise extends NodeOf<'raise'> {}
 
 /** `ORDER BY` item. A missing direction is `asc`. */
-export interface SortItem extends SharedSortItem<SqliteNodes> {
-	/** Null when not written. */
-	readonly nulls: 'first' | 'last' | null;
-	readonly direction: 'asc' | 'desc';
-}
+export interface SortItem extends NodeOf<'sortItem'> {}
 
-export interface WindowSpecification extends SharedWindowSpecification<SqliteNodes> {}
+export interface WindowSpecification extends NodeOf<'windowSpecification'> {}
 
-export interface WindowFrame extends SharedWindowFrame<SqliteNodes> {
-	readonly exclusion: FrameExclusion;
-	readonly unit: 'range' | 'rows' | 'groups';
-}
+export interface WindowFrame extends NodeOf<'windowFrame'> {}
 
-export interface FrameBound extends SharedFrameBound<SqliteNodes> {}
+export interface FrameBound extends NodeOf<'frameBound'> {}
 
-export interface WindowDefinition extends SharedWindowDefinition<SqliteNodes> {}
+export interface WindowDefinition extends NodeOf<'windowDefinition'> {}
 
 /**
  * A type is free text in SQLite, and SQLite gives a column its affinity from the words of the text.
  * The name holds the words without quotes, with one space between them, in the spelling of the source: `UNSIGNED BIG INT`.
  */
-export interface TypeName extends NodeBase {
-	readonly kind: 'typeName';
-	/** The words of the type. `CAST(x AS)` has the empty text. */
-	readonly name: string;
-	/** The numbers in parentheses after the name, such as `10` and `2` of `decimal(10, 2)`. */
-	readonly modifiers: readonly (IntegerLiteral | NumericLiteral)[];
-}
+export interface TypeName extends NodeOf<'typeName'> {}
 
-export type Expression =
-	| IntegerLiteral
-	| NumericLiteral
-	| StringLiteral
-	| BlobLiteral
-	| BooleanLiteral
-	| NullLiteral
-	| ColumnReference
-	| AllColumns
-	| Parameter
-	| SqlValueFunction
-	| BinaryExpression
-	| UnaryExpression
-	| AndExpression
-	| OrExpression
-	| NotExpression
-	| NullTest
-	| DistinctFrom
-	| LikeExpression
-	| PatternMatch
-	| BetweenExpression
-	| InList
-	| InSubquery
-	| InTable
-	| ExistsExpression
-	| ScalarSubquery
-	| RowConstructor
-	| CaseExpression
-	| CastExpression
-	| CollateExpression
-	| FunctionCall
-	| Raise;
+export type Expression = SqliteNodes[KindsOf<'expression'>];

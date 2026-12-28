@@ -1,104 +1,76 @@
-// A type-level test, checked by `npm run typecheck`: a second dialect builds its AST types from the shared nodes
+// A type-level test, checked by `npm run typecheck`: a second dialect builds its AST types from the shared fields
 // without a cast. It adds a field to a shared node, adds its own node, and has no field of Postgres.
-import type {
-	AllColumns,
-	ColumnReference,
-	IntegerLiteral,
-	SharedBinaryExpression,
-	SharedCaseExpression,
-	SharedFrameBound,
-	SharedFunctionCall,
-	SharedSortItem,
-	SharedWhenClause,
-	SharedWindowDefinition,
-	SharedWindowFrame,
-	SharedWindowSpecification,
-	StringLiteral,
+import {
+	allColumns,
+	columnReference,
+	integerLiteral,
+	sharedBinaryExpression,
+	sharedCase,
+	sharedFunctionCall,
+	sharedSortItem,
+	sharedWhenClause,
+	sharedWindowDefinition,
+	sharedWindowFrame,
+	sharedWindowSpecification,
+	sharedFrameBound,
+	stringLiteral,
+	windowReference,
 } from '../../../shared/ast/expressions.ts';
-import type { DialectNodes, NodeBase } from '../../../shared/ast/node.ts';
-import type {
-	SharedAlias,
-	SharedAssignment,
-	SharedAssignmentTarget,
-	SharedCommonTableExpression,
-	SharedDelete,
-	SharedIndexElement,
-	SharedInsert,
-	SharedRelation,
-	SharedReturningClause,
-	SharedSelect,
-	SharedSetOperation,
-	SharedTarget,
-	SharedUpdate,
-	SharedValues,
-	SharedWithClause,
-} from '../../../shared/ast/queries.ts';
-import type { SharedColumnDefinition, SharedCreateTable } from '../../../shared/ast/tables.ts';
+import type { NodeBase } from '../../../shared/ast/node.ts';
+import { defineNodes, type NodeFrom, type NodeTypesOf } from '../../../shared/ast/node-schema.ts';
+import { sharedAlias, sharedRelation, sharedSelect, sharedSetOperation, sharedTarget, sharedValues, sharedWith, sharedCommonTableExpression } from '../../../shared/ast/queries.ts';
 import type { Expression as PostgresExpression, Select as PostgresSelect } from '../../../dialects/postgres/src/ast/index.ts';
 
-interface BlobLiteral extends NodeBase {
-	readonly kind: 'blobLiteral';
-	readonly value: string;
-}
+const schema = defineNodes({
+	groups: {
+		expression: ['integerLiteral', 'stringLiteral', 'columnReference', 'allColumns', 'blobLiteral', 'binaryExpression', 'case', 'functionCall'],
+		selectStatement: ['select', 'values', 'setOperation'],
+		preparableStatement: ['selectStatement'],
+		fromItem: ['relation'],
+		groupingElement: ['expression'],
+		functionArgument: ['expression'],
+		windowTarget: ['windowReference', 'windowSpecification'],
+	},
+	nodes: {
+		allColumns,
+		columnReference,
+		integerLiteral,
+		stringLiteral,
+		windowReference,
+		blobLiteral: { value: 'string' },
+		binaryExpression: sharedBinaryExpression,
+		case: sharedCase,
+		whenClause: sharedWhenClause,
+		functionCall: sharedFunctionCall,
+		windowDefinition: sharedWindowDefinition,
+		windowSpecification: sharedWindowSpecification,
+		windowFrame: sharedWindowFrame,
+		frameBound: sharedFrameBound,
+		sortItem: { ...sharedSortItem, direction: ['asc', 'desc'] },
+		alias: sharedAlias,
+		relation: { ...sharedRelation, indexHint: 'string?' },
+		select: { ...sharedSelect, isDistinct: 'boolean' },
+		values: sharedValues,
+		setOperation: sharedSetOperation,
+		target: sharedTarget,
+		with: sharedWith,
+		commonTableExpression: sharedCommonTableExpression,
+	},
+});
 
-interface ExampleTypeName extends NodeBase {
-	readonly kind: 'typeName';
-	readonly text: string;
+type Schema = typeof schema;
+type ExampleNodes = { readonly [Kind in keyof Schema['nodes']]: NodeFrom<Kind, Schema['nodes'][Kind], ExampleTypes> };
+interface ExampleTypes extends ExampleNodes {
+	readonly expression: ExampleTypes[Schema['groups']['expression'][number]];
+	readonly selectStatement: ExampleTypes[Schema['groups']['selectStatement'][number]];
+	readonly preparableStatement: ExampleTypes['selectStatement'];
+	readonly fromItem: ExampleTypes['relation'];
+	readonly groupingElement: ExampleTypes['expression'];
+	readonly functionArgument: ExampleTypes['expression'];
+	readonly windowTarget: ExampleTypes['windowReference' | 'windowSpecification'];
 }
-
-interface ExampleRelation extends SharedRelation<ExampleNodes> {
-	readonly indexHint: string | null;
-}
-
-interface ExampleSelect extends SharedSelect<ExampleNodes> {
-	readonly isDistinct: boolean;
-}
-
-interface ExampleSortItem extends SharedSortItem<ExampleNodes> {
-	readonly direction: 'asc' | 'desc';
-}
-
-type ExampleExpression =
-	| IntegerLiteral
-	| StringLiteral
-	| ColumnReference
-	| AllColumns
-	| BlobLiteral
-	| SharedBinaryExpression<ExampleNodes>
-	| SharedCaseExpression<ExampleNodes>
-	| SharedFunctionCall<ExampleNodes>;
-type ExampleSelectStatement = ExampleSelect | SharedValues<ExampleNodes> | SharedSetOperation<ExampleNodes>;
-type ExampleStatement = ExampleSelectStatement | SharedInsert<ExampleNodes> | SharedUpdate<ExampleNodes> | SharedDelete<ExampleNodes> | SharedCreateTable<ExampleNodes>;
-
-interface ExampleNodes extends DialectNodes {
-	readonly node: ExampleStatement | ExampleExpression | ExampleRelation | SharedTarget<ExampleNodes> | ExampleTypeName;
-	readonly statement: ExampleStatement;
-	readonly expression: ExampleExpression;
-	readonly selectStatement: ExampleSelectStatement;
-	readonly preparableStatement: ExampleStatement;
-	readonly fromItem: ExampleRelation;
-	readonly alias: SharedAlias;
-	readonly relation: ExampleRelation;
-	readonly target: SharedTarget<ExampleNodes>;
-	readonly withClause: SharedWithClause<ExampleNodes>;
-	readonly commonTableExpression: SharedCommonTableExpression<ExampleNodes>;
-	readonly groupingElement: ExampleExpression;
-	readonly sortItem: ExampleSortItem;
-	readonly typeName: ExampleTypeName;
-	readonly functionArgument: ExampleExpression;
-	readonly functionExpression: SharedFunctionCall<ExampleNodes>;
-	readonly whenClause: SharedWhenClause<ExampleNodes>;
-	readonly windowDefinition: SharedWindowDefinition<ExampleNodes>;
-	readonly windowSpecification: SharedWindowSpecification<ExampleNodes>;
-	readonly windowFrame: SharedWindowFrame<ExampleNodes>;
-	readonly frameBound: SharedFrameBound<ExampleNodes>;
-	readonly assignmentTarget: SharedAssignmentTarget;
-	readonly setItem: SharedAssignment<ExampleNodes>;
-	readonly returning: SharedReturningClause<ExampleNodes>;
-	readonly indexElement: SharedIndexElement<ExampleNodes>;
-	readonly columnDefinition: SharedColumnDefinition<ExampleNodes>;
-	readonly tableConstraint: never;
-}
+type Checked<Types extends NodeTypesOf<Schema> = ExampleTypes> = Types;
+type ExampleSelect = Checked['select'];
 
 declare const cst: NodeBase['cst'];
 const at = { start: 0, end: 1, cst };
@@ -129,7 +101,7 @@ relationNames(select);
 // @ts-expect-error The second dialect has no locking clause of Postgres.
 export const locking = select.locking;
 
-const blobLiteral: BlobLiteral = { kind: 'blobLiteral', ...at, value: '00' };
+const blobLiteral: Checked['blobLiteral'] = { kind: 'blobLiteral', ...at, value: '00' };
 // @ts-expect-error A blob literal is no Postgres expression.
 export const blob: PostgresExpression = blobLiteral;
 

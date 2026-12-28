@@ -1,230 +1,215 @@
-import type { DialectNodes, NodeBase, QualifiedName } from './node.ts';
+import type { NodeFrom } from './node-schema.ts';
 
-export interface IntegerLiteral extends NodeBase {
-	readonly kind: 'integerLiteral';
+export const integerLiteral = {
 	/** The value. A dialect can make an integer that does not fit 32 bits a numeric literal, as Postgres does. */
-	readonly value: number;
-}
+	value: 'number',
+} as const;
 
-export interface NumericLiteral extends NodeBase {
-	readonly kind: 'numericLiteral';
+export interface IntegerLiteral extends NodeFrom<'integerLiteral', typeof integerLiteral> {}
+
+export const numericLiteral = {
 	/** The digits as written, without underscores, with a leading `-` for a negative value. */
-	readonly value: string;
-}
+	value: 'string',
+} as const;
 
-export interface StringLiteral extends NodeBase {
-	readonly kind: 'stringLiteral';
+export interface NumericLiteral extends NodeFrom<'numericLiteral', typeof numericLiteral> {}
+
+export const stringLiteral = {
 	/** The content with quotes removed and escapes applied. */
-	readonly value: string;
-}
+	value: 'string',
+} as const;
 
-export interface BooleanLiteral extends NodeBase {
-	readonly kind: 'booleanLiteral';
-	readonly value: boolean;
-}
+export interface StringLiteral extends NodeFrom<'stringLiteral', typeof stringLiteral> {}
 
-export interface NullLiteral extends NodeBase {
-	readonly kind: 'nullLiteral';
-}
+export const booleanLiteral = {
+	value: 'boolean',
+} as const;
+
+export interface BooleanLiteral extends NodeFrom<'booleanLiteral', typeof booleanLiteral> {}
+
+export const nullLiteral = {} as const;
+
+export interface NullLiteral extends NodeFrom<'nullLiteral', typeof nullLiteral> {}
+
+export const columnReference = {
+	name: 'qualifiedName',
+} as const;
 
 /** A column, such as `a`, `t.a` or `s.t.a`. In a dialect with subscripts, such as Postgres, subscripts after the name make an `indirection` node around it. */
-export interface ColumnReference extends NodeBase {
-	readonly kind: 'columnReference';
-	readonly name: QualifiedName;
-}
+export interface ColumnReference extends NodeFrom<'columnReference', typeof columnReference> {}
+
+export const allColumns = {
+	qualifier: 'qualifiedName',
+} as const;
 
 /** `*` or `t.*`. The qualifier is empty for a plain `*`. */
-export interface AllColumns extends NodeBase {
-	readonly kind: 'allColumns';
-	readonly qualifier: QualifiedName;
-}
+export interface AllColumns extends NodeFrom<'allColumns', typeof allColumns> {}
+
+export const parameter = {
+	number: 'number',
+} as const;
 
 /** `$1`. */
-export interface Parameter extends NodeBase {
-	readonly kind: 'parameter';
-	readonly number: number;
-}
+export interface Parameter extends NodeFrom<'parameter', typeof parameter> {}
 
 /**
  * An operator with two operands, including the comparisons. The operator is a qualified name:
  * `a + b` has `['+']`, `a OPERATOR(pg_catalog.+) b` has `['pg_catalog', '+']`. `!=` is `<>`.
  */
-export interface SharedBinaryExpression<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'binaryExpression';
-	readonly operator: QualifiedName;
-	readonly left: D['expression'];
-	readonly right: D['expression'];
-}
+export const sharedBinaryExpression = {
+	operator: 'qualifiedName',
+	left: 'expression',
+	right: 'expression',
+} as const;
 
 /** A prefix operator. A minus before a numeric literal is folded into the literal. */
-export interface SharedUnaryExpression<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'unaryExpression';
-	readonly operator: QualifiedName;
-	readonly operand: D['expression'];
-}
+export const sharedUnaryExpression = {
+	operator: 'qualifiedName',
+	operand: 'expression',
+} as const;
 
 /** A chain of `AND`, flattened into one list of at least two operands. */
-export interface SharedAndExpression<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'and';
-	readonly operands: readonly D['expression'][];
-}
+export const sharedAnd = {
+	operands: 'expression[]',
+} as const;
 
-export interface SharedOrExpression<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'or';
-	readonly operands: readonly D['expression'][];
-}
+export const sharedOr = {
+	operands: 'expression[]',
+} as const;
 
-export interface SharedNotExpression<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'not';
-	readonly operand: D['expression'];
-}
+export const sharedNot = {
+	operand: 'expression',
+} as const;
 
 /** `IS [NOT] NULL`, `ISNULL`, `NOTNULL`. */
-export interface SharedNullTest<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'nullTest';
-	readonly expression: D['expression'];
-	readonly isNegated: boolean;
-}
+export const sharedNullTest = {
+	expression: 'expression',
+	isNegated: 'boolean',
+} as const;
 
 /** `IS [NOT] DISTINCT FROM`. */
-export interface SharedDistinctFrom<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'distinctFrom';
-	readonly left: D['expression'];
-	readonly right: D['expression'];
-	readonly isNegated: boolean;
-}
+export const sharedDistinctFrom = {
+	left: 'expression',
+	right: 'expression',
+	isNegated: 'boolean',
+} as const;
 
 /** `[NOT] LIKE`. */
-export interface SharedLikeExpression<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'like';
-	readonly expression: D['expression'];
-	readonly pattern: D['expression'];
-	readonly escape: D['expression'] | null;
-	readonly isNegated: boolean;
-}
+export const sharedLike = {
+	expression: 'expression',
+	pattern: 'expression',
+	escape: 'expression?',
+	isNegated: 'boolean',
+} as const;
 
 /** `[NOT] BETWEEN`. */
-export interface SharedBetweenExpression<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'between';
-	readonly expression: D['expression'];
-	readonly lower: D['expression'];
-	readonly upper: D['expression'];
-	readonly isNegated: boolean;
-}
+export const sharedBetween = {
+	expression: 'expression',
+	lower: 'expression',
+	upper: 'expression',
+	isNegated: 'boolean',
+} as const;
 
 /** `x [NOT] IN (a, b)`. */
-export interface SharedInList<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'inList';
-	readonly expression: D['expression'];
-	readonly values: readonly D['expression'][];
-	readonly isNegated: boolean;
-}
+export const sharedInList = {
+	expression: 'expression',
+	values: 'expression[]',
+	isNegated: 'boolean',
+} as const;
 
 /** `x [NOT] IN (SELECT ...)`. */
-export interface SharedInSubquery<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'inSubquery';
-	readonly expression: D['expression'];
-	readonly query: D['selectStatement'];
-	readonly isNegated: boolean;
-}
+export const sharedInSubquery = {
+	expression: 'expression',
+	query: 'selectStatement',
+	isNegated: 'boolean',
+} as const;
 
-export interface SharedExistsExpression<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'exists';
-	readonly query: D['selectStatement'];
-}
+export const sharedExists = {
+	query: 'selectStatement',
+} as const;
 
 /** A subquery in an expression that gives one value. */
-export interface SharedScalarSubquery<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'scalarSubquery';
-	readonly query: D['selectStatement'];
-}
+export const sharedScalarSubquery = {
+	query: 'selectStatement',
+} as const;
 
 /** `ROW(a, b)`, `ROW()` and `(a, b)`. */
-export interface SharedRowConstructor<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'row';
-	readonly items: readonly D['expression'][];
-}
+export const sharedRow = {
+	items: 'expression[]',
+} as const;
 
-export interface SharedCaseExpression<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'case';
+export const sharedCase = {
 	/** The operand of a simple CASE, or null for a searched CASE. */
-	readonly argument: D['expression'] | null;
-	readonly whenClauses: readonly D['whenClause'][];
-	readonly defaultResult: D['expression'] | null;
-}
+	argument: 'expression?',
+	whenClauses: 'whenClause[]',
+	defaultResult: 'expression?',
+} as const;
 
-export interface SharedWhenClause<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'whenClause';
-	readonly condition: D['expression'];
-	readonly result: D['expression'];
-}
+export const sharedWhenClause = {
+	condition: 'expression',
+	result: 'expression',
+} as const;
 
 /** `CAST(x AS t)`, `x::t` and a typed literal such as `date '2020-01-01'`. */
-export interface SharedCastExpression<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'cast';
-	readonly expression: D['expression'];
-	readonly type: D['typeName'];
-}
+export const sharedCast = {
+	expression: 'expression',
+	type: 'dataType',
+} as const;
 
-export interface SharedCollateExpression<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'collate';
-	readonly expression: D['expression'];
-	readonly collation: QualifiedName;
-}
+export const sharedCollate = {
+	expression: 'expression',
+	collation: 'qualifiedName',
+} as const;
 
 /** `f(x)` and aggregate and window calls. */
-export interface SharedFunctionCall<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'functionCall';
-	readonly name: QualifiedName;
-	readonly arguments: readonly D['functionArgument'][];
+export const sharedFunctionCall = {
+	name: 'qualifiedName',
+	arguments: 'functionArgument[]',
 	/** True for `count(*)`. The argument list is then empty. */
-	readonly hasStar: boolean;
-	readonly isDistinct: boolean;
-	readonly over: D['windowSpecification'] | WindowReference | null;
-}
+	hasStar: 'boolean',
+	isDistinct: 'boolean',
+	over: 'windowTarget?',
+} as const;
 
 /** `ORDER BY` item. The direction and NULLS FIRST are fields of the dialect. */
-export interface SharedSortItem<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'sortItem';
-	readonly expression: D['expression'];
-}
+export const sharedSortItem = {
+	expression: 'expression',
+} as const;
 
 /** `OVER (...)` and the part in parentheses of `WINDOW w AS (...)`. */
-export interface SharedWindowSpecification<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'windowSpecification';
+export const sharedWindowSpecification = {
 	/** The window that this one copies, as in `OVER (w ORDER BY x)`. */
-	readonly referenceName: string | null;
-	readonly partitionBy: readonly D['expression'][];
-	readonly orderBy: readonly D['sortItem'][];
-	readonly frame: D['windowFrame'] | null;
-}
+	referenceName: 'string?',
+	partitionBy: 'expression[]',
+	orderBy: 'sortItem[]',
+	frame: 'windowFrame?',
+} as const;
+
+export const windowReference = {
+	name: 'string',
+} as const;
 
 /** `OVER w` without parentheses. */
-export interface WindowReference extends NodeBase {
-	readonly kind: 'windowReference';
-	readonly name: string;
-}
+export interface WindowReference extends NodeFrom<'windowReference', typeof windowReference> {}
 
 /** A frame such as `ROWS BETWEEN 1 PRECEDING AND CURRENT ROW`. The units are a field of the dialect. */
-export interface SharedWindowFrame<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'windowFrame';
-	readonly startBound: D['frameBound'];
-	readonly endBound: D['frameBound'];
-}
+export const sharedWindowFrame = {
+	startBound: 'frameBound',
+	endBound: 'frameBound',
+} as const;
 
+export const frameExclusion = ['currentRow', 'group', 'ties', null] as const;
 /** The `EXCLUDE` clause of a frame, which is null when missing and for `EXCLUDE NO OTHERS`. */
-export type FrameExclusion = 'currentRow' | 'group' | 'ties' | null;
+export type FrameExclusion = (typeof frameExclusion)[number];
 
-export interface SharedFrameBound<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'frameBound';
-	readonly boundType: 'unboundedPreceding' | 'preceding' | 'currentRow' | 'following' | 'unboundedFollowing';
+export const sharedFrameBound = {
+	boundType: ['unboundedPreceding', 'preceding', 'currentRow', 'following', 'unboundedFollowing'],
 	/** The offset of `n PRECEDING` and `n FOLLOWING`, or null. */
-	readonly offset: D['expression'] | null;
-}
+	offset: 'expression?',
+} as const;
 
 /** An item of the `WINDOW` clause. */
-export interface SharedWindowDefinition<D extends DialectNodes> extends NodeBase {
-	readonly kind: 'windowDefinition';
-	readonly name: string;
-	readonly specification: D['windowSpecification'];
-}
+export const sharedWindowDefinition = {
+	name: 'string',
+	specification: 'windowSpecification',
+} as const;

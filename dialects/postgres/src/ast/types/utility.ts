@@ -1,640 +1,247 @@
-import type { RoleSpecification } from './access.ts';
-import type { AllColumns, CastExpression, Expression, FunctionCall, IntegerLiteral, NullLiteral, NumericLiteral, StringLiteral, TypeName } from './expressions.ts';
-import type { NodeBase, QualifiedName } from './node.ts';
-import type { DefinitionElement } from './options.ts';
-import type { PreparableStatement, Relation, SelectStatement } from './queries.ts';
-import type { AggregateSignature, FunctionSignature, OperatorSignature } from './routines.ts';
-import type { CreateMaterializedView, CreateTableAs, OnCommitAction, RelationPersistence } from './tables.ts';
-import type {
-	ObjectName,
-	ReleaseSavepoint,
-	RollbackToSavepoint,
-	Savepoint,
-	SharedBeginTransaction,
-	SharedCommitTransaction,
-	SharedDrop,
-	SharedExplain,
-	SharedRollbackTransaction,
-} from '../../../../../shared/ast/utility.ts';
+export type { ObjectName, ReleaseSavepoint, RollbackToSavepoint, Savepoint } from '../../../../../shared/ast/utility.ts';
+import type { KindsOf, NodeOf, cursorOption, isolationLevel, lockMode, objectType } from '../schema.ts';
 import type { PostgresNodes } from './nodes.ts';
-
-export type { ObjectName, ReleaseSavepoint, RollbackToSavepoint, Savepoint };
 
 /**
  * A value of a setting. A word, `TRUE`, `FALSE` and `ON` are string literals, as in Postgres:
  * `SET x = on` and `SET x = 'on'` give the same AST. A numeric value stays a number.
  * An interval time zone such as `INTERVAL '-8' HOUR` is a cast.
  */
-export type SettingValue = StringLiteral | IntegerLiteral | NumericLiteral | NullLiteral | CastExpression;
+export type SettingValue = PostgresNodes[KindsOf<'settingValue'>];
 
 /**
  * `name TO value, ...` or `name = value, ...`. The special forms use the name of their parameter:
  * `TIME ZONE` is `timezone`, `NAMES` is `client_encoding`, `SCHEMA` is `search_path`, `ROLE` is `role`,
  * `SESSION AUTHORIZATION` is `session_authorization` and `XML OPTION` is `xmloption` with the value `DOCUMENT` or `CONTENT`.
  */
-export interface SetValue extends NodeBase {
-	readonly kind: 'setValue';
-	readonly name: QualifiedName;
-	readonly values: readonly SettingValue[];
-}
+export interface SetValue extends NodeOf<'setValue'> {}
 
 /** `name TO DEFAULT`. `TIME ZONE DEFAULT`, `TIME ZONE LOCAL`, `NAMES` without a value and `SESSION AUTHORIZATION DEFAULT` have this form. */
-export interface SetDefault extends NodeBase {
-	readonly kind: 'setDefault';
-	readonly name: QualifiedName;
-}
+export interface SetDefault extends NodeOf<'setDefault'> {}
 
 /** `name FROM CURRENT`. */
-export interface SetFromCurrent extends NodeBase {
-	readonly kind: 'setFromCurrent';
-	readonly name: QualifiedName;
-}
+export interface SetFromCurrent extends NodeOf<'setFromCurrent'> {}
 
 /** `TRANSACTION modes`, or `SESSION CHARACTERISTICS AS TRANSACTION modes` with `isSessionDefault`. */
-export interface SetTransaction extends NodeBase, TransactionModes {
-	readonly kind: 'setTransaction';
-	readonly isSessionDefault: boolean;
-}
+export interface SetTransaction extends NodeOf<'setTransaction'> {}
 
 /** `TRANSACTION SNAPSHOT 'id'`. */
-export interface SetTransactionSnapshot extends NodeBase {
-	readonly kind: 'setTransactionSnapshot';
-	readonly snapshot: string;
-}
+export interface SetTransactionSnapshot extends NodeOf<'setTransactionSnapshot'> {}
 
 /** The part after `SET` in `SET`, `ALTER SYSTEM SET`, `ALTER ROLE ... SET` and the `SET` clause of a function. */
-export type SettingChange = SetValue | SetDefault | SetFromCurrent | SetTransaction | SetTransactionSnapshot;
+export type SettingChange = PostgresNodes[KindsOf<'settingChange'>];
 
 /**
  * `RESET name`. The special forms use the name of their parameter: `TIME ZONE` is `timezone`,
  * `TRANSACTION ISOLATION LEVEL` is `transaction_isolation` and `SESSION AUTHORIZATION` is `session_authorization`.
  */
-export interface ResetSetting extends NodeBase {
-	readonly kind: 'resetSetting';
-	readonly name: QualifiedName;
-}
+export interface ResetSetting extends NodeOf<'resetSetting'> {}
 
 /** `RESET ALL`. */
-export interface ResetAllSettings extends NodeBase {
-	readonly kind: 'resetAllSettings';
-}
+export interface ResetAllSettings extends NodeOf<'resetAllSettings'> {}
 
-export type SettingReset = ResetSetting | ResetAllSettings;
+export type SettingReset = PostgresNodes[KindsOf<'settingReset'>];
 
-export type IsolationLevel = 'readUncommitted' | 'readCommitted' | 'repeatableRead' | 'serializable';
-
-/** The modes of a transaction. A field is null if the statement does not give the mode. Postgres accepts a repeated mode. The last one counts. */
-interface TransactionModes {
-	readonly isolationLevel: IsolationLevel | null;
-	/** `READ ONLY` is true and `READ WRITE` is false. */
-	readonly isReadOnly: boolean | null;
-	/** `DEFERRABLE` is true and `NOT DEFERRABLE` is false. */
-	readonly isDeferrable: boolean | null;
-}
+export type IsolationLevel = (typeof isolationLevel)[number];
 
 /** The kind of a database object, as in DROP, COMMENT, RENAME and similar statements. */
-export type ObjectType =
-	| 'accessMethod'
-	| 'aggregate'
-	| 'attribute'
-	| 'cast'
-	| 'collation'
-	| 'column'
-	| 'conversion'
-	| 'database'
-	| 'domain'
-	| 'domainConstraint'
-	| 'eventTrigger'
-	| 'extension'
-	| 'foreignDataWrapper'
-	| 'foreignServer'
-	| 'foreignTable'
-	| 'function'
-	| 'index'
-	| 'language'
-	| 'largeObject'
-	| 'materializedView'
-	| 'operator'
-	| 'operatorClass'
-	| 'operatorFamily'
-	| 'policy'
-	| 'procedure'
-	| 'publication'
-	| 'role'
-	| 'routine'
-	| 'rule'
-	| 'schema'
-	| 'sequence'
-	| 'statistics'
-	| 'subscription'
-	| 'table'
-	| 'tableConstraint'
-	| 'tablespace'
-	| 'textSearchConfiguration'
-	| 'textSearchDictionary'
-	| 'textSearchParser'
-	| 'textSearchTemplate'
-	| 'transform'
-	| 'trigger'
-	| 'type'
-	| 'view';
+export type ObjectType = (typeof objectType)[number];
 
 /** A name on a table: a column, constraint, trigger, policy or rule, such as `tr ON t`. */
-export interface ObjectMember extends NodeBase {
-	readonly kind: 'objectMember';
-	readonly name: string;
-	readonly relation: Relation;
-}
+export interface ObjectMember extends NodeOf<'objectMember'> {}
 
 /** `CONSTRAINT name ON DOMAIN domain`, or the constraint of `ALTER DOMAIN domain RENAME CONSTRAINT`. */
-export interface DomainConstraintReference extends NodeBase {
-	readonly kind: 'domainConstraintReference';
-	readonly name: string;
-	readonly domain: QualifiedName;
-}
+export interface DomainConstraintReference extends NodeOf<'domainConstraintReference'> {}
 
 /** `name USING method` of an operator class or operator family. */
-export interface OperatorClassReference extends NodeBase {
-	readonly kind: 'operatorClassReference';
-	readonly name: QualifiedName;
-	readonly accessMethod: string;
-}
+export interface OperatorClassReference extends NodeOf<'operatorClassReference'> {}
 
 /** `FOR type LANGUAGE language` of a transform. */
-export interface TransformReference extends NodeBase {
-	readonly kind: 'transformReference';
-	readonly type: TypeName;
-	readonly language: string;
-}
+export interface TransformReference extends NodeOf<'transformReference'> {}
 
 /** `(source AS target)` of a cast. */
-export interface CastReference extends NodeBase {
-	readonly kind: 'castReference';
-	readonly source: TypeName;
-	readonly target: TypeName;
-}
+export interface CastReference extends NodeOf<'castReference'> {}
 
 /** The id of a large object. An id that does not fit 32 bits is a numeric literal. */
-export interface LargeObjectReference extends NodeBase {
-	readonly kind: 'largeObjectReference';
-	readonly id: IntegerLiteral | NumericLiteral;
-}
+export interface LargeObjectReference extends NodeOf<'largeObjectReference'> {}
 
 /**
  * The object of DROP, COMMENT, RENAME, SET SCHEMA, OWNER TO and DEPENDS ON. The object type of the statement tells what it names.
  * A table, view, index, sequence and the table of a column rename are a `relation` where the grammar takes a relation:
  * in RENAME, SET SCHEMA and DEPENDS ON. A type or domain written as a type name is a `typeName`.
  */
-export type ObjectReference =
-	| ObjectName
-	| Relation
-	| TypeName
-	| FunctionSignature
-	| AggregateSignature
-	| OperatorSignature
-	| ObjectMember
-	| DomainConstraintReference
-	| OperatorClassReference
-	| TransformReference
-	| CastReference
-	| LargeObjectReference;
+export type ObjectReference = PostgresNodes[KindsOf<'objectReference'>];
 
 /**
  * An option of EXPLAIN, VACUUM, ANALYZE, CLUSTER, REPACK, REINDEX, CHECKPOINT, WAIT and COPY, such as `VERBOSE` or `FORMAT json`.
  * The keyword forms of the old syntax give the same options as the list syntax: `EXPLAIN ANALYZE` is `EXPLAIN (ANALYZE)`,
  * and `COPY ... CSV HEADER` is `COPY ... (FORMAT csv, HEADER)`. The name is in lower case unless it was quoted.
  */
-export interface UtilityOption extends NodeBase {
-	readonly kind: 'utilityOption';
-	readonly name: string;
-	/** Null when the option has no value. */
-	readonly value: UtilityOptionValue | null;
-}
+export interface UtilityOption extends NodeOf<'utilityOption'> {}
 
 /** A list of values, as in `FORCE_QUOTE (a, b)` of COPY. A column list of the old COPY syntax gives the same list. */
-export interface UtilityOptionList extends NodeBase {
-	readonly kind: 'utilityOptionList';
-	readonly values: readonly StringLiteral[];
-}
+export interface UtilityOptionList extends NodeOf<'utilityOptionList'> {}
 
 /** A word, `TRUE`, `FALSE`, `ON` and `DEFAULT` are string literals, as in Postgres. `*` is `allColumns`. */
-export type UtilityOptionValue = StringLiteral | IntegerLiteral | NumericLiteral | AllColumns | UtilityOptionList;
+export type UtilityOptionValue = PostgresNodes[KindsOf<'utilityOptionValue'>];
 
 /** `SET [LOCAL | SESSION] ...`. `SESSION` is the default and adds nothing. */
-export interface SetStatement extends NodeBase {
-	readonly kind: 'set';
-	readonly isLocal: boolean;
-	readonly setting: SettingChange;
-}
+export interface SetStatement extends NodeOf<'set'> {}
 
 /** `RESET ...`. */
-export interface ResetStatement extends NodeBase {
-	readonly kind: 'reset';
-	readonly setting: SettingReset;
-}
+export interface ResetStatement extends NodeOf<'reset'> {}
 
 /**
  * `SHOW name`. The special forms use the name of their parameter, as in Postgres: `TIME ZONE` is `timezone`,
  * `TRANSACTION ISOLATION LEVEL` is `transaction_isolation`, `SESSION AUTHORIZATION` is `session_authorization` and `ALL` is `all`.
  */
-export interface Show extends NodeBase {
-	readonly kind: 'show';
-	readonly name: QualifiedName;
-}
+export interface Show extends NodeOf<'show'> {}
 
 /** `ALTER SYSTEM SET ...` or `ALTER SYSTEM RESET ...`. */
-export interface AlterSystem extends NodeBase {
-	readonly kind: 'alterSystem';
-	readonly setting: SetValue | SetDefault | SettingReset;
-}
+export interface AlterSystem extends NodeOf<'alterSystem'> {}
 
 /** `SET CONSTRAINTS ALL | names DEFERRED | IMMEDIATE`. */
-export interface SetConstraints extends NodeBase {
-	readonly kind: 'setConstraints';
-	/** The constraints, or an empty list for `ALL`. */
-	readonly constraints: readonly QualifiedName[];
-	readonly isDeferred: boolean;
-}
+export interface SetConstraints extends NodeOf<'setConstraints'> {}
 
 /** `BEGIN [WORK | TRANSACTION] [modes]` and `START TRANSACTION [modes]`. */
-export interface BeginTransaction extends SharedBeginTransaction, TransactionModes {}
+export interface BeginTransaction extends NodeOf<'beginTransaction'> {}
 
 /** `COMMIT` and `END` with `[WORK | TRANSACTION] [AND [NO] CHAIN]`. `AND NO CHAIN` adds nothing. */
-export interface CommitTransaction extends SharedCommitTransaction {
-	readonly isChained: boolean;
-}
+export interface CommitTransaction extends NodeOf<'commitTransaction'> {}
 
 /** `ROLLBACK` and `ABORT` with `[WORK | TRANSACTION] [AND [NO] CHAIN]`. */
-export interface RollbackTransaction extends SharedRollbackTransaction {
-	readonly isChained: boolean;
-}
+export interface RollbackTransaction extends NodeOf<'rollbackTransaction'> {}
 
 /** `PREPARE TRANSACTION 'id'`. */
-export interface PrepareTransaction extends NodeBase {
-	readonly kind: 'prepareTransaction';
-	readonly transactionId: string;
-}
+export interface PrepareTransaction extends NodeOf<'prepareTransaction'> {}
 
 /** `COMMIT PREPARED 'id'`. */
-export interface CommitPrepared extends NodeBase {
-	readonly kind: 'commitPrepared';
-	readonly transactionId: string;
-}
+export interface CommitPrepared extends NodeOf<'commitPrepared'> {}
 
 /** `ROLLBACK PREPARED 'id'`. */
-export interface RollbackPrepared extends NodeBase {
-	readonly kind: 'rollbackPrepared';
-	readonly transactionId: string;
-}
+export interface RollbackPrepared extends NodeOf<'rollbackPrepared'> {}
 
-export type TransactionStatement =
-	| BeginTransaction
-	| CommitTransaction
-	| RollbackTransaction
-	| Savepoint
-	| ReleaseSavepoint
-	| RollbackToSavepoint
-	| PrepareTransaction
-	| CommitPrepared
-	| RollbackPrepared;
+export type TransactionStatement = PostgresNodes[KindsOf<'transactionStatement'>];
 
 /** The statements that EXPLAIN can show. */
-export type ExplainableStatement =
-	| PreparableStatement
-	| DeclareCursor
-	| CreateTableAs
-	| CreateTableAsExecute
-	| CreateMaterializedView
-	| RefreshMaterializedView
-	| Execute;
+export type ExplainableStatement = PostgresNodes[KindsOf<'explainableStatement'>];
 
 /** `EXPLAIN [options] statement`. `EXPLAIN ANALYZE VERBOSE` and `EXPLAIN (ANALYZE, VERBOSE)` give the same options. */
-export interface Explain extends SharedExplain<PostgresNodes> {
-	readonly options: readonly UtilityOption[];
-}
+export interface Explain extends NodeOf<'explain'> {}
 
 /**
  * `COPY table [(columns)] FROM | TO file [options] [WHERE ...]` or `COPY (query) TO file [options]`.
  * `STDIN` and `STDOUT` are both a null file name, as in Postgres. The options of the old syntax, also a leading `BINARY`
  * and `USING DELIMITERS`, are options in the written order.
  */
-export interface Copy extends NodeBase {
-	readonly kind: 'copy';
-	readonly relation: Relation | null;
-	readonly columns: readonly string[];
-	readonly query: PreparableStatement | null;
-	readonly isFrom: boolean;
-	readonly isProgram: boolean;
-	/** The file name or the program, or null for `STDIN` and `STDOUT`. */
-	readonly fileName: string | null;
-	readonly options: readonly UtilityOption[];
-	readonly where: Expression | null;
-}
+export interface Copy extends NodeOf<'copy'> {}
 
 /** A table of VACUUM or ANALYZE with its columns. `t *` is `t`. */
-export interface VacuumRelation extends NodeBase {
-	readonly kind: 'vacuumRelation';
-	readonly relation: Relation;
-	readonly columns: readonly string[];
-}
+export interface VacuumRelation extends NodeOf<'vacuumRelation'> {}
 
 /** `VACUUM [options] [tables]`. `VACUUM FULL FREEZE VERBOSE ANALYZE` and `VACUUM (FULL, FREEZE, VERBOSE, ANALYZE)` give the same options. */
-export interface Vacuum extends NodeBase {
-	readonly kind: 'vacuum';
-	readonly options: readonly UtilityOption[];
-	readonly relations: readonly VacuumRelation[];
-}
+export interface Vacuum extends NodeOf<'vacuum'> {}
 
 /** `ANALYZE [options] [tables]`. `ANALYSE` is `ANALYZE`, and `ANALYZE VERBOSE` is `ANALYZE (VERBOSE)`. */
-export interface Analyze extends NodeBase {
-	readonly kind: 'analyze';
-	readonly options: readonly UtilityOption[];
-	readonly relations: readonly VacuumRelation[];
-}
+export interface Analyze extends NodeOf<'analyze'> {}
 
 /**
  * `REPACK [options] [table [(columns)] [USING INDEX [index]]]` and `CLUSTER [options] [table [USING index]]`.
  * `CLUSTER VERBOSE` is `CLUSTER (VERBOSE)`, and `CLUSTER index ON table` is `CLUSTER table USING index`.
  */
-export interface Repack extends NodeBase {
-	readonly kind: 'repack';
-	readonly command: 'repack' | 'cluster';
-	readonly options: readonly UtilityOption[];
-	readonly relation: Relation | null;
-	readonly columns: readonly string[];
-	readonly indexName: string | null;
-	/** True for `USING INDEX` of REPACK, and always true for CLUSTER. */
-	readonly usesIndex: boolean;
-}
+export interface Repack extends NodeOf<'repack'> {}
 
 /** `REINDEX [options] INDEX | TABLE | SCHEMA | DATABASE | SYSTEM [CONCURRENTLY] name`. `CONCURRENTLY` is the option `concurrently` at the end of the list. */
-export interface Reindex extends NodeBase {
-	readonly kind: 'reindex';
-	readonly target: 'index' | 'table' | 'schema' | 'database' | 'system';
-	readonly options: readonly UtilityOption[];
-	/** The index or table of `INDEX` and `TABLE`. */
-	readonly relation: Relation | null;
-	/** The name of `SCHEMA`, `DATABASE` and `SYSTEM`. It is optional for `DATABASE` and `SYSTEM`. */
-	readonly name: string | null;
-}
+export interface Reindex extends NodeOf<'reindex'> {}
 
 /** `CHECKPOINT [options]`. */
-export interface Checkpoint extends NodeBase {
-	readonly kind: 'checkpoint';
-	readonly options: readonly UtilityOption[];
-}
+export interface Checkpoint extends NodeOf<'checkpoint'> {}
 
 /** `TRUNCATE [TABLE] tables [RESTART | CONTINUE IDENTITY] [CASCADE | RESTRICT]`. `CONTINUE IDENTITY` adds nothing. */
-export interface Truncate extends NodeBase {
-	readonly kind: 'truncate';
-	readonly relations: readonly Relation[];
-	readonly restartsIdentity: boolean;
-	readonly behavior: 'cascade' | 'restrict';
-}
+export interface Truncate extends NodeOf<'truncate'> {}
 
-export type LockMode = 'accessShare' | 'rowShare' | 'rowExclusive' | 'shareUpdateExclusive' | 'share' | 'shareRowExclusive' | 'exclusive' | 'accessExclusive';
+export type LockMode = (typeof lockMode)[number];
 
 /** `LOCK [TABLE] tables [IN mode MODE] [NOWAIT]`. Without a mode the mode is `accessExclusive`, as in Postgres. */
-export interface Lock extends NodeBase {
-	readonly kind: 'lock';
-	readonly relations: readonly Relation[];
-	readonly mode: LockMode;
-	/** `noWait` for `NOWAIT`. */
-	readonly waitPolicy: 'wait' | 'noWait';
-}
+export interface Lock extends NodeOf<'lock'> {}
 
 /** `REFRESH MATERIALIZED VIEW [CONCURRENTLY] name [WITH [NO] DATA]`. */
-export interface RefreshMaterializedView extends NodeBase {
-	readonly kind: 'refreshMaterializedView';
-	readonly isConcurrent: boolean;
-	readonly relation: Relation;
-	/** False for `WITH NO DATA`. `WITH DATA` and a missing clause are true. */
-	readonly hasData: boolean;
-}
+export interface RefreshMaterializedView extends NodeOf<'refreshMaterializedView'> {}
 
 /** `DISCARD ALL | PLANS | SEQUENCES | TEMPORARY`. `TEMP` is `temporary`. */
-export interface Discard extends NodeBase {
-	readonly kind: 'discard';
-	readonly target: 'all' | 'plans' | 'sequences' | 'temporary';
-}
+export interface Discard extends NodeOf<'discard'> {}
 
-export type CursorOption = 'binary' | 'scroll' | 'noScroll' | 'insensitive' | 'asensitive';
+export type CursorOption = (typeof cursorOption)[number];
 
 /** `DECLARE name [options] CURSOR [WITH | WITHOUT HOLD] FOR query`. `WITHOUT HOLD` adds nothing. */
-export interface DeclareCursor extends NodeBase {
-	readonly kind: 'declareCursor';
-	readonly name: string;
-	/**
-	 * Each written option once, in the order of the type `CursorOption`, as the flags of Postgres.
-	 * The grammar accepts `SCROLL` with `NO SCROLL`, which Postgres rejects later.
-	 */
-	readonly options: readonly CursorOption[];
-	readonly isHold: boolean;
-	readonly query: SelectStatement;
-}
+export interface DeclareCursor extends NodeOf<'declareCursor'> {}
 
 /**
  * `FETCH` or `MOVE` with a direction and a cursor. The spellings of one fetch give one form:
  * `FETCH c`, `NEXT`, `FORWARD` and `FORWARD 1` are `forward` 1, `PRIOR` is `backward` 1,
  * `FIRST` is `absolute` 1 and `LAST` is `absolute` -1. `FROM` and `IN` add nothing.
  */
-export interface Fetch extends NodeBase {
-	readonly kind: 'fetch';
-	readonly isMove: boolean;
-	readonly direction: 'forward' | 'backward' | 'absolute' | 'relative';
-	/** The row count, or the position for `absolute` and `relative`. Null for `ALL`. */
-	readonly count: number | null;
-	readonly cursorName: string;
-}
+export interface Fetch extends NodeOf<'fetch'> {}
 
 /** `CLOSE name` or `CLOSE ALL` with a null name. */
-export interface CloseCursor extends NodeBase {
-	readonly kind: 'closeCursor';
-	readonly name: string | null;
-}
+export interface CloseCursor extends NodeOf<'closeCursor'> {}
 
 /** `PREPARE name [(types)] AS statement`. */
-export interface Prepare extends NodeBase {
-	readonly kind: 'prepare';
-	readonly name: string;
-	readonly parameterTypes: readonly TypeName[];
-	readonly statement: PreparableStatement;
-}
+export interface Prepare extends NodeOf<'prepare'> {}
 
 /** `EXECUTE name [(parameters)]`. */
-export interface Execute extends NodeBase {
-	readonly kind: 'execute';
-	readonly name: string;
-	readonly parameters: readonly Expression[];
-}
+export interface Execute extends NodeOf<'execute'> {}
 
 /** `CREATE [TEMPORARY | UNLOGGED] TABLE [IF NOT EXISTS] name [(columns)] ... AS EXECUTE name [(parameters)] [WITH [NO] DATA]`. */
-export interface CreateTableAsExecute extends NodeBase {
-	readonly kind: 'createTableAsExecute';
-	readonly name: QualifiedName;
-	readonly persistence: RelationPersistence;
-	readonly hasIfNotExists: boolean;
-	readonly columns: readonly string[];
-	readonly accessMethod: string | null;
-	readonly options: readonly DefinitionElement[];
-	readonly onCommit: OnCommitAction | null;
-	readonly tablespace: string | null;
-	readonly execute: Execute;
-	/** False for `WITH NO DATA`. `WITH DATA` and a missing clause are true. */
-	readonly hasData: boolean;
-}
+export interface CreateTableAsExecute extends NodeOf<'createTableAsExecute'> {}
 
 /** `DEALLOCATE [PREPARE] name` or `DEALLOCATE [PREPARE] ALL` with a null name. */
-export interface Deallocate extends NodeBase {
-	readonly kind: 'deallocate';
-	readonly name: string | null;
-}
+export interface Deallocate extends NodeOf<'deallocate'> {}
 
 /**
  * `DO [LANGUAGE name] 'body'`, with the bodies and languages in the written order.
  * The grammar accepts any number of each. Postgres rejects a missing body and a repeated body or language only when it runs the statement.
  */
-export interface Do extends NodeBase {
-	readonly kind: 'do';
-	readonly bodies: readonly string[];
-	readonly languages: readonly string[];
-}
+export interface Do extends NodeOf<'do'> {}
 
 /** `CALL procedure(arguments)`. */
-export interface Call extends NodeBase {
-	readonly kind: 'call';
-	readonly function: FunctionCall;
-}
+export interface Call extends NodeOf<'call'> {}
 
 /** `LISTEN channel`. */
-export interface Listen extends NodeBase {
-	readonly kind: 'listen';
-	readonly channel: string;
-}
+export interface Listen extends NodeOf<'listen'> {}
 
 /** `UNLISTEN channel`, or `UNLISTEN *` with a null channel. */
-export interface Unlisten extends NodeBase {
-	readonly kind: 'unlisten';
-	readonly channel: string | null;
-}
+export interface Unlisten extends NodeOf<'unlisten'> {}
 
 /** `NOTIFY channel [, 'payload']`. */
-export interface Notify extends NodeBase {
-	readonly kind: 'notify';
-	readonly channel: string;
-	readonly payload: string | null;
-}
+export interface Notify extends NodeOf<'notify'> {}
 
 /** `LOAD 'file'`. */
-export interface Load extends NodeBase {
-	readonly kind: 'load';
-	readonly fileName: string;
-}
+export interface Load extends NodeOf<'load'> {}
 
 /** `WAIT FOR LSN 'lsn' [WITH (options)]`. */
-export interface WaitForLsn extends NodeBase {
-	readonly kind: 'waitForLsn';
-	readonly lsn: string;
-	readonly options: readonly UtilityOption[];
-}
+export interface WaitForLsn extends NodeOf<'waitForLsn'> {}
 
 /** `DROP type [IF EXISTS] objects [CASCADE | RESTRICT]` for the object types without a statement of their own. */
-export interface Drop extends SharedDrop {
-	readonly objectType: ObjectType;
-	readonly objects: readonly ObjectReference[];
-	/** True for `DROP INDEX CONCURRENTLY`. */
-	readonly isConcurrent: boolean;
-	readonly behavior: 'cascade' | 'restrict';
-}
+export interface Drop extends NodeOf<'drop'> {}
 
 /** `COMMENT ON type object IS 'text' | NULL`. */
-export interface Comment extends NodeBase {
-	readonly kind: 'comment';
-	readonly objectType: ObjectType;
-	readonly object: ObjectReference;
-	/** The text, or null for `IS NULL`, which removes the comment. */
-	readonly comment: string | null;
-}
+export interface Comment extends NodeOf<'comment'> {}
 
 /**
  * `ALTER type object RENAME [TO | COLUMN | CONSTRAINT | ATTRIBUTE ...]`. `ALTER ROLE`, `ALTER USER` and `ALTER GROUP` are `role`.
  * `RENAME COLUMN a TO b` and `RENAME a TO b` are one form.
  */
-export interface Rename extends NodeBase {
-	readonly kind: 'rename';
-	readonly objectType: ObjectType;
-	/** The type of the relation of a column or an attribute, such as `view` in `ALTER VIEW v RENAME COLUMN a TO b`, otherwise null. */
-	readonly relationType: ObjectType | null;
-	readonly object: ObjectReference;
-	readonly newName: string;
-	readonly hasIfExists: boolean;
-	/** The behavior of `RENAME ATTRIBUTE`. It is `restrict` for the other forms. */
-	readonly behavior: 'cascade' | 'restrict';
-}
+export interface Rename extends NodeOf<'rename'> {}
 
 /** `ALTER type [IF EXISTS] object SET SCHEMA schema`. */
-export interface AlterObjectSchema extends NodeBase {
-	readonly kind: 'alterObjectSchema';
-	readonly objectType: ObjectType;
-	readonly object: ObjectReference;
-	readonly newSchema: string;
-	readonly hasIfExists: boolean;
-}
+export interface AlterObjectSchema extends NodeOf<'alterObjectSchema'> {}
 
 /** `ALTER type object OWNER TO role`. */
-export interface AlterOwner extends NodeBase {
-	readonly kind: 'alterOwner';
-	readonly objectType: ObjectType;
-	readonly object: ObjectReference;
-	readonly newOwner: RoleSpecification;
-}
+export interface AlterOwner extends NodeOf<'alterOwner'> {}
 
 /** `ALTER type object [NO] DEPENDS ON EXTENSION name`. */
-export interface AlterObjectDepends extends NodeBase {
-	readonly kind: 'alterObjectDepends';
-	readonly objectType: ObjectType;
-	readonly object: ObjectReference;
-	readonly extension: string;
-	/** True for `NO DEPENDS`, which removes the dependency. */
-	readonly removesDependency: boolean;
-}
+export interface AlterObjectDepends extends NodeOf<'alterObjectDepends'> {}
 
 /** The statements that no other family covers: transactions, settings, maintenance, cursors and other commands. */
-export type UtilityStatement =
-	| SetStatement
-	| ResetStatement
-	| Show
-	| AlterSystem
-	| SetConstraints
-	| TransactionStatement
-	| Explain
-	| Copy
-	| Vacuum
-	| Analyze
-	| Repack
-	| Reindex
-	| Checkpoint
-	| Truncate
-	| Lock
-	| RefreshMaterializedView
-	| Discard
-	| DeclareCursor
-	| Fetch
-	| CloseCursor
-	| Prepare
-	| Execute
-	| CreateTableAsExecute
-	| Deallocate
-	| Do
-	| Call
-	| Listen
-	| Unlisten
-	| Notify
-	| Load
-	| WaitForLsn
-	| Drop
-	| Comment
-	| Rename
-	| AlterObjectSchema
-	| AlterOwner
-	| AlterObjectDepends;
+export type UtilityStatement = PostgresNodes[KindsOf<'utilityStatement'>];
