@@ -333,7 +333,7 @@ class Analysis implements NameAnalysis {
 		this.#schema = options.schema;
 		for (const namespace of options.schema?.schemas ?? []) this.#namespaces.set(rules.nameKey(namespace.name), namespace);
 		this.#searchPath = searchedSchemasOf(rules, options.schema);
-		walk(statement, {
+		walk(rules.childFields, statement, {
 			enter: (node, path) => {
 				if (path.parent !== null) this.#parents.set(node, { parent: path.parent, field: path.field as string, index: path.index });
 			},
@@ -1313,7 +1313,7 @@ class Analysis implements NameAnalysis {
 	relations(): readonly RelationUsage[] {
 		if (this.#usages !== undefined) return this.#usages;
 		const usages = new Map<string, { usage: RelationUsage; access: Set<RelationAccess>; references: RelationReference[] }>();
-		walk(this.statement, {
+		walk(this.#rules.childFields, this.statement, {
 			enter: (node) => {
 				if (node.kind !== 'relation' && node.kind !== 'insert') return;
 				const resolution = this.resolve(node);
@@ -1338,7 +1338,7 @@ class Analysis implements NameAnalysis {
 	referencesTo(target: CommonTableExpression | VisibleRelation | RelationUsage | { readonly schema?: string | null; readonly name: string }): AstNode[] {
 		const found: AstNode[] = [];
 		if (target instanceof RelationInstance) {
-			walk(this.statement, {
+			walk(this.#rules.childFields, this.statement, {
 				enter: (node) => {
 					if (node.kind !== 'columnReference' && node.kind !== 'allColumns') return;
 					const result = this.resolve(node);
@@ -1353,7 +1353,7 @@ class Analysis implements NameAnalysis {
 			return found;
 		}
 		if ('kind' in target && target.kind === 'commonTableExpression') {
-			walk(this.statement, {
+			walk(this.#rules.childFields, this.statement, {
 				enter: (node) => {
 					if (node.kind !== 'relation') return;
 					const result = this.resolve(node);

@@ -83,7 +83,7 @@ export type SettingReset = ResetSetting | ResetAllSettings;
 
 export type IsolationLevel = 'readUncommitted' | 'readCommitted' | 'repeatableRead' | 'serializable';
 
-/** The modes of a transaction. A field is null if the statement does not give the mode. Postgres accepts a repeated mode. The first one is in the AST. */
+/** The modes of a transaction. A field is null if the statement does not give the mode. Postgres accepts a repeated mode. The last one counts. */
 interface TransactionModes {
 	readonly isolationLevel: IsolationLevel | null;
 	/** `READ ONLY` is true and `READ WRITE` is false. */

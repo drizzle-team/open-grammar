@@ -102,6 +102,14 @@ test('CREATE INDEX shares the fields of the other dialects and has its type and 
 	});
 });
 
+test('the last one of a repeated characteristic of a routine or a library counts, as in MySQL', () => {
+	const routine = "CREATE PROCEDURE p() COMMENT 'x' COMMENT 'y' DETERMINISTIC NOT DETERMINISTIC NO SQL READS SQL DATA SQL SECURITY DEFINER SQL SECURITY INVOKER SELECT 1";
+	assert.deepEqual(fields(routine, 'comment', 'isDeterministic', 'dataAccess', 'security'), { comment: string('y'), isDeterministic: false, dataAccess: 'readsSqlData', security: 'invoker' });
+	const { language, libraries } = ast("CREATE PROCEDURE p() LANGUAGE SQL LANGUAGE JAVASCRIPT USING (l) USING (m) AS 'f'") as CreateProcedure;
+	assert.deepEqual([language, libraries.map(({ name }) => name)], ['JAVASCRIPT', [['m']]]);
+	assert.deepEqual(fields("CREATE LIBRARY l COMMENT 'x' COMMENT 'y' LANGUAGE JAVASCRIPT LANGUAGE WASM AS 'f'", 'comment', 'language'), { comment: string('y'), language: 'WASM' });
+});
+
 test('a procedure has its parameters, its characteristics and a body whose names of variables are local variables', () => {
 	const procedure = ast("CREATE DEFINER = CURRENT_USER PROCEDURE p(IN a INT, OUT b VARCHAR(10) CHARSET latin1 COLLATE latin1_bin) COMMENT 'c' NOT DETERMINISTIC l: BEGIN DECLARE x INT DEFAULT a; SET x = a + 1; SELECT x, y INTO x FROM t LIMIT x; LEAVE l; END l") as CreateProcedure;
 	assert.deepEqual(data(procedure.definer), account(null));

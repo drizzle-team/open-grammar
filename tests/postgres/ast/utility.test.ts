@@ -40,6 +40,11 @@ test('spellings of one setting give one AST', () => {
 	assertSameAst(['SET SESSION AUTHORIZATION DEFAULT', 'SET session_authorization TO DEFAULT']);
 });
 
+test('the last one of a repeated transaction mode counts, as in Postgres', () => {
+	const { isolationLevel, isReadOnly, isDeferrable } = statementData('BEGIN ISOLATION LEVEL SERIALIZABLE ISOLATION LEVEL READ COMMITTED READ ONLY READ WRITE DEFERRABLE NOT DEFERRABLE') as Record<string, unknown>;
+	assert.deepEqual({ isolationLevel, isReadOnly, isDeferrable }, { isolationLevel: 'readCommitted', isReadOnly: false, isDeferrable: false });
+});
+
 test('SET TRANSACTION and SESSION CHARACTERISTICS have the modes as fields', () => {
 	assert.deepStrictEqual(
 		statementData('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ WRITE NOT DEFERRABLE'),
@@ -79,7 +84,7 @@ test('transaction statements', () => {
 		isReadOnly: true,
 		isDeferrable: true,
 	});
-	assert.deepStrictEqual(statementData('BEGIN READ ONLY, READ ONLY, READ WRITE'), { kind: 'beginTransaction', isolationLevel: null, isReadOnly: true, isDeferrable: null });
+	assert.deepStrictEqual(statementData('BEGIN READ ONLY, READ ONLY, READ WRITE'), { kind: 'beginTransaction', isolationLevel: null, isReadOnly: false, isDeferrable: null });
 	assert.deepStrictEqual(statementData('COMMIT AND CHAIN'), { kind: 'commitTransaction', isChained: true });
 	assert.deepStrictEqual(statementData('ROLLBACK'), { kind: 'rollbackTransaction', isChained: false });
 	assert.deepStrictEqual(statementData('SAVEPOINT s'), { kind: 'savepoint', name: 's' });

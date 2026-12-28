@@ -80,12 +80,15 @@ export interface DefinitionOption extends NodeBase {
 /**
  * `name type attributes`. A MySQL column always has a type. `SERIAL DEFAULT VALUE` is `NOT NULL AUTO_INCREMENT UNIQUE`.
  * ENFORCED belongs to the CHECK, ON DELETE and ON UPDATE to the REFERENCES, and VIRTUAL and STORED to the generated column
- * before them. MySQL accepts repeated attributes. The first one is in the AST, but the last `COLLATE`.
+ * before them. MySQL accepts repeated attributes, and the last one counts. Of
+ * two equal `NOT NULL`, `NULL`, `PRIMARY KEY` or `UNIQUE`, the first one is in the AST.
  */
 export interface ColumnDefinition extends SharedColumnDefinition<MysqlNodes> {
 	readonly type: TypeName;
 	readonly default: ColumnDefault | null;
 	readonly generated: ColumnGenerated | null;
+	/** Before `unique`, because the walk visits two children with the same start in the order of these fields, and `SERIAL DEFAULT VALUE` gives both. */
+	readonly notNull: ColumnNotNull | null;
 	readonly checks: readonly ColumnCheck[];
 	readonly unique: ColumnUnique | null;
 	readonly references: readonly ColumnForeignKey[];
@@ -257,8 +260,8 @@ interface TableProperties {
 	/** True for `CREATE EXTERNAL TABLE` of 9.x, which needs an ENGINE option. */
 	readonly isExternal: boolean;
 	/**
-	 * The storage engine of `ENGINE = name` or `ENGINE = 'name'`. MySQL accepts a repeated table option. The first one is in
-	 * the AST.
+	 * The storage engine of `ENGINE = name` or `ENGINE = 'name'`. MySQL accepts a repeated table option. The last one
+	 * counts.
 	 */
 	readonly engine: string | null;
 	/** The default character set of the columns. */

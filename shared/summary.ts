@@ -1,6 +1,5 @@
 import type { ParsedStatement } from './parser/types.ts';
 import type { AstNode, Statement } from './ast/dialects.ts';
-import { writesOf } from './ast/walk.ts';
 import { walk } from './ast/cst-walk.ts';
 
 /** What a statement does, for a consumer that runs it. */
@@ -38,8 +37,8 @@ export interface SummaryWords {
 	readonly modifiers: ReadonlySet<string>;
 	/** The command for a first word that is another spelling of it, such as `SELECT` for `VALUES`. */
 	readonly aliases: Readonly<Record<string, string>>;
-	/** The effect of a statement when the kinds of its nodes do not tell it, or null. A PRAGMA of SQLite reads or writes by its name. */
-	readonly effectOf: (statement: Statement) => DialectEffect | null;
+	/** The effect of a statement, which can depend on more than the kinds of its nodes. A PRAGMA of SQLite reads or writes by its name. */
+	readonly effectOf: (statement: Statement) => DialectEffect;
 }
 
 const queryKinds: ReadonlySet<string> = new Set(['select', 'values', 'setOperation']);
@@ -83,10 +82,9 @@ export function summarize(words: SummaryWords, source: string, statement: Parsed
 	if (ast === undefined) return { command: commandByWords(words, source, statement), returnsRows: false };
 	const isInto = ast.kind === 'select' && 'into' in ast && ast.into !== null;
 	const effect = words.effectOf(ast);
-	const writes = effect?.writes ?? writesOf(ast).map((node) => ({ node, command: null }));
 	return {
 		command: commandOf(words, source, statement, ast),
-		writes: writes.map(({ node, command }) => ({ command: command ?? commandOf(words, source, statement, node), isLock: node.kind === 'lockingClause', start: node.start, end: node.end })),
-		returnsRows: effect?.returnsRows ?? ((queryKinds.has(ast.kind) && !isInto) || rowKinds.has(ast.kind) || ('returning' in ast && ast.returning !== null)),
+		writes: effect.writes.map(({ node, command }) => ({ command: command ?? commandOf(words, source, statement, node), isLock: node.kind === 'lockingClause', start: node.start, end: node.end })),
+		returnsRows: effect.returnsRows ?? ((queryKinds.has(ast.kind) && !isInto) || rowKinds.has(ast.kind) || ('returning' in ast && ast.returning !== null)),
 	};
 }

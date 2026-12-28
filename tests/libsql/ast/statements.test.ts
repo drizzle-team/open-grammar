@@ -113,6 +113,13 @@ test('libSQL gives the AST and the format of SQLite for each statement of the SQ
 	assert.deepEqual(formatDifferences, []);
 });
 
+test('the last DEFAULT of a column counts, as in libSQL', () => {
+	const statement = createDocument('create table t (a default 1 default 2)').ast(0);
+	assert.ok(statement.kind === 'createTable');
+	const expression = statement.columns[0].default?.expression;
+	assert.equal(expression?.kind === 'integerLiteral' ? expression.value : expression, 2);
+});
+
 test('utils finds the writes of libSQL statements and walks their nodes', () => {
 	const document = createDocument("CREATE FUNCTION f LANGUAGE wasm AS 'x'; SELECT 1");
 	assert.deepEqual(utils.ast.writesOf(document.ast(0)).map((node) => node.kind), ['createUserFunction']);

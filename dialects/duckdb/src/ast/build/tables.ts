@@ -165,7 +165,7 @@ function buildGenerated(ctx: BuildContext, node: CstNodes['GeneratedConstraintEl
 }
 
 /**
- * The clauses of a column with its collation and its compression. An attribute such as `DEFERRABLE` is part of the clause
+ * The clauses of a column with its collation and its compression, of which the last one counts. An attribute such as `DEFERRABLE` is part of the clause
  * that it follows. Only the legacy parser reads attributes.
  */
 function buildColumnClauses(ctx: BuildContext, nodes: readonly CstNodes['ColConstraint'][]): { clauses: ColumnClause[]; collation: QualifiedName | null; compression: string | null } {
@@ -179,7 +179,7 @@ function buildColumnClauses(ctx: BuildContext, nodes: readonly CstNodes['ColCons
 			if (collation !== null) throw repeatedClause('COLLATE');
 			collation = buildQualifiedName(ctx, childOf(node, 'any_name'));
 		} else if (hasToken(element, 'COMPRESSION')) {
-			compression ??= wordOf(ctx, childOf(element, 'name'));
+			compression = wordOf(ctx, childOf(element, 'name'));
 		} else {
 			const attributes: CstNodes['ConstraintAttr'][] = [];
 			for (let next = index + 1; next < nodes.length; next++) {

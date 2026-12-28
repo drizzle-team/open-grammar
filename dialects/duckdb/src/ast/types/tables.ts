@@ -50,7 +50,7 @@ export type ConstraintAttribute = 'deferrable' | 'notDeferrable' | 'initiallyDef
 
 /**
  * `name type [clauses]`. A column of `name AS (expression)` has no type. DuckDB accepts a repeated `NOT NULL`, `NULL`, `UNIQUE`
- * and `USING COMPRESSION`. The first one is in the AST.
+ * and `USING COMPRESSION`. The last `USING COMPRESSION` counts. Of the others, the first one is in the AST.
  */
 export interface ColumnDefinition extends SharedColumnDefinition<DuckdbNodes> {
 	/** The method of `USING COMPRESSION method`. A name of the clause adds nothing. */

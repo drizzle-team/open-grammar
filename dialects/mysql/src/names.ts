@@ -8,6 +8,7 @@ import type { AstNode } from './ast/types/nodes.ts';
 import type { Statement } from './ast/types/statement.ts';
 import { tokensOf } from '../../../shared/ast/cst.ts';
 import { lexicalModeOfOptions } from './dialect.ts';
+import { childFields } from './generated/child-fields.ts';
 import { reservedKeywords } from './keywords.ts';
 import { tokenize } from './lexer.ts';
 
@@ -34,6 +35,7 @@ const aliasFields: ReadonlySet<string> = new Set(['groupBy', 'having', 'orderBy'
 /** The name rules of MySQL for a value of lower_case_table_names. */
 export function nameRulesOf(lowerCaseTableNames: LowerCaseTableNames): NameRules {
 	return {
+		childFields,
 		nameKey: lowerCaseTableNames === 0 ? (name) => name : lowerCase,
 		columnKey: lowerCase,
 		// The server compares the names of information_schema without case for every value of lower_case_table_names.
@@ -183,7 +185,7 @@ function indexNames(node: AstNode, table: QualifiedName, elements: readonly AstN
 function triggerNames(statement: Extract<Statement, { kind: 'createTrigger' }>): StatementNames {
 	const rows = new Set(statement.event === 'insert' ? ['new'] : statement.event === 'delete' ? ['old'] : ['new', 'old']);
 	const columns: NamedColumn[] = [];
-	walk(statement.body, {
+	walk(childFields, statement.body, {
 		enter(node) {
 			if (node.kind === 'columnReference' && node.name.length === 2 && rows.has(node.name[0].toLowerCase())) {
 				columns.push({ name: node.name[1], start: node.start, end: node.end, message: problem('42S22', `Unknown column '${node.name[1]}' in '${node.name[0].toUpperCase()}'`) });

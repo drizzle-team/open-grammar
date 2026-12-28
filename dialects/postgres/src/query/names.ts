@@ -1,6 +1,6 @@
-import { findAll } from '../../../../shared/ast/walk.ts';
 import type { FunctionArgument } from '../ast/types/expressions.ts';
 import type { AstNode } from '../ast/types/nodes.ts';
+import { findAll } from '../utils/ast.ts';
 import { analyze } from '../utils/names.ts';
 
 /** The names that one SQL text uses. Each name is a path, such as `['public', 'users']`. */
@@ -17,7 +17,7 @@ const sequenceFunctions = new Set(['nextval', 'currval', 'setval']);
 
 /** The names that a query, a view definition, an expression or a column of an index uses. */
 export function namesIn(ast: AstNode): TextNames {
-	const all = <K extends AstNode['kind']>(nodeKind: K) => findAll<AstNode, K>(ast, nodeKind);
+	const all = <K extends AstNode['kind']>(nodeKind: K) => findAll(ast, nodeKind);
 	const literalOf = (node: FunctionArgument | undefined): string[] => {
 		const literal = node?.kind === 'cast' ? node.expression : node;
 		return literal?.kind === 'stringLiteral' ? [literal.value] : [];

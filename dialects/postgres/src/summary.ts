@@ -1,4 +1,6 @@
+import { writesOf } from '../../../shared/ast/walk.ts';
 import type { SummaryWords } from '../../../shared/summary.ts';
+import { childFields } from './generated/child-fields.ts';
 
 /** The words of the Postgres commands. The kinds of the nodes tell every effect. */
 export const summaryWords: SummaryWords = {
@@ -9,5 +11,5 @@ export const summaryWords: SummaryWords = {
 	]),
 	modifiers: new Set(['OR', 'REPLACE', 'TEMP', 'TEMPORARY', 'LOCAL', 'GLOBAL', 'UNLOGGED', 'UNIQUE', 'RECURSIVE', 'CONSTRAINT', 'TRUSTED', 'PROCEDURAL']),
 	aliases: { VALUES: 'SELECT', TABLE: 'SELECT', START: 'BEGIN', END: 'COMMIT', ABORT: 'ROLLBACK' },
-	effectOf: () => null,
+	effectOf: (statement) => ({ writes: writesOf(childFields, statement).map((node) => ({ node, command: null })), returnsRows: null }),
 };

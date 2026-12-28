@@ -559,7 +559,7 @@ class StatementChecker {
 	#clauseOf(node: AstNode): NameClause {
 		if (this.#parentInfo === undefined) {
 			const parents = new Map<NodeLike, { readonly parent: NodeLike; readonly field: string }>();
-			walk(this.#statement, {
+			walk(this.#context.dialect.names.childFields, this.#statement, {
 				enter: (child, path) => {
 					if (path.parent !== null) parents.set(child, { parent: path.parent, field: path.field as string });
 				},
@@ -581,7 +581,7 @@ class StatementChecker {
 	run(): StatementProblem[] {
 		const names = this.#rules.statementNames(this.#statement);
 		if (names.hasQueries) {
-			walk(this.#statement, {
+			walk(this.#context.dialect.names.childFields, this.#statement, {
 				enter: (node, path) => {
 					if (node.kind === 'commonTableExpression' && !this.#rules.isUnusedCommonTableExpressionChecked && this.#analysis.referencesTo(node).length === 0) return 'skip';
 					this.#check(node, path.parent);
@@ -614,7 +614,7 @@ class StatementChecker {
 			if (!hasColumn(column.name) && !(named.canNameSystemColumns === true && isSystemColumn(column.name))) this.#add({ kind: 'unknownColumn', ...column.message, start: column.start, end: column.end });
 		}
 		for (const expression of named.expressions ?? []) {
-			walk(expression, {
+			walk(this.#context.dialect.names.childFields, expression, {
 				enter: (node) => {
 					// A subquery names the columns of its own relations.
 					if (queryKinds.has(node.kind)) return 'skip';
@@ -645,7 +645,7 @@ class StatementChecker {
 
 	#hasCommonTableExpression(name: string): boolean {
 		let isFound = false;
-		walk(this.#statement, {
+		walk(this.#context.dialect.names.childFields, this.#statement, {
 			enter: (node) => {
 				if (node.kind === 'commonTableExpression' && this.#isSame(node.name, name)) isFound = true;
 				return isFound ? 'stop' : undefined;

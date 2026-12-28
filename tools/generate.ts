@@ -1,4 +1,4 @@
-// Builds the tables of each grammar of the list of dialects and the table of the AST node kinds of each dialect with an AST, or
+// Builds the tables of each grammar of the list of dialects and the tables of the AST node kinds of each dialect with an AST, or
 // those of the dialects that the arguments name.
 //
 // node tools/generate.ts [dialect...]
@@ -8,7 +8,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { dialects } from '../dialects/index.ts';
-import { renderNodeTableModule } from '../generator/node-table.ts';
+import { renderNodeTableModules } from '../generator/node-table.ts';
 
 const repositoryDir = resolve(fileURLToPath(import.meta.url), '..', '..');
 const names = process.argv.slice(2);
@@ -20,6 +20,8 @@ for (const dialect of dialects.filter((item) => names.length === 0 || names.incl
 	}
 	const sourceDir = resolve(repositoryDir, 'dialects', dialect.name, 'src');
 	if (!existsSync(resolve(sourceDir, 'ast'))) continue;
-	writeFileSync(resolve(sourceDir, 'generated', 'node-table.ts'), renderNodeTableModule(dialect.name));
-	console.log(`Wrote dialects/${dialect.name}/src/generated/node-table.ts.`);
+	for (const [file, text] of Object.entries(renderNodeTableModules(dialect.name))) {
+		writeFileSync(resolve(sourceDir, 'generated', file), text);
+		console.log(`Wrote dialects/${dialect.name}/src/generated/${file}.`);
+	}
 }

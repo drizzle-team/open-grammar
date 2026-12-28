@@ -74,8 +74,12 @@ test('a repeated clause of a column', () => {
 			{ kind: 'columnCheck', name: 'c', expression: integer(2) },
 		],
 	});
-	assertColumn('default 1 default 2', { default: { kind: 'columnDefault', name: null, expression: integer(1) } });
+	assertColumn('constraint d default 1 default 1', { default: { kind: 'columnDefault', name: 'd', expression: integer(1) } });
 	for (const clauses of ['primary key primary key', 'as (1) as (2)']) assert.throws(() => createDocument(`create table t (a ${clauses})`).ast(0), AstBuildError);
+});
+
+test('the last DEFAULT of a column counts, as in SQLite', () => {
+	assertColumn('default 1 default 2', { default: { kind: 'columnDefault', name: null, expression: integer(2) } });
 });
 
 test('DEFAULT forms: a word is a string, true and false are booleans, and a sign folds into a number', () => {

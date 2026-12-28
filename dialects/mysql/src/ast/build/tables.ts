@@ -1,6 +1,6 @@
 import type { CstElement, CstToken } from '../../../../../shared/parser/types.ts';
 import type { CstNodes } from '../../generated/cst.ts';
-import { clausesOfKind, firstClause } from '../../../../../shared/ast/clauses.ts';
+import { clausesOfKind, firstClause, lastClause } from '../../../../../shared/ast/clauses.ts';
 import { createNodeAt, matchProduction, tokensOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import { createNodeOf, createNodeOfAt, endOfParts, findNode, isNodePart, isTokenPart, nodeOf, nodePartsOf, partsOf, tokenPartsOf, wordsOf, type BuildContext } from '../cst.ts';
 import { textOf } from '../../../../../shared/ast/cst-walk.ts';
@@ -264,7 +264,7 @@ function constraintNameOf(ctx: BuildContext, node: CstNodes['column_attribute' |
 	return name === null ? null : nameOf(ctx, name);
 }
 
-/** The attributes of a column. An attribute that changes the one before it, such as ENFORCED, replaces that one with a wider range. */
+/** The attributes of a column. The last one of a repeated attribute counts. An attribute that changes the one before it, such as ENFORCED, replaces that one with a wider range. */
 function buildColumnAttributes(ctx: BuildContext, list: CstNodes['column_attribute_list'] | null): Omit<ColumnDefinition, 'kind' | 'start' | 'end' | 'cst' | 'name' | 'type'> {
 	const clauses: ColumnClause[] = [];
 	let collation: string[] | null = null;
@@ -316,7 +316,7 @@ function buildColumnAttributes(ctx: BuildContext, list: CstNodes['column_attribu
 			case 'on_action_clause': {
 				const clause = matched.children[0];
 				const time = findNode(clause, 'current_time_value');
-				if (time !== null) onUpdate ??= buildCurrentTime(ctx, time);
+				if (time !== null) onUpdate = buildCurrentTime(ctx, time);
 				else {
 					const action = referentialActionOf(clause);
 					const isDelete = tokenPartsOf(clause)[1].kind === 'DELETE';
@@ -340,7 +340,7 @@ function buildColumnAttributes(ctx: BuildContext, list: CstNodes['column_attribu
 				clauses.push(createNodeOf(attribute, { kind: 'columnPrimaryKey' }));
 				break;
 			case 'COMMENT string_constant':
-				comment ??= buildStringConstant(ctx, matched.children[1]);
+				comment = buildStringConstant(ctx, matched.children[1]);
 				break;
 			case 'COLLATE encoding_name':
 				collation = [encodingNameOf(ctx, matched.children[1])];
@@ -348,22 +348,22 @@ function buildColumnAttributes(ctx: BuildContext, list: CstNodes['column_attribu
 			case 'COLUMN_FORMAT FIXED':
 			case 'COLUMN_FORMAT DYNAMIC':
 			case 'COLUMN_FORMAT DEFAULT':
-				format ??= columnFormats[matched.children[1].kind];
+				format = columnFormats[matched.children[1].kind];
 				break;
 			case 'ENGINE_ATTRIBUTE column_attribute_optional_equals_sign string_constant':
-				engineAttribute ??= buildStringConstant(ctx, matched.children[2]);
+				engineAttribute = buildStringConstant(ctx, matched.children[2]);
 				break;
 			case 'SECONDARY_ENGINE_ATTRIBUTE column_attribute_optional_equals_sign string_constant':
-				secondaryEngineAttribute ??= buildStringConstant(ctx, matched.children[2]);
+				secondaryEngineAttribute = buildStringConstant(ctx, matched.children[2]);
 				break;
 			case 'STORAGE DISK':
 			case 'STORAGE MEMORY':
 			case 'STORAGE DEFAULT':
-				storage ??= columnStorages[matched.children[1].kind];
+				storage = columnStorages[matched.children[1].kind];
 				break;
 			case 'VISIBLE':
 			case 'INVISIBLE':
-				isVisible ??= text === 'VISIBLE';
+				isVisible = text === 'VISIBLE';
 				break;
 			case 'references_clause': {
 				const clause = matched.children[0];
@@ -391,22 +391,22 @@ function buildColumnAttributes(ctx: BuildContext, list: CstNodes['column_attribu
 				replaceLast('columnGenerated', attribute, (generated) => ({ ...generated, storage: text === 'STORED' ? 'stored' : 'virtual' }));
 				break;
 			case 'SRID NUM':
-				srid ??= buildNumber(ctx, matched.children[1], matched.children[1], false);
+				srid = buildNumber(ctx, matched.children[1], matched.children[1], false);
 				break;
 			case 'SRID HEX_NUMBER': {
 				const value = buildBinaryValue(ctx, matched.children[1], [matched.children[1]]);
 				if (value.kind === 'bitValueLiteral') throw unexpectedNode(attribute);
-				srid ??= value;
+				srid = value;
 				break;
 			}
 			case 'MASKING POLICY identifier':
-				maskingPolicy ??= nameOf(ctx, matched.children[2]);
+				maskingPolicy = nameOf(ctx, matched.children[2]);
 				break;
 		}
 	}
 	return {
 		collation,
-		default: firstClause(clauses, 'columnDefault'),
+		default: lastClause(clauses, 'columnDefault'),
 		generated: firstClause(clauses, 'columnGenerated'),
 		notNull: firstClause(clauses, 'columnNotNull'),
 		explicitNull: firstClause(clauses, 'columnNull'),
@@ -575,6 +575,7 @@ function buildPartitionClause(ctx: BuildContext, node: CstNodes['partition_claus
 	});
 }
 
+/** The options that have a field. The last one of a repeated option counts. */
 type TableOptions = Pick<CreateTable, 'engine' | 'characterSet' | 'collation' | 'comment' | 'autoIncrement' | 'options'>;
 
 function buildTableOptions(ctx: BuildContext, node: CstNodes['definition_option_list'] | null): TableOptions {
@@ -583,11 +584,11 @@ function buildTableOptions(ctx: BuildContext, node: CstNodes['definition_option_
 	for (const option of buildDefinitionOptions(ctx, node)) {
 		const { name, value } = option;
 		const word = value?.kind === 'optionWord' ? value.word : value?.kind === 'stringLiteral' ? value.value : null;
-		if (name === 'engine' && word !== null) fields.engine ??= word;
-		else if (name === 'characterSet' && word !== null) fields.characterSet ??= word;
-		else if (name === 'collate' && word !== null) fields.collation ??= word;
-		else if (name === 'comment' && value?.kind === 'stringLiteral') fields.comment ??= value;
-		else if (name === 'autoIncrement' && (value?.kind === 'integerLiteral' || value?.kind === 'numericLiteral')) fields.autoIncrement ??= value;
+		if (name === 'engine' && word !== null) fields.engine = word;
+		else if (name === 'characterSet' && word !== null) fields.characterSet = word;
+		else if (name === 'collate' && word !== null) fields.collation = word;
+		else if (name === 'comment' && value?.kind === 'stringLiteral') fields.comment = value;
+		else if (name === 'autoIncrement' && (value?.kind === 'integerLiteral' || value?.kind === 'numericLiteral')) fields.autoIncrement = value;
 		else options.push(option);
 	}
 	return fields;

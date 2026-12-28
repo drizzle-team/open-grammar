@@ -8,6 +8,7 @@ import type { Statement } from './ast/types/statement.ts';
 import type { NameRules } from '../../../shared/names/index.ts';
 import { cstOf, find } from '../../../shared/ast/cst-walk.ts';
 import { tokensOf } from '../../../shared/ast/cst.ts';
+import { childFields } from './generated/child-fields.ts';
 import { nameFallbackTokensOf } from './token-filter.ts';
 import { nameKey } from './lexer.ts';
 
@@ -38,6 +39,7 @@ function needsQuotesOf(tables: Tables, keywords: ReadonlyMap<string, string>): (
  * `pragma_table_list`, the JSON table functions and `dbstat` exist in every database, so their names are never missing.
  */
 export const nameRules: NameRules = {
+	childFields,
 	nameKey,
 	columnKey: nameKey,
 	matchesOtherCase: () => true,

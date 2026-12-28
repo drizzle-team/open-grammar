@@ -1,6 +1,7 @@
 import * as shared from '../../../../shared/ast/walk.ts';
 import type { NodeLike } from '../../../../shared/ast/walk.ts';
 import type { AstNode } from '../ast/types/nodes.ts';
+import { childFields } from '../generated/child-fields.ts';
 
 export type { AstNode };
 export type { NodeLike, VisitResult } from '../../../../shared/ast/walk.ts';
@@ -25,34 +26,36 @@ export type Visitor = shared.Visitor<AstNode>;
 export const isNode: (value: unknown) => value is AstNode = shared.isNode<AstNode>;
 
 /** The child nodes in source order. */
-export const childrenOf: (node: NodeLike) => AstNode[] = shared.childrenOf<AstNode>;
+export const childrenOf: (node: NodeLike) => AstNode[] = (node) => shared.childrenOf<AstNode>(childFields, node);
 
 /**
  * Visits the node and its descendants depth-first in source order. A skipped node still gets its exit calls.
  * The walk uses its own stack, so a deep tree, such as a chain of 10,000 `UNION` items, does not overflow.
  */
-export const walk: (node: NodeLike, visitor: Visitor) => void = shared.walk<AstNode>;
+export const walk: (node: NodeLike, visitor: Visitor) => void = (node, visitor) => shared.walk<AstNode>(childFields, node, visitor);
 
 /** The node itself and its descendants of the kind, in source order. */
-export const findAll: {
-	<K extends AstNodeKind>(node: NodeLike, kind: K): NodeOfKind<K>[];
-	(node: NodeLike, kind: string): NodeLike[];
-} = shared.findAll;
+export function findAll<K extends AstNodeKind>(node: NodeLike, kind: K): NodeOfKind<K>[];
+export function findAll(node: NodeLike, kind: string): NodeLike[];
+export function findAll(node: NodeLike, kind: string): NodeLike[] {
+	return shared.findAll(childFields, node, kind);
+}
 
 /** The first node of the kind in source order, the node itself included, or null. */
-export const find: {
-	<K extends AstNodeKind>(node: NodeLike, kind: K): NodeOfKind<K> | null;
-	(node: NodeLike, kind: string): NodeLike | null;
-} = shared.find;
+export function find<K extends AstNodeKind>(node: NodeLike, kind: K): NodeOfKind<K> | null;
+export function find(node: NodeLike, kind: string): NodeLike | null;
+export function find(node: NodeLike, kind: string): NodeLike | null {
+	return shared.find(childFields, node, kind);
+}
 
 /** True when the test is true for the node or one of its descendants. */
-export const some: (node: NodeLike, test: (node: AstNode, path: NodePath) => boolean) => boolean = shared.some<AstNode>;
+export const some: (node: NodeLike, test: (node: AstNode, path: NodePath) => boolean) => boolean = (node, test) => shared.some<AstNode>(childFields, node, test);
 
 /**
  * The deepest node that holds the offset, with its path, or null when the node does not hold it.
  * A node holds the offsets from its start to its end. When two children touch at the offset, the one that starts there wins.
  */
-export const nodeAt: (node: NodeLike, offset: number) => { readonly node: AstNode; readonly path: NodePath } | null = shared.nodeAt<AstNode>;
+export const nodeAt: (node: NodeLike, offset: number) => { readonly node: AstNode; readonly path: NodePath } | null = (node, offset) => shared.nodeAt<AstNode>(childFields, node, offset);
 
 /** The nodes that make a statement more than a read, in source order, by the rules of the summary. An empty list means a read. */
 export { writesOf } from '../summary.ts';

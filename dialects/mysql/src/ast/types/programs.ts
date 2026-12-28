@@ -24,7 +24,7 @@ export interface LibraryReference extends NodeBase {
 
 /**
  * The characteristics of a routine. A field is null, or the list is empty, if the statement does not give the characteristic.
- * MySQL accepts a repeated characteristic. The first one is in the AST.
+ * MySQL accepts a repeated characteristic. The last one counts.
  */
 interface RoutineCharacteristics {
 	readonly comment: StringLiteral | null;

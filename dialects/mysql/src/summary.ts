@@ -11,6 +11,7 @@ import { buildAst } from './ast/index.ts';
 import { calledTokensOf } from './completion/marks.ts';
 import { dataVersions, serverFunctions } from './completion/data.ts';
 import { nativeFunctionArguments } from './checks/functions.ts';
+import { childFields } from './generated/child-fields.ts';
 import { tables } from './generated/tables.ts';
 
 // The rules of this file come from the manual pages "EXPLAIN Statement" (EXPLAIN ANALYZE runs the statement, and INTO
@@ -85,7 +86,7 @@ function canWrite(call: FunctionCall): boolean {
 /** The parts of the statement that write. EXPLAIN without ANALYZE evaluates the assignments and the calls, and takes no lock and fills no variable of INTO. */
 function partWrites(statement: AnyDialectNode, isEvaluatedOnly = false): Write[] {
 	const writes: Write[] = [];
-	shared.walk(statement, {
+	shared.walk(childFields, statement, {
 		enter(node) {
 			// The trees of the MySQL builders hold MySQL nodes only.
 			if (node.kind === 'functionCall' && canWrite(node as FunctionCall)) writes.push({ node, command: 'FUNCTION' });
@@ -274,7 +275,7 @@ export type ViewTest = (name: QualifiedName) => boolean;
 
 /** True when the view calls a function that can write, also through another view that the test knows. */
 export function viewCanWrite(query: AnyDialectNode, isWritingView: ViewTest): boolean {
-	return shared.some(query, (node) => (node.kind === 'functionCall' && canWrite(node as FunctionCall)) || (node.kind === 'relation' && isWritingView(node.name)));
+	return shared.some(childFields, query, (node) => (node.kind === 'functionCall' && canWrite(node as FunctionCall)) || (node.kind === 'relation' && isWritingView(node.name)));
 }
 
 /** The writes of the text when the server reads it with another sql_mode. */
@@ -323,7 +324,7 @@ export function summarizeMysql(source: string, statement: ParsedStatement, text:
 	if (ast === undefined || summary.writes === undefined) return summary;
 	const views: StatementWrite[] = [];
 	if (readKinds.has(ast.kind) || ast.kind === 'explain') {
-		for (const relation of shared.findAll(ast, 'relation')) if (isWritingView(relation.name)) views.push({ command: 'FUNCTION', isLock: false, start: relation.start, end: relation.end });
+		for (const relation of shared.findAll(childFields, ast, 'relation')) if (isWritingView(relation.name)) views.push({ command: 'FUNCTION', isLock: false, start: relation.start, end: relation.end });
 	}
 	const extra = [...views, ...(options.version === undefined ? versionCommentWrites(source, text, options) : []), ...(options.sqlMode === undefined ? otherModeWrites(source, statement, options) : [])];
 	const writes = [...summary.writes, ...extra].sort((left, right) => left.start - right.start);

@@ -205,7 +205,7 @@ const normalizations: readonly Normalization[] = [
 	},
 	{
 		name: 'repeated attribute',
-		reason: 'A column, a library or a table has the first one of a repeated attribute.',
+		reason: 'A column, a library or a table has the last one of a repeated attribute.',
 		applies: (token) => isRepeatedAttribute(token.ancestors),
 		alternatives: () => [],
 	},

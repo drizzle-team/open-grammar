@@ -73,7 +73,7 @@ Each role has the same file name in every dialect, so a person who knows one dia
 - `highlight.ts`: the highlight rules.
 - `format.ts`: `format`, with the format rules and the layout. SQLite keeps its rules and its layout in `format-layout.ts`, because libSQL uses them with its own tables. Postgres and DuckDB take the layout of their queries and writes from `shared/format/gram-layout.ts`, with their rule names as data.
 - `summary.ts`: the words and the effects of the statement summary.
-- `generated/`: the tables that `npm run generate` writes. For a dialect with an AST, `node-table.ts` describes the fields of each node kind. The generator reads them from the interfaces of `ast/types/nodes.ts`, only the tests use the table, and the package does not hold it.
+- `generated/`: the tables that `npm run generate` writes. For a dialect with an AST, `node-table.ts` describes the fields of each node kind, and `child-fields.ts` lists the fields of each node kind that can hold nodes. The generator reads both from the interfaces of `ast/types/nodes.ts`. Only the tests use `node-table.ts`, and the package does not hold it. The walk of the AST reads `child-fields.ts`: each line has the kinds with the same fields, a colon and the fields. Two children with the same start keep the order of the fields in the interface.
 - `utils/`: `utils` of the entry point. `index.ts` lists the parts, `ast.ts` binds the AST helpers to the nodes of the dialect, and `names.ts` the name analysis.
 - `query/`: the query entry point of Postgres, with its own `index.ts`, `dialect.ts` and `generated/`.
 

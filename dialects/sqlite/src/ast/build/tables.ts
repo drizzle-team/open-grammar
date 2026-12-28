@@ -1,7 +1,7 @@
 import type { CstNode } from '../../../../../shared/parser/types.ts';
 import type { CstNodes } from '../../generated/cst.ts';
 import { childOf, findChild, findFilledChild, hasToken, isProduction, matchProduction, unexpectedNode } from '../../../../../shared/ast/cst.ts';
-import { clausesOfKind, firstClause, singleClause } from '../../../../../shared/ast/clauses.ts';
+import { clausesOfKind, firstClause, lastClause, singleClause } from '../../../../../shared/ast/clauses.ts';
 import { AstBuildError } from '../../../../../shared/ast/errors.ts';
 import type { NodeOfProduction } from '../../../../../shared/ast/typed-cst.ts';
 import { createNodeOf, createNodeOfAt, type BuildContext, type CommandNode } from '../cst.ts';
@@ -91,7 +91,7 @@ function storageOf(ctx: BuildContext, node: CstNodes['generated']): 'stored' | '
 
 /**
  * A column of CREATE TABLE. `CONSTRAINT name` names the clause after it. COLLATE is the collation of the column,
- * and the last COLLATE wins. SQLite applies a deferral to the last foreign key before it, also to one of an earlier column.
+ * and the last COLLATE and the last DEFAULT win. SQLite applies a deferral to the last foreign key before it, also to one of an earlier column.
  * The AST has the deferral only if the foreign key is in the same column.
  */
 export function buildColumn(ctx: BuildContext, cst: CstNode, name: CstNodes['nm'], typeToken: CstNodes['typetoken'], constraintList: CstNodes['carglist']): ColumnDefinition {
@@ -122,7 +122,7 @@ export function buildColumn(ctx: BuildContext, cst: CstNode, name: CstNodes['nm'
 		name: nameOf(ctx, name),
 		type: buildTypeName(ctx, typeToken),
 		collation,
-		default: firstClause(clauses, 'columnDefault'),
+		default: lastClause(clauses, 'columnDefault'),
 		generated: singleClause(clauses, 'columnGenerated', 'GENERATED'),
 		notNull: firstClause(clauses, 'columnNotNull'),
 		explicitNull: firstClause(clauses, 'columnNull'),

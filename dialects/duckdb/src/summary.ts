@@ -6,6 +6,7 @@ import type { AstNode } from './ast/types/nodes.ts';
 import type { Statement } from './ast/types/statement.ts';
 import type { FunctionCall } from './ast/types/expressions.ts';
 import { builtInFunctions } from './completion/data.ts';
+import { childFields } from './generated/child-fields.ts';
 
 // The rules of this file come from running statements in DuckDB 2.0.1 with access_mode read_only, in a READ ONLY
 // transaction, and with enable_external_access false (dialects/duckdb/tools/summary.ts). A read-only database still lets
@@ -156,7 +157,7 @@ type Write = DialectEffect['writes'][number];
 /** The parts of a statement that write or leave the database. Without `isRun`, only the external reads count, as for EXPLAIN, which binds the query and runs nothing. */
 function partWrites(statement: AnyDialectNode, isRun: boolean): Write[] {
 	const writes: Write[] = [];
-	shared.walk(statement, {
+	shared.walk(childFields, statement, {
 		enter(node) {
 			if (node === statement) return;
 			// The trees of the DuckDB builders hold DuckDB nodes only.

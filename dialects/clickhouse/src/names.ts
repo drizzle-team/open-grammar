@@ -9,6 +9,7 @@ import type { AstNode } from './ast/types/nodes.ts';
 import type { Statement } from './ast/types/statement.ts';
 import type { AlterTable } from './ast/types/tables.ts';
 import { virtualColumns } from './completion/data.ts';
+import { childFields } from './generated/child-fields.ts';
 import { keywords } from './generated/keywords.ts';
 
 /** A statement whose names the server does not check, or that names nothing that the schema description holds. */
@@ -32,7 +33,7 @@ const bareFunctions: readonly string[] = [
 /** The first part of each name inside the node. */
 function namesInside(node: NodeLike): string[] {
 	const names: string[] = [];
-	walk(node as AstNode, {
+	walk(childFields, node as AstNode, {
 		enter(child) {
 			if (child.kind === 'columnReference') names.push(child.name[0]);
 			else if (child.kind === 'allColumns' || child.kind === 'columnsMatcher') names.push(...child.qualifier.slice(0, 1));
@@ -86,7 +87,7 @@ function definedNames(node: NodeLike): readonly string[] {
 		case 'select': {
 			const names = [...bareFunctions, ...withNames(item)];
 			if (item.from.length === 0) names.push('dummy');
-			walk(item, {
+			walk(childFields, item, {
 				enter(child) {
 					if (child !== item && queryKinds.has(child.kind)) return 'skip';
 					if (child.kind === 'aliasedExpression') names.push(child.alias);
@@ -109,6 +110,7 @@ function definedNames(node: NodeLike): readonly string[] {
  * no MATERIALIZED and ALIAS columns, which the description does not tell apart, so such a column is a miss.
  */
 export const nameRules: NameRules = {
+	childFields,
 	nameKey: (name) => name,
 	columnKey: (name) => name,
 	matchesOtherCase: () => false,

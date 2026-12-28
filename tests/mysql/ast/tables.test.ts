@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ColumnDefinition, CreateTable } from '../../../dialects/mysql/src/index.ts';
+import { utils, type ColumnDefinition, type CreateTable } from '../../../dialects/mysql/src/index.ts';
 import { ast, assertSameAst, binary, column, data, integer, statementData, string } from './helpers.ts';
 
 function type(name: string, fields: Record<string, unknown> = {}) {
@@ -96,6 +96,7 @@ test('ENFORCED belongs to the CHECK before it, and SERIAL DEFAULT VALUE is NOT N
 	const [a, b] = columns('create table t (a int constraint c check (a > 0) not enforced, b bigint serial default value)');
 	assert.deepEqual(data(a), columnDefinition('a', type('int'), { checks: [{ kind: 'columnCheck', name: 'c', expression: binary('>', column('a'), integer(0)), isEnforced: false }] }));
 	assert.deepEqual(data(b), columnDefinition('b', type('bigint'), { notNull: { kind: 'columnNotNull' }, isAutoIncrement: true, unique: { kind: 'columnUnique' } }));
+	assert.deepEqual(utils.ast.childrenOf(b).map((node) => node.kind), ['typeName', 'columnNotNull', 'columnUnique']);
 });
 
 test('the other attributes of a column', () => {
@@ -122,9 +123,25 @@ test('the other attributes of a column', () => {
 	);
 });
 
-test('the first one of a repeated column attribute counts', () => {
+test('the last one of a repeated column attribute counts, as in MySQL', () => {
 	assertSameAst(['create table t (a int unique unique auto_increment auto_increment)', 'create table t (a int unique auto_increment)']);
-	assertSameAst(["create table t (a int comment 'x' comment 'y' visible invisible default 1 default 2)", "create table t (a int comment 'x' visible default 1)"]);
+	const [a, b, c] = columns(`create table t (a int comment 'x' comment 'y' visible invisible default 1 default 2 column_format fixed column_format dynamic storage disk storage memory
+		engine_attribute '{}' engine_attribute 'x' secondary_engine_attribute '{}' secondary_engine_attribute 'x', b point srid 1 srid 4326,
+		c timestamp on update current_timestamp on update current_timestamp(3) masking policy p masking policy q)`);
+	assert.deepEqual(
+		data(a),
+		columnDefinition('a', type('int'), {
+			comment: string('y'),
+			isVisible: false,
+			default: { kind: 'columnDefault', expression: integer(2), isExpression: false },
+			format: 'dynamic',
+			storage: 'memory',
+			engineAttribute: string('x'),
+			secondaryEngineAttribute: string('x'),
+		}),
+	);
+	assert.deepEqual(data(b.srid), integer(4326));
+	assert.deepEqual([data(c.onUpdate?.arguments), c.maskingPolicy], [[integer(3)], 'q']);
 	assertSameAst(['create table t (a int null null)', 'create table t (a int null)']);
 });
 
@@ -168,7 +185,7 @@ test('the partitions keep their order and values', () => {
 	});
 });
 
-test('the common options of a table are its fields, and the others are a list', () => {
+test('the common options of a table are its fields, of a repeated one the last, and the others are a list', () => {
 	const optionsOf = (sql: string) => {
 		const { engine, characterSet, collation, comment, autoIncrement, options } = data(ast(sql)) as Record<string, unknown>;
 		return { engine, characterSet, collation, comment, autoIncrement, options };
@@ -183,7 +200,14 @@ test('the common options of a table are its fields, and the others are a list', 
 	});
 	const none = { engine: null, characterSet: null, collation: null, comment: null, autoIncrement: null, options: [] };
 	assert.deepEqual(optionsOf('create table t select 1'), none);
-	assert.deepEqual(optionsOf("create table t (a int) comment 'a' engine = MyISAM comment 'b' engine = InnoDB"), { ...none, engine: 'MyISAM', comment: string('a') });
+	assert.deepEqual(optionsOf("create table t (a int) engine memory engine innodb charset utf8mb4 collate utf8mb4_general_ci collate utf8mb4_bin comment 'x' comment 'y' auto_increment 1 auto_increment 9"), {
+		engine: 'innodb',
+		characterSet: 'utf8mb4',
+		collation: 'utf8mb4_bin',
+		comment: string('y'),
+		autoIncrement: integer(9),
+		options: [],
+	});
 	assertSameAst(['create table t (a int) charset = latin1', 'create table t (a int) default character set latin1', 'create table t (a int) char set latin1']);
 	assertSameAst(['create table t (a int) engine = InnoDB', "create table t (a int) engine 'InnoDB'"]);
 	assertSameAst(["create table t (a int) engine = InnoDB comment 'c'", "create table t (a int) comment 'c' engine = InnoDB"]);

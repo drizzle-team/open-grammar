@@ -45,6 +45,7 @@ function buildParameters(ctx: BuildContext, node: CstNodes['function_parameter_l
 
 type RoutineCharacteristics = Pick<CreateProcedure, 'comment' | 'language' | 'isDeterministic' | 'dataAccess' | 'security' | 'libraries'>;
 
+/** The last one of a repeated characteristic counts. */
 function buildCharacteristics(ctx: BuildContext, nodes: readonly CstNodes['routine_characteristic' | 'library_option'][]): RoutineCharacteristics {
 	const fields: { -readonly [Name in keyof RoutineCharacteristics]: RoutineCharacteristics[Name] | null } = {
 		comment: null,
@@ -58,30 +59,30 @@ function buildCharacteristics(ctx: BuildContext, nodes: readonly CstNodes['routi
 		const words = wordsOf(node);
 		switch (words[0]) {
 			case 'COMMENT':
-				fields.comment ??= buildStringConstant(ctx, nodeOf(node, 'string_constant'));
+				fields.comment = buildStringConstant(ctx, nodeOf(node, 'string_constant'));
 				break;
 			case 'LANGUAGE': {
 				const name = findNode(node, 'identifier');
-				fields.language ??= name === null ? tokenPartsOf(node)[1].kind : nameOf(ctx, name);
+				fields.language = name === null ? tokenPartsOf(node)[1].kind : nameOf(ctx, name);
 				break;
 			}
 			case 'CONTAINS':
-				fields.dataAccess ??= 'containsSql';
+				fields.dataAccess = 'containsSql';
 				break;
 			case 'NO':
-				fields.dataAccess ??= 'noSql';
+				fields.dataAccess = 'noSql';
 				break;
 			case 'READS':
-				fields.dataAccess ??= 'readsSqlData';
+				fields.dataAccess = 'readsSqlData';
 				break;
 			case 'MODIFIES':
-				fields.dataAccess ??= 'modifiesSqlData';
+				fields.dataAccess = 'modifiesSqlData';
 				break;
 			case 'SQL':
-				fields.security ??= words.includes('DEFINER') ? 'definer' : 'invoker';
+				fields.security = words.includes('DEFINER') ? 'definer' : 'invoker';
 				break;
 			case 'USING':
-				fields.libraries ??= nodePartsOf(node, 'library_reference').map((library) => {
+				fields.libraries = nodePartsOf(node, 'library_reference').map((library) => {
 					const alias = findNode(library, 'identifier');
 					return createNodeOf(library, { kind: 'libraryReference', name: qualifiedNameOf(ctx, nodeOf(library, 'qualified_name')), alias: alias === null ? null : nameOf(ctx, alias) });
 				});
@@ -89,7 +90,7 @@ function buildCharacteristics(ctx: BuildContext, nodes: readonly CstNodes['routi
 			default: {
 				const isNegated = findNode(node, 'not_keyword') !== null;
 				if (!isNegated && words[0] !== 'DETERMINISTIC') throw unexpectedNode(node);
-				fields.isDeterministic ??= !isNegated;
+				fields.isDeterministic = !isNegated;
 			}
 		}
 	}

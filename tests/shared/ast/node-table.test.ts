@@ -2,15 +2,15 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { dialects } from '../../../dialects/index.ts';
-import { renderNodeTableModule } from '../../../generator/node-table.ts';
+import { renderNodeTableModules } from '../../../generator/node-table.ts';
 import type { NodeTable } from '../../../shared/ast/node-table.ts';
 import { checkShape } from '../../kit/ast-audit.ts';
 
 for (const { name } of dialects) {
 	const sourceDir = new URL(`../../../dialects/${name}/src/`, import.meta.url);
 	if (!existsSync(new URL('ast', sourceDir))) continue;
-	test(`the committed table of the ${name} node kinds equals a fresh build from the interfaces`, () => {
-		assert.ok(renderNodeTableModule(name) === readFileSync(new URL('generated/node-table.ts', sourceDir), 'utf8'), 'Run npm run generate.');
+	test(`the committed tables of the ${name} node kinds equal a fresh build from the interfaces`, () => {
+		for (const [file, text] of Object.entries(renderNodeTableModules(name))) assert.ok(text === readFileSync(new URL(`generated/${file}`, sourceDir), 'utf8'), 'Run npm run generate.');
 	});
 }
 

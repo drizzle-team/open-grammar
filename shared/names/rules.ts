@@ -1,11 +1,12 @@
 import type { Expression, SelectStatement } from '../ast/dialects.ts';
-import type { NodeLike } from '../ast/walk.ts';
+import type { ChildFields, NodeLike } from '../ast/walk.ts';
 
 /**
  * The name rules of a dialect. Every comparison of two names goes through `nameKey`, with `isSameName` or with keys in a map,
  * because a dialect can take two spellings as one name. The sets of names hold keys.
  */
 export interface NameRules {
+	readonly childFields: ChildFields;
 	/** The form of a relation, schema, alias or CTE name in which two names that the dialect takes as the same name are equal. */
 	nameKey(name: string): string;
 	/** The same for a column name, an alias of the select list and a window name, which a dialect can compare by another rule. */

@@ -4,6 +4,7 @@ import type { DialectEffect, SummaryWords } from '../../../shared/summary.ts';
 import type { AstNode } from './ast/types/nodes.ts';
 import type { Statement } from './ast/types/statement.ts';
 import type { Pragma } from './ast/types/utility.ts';
+import { childFields } from './generated/child-fields.ts';
 import { nameKey } from './lexer.ts';
 
 // The pragma data comes from `PRAGMA pragma_list` and from running each form in SQLite 3.55.0.
@@ -60,7 +61,7 @@ function isOptimizeTable(node: AnyDialectNode): boolean {
  * The effect of a PRAGMA by its name and form, of EXPLAIN of a PRAGMA, which takes effect when SQLite prepares it,
  * and of a statement that reads the table `pragma_optimize`. A PRAGMA or table that the lists do not know counts as a write.
  */
-function effectOf(statement: AnyDialectStatement): DialectEffect | null {
+export function effectOf(childFields: shared.ChildFields, statement: AnyDialectStatement): DialectEffect {
 	if (statement.kind === 'pragma') {
 		// The summary of SQLite reads only the trees that the SQLite builders made, which hold SQLite nodes only.
 		const { isRead, returnsRows } = pragmaEffect(statement as Pragma);
@@ -68,17 +69,17 @@ function effectOf(statement: AnyDialectStatement): DialectEffect | null {
 	}
 	if (statement.kind === 'explain') {
 		const explained = statement.statement;
-		return explained.kind === 'pragma' && !pragmaEffect(explained as Pragma).isRead ? { writes: [{ node: explained, command: null }], returnsRows: true } : null;
+		if (explained.kind === 'pragma' && !pragmaEffect(explained as Pragma).isRead) return { writes: [{ node: explained, command: null }], returnsRows: true };
 	}
-	if (!runningKinds.has(statement.kind)) return null;
 	const optimizeTables: AnyDialectNode[] = [];
-	shared.walk(statement, {
-		enter(node) {
-			if (isOptimizeTable(node)) optimizeTables.push(node);
-		},
-	});
-	if (optimizeTables.length === 0) return null;
-	const writes = [...shared.writesOf(statement).map((node) => ({ node, command: null })), ...optimizeTables.map((node) => ({ node, command: 'PRAGMA' }))];
+	if (runningKinds.has(statement.kind)) {
+		shared.walk(childFields, statement, {
+			enter(node) {
+				if (isOptimizeTable(node)) optimizeTables.push(node);
+			},
+		});
+	}
+	const writes = [...shared.writesOf(childFields, statement).map((node) => ({ node, command: null })), ...optimizeTables.map((node) => ({ node, command: 'PRAGMA' }))];
 	return { writes: writes.sort((left, right) => left.node.start - right.node.start), returnsRows: null };
 }
 
@@ -87,13 +88,12 @@ export const summaryWords: SummaryWords = {
 	objectWords: new Set(['INDEX', 'TABLE', 'TRIGGER', 'VIEW']),
 	modifiers: new Set(['TEMP', 'TEMPORARY', 'UNIQUE']),
 	aliases: { VALUES: 'SELECT', END: 'COMMIT', REPLACE: 'INSERT' },
-	effectOf,
+	effectOf: (statement) => effectOf(childFields, statement),
 };
 
 /** The nodes that write, by the same rules as the summary. A tree that the SQLite builders made holds SQLite nodes only. */
 export function writesOf(statement: Statement): AstNode[];
 export function writesOf(statement: AnyDialectStatement): AnyDialectNode[];
 export function writesOf(statement: AnyDialectStatement): AnyDialectNode[] {
-	const effect = effectOf(statement);
-	return effect === null ? shared.writesOf(statement) : effect.writes.map(({ node }) => node);
+	return effectOf(childFields, statement).writes.map(({ node }) => node);
 }

@@ -41,6 +41,11 @@ export function firstClause<C extends Clause, Kind extends C['kind']>(clauses: r
 	return isNamed(first) ? first : (found.find((clause) => isNamed(clause) && contentOf(clause) === contentOf(first)) ?? first);
 }
 
+/** `firstClause` from the end, for a clause that the server accepts several times although only the last one counts. */
+export function lastClause<C extends Clause, Kind extends C['kind']>(clauses: readonly C[], kind: Kind): ClauseOfKind<C, Kind> | null {
+	return firstClause([...clauses].reverse(), kind);
+}
+
 /** Sets a field that a clause gives. Throws `AstBuildError` if the field has a value, because then the statement repeats the clause. */
 export function setOnce<Fields extends object, Name extends keyof Fields>(fields: Fields, name: Name, value: Fields[Name], words: string): void {
 	if (fields[name] !== null) throw repeatedClause(words);

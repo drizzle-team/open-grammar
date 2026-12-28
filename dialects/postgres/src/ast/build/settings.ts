@@ -159,7 +159,7 @@ const isolationLevels: Partial<Record<ProductionText<CstNodes['iso_level']>, Iso
 
 type TransactionModes = Pick<SetTransaction, 'isolationLevel' | 'isReadOnly' | 'isDeferrable'>;
 
-/** Builds a transaction_mode_list or transaction_mode_list_or_empty. */
+/** Builds a transaction_mode_list or transaction_mode_list_or_empty. The last one of a repeated mode counts. */
 export function buildTransactionModes(ctx: BuildContext, node: CstNodes['transaction_mode_list_or_empty' | 'transaction_mode_list']): TransactionModes {
 	const list = node.kind === 'transaction_mode_list' ? node : findChild(node, 'transaction_mode_list');
 	const modes: { -readonly [Name in keyof TransactionModes]: TransactionModes[Name] } = { isolationLevel: null, isReadOnly: null, isDeferrable: null };
@@ -169,16 +169,16 @@ export function buildTransactionModes(ctx: BuildContext, node: CstNodes['transac
 			case 'ISOLATION LEVEL iso_level': {
 				const level = isolationLevels[productionOf(ctx, childOf(matched, 'iso_level'))];
 				if (level === undefined) throw unexpectedNode(item);
-				modes.isolationLevel ??= level;
+				modes.isolationLevel = level;
 				break;
 			}
 			case 'READ ONLY':
 			case 'READ WRITE':
-				modes.isReadOnly ??= production === 'READ ONLY';
+				modes.isReadOnly = production === 'READ ONLY';
 				break;
 			case 'DEFERRABLE':
 			case 'NOT DEFERRABLE':
-				modes.isDeferrable ??= production === 'DEFERRABLE';
+				modes.isDeferrable = production === 'DEFERRABLE';
 				break;
 			default:
 				throw unexpectedNode(item);

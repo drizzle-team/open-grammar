@@ -25,7 +25,7 @@ export type { ReferentialAction };
 
 /**
  * `name [type] clauses`. A column without a type has the type null. SQLite accepts a repeated clause except for `PRIMARY KEY`
- * and `GENERATED`. The first one is in the AST.
+ * and `GENERATED`. The last `DEFAULT` and the last `COLLATE` count. Of the others, the first one is in the AST.
  */
 export interface ColumnDefinition extends SharedColumnDefinition<SqliteNodes> {
 	readonly default: ColumnDefault | null;

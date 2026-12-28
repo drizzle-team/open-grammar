@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { AstBuildError } from '../../../dialects/duckdb/src/index.ts';
+import { AstBuildError, type CreateTable } from '../../../dialects/duckdb/src/index.ts';
 import { assertSameAst, ast, binary, column, integer, statementData } from './helpers.ts';
 
 const comparison = (operator: string, value: number) => binary(operator, column('a'), integer(value));
@@ -49,9 +49,13 @@ test('each clause of a column has its field, and the items of a table are split 
 	assert.deepEqual(table.likes, [{ kind: 'tableLike', table: ['u'], options: [{ kind: 'tableLikeOption', isIncluded: true, option: 'all' }] }]);
 });
 
+test('the last USING COMPRESSION of a column counts, as in DuckDB', () => {
+	const table = ast('create table t (a int using compression zstd using compression rle)') as CreateTable;
+	assert.equal(table.columns[0].compression, 'rle');
+});
+
 test('a repeated clause of a column', () => {
 	assertSameAst(['create table t (a int not null null unique)', 'create table t (a int not null null not null null unique unique)']);
-	assertSameAst(['create table t (a int using compression zstd)', 'create table t (a int using compression zstd using compression rle)']);
 	for (const clauses of ['int default 1 default 2', 'int primary key primary key', 'text collate x collate y']) {
 		assert.throws(() => ast(`create table t (a ${clauses})`), AstBuildError, clauses);
 	}

@@ -332,7 +332,7 @@ readNames('expression', "nextval('seq') + price")?.sequences; // ['seq']
 A consumer can write its own logic from these parts:
 
 - `walk(node, visitor)` visits a node and its descendants depth-first in source order. The visitor has a function per node kind, or `{ enter, exit }`, and the types `Visitor`, `NodePath` and `VisitResult` describe it. A function that returns `'skip'` does not visit the children, and `'stop'` ends the walk.
-- `childrenOf(node)` gives the child nodes in source order.
+- `childrenOf(node)` gives the child nodes in source order. `walk` and `childrenOf` throw an error for a node kind that Postgres does not have, such as `pragma` of SQLite.
 - `tokenize(source)` splits a text into tokens, as the lexer of Postgres does. Each token has `kind`, `start` and `end`, and whitespace and comments are tokens with `isTrivia: true`. `tokenValue(source, token)` gives the value of a token as the lexer passes it to the grammar, for example the content of a string without quotes and with its escapes applied.
 - `applyEdits(source, edits)` replaces the range of each `TextEdit` (`start`, `end`, `text`) with its text. The edits can come in any order. Two insertions at one offset keep their order. Edits that overlap throw an error.
 
