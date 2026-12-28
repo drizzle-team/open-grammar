@@ -1,6 +1,7 @@
 import type { Tables } from '../../../shared/parser/tables.ts';
 import type { CstToken } from '../../../shared/parser/types.ts';
 import type { NamedColumn, NamedRelation, NameDialect, ProblemMessage, ProblemRules, StatementNames } from '../../../shared/problems/name-problems.ts';
+import { childFields } from './ast/schema.ts';
 import type { AlterTable, AlterTableAction, CreateIndex, CreateTrigger } from './ast/types/tables.ts';
 import type { Drop } from './ast/types/utility.ts';
 import type { QualifiedName } from '../../../shared/ast/node.ts';
@@ -8,7 +9,6 @@ import type { Statement } from './ast/types/statement.ts';
 import type { NameRules } from '../../../shared/names/index.ts';
 import { cstOf, find } from '../../../shared/ast/cst-walk.ts';
 import { tokensOf } from '../../../shared/ast/cst.ts';
-import { childFields } from './generated/child-fields.ts';
 import { nameFallbackTokensOf } from './token-filter.ts';
 import { nameKey } from './lexer.ts';
 

@@ -1,11 +1,11 @@
 import type { AstNode as AnyDialectNode, Statement as AnyDialectStatement } from '../../../shared/ast/dialects.ts';
 import type { DialectEffect, SummaryWords } from '../../../shared/summary.ts';
 import * as shared from '../../../shared/ast/walk.ts';
+import { childFields } from './ast/schema.ts';
 import type { AstNode } from './ast/types/nodes.ts';
 import type { FunctionCall } from './ast/types/expressions.ts';
 import type { Statement } from './ast/types/statement.ts';
 import { caseInsensitiveFunctions, caseSensitiveFunctions, tableFunctions } from './completion/data.ts';
-import { childFields } from './generated/child-fields.ts';
 
 // The rules of this file come from runs on the pinned server with the settings readonly = 1 and readonly = 2
 // (dialects/clickhouse/tools/summary.ts). Under readonly = 2 the server refuses no statement that the summary calls a read,

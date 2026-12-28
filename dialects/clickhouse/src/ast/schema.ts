@@ -1,4 +1,4 @@
-import { defineNodes, type FieldsFrom, type NodeFrom, type NodeTypesOf } from '../../../../shared/ast/node-schema.ts';
+import { childFieldsOf, defineNodes, type FieldsFrom, type NodeFrom, type NodeTypesOf } from '../../../../shared/ast/node-schema.ts';
 import {
 	allColumns,
 	booleanLiteral,
@@ -1336,6 +1336,8 @@ export const schema = defineNodes({
 		},
 	},
 });
+
+export const childFields = /* @__PURE__ */ childFieldsOf(schema);
 
 type Schema = typeof schema;
 export type NodeKind = keyof Schema['nodes'];

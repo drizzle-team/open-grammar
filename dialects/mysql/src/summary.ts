@@ -3,6 +3,7 @@ import type { QualifiedName } from '../../../shared/ast/node.ts';
 import type { AstNode as AnyDialectNode, Statement as AnyDialectStatement } from '../../../shared/ast/dialects.ts';
 import { summarize, type DialectEffect, type StatementSummary, type StatementWrite, type SummaryWords } from '../../../shared/summary.ts';
 import * as shared from '../../../shared/ast/walk.ts';
+import { childFields } from './ast/schema.ts';
 import type { AstNode } from './ast/types/nodes.ts';
 import type { Statement } from './ast/types/statement.ts';
 import type { FunctionCall } from './ast/types/expressions.ts';
@@ -11,7 +12,6 @@ import { buildAst } from './ast/index.ts';
 import { calledTokensOf } from './completion/marks.ts';
 import { dataVersions, serverFunctions } from './completion/data.ts';
 import { nativeFunctionArguments } from './checks/functions.ts';
-import { childFields } from './generated/child-fields.ts';
 import { tables } from './generated/tables.ts';
 
 // The rules of this file come from the manual pages "EXPLAIN Statement" (EXPLAIN ANALYZE runs the statement, and INTO

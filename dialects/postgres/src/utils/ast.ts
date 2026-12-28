@@ -1,8 +1,8 @@
 import * as shared from '../../../../shared/ast/walk.ts';
 import type { NodeLike } from '../../../../shared/ast/walk.ts';
+import { childFields } from '../ast/schema.ts';
 import type { AstNode } from '../ast/types/nodes.ts';
 import type { Statement } from '../ast/types/statement.ts';
-import { childFields } from '../generated/child-fields.ts';
 
 export type { AstNode };
 export type { NodeLike, VisitResult } from '../../../../shared/ast/walk.ts';

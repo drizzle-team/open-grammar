@@ -33,7 +33,7 @@ utils.ast.walk(ast, {
 
 The path has `parent`, `field`, `index` (null for a single child), `ancestors` (the root first) and `closest(kind)`. `ancestors` is built on use, so a walk over a deep tree stays fast. The walk uses its own stack, so a chain of 10,000 `UNION` items does not overflow.
 
-The other helpers: `find(node, kind)`, `some(node, test)`, `nodeAt(node, offset)` (the deepest node with its path), and `childrenOf(node)`. A child is any field value that is a node, or a list that holds nodes. The children are in source order, also where the field order differs. The helpers read the child fields of a node kind from a table of the dialect, so walk an AST with the helpers of the dialect that built it. A node of a kind that the dialect does not have, such as a node that a caller made, is walked by all its fields.
+The other helpers: `find(node, kind)`, `some(node, test)`, `nodeAt(node, offset)` (the deepest node with its path), and `childrenOf(node)`. A child is any field value that is a node, or a list that holds nodes. The children are in source order, also where the field order differs. The helpers read the child fields of a node kind from the schema of the dialect, so walk an AST with the helpers of the dialect that built it. A node of a kind that the dialect does not have, such as a node that a caller made, is walked by all its fields.
 
 ## Check that a statement only reads
 

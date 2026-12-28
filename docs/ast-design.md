@@ -66,11 +66,12 @@ To add a node:
 1. Add the kind with its fields to `nodes`, and add the kind to its groups.
 2. Add the interface to the type file of its family: `export interface TableSample extends NodeOf<'tableSample'> {}`. The compiler prints this name in messages.
 3. Add a line for the kind to the map in `types/nodes.ts`. A missing line and a line with the type of another kind are compiler errors.
-4. Run `npm run generate -- <dialect>`, which writes the child fields.
 
-To change a field, change it in the schema and run the generator. The compiler reports a wrong name in the schema at its field.
+To change a field, change it in the schema. The compiler reports a wrong name in the schema at its field.
 
-The package does not export the schema at run time, because it would add about 10 KB gzip to the Postgres entries. An import of it from `src/` must be `import type`, except in the schema of another dialect.
+`childFields` in the same file lists the fields of each kind that can hold nodes. `childFieldsOf` computes it from the schema one time, when the module loads, and the walk reads it. Two children with the same start keep the order of the fields in the schema.
+
+A bundle that walks an AST holds the schema, which takes about 11 KB gzip of each Postgres entry. A bundle without a walk, for example one that imports only `parse`, does not hold it. An import of `schema` from `src/` must be `import type`, except in the schema of another dialect. Code that walks imports `childFields`.
 
 ## Shared nodes
 

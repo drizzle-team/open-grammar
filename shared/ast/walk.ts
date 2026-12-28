@@ -48,16 +48,6 @@ export type Visitor<N extends NodeLike = AstNode> = { readonly [K in Exclude<N['
 /** The fields of each node kind of a dialect that can hold nodes. */
 export type ChildFields = ReadonlyMap<string, readonly string[]>;
 
-/** Reads the text of a generated `child-fields.ts`. A line has the kinds with the same fields, a colon and the fields. */
-export function readChildFields(text: string): ChildFields {
-	const childFields = new Map<string, readonly string[]>();
-	for (const line of text.split('\n')) {
-		const [kinds, fields] = line.split(':').map((names) => names.split(' ').filter(Boolean));
-		for (const kind of kinds) childFields.set(kind, fields);
-	}
-	return childFields;
-}
-
 export function isNode<N extends NodeLike = AstNode>(value: unknown): value is N {
 	return isNodeLike(value);
 }

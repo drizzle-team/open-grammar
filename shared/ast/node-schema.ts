@@ -1,4 +1,5 @@
 import type { NodeBase, QualifiedName } from './node.ts';
+import type { ChildFields } from './walk.ts';
 
 interface PlainTypes {
 	readonly string: string;
@@ -43,6 +44,17 @@ type Allowed<Schema, Name = NameOf<Schema>, Field = FieldSchema<NameOf<Schema>>>
 /** Checks each name in the schema and keeps the literal types, from which `NodeFrom` derives the node types. */
 export function defineNodes<const Schema>(schema: Schema extends Allowed<Schema> ? Schema : Allowed<Schema>): Schema {
 	return schema as Schema;
+}
+
+function canHoldNodes(field: FieldSchema): boolean {
+	if (typeof field === 'string') return !/^(string|number|boolean|qualifiedName)\b/.test(field);
+	if ('or' in field) return canHoldNodes(field.or);
+	return 'anyOf' in field && field.anyOf.some(canHoldNodes);
+}
+
+/** The fields of each node kind that can hold nodes, in the order of the schema. */
+export function childFieldsOf(schema: NodeSchema): ChildFields {
+	return new Map(Object.entries(schema.nodes).map(([kind, fields]) => [kind, Object.keys(fields).filter((field) => canHoldNodes(fields[field]))]));
 }
 
 /** `Types` is the map from each kind and group to its named type, so that the fields show these names. */

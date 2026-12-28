@@ -4,11 +4,11 @@ import type { QualifiedName } from '../../../shared/ast/node.ts';
 import type { CstToken } from '../../../shared/parser/types.ts';
 import { cstOf, find, findAll } from '../../../shared/ast/cst-walk.ts';
 import { walk } from '../../../shared/ast/walk.ts';
+import { childFields } from './ast/schema.ts';
 import type { AstNode } from './ast/types/nodes.ts';
 import type { Statement } from './ast/types/statement.ts';
 import { tokensOf } from '../../../shared/ast/cst.ts';
 import { lexicalModeOfOptions } from './dialect.ts';
-import { childFields } from './generated/child-fields.ts';
 import { reservedKeywords } from './keywords.ts';
 import { tokenize } from './lexer.ts';
 

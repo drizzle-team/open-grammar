@@ -1,20 +1,8 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { dialects } from '../../../dialects/index.ts';
-import { renderChildFieldsModule } from '../../../generator/child-fields.ts';
-import { defineNodes, type NodeFrom, type NodeSchema } from '../../../shared/ast/node-schema.ts';
+import { childFieldsOf, defineNodes, type NodeFrom } from '../../../shared/ast/node-schema.ts';
 import { checkShape } from '../../kit/ast-audit.ts';
 import { nodeTableOf, type NodeTable } from '../../kit/node-schema.ts';
-
-for (const { name } of dialects) {
-	const sourceDir = new URL(`../../../dialects/${name}/src/`, import.meta.url);
-	if (!existsSync(new URL('ast/schema.ts', sourceDir))) continue;
-	test(`the committed child fields of the ${name} nodes equal a fresh build from the schema`, async () => {
-		const { schema } = (await import(new URL('ast/schema.ts', sourceDir).href)) as { schema: NodeSchema };
-		assert.ok(renderChildFieldsModule(name, schema) === readFileSync(new URL('generated/child-fields.ts', sourceDir), 'utf8'), 'Run npm run generate.');
-	});
-}
 
 const schema = defineNodes({
 	groups: { expression: ['not', 'slice'], groupingElement: ['expression', 'cube'] },
@@ -32,6 +20,14 @@ interface Nodes {
 	readonly expression: Nodes['not' | 'slice'];
 	readonly groupingElement: Nodes['expression' | 'cube'];
 }
+
+test('the child fields of a schema are the fields that can hold nodes, in the order of the schema', () => {
+	assert.deepEqual([...childFieldsOf(schema)], [
+		['not', ['operand']],
+		['slice', ['lower']],
+		['cube', ['rows', 'items', 'origin', 'value']],
+	]);
+});
 
 test('the table of a schema has the kinds of each group, the lists, the words and the nulls', () => {
 	assert.deepEqual(nodeTableOf(schema), {

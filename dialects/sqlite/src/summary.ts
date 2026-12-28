@@ -1,10 +1,10 @@
 import type { AstNode as AnyDialectNode, Statement as AnyDialectStatement } from '../../../shared/ast/dialects.ts';
 import * as shared from '../../../shared/ast/walk.ts';
 import type { DialectEffect, SummaryWords } from '../../../shared/summary.ts';
+import { childFields } from './ast/schema.ts';
 import type { AstNode } from './ast/types/nodes.ts';
 import type { Statement } from './ast/types/statement.ts';
 import type { Pragma } from './ast/types/utility.ts';
-import { childFields } from './generated/child-fields.ts';
 import { nameKey } from './lexer.ts';
 
 // The pragma data comes from `PRAGMA pragma_list` and from running each form in SQLite 3.55.0.

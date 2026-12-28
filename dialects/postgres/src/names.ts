@@ -1,7 +1,7 @@
 import type { NameRules } from '../../../shared/names/index.ts';
+import { childFields } from './ast/schema.ts';
 import type { Expression } from './ast/types/expressions.ts';
 import type { SelectStatement } from '../../../shared/ast/dialects.ts';
-import { childFields } from './generated/child-fields.ts';
 import { keywords } from './generated/keywords.ts';
 import type { NamedColumn, NamedRelation, ProblemMessage, ProblemRules, StatementNames } from '../../../shared/problems/name-problems.ts';
 import type { QualifiedName } from '../../../shared/ast/node.ts';

@@ -80,7 +80,7 @@ const view = new EditorView({
 
 ## Size
 
-A bundle holds only the dialects that it imports. The sizes of a minified bundle, with brotli: `open-grammar/postgres` 175 KB, `open-grammar/postgres/query` 91 KB, `open-grammar/sqlite` 71 KB.
+A bundle holds only the dialects that it imports. The sizes of a minified bundle, with brotli: `open-grammar/postgres` 185 KB, `open-grammar/postgres/query` 99 KB, `open-grammar/sqlite` 74 KB.
 
 ## License
 

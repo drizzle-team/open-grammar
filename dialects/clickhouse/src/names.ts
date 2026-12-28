@@ -5,11 +5,11 @@ import type { CstToken } from '../../../shared/parser/types.ts';
 import { cstOf, findAll } from '../../../shared/ast/cst-walk.ts';
 import { tokensOf } from '../../../shared/ast/cst.ts';
 import { walk, type NodeLike } from '../../../shared/ast/walk.ts';
+import { childFields } from './ast/schema.ts';
 import type { AstNode } from './ast/types/nodes.ts';
 import type { Statement } from './ast/types/statement.ts';
 import type { AlterTable } from './ast/types/tables.ts';
 import { virtualColumns } from './completion/data.ts';
-import { childFields } from './generated/child-fields.ts';
 import { keywords } from './generated/keywords.ts';
 
 /** A statement whose names the server does not check, or that names nothing that the schema description holds. */
