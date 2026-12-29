@@ -11,7 +11,7 @@ npm install open-grammar
 - It parses SQL text into a syntax tree and an AST, with the error messages and error positions of the database.
 - It splits a script into statements, lists its tokens and formats it.
 - It finds unknown and ambiguous table and column names when you give it a description of the schema.
-- It tells whether two expressions or two queries mean the same, for a comparison of a schema file with a database.
+- It walks, rewrites and builds AST nodes, so that a tool can apply its own rules to SQL.
 - It gives completion, highlighting and diagnostics to a CodeMirror 6 editor.
 
 ## Dialects
@@ -46,18 +46,16 @@ document.highlight(); // one token with its class for each word and each comment
 
 [docs/api.md](docs/api.md) describes the document, the schema description and every entry point. [docs/ast-design.md](docs/ast-design.md) describes the AST, and [docs/format.md](docs/format.md) the formatter.
 
-## Compare
+## Queries and parts of statements
 
-`open-grammar/postgres/query` is a small entry point for a tool that compares a schema with a database. It parses a query or a view definition, and with a definition of `ast` one part of a statement, such as an expression or a type name.
+`open-grammar/postgres/query` is a small entry point for a tool that reads view definitions and parts of a schema. It parses a query or a view definition, and with a definition of `ast` one part of a statement, such as an expression or a type name.
 
 ```ts
-import { ast, isSameAst, isSameQuery, parse, parseAst } from 'open-grammar/postgres/query';
+import { ast, parse, parseAst } from 'open-grammar/postgres/query';
 
 parse('select id from users').ast; // { kind: 'select', ... }
 parseAst('lower(email)', ast.expression).ast; // { kind: 'functionCall', ... }
 parseAst('id > 0', ast.createIndex.parts.where).ast; // { kind: 'binaryExpression', ... }
-isSameAst("status in ('a', 'b')", "(status = ANY (ARRAY['a'::text, 'b'::text]))", ast.expression); // true
-isSameQuery('select id from users', 'SELECT users.id FROM users'); // true
 ```
 
 ## Editor
@@ -80,7 +78,7 @@ const view = new EditorView({
 
 ## Size
 
-A bundle holds only the dialects that it imports. The sizes of a minified bundle, with brotli: `open-grammar/postgres` 185 KB, `open-grammar/postgres/query` 99 KB, `open-grammar/sqlite` 74 KB.
+A bundle holds only the dialects that it imports. The sizes of a minified bundle, with brotli: `open-grammar/postgres` 185 KB, `open-grammar/postgres/query` 96 KB, `open-grammar/sqlite` 74 KB.
 
 ## License
 

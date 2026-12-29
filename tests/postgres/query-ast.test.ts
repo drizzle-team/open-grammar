@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { PGlite } from '@electric-sql/pglite';
 import ts from 'typescript';
 import * as definitions from '../../dialects/postgres/src/query/ast.ts';
 import { defineAst, defineAstOfKind } from '../../dialects/postgres/src/query/definition.ts';
 import { schema } from '../../dialects/postgres/src/ast/schema.ts';
 import { nodeTableOf } from '../kit/node-schema.ts';
-import { applyEdits, ast, buildAst, childrenOf, isSameAst, isSameNode, parseAst, readNames, tokenize, utils, walk, type SameAstOptions } from '../../dialects/postgres/src/query/index.ts';
+import { applyEdits, ast, buildAst, childrenOf, parseAst, readNames, tokenize, utils, walk } from '../../dialects/postgres/src/query/index.ts';
 
 test('parseAst parses one expression or one type name and nothing else', () => {
 	assert.equal(parseAst("lower(email) <> 'x'", ast.expression).ast?.kind, 'binaryExpression');
@@ -381,7 +380,6 @@ test('a definition of one node kind rejects a node of another kind of its rule',
 	assert.deepEqual(errors, [{ kind: 'check', message: 'expected checkConstraint but found uniqueConstraint', start: 1, end: 11, statement: 0 }]);
 	assert.equal(parseAst('COLLATE "C"', ast.columnDefault).errors[0].message, 'expected columnDefault but found no node');
 	assert.equal(parseAst('CHECK (a >)', ast.checkConstraint).errors[0].message, 'syntax error at or near ")"');
-	assert.equal(isSameAst('CHECK (a > 0)', 'check ((a > 0))', ast.checkConstraint), true);
 	assert.equal(parseAst('DEFAULT 1 NOT NULL', ast.columnDefault).errors[0].message, 'expected columnDefault but found no node');
 	assert.equal(parseAst('CHECK (a > 0) NULL', ast.columnCheckList).errors[0].message, 'expected columnCheck but found columnNull');
 });
@@ -391,17 +389,7 @@ test('a column definition that Postgres rejects has no AST', () => {
 	const parsed = parseAst(source, ast.columnDefinition);
 	assert.equal(parsed.ast, null);
 	assert.equal(parsed.errors[0].message, 'The statement repeats DEFAULT, which the server rejects, so it has no AST.');
-	assert.equal(isSameAst(source, 'a int DEFAULT 1', ast.columnDefinition), false);
 	assert.equal(parseAst('a int COLLATE "C" COLLATE "D"', ast.columnDefinition).errors[0].message, 'multiple COLLATE clauses not allowed');
-});
-
-test('isSameAst ignores the order of the clauses of a column', () => {
-	const isSame = (left: string, right: string) => isSameAst(left, right, ast.columnDefinition);
-	assert.equal(isSame('a int NOT NULL DEFAULT 1 CHECK (a > 0) CHECK (a < 9)', 'a int CHECK (a < 9) DEFAULT 1 CHECK (a > 0) NOT NULL'), true);
-	assert.equal(isSame('a int REFERENCES b REFERENCES c', 'a int REFERENCES c REFERENCES b'), true);
-	assert.equal(isSame('a int CHECK (a > 0) CHECK (a > 0)', 'a int CHECK (a > 0)'), false);
-	assert.equal(isSame('a int NOT NULL', 'a int CONSTRAINT n NOT NULL'), false);
-	assert.equal(isSame('a int UNIQUE', 'a int UNIQUE DEFERRABLE'), false);
 });
 
 test('the parts of a definition are the definitions of the texts that a schema has', () => {
@@ -458,141 +446,9 @@ test('the node of an insert target covers the name without the alias', () => {
 	assert.deepEqual([target?.name, target?.start, target?.end], [['app', 'users'], 0, 9]);
 });
 
-test('isSameAst compares lists of nodes and texts without SQL', () => {
-	assert.equal(isSameAst('lower(a), (a + b)', 'LOWER(a), a + b', ast.expressionList), true);
-	assert.equal(isSameAst('a, b', 'b, a', ast.expressionList), false);
-	assert.equal(isSameAst('a, b', 'a', ast.expressionList), false);
-	assert.equal(isSameAst('', '  ', ast.with, { type: 'text' }), true);
-	assert.equal(isSameAst('', 'with a as (select 1)', ast.with), false);
-	assert.equal(isSameAst('', 'with', ast.with), false);
-});
-
-test('the types reject a definition that is no member of ast and a comparison of a definition that gives no nodes', () => {
+test('the types reject a definition that is no member of ast', () => {
 	// @ts-expect-error A definition has a field that only the type has.
 	assert.equal(parseAst('a', { mode: 'MODE_a_expr', build: () => 1 }).ast, 1);
-	// @ts-expect-error The result of the definition is a list of strings.
-	isSameAst('a', 'a', ast.qualifiedName);
-	// @ts-expect-error The result of the definition is an object without a kind.
-	isSameAst('DAY', 'DAY', ast.intervalFields);
-});
-
-const columnTypes = { span: 'interval', spans: 'interval[]', price: 'numeric', data: 'jsonb', mood: 'mood', a: 'integer', b: 'integer', c: 'boolean', email: 'varchar(255)', Email: 'varchar', status: 'text', name: 'text', d: 'date', v: 'varchar(20)', list: 'integer[]', id: 'bigint' };
-
-/** Conditions of a check as a schema has them. */
-const checks = [
-	'a > 0 and b < 5',
-	'(a > 0 and b < 5) and c',
-	"email <> 'test@gmail.com'",
-	'lower("Email") = \'x\'',
-	"status in ('a', 'b')",
-	'a not in (1, 2)',
-	'a between 1 and 5',
-	'a not between 1 and 5',
-	"name like 'x%'",
-	"name not ilike 'x%'",
-	'a != 1',
-	'cast(a as bigint) > id',
-	'A + B > 0',
-	'price * 100 > 5',
-	'a::pg_catalog.int8 > id',
-	'c is not true or d is null',
-	"case when a > 0 then status = 'x' else c end",
-	'coalesce(a, b, 0) >= 0 and char_length(name) < 10',
-	'"t"."a" is null and t.b is null',
-	"d > date '2020-01-01'",
-	"mood = 'happy'",
-	'id > 9007199254740993 and a > -5 and price < -1.5',
-];
-
-/** Conditions of a row level security policy as a schema has them. */
-const policies = ['exists (select 1 from t) and a > 0', 'exists (select 1 from t where t.id > 0 and a > 0)', "(select current_setting('x.y', true)) = name", 'exists (select 1 from t as other where other.id = t.id)', 'name = current_user'];
-
-/** Column defaults as a schema has them, by column. */
-const defaults: readonly (readonly [keyof typeof columnTypes, string])[] = [
-	['d', 'now()'],
-	['status', "'x'"],
-	['v', "'x'"],
-	['d', "'2026-01-01'"],
-	['list', "'{}'"],
-	['list', 'array[1, 2]'],
-	['a', '1 + 2'],
-	['id', "nextval('s'::regclass)"],
-	['c', 'TRUE'],
-	['name', "upper('a') || 'b'"],
-	['price', '100'],
-	['data', '\'{"some":"test"}\''],
-	['span', "'1 day 3 second'"],
-	['span', "'2 hours 30 min'"],
-	['span', "'1 year 2 mons -3 days'"],
-	['spans', '\'{"1 day 3 second",2 hours}\''],
-];
-
-test('isSameAst sees through the form in which Postgres stores a check, a policy and a default', async () => {
-	const database = new PGlite();
-	const columns = Object.entries(columnTypes).map(([name, type]) => `"${name}" ${type}`);
-	await database.exec(`create type mood as enum ('happy'); create sequence s; create table t (${columns.join(', ')})`);
-	for (const check of checks) {
-		await database.exec(`alter table t add constraint k check (${check})`);
-		const stored = (await database.query<{ text: string }>("select pg_get_expr(conbin, conrelid) as text from pg_constraint where conname = 'k'")).rows[0].text;
-		assert.equal(isSameAst(check, stored, ast.expression, { columnTypes, table: 't' }), true, `${check} and ${stored}`);
-		await database.exec('alter table t drop constraint k');
-	}
-	for (const policy of policies) {
-		await database.exec(`create policy p on t using (${policy})`);
-		const stored = (await database.query<{ text: string }>('select pg_get_expr(polqual, polrelid) as text from pg_policy')).rows[0].text;
-		assert.equal(isSameAst(policy, stored, ast.expression, { columnTypes, table: 't' }), true, `${policy} and ${stored}`);
-		await database.exec('drop policy p on t');
-	}
-	for (const [column, value] of defaults) {
-		await database.exec(`alter table t alter column "${column}" set default ${value}`);
-		const stored = (await database.query<{ text: string }>('select pg_get_expr(adbin, adrelid) as text from pg_attrdef')).rows[0].text;
-		assert.equal(isSameAst(value, stored, ast.expression, { type: columnTypes[column] }), true, `${value} and ${stored}`);
-		await database.exec(`alter table t alter column "${column}" drop default`);
-	}
-	await database.close();
-});
-
-const differentPairs: readonly (readonly [string, string, SameAstOptions?])[] = [
-	['a > 0', '(a >= 0)'],
-	['a and b', '(a OR b)'],
-	['"Email"', 'email'],
-	['u.a', 'a', { table: 't' }],
-	['(select f(1) as g)', '(select f(1))'],
-	['a::integer', 'a'],
-	['id::text', 'id', { columnTypes: { id: 'integer' } }],
-	['id::text', 'id'],
-	["'x'::text", "'y'::text"],
-	['a + b', '(b + a)'],
-	['now()', 'CURRENT_TIMESTAMP'],
-	["'1 day'", "'2 days'", { type: 'interval' }],
-	["'1 day'", "'24 hours'", { type: 'interval' }],
-];
-
-test('isSameAst keeps expressions with another meaning apart', () => {
-	for (const [left, right, options] of differentPairs) assert.equal(isSameAst(left, right, ast.expression, options), false, `${left} and ${right}`);
-});
-
-test('isSameAst compares type names by their canonical name', () => {
-	assert.equal(isSameAst('int', 'integer', ast.typeName), true);
-	assert.equal(isSameAst('decimal(10, 2)', 'numeric(10,2)', ast.typeName), true);
-	assert.equal(isSameAst('timestamptz(3)', 'timestamp(3) with time zone', ast.typeName), true);
-	assert.equal(isSameAst('character varying(20)[]', 'varchar(20)[]', ast.typeName), true);
-	assert.equal(isSameAst('varchar(20)', 'varchar(21)', ast.typeName), false);
-	assert.equal(isSameAst('int', 'bigint', ast.typeName), false);
-});
-
-test('isSameAst compares a column of an index with the defaults of its options', () => {
-	assert.equal(isSameAst('name desc', '"name" DESC NULLS FIRST', ast.indexElement), true);
-	assert.equal(isSameAst('name', '(name) ASC NULLS LAST', ast.indexElement), true);
-	assert.equal(isSameAst('lower(email)', 'lower((email)::text)', ast.indexElement, { columnTypes: { email: 'varchar' } }), true);
-	assert.equal(isSameAst('name desc', 'name DESC NULLS LAST', ast.indexElement), false);
-	assert.equal(isSameAst('lower(email)', 'email', ast.indexElement), false);
-});
-
-test('isSameAst follows a renamed column', () => {
-	assert.equal(isSameAst('a is null and b is null', '"t"."a" is null and "t"."c" is null', ast.expression, { table: 't', renamedColumns: { b: 'c' } }), true);
-	assert.equal(isSameAst('b', 'c', ast.indexElement, { renamedColumns: { b: 'c' } }), true);
-	assert.equal(isSameAst('a is null and b is null', 'a is null and c is null', ast.expression), false);
 });
 
 test('parseAst parses a constraint as pg_get_constraintdef gives it', () => {
@@ -601,27 +457,6 @@ test('parseAst parses a constraint as pg_get_constraintdef gives it', () => {
 	assert.equal(check.ast?.kind === 'checkConstraint' && check.ast.isValidated, false);
 	assert.equal(parseAst('CHECK (f(a))', ast.tableConstraint).ast?.kind, 'checkConstraint');
 	assert.equal(parseAst('FOREIGN KEY (a) REFERENCES t(id) ON DELETE CASCADE', ast.tableConstraint).ast?.kind, 'foreignKeyConstraint');
-});
-
-test('isSameAst compares texts that do not parse as texts', () => {
-	assert.equal(isSameAst('a +', ' a + ', ast.expression), true);
-	assert.equal(isSameAst('a +', 'a', ast.expression), false);
-});
-
-test('isSameAst compares a default by its value for the types that Postgres stores as a value', () => {
-	const same = (type: string, left: string, right: string) => isSameAst(left, right, ast.expression, { type });
-	assert.equal(same('jsonb', `'{"a": 1, "b": 2}'`, `'{"b":2,"a":1}'`), true);
-	assert.equal(same('jsonb', `'{"a": 9007199254740993}'`, `'{"a": 9007199254740992}'`), false);
-	assert.equal(same('json', `'{"a": 1}'`, `'{"a":1}'`), true);
-	assert.equal(same('jsonb[]', String.raw`'{"{\"a\": 1, \"b\": 2}"}'`, String.raw`'{"{\"b\":2,\"a\":1}"}'`), true);
-	assert.equal(same('timestamp(4) with time zone', "'2025-05-23 09:53:53.115+00'", "'2025-05-23 12:53:53.115+03:00'"), true);
-	assert.equal(same('timestamptz', "'2026-12-21 14:19:34.46+00'", "'2026-12-21 14:19:34.460+00'"), true);
-	assert.equal(same('timestamptz', "'2026-12-21 14:19:34.123456+00'", "'2026-12-21 14:19:34.123457+00'"), false);
-	assert.equal(same('timestamptz[]', `'{"2025-05-23 09:53:53.115+00"}'`, `'{"2025-05-23 12:53:53.115+03:00"}'`), true);
-	assert.equal(same('time with time zone', "'12:00+00'", "'12:00:00+00'"), true);
-	assert.equal(same('time with time zone', "'12:00+00'", "'12:01+00'"), false);
-	assert.equal(isSameAst('numeric(6)', 'numeric(6,0)', ast.typeName), true);
-	assert.equal(isSameAst('numeric(6)', 'numeric(6,1)', ast.typeName), false);
 });
 
 test('readNames gives the relations, the columns and the sequences of a text', () => {
@@ -651,14 +486,6 @@ test('tokenize gives tokens with offsets, so that a caller can collapse the whit
 	assert.deepEqual(tokens.filter((token) => !token.isTrivia).map((token) => source.slice(token.start, token.end)), ['select', "'two  spaces'", ',', '1']);
 	const edits = tokens.filter((token) => token.kind === 'whitespace').map((token) => ({ start: token.start, end: token.end, text: ' ' }));
 	assert.equal(applyEdits(source, edits), "select 'two  spaces' , 1");
-});
-
-test('isSameNode compares the expressions of two columns of an index with the types of the columns', () => {
-	const left = parseAst('lower(email)', ast.indexElement).ast!.expression!;
-	const right = parseAst('lower((email)::text) desc', ast.indexElement).ast!.expression!;
-	assert.equal(isSameNode(left, right), false);
-	assert.equal(isSameNode(left, right, { columnTypes: { email: 'varchar' } }), true);
-	assert.equal(isSameNode(left, parseAst('upper(email)', ast.indexElement).ast!.expression!, { columnTypes: { email: 'varchar' } }), false);
 });
 
 test('applyEdits replaces the ranges of edits in any order and rejects edits that overlap', () => {

@@ -173,7 +173,7 @@ Against the regression scripts of Postgres (`node dialects/postgres/tools/names.
 ## Entry points
 
 - `open-grammar/postgres`: `createDocument`, `createDocumentWith`, `postgresEditorDialect` for the editor extension (see [codemirror.md](codemirror.md#the-dialect)), all public types, `AstBuildError` and `AstNotImplementedError`, `createPostgresDialect` and `postgresDialect`, `parse` and `tokenize` for Postgres SQL, the token helper `tokenValue`, and `highlightFragment`. A consumer needs `tokenize` and `tokenValue` for the text of a token.
-- `open-grammar/postgres/query`: `parse` for a query or a view definition, `parseAst` and `isSameAst` for a text that one definition of `ast` describes, for example an expression or a type name, `isSameNode` for two nodes, `isSameQuery` for two queries, `readNames` for the names that a text uses, `walk` and `childrenOf` for the nodes of a tree, `tokenize` and `tokenValue` for the tokens of a text, `applyEdits` for changes of a text, `utils` with `utils.ast`, the core types, the AST types of these statements and `AstBuildError`. See below.
+- `open-grammar/postgres/query`: `parse` for a query or a view definition, `parseAst` for a text that one definition of `ast` describes, for example an expression or a type name, `buildAst` for a CST node that the caller already has, `readNames` for the names that a text uses, `walk` and `childrenOf` for the nodes of a tree, `rewrite` and `nodeFrom` for a changed copy of a tree, `tokenize` and `tokenValue` for the tokens of a text, `applyEdits` for changes of a text, `utils` with `utils.ast`, the core types, the AST types of these statements and `AstBuildError`. See below.
 - `open-grammar/sqlite`: `createDocument` for SQLite SQL, all public types of the document, `parse`, `tokenize` and `format` for SQLite SQL, with the results of the same shape as for Postgres, the core types, the AST types of SQLite, `utils` with `utils.ast`, `AstBuildError`, `AstNotImplementedError`, `sqliteEditorDialect` for the editor extension, and `sqliteDialect` for `parseWith`. See below.
 - `open-grammar/mysql`: `createDocument` for MySQL SQL, all public types of the document, `parse`, `tokenize` and `format` for MySQL SQL, the core types, the AST types of MySQL, `utils` with `utils.ast`, `AstBuildError`, `AstNotImplementedError`, `mysqlEditorDialect` and `createMysqlEditorDialect` for the editor extension, and `mysqlDialect` and `createMysqlDialect` for `parseWith`. See below.
 - `open-grammar/libsql`: the same as `open-grammar/sqlite` for libSQL SQL, with the AST types of libSQL, `libsqlEditorDialect` and `libsqlDialect`. See below.
@@ -211,6 +211,14 @@ The grammar rules turn a text into a CST. An AST node is written by hand, and it
 
 `parseAst(source, definition)` parses a text that holds what the definition describes and nothing else. The result has `ast`, `cst` and `errors`, and the definition gives the type of `ast`. `ast` is null if the text has an error. A text that repeats a clause when Postgres rejects the repeat, such as `a int DEFAULT 1 DEFAULT 2`, also has an error in `errors` and a null `ast`. `buildAst(definition, node, source)` builds the result of a definition from a CST node that the caller already has, for example one clause inside the CST of a column. The node must be a node of the rule where the definition starts, and it must come from a parse of this entry point. A definition whose comment says "or no text", for example `ast.with`, accepts an empty text. The `ast` of an empty text is null, an empty list or, for `intervalFields` and `jsonBehaviorClause`, an object without values, and `errors` is empty.
 
+```ts
+import { ast, parseAst } from 'open-grammar/postgres/query';
+
+parseAst("lower(email) <> 'x'", ast.expression).ast; // { kind: 'binaryExpression', operator: ['<>'], ... }
+parseAst('timestamp(3) with time zone', ast.typeName).ast; // { kind: 'typeName', name: ['timestamptz'], ... }
+parseAst('lower(a), (a + b)', ast.expressionList).ast; // [{ kind: 'functionCall', ... }, { kind: 'binaryExpression', ... }]
+```
+
 The definitions are:
 
 - Expressions: `expression`, `expressionList`, `stringLiteral`, `numericLiteral`, `indirection`, `indirectionStep`, `whenClause`.
@@ -242,52 +250,12 @@ The comment of each definition has an example text. Some details:
 
 Each node kind that the definitions and the statements of this entry point can give is the root of the AST of at least one definition, or an item of its list. `mergeDoNothing` is the only exception: it has no grammar rule of its own, and `mergeWhenClause` is the smallest definition that holds it. A test fails if another node kind has no definition.
 
-`isSameAst(left, right, definition, options)` is true if the two texts mean the same. It is for a comparison of a schema with a database, which gives an expression in another form than the schema has it. It accepts only a definition that gives a node or a list of nodes, so `qualifiedName` and `intervalFields` are type errors.
-
-```ts
-import { ast, isSameAst, parseAst } from 'open-grammar/postgres/query';
-
-parseAst("lower(email) <> 'x'", ast.expression).ast; // { kind: 'binaryExpression', operator: ['<>'], ... }
-parseAst('timestamp(3) with time zone', ast.typeName).ast; // { kind: 'typeName', name: ['timestamptz'], ... }
-parseAst('lower(a), (a + b)', ast.expressionList).ast; // [{ kind: 'functionCall', ... }, { kind: 'binaryExpression', ... }]
-
-isSameAst("status in ('a', 'b')", "(status = ANY (ARRAY['a'::text, 'b'::text]))", ast.expression); // true
-isSameAst("'2026-01-01'", "'2026-01-01'::date", ast.expression, { type: 'date' }); // true
-isSameAst("email <> 'x'", "((email)::text <> 'x'::text)", ast.expression, { columnTypes: { email: 'varchar(255)' } }); // true
-isSameAst('int', 'integer', ast.typeName); // true
-```
-
-These differences do not count:
-
-- Parentheses, whitespace, comments, the case of keywords and of names without quotes, `!=` and `<>`, `CAST(a AS t)` and `a::t`, and the spellings of one type.
-- The forms in which Postgres stores an expression: `IN (list)` as `= ANY (ARRAY[list])`, `BETWEEN` as two comparisons, `LIKE` and `ILIKE` as operators.
-- A cast of a literal, because Postgres stores a literal with a cast to the type that its place needs. A number that Postgres stores as a string with a cast, such as `'-5'::integer`, is equal to the number. A change of only the type of a literal is therefore not seen. The spelling of a `jsonb` value and of an `interval` value does not count either: `'1 day 3 second'` is `'1 day 00:00:03'`.
-- With `options.type`, the spelling of a value of a type that Postgres stores as a value: the white space and the order of the keys of `json` and `jsonb`, the time zone and the zeros at the end of `timestamptz` and `timetz`, also in an array. `numeric(6)` is `numeric(6, 0)`.
-- A cast of the whole expression to `options.type`, the type of the column that owns it. A cast of a column to its own type, when `options.columnTypes` gives that type.
-- The name of `options.table` before a column, the alias that Postgres adds to a column or a function call in a subquery, and the alias `name_1` that it gives a table of a subquery.
-- The old and the new name of a column of `options.renamedColumns`, because Postgres renames a column in the expressions that use it.
-- For `indexElement`, an option and its default: `name` is `name ASC NULLS LAST`, and `name DESC` is `name DESC NULLS FIRST`.
-
-The comparison does not evaluate anything: `1 + 2` and `3` are different, and so are `a + b` and `b + a`. A text with an error is equal only to the same text. The order of the clauses of a column does not count.
-
-`isSameNode(left, right, options)` compares two nodes that the caller already has, with the rules and the options of `isSameAst`. A node can come from `parseAst`, from `parse` or from `walk`, for example the `expression` of two columns of an index.
-
-```ts
-import { ast, isSameNode, parseAst } from 'open-grammar/postgres/query';
-
-const left = parseAst('lower(email)', ast.indexElement).ast!.expression!;
-const right = parseAst('lower((email)::text) DESC', ast.indexElement).ast!.expression!;
-isSameNode(left, right, { columnTypes: { email: 'varchar' } }); // true
-isSameNode(left, right); // false: without the type of the column, the cast counts
-```
-
 #### Parts of a definition
 
 A definition of one node kind has the object `parts`, which holds the definitions of the parts of the node, by the names of its fields. An entry is a member of `ast` under a second name: `ast.select.parts.where` is the same object as `ast.expression`. A consumer can then say which part of a statement a text is.
 
 ```ts
 parseAst('id > 0', ast.createIndex.parts.where).ast; // { kind: 'binaryExpression', ... }
-isSameAst("status in ('a', 'b')", "(status = ANY (ARRAY['a'::text, 'b'::text]))", ast.checkConstraint.parts.expression); // true
 ```
 
 | Text of a schema | Definition |
@@ -333,6 +301,8 @@ A consumer can write its own logic from these parts:
 
 - `walk(node, visitor)` visits a node and its descendants depth-first in source order. The visitor has a function per node kind, or `{ enter, exit }`, and the types `Visitor`, `NodePath` and `VisitResult` describe it. A function that returns `'skip'` does not visit the children, and `'stop'` ends the walk.
 - `childrenOf(node)` gives the child nodes in source order. `walk` and `childrenOf` throw an error for a node kind that Postgres does not have, such as `pragma` of SQLite.
+- `rewrite(node, rules)` returns a changed copy of a tree. The rules have a function per node kind, and the type `RewriteRules` describes them. The children are rewritten first. Then the function gets the node with its new children, and its result takes the place of the node. The second argument of the function is the node before the rewrite, for helpers that know only the nodes of the original tree, such as `utils.names.analyze`. The input tree does not change. A function that returns `{ ...node, alias: null }` does not need to set `cst`, because `rewrite` adds it.
+- `nodeFrom(source, kind, fields)` creates a node of the kind at the place of `source`: it takes `start`, `end` and `cst` of `source`.
 - `tokenize(source)` splits a text into tokens, as the lexer of Postgres does. Each token has `kind`, `start` and `end`, and whitespace and comments are tokens with `isTrivia: true`. `tokenValue(source, token)` gives the value of a token as the lexer passes it to the grammar, for example the content of a string without quotes and with its escapes applied.
 - `applyEdits(source, edits)` replaces the range of each `TextEdit` (`start`, `end`, `text`) with its text. The edits can come in any order. Two insertions at one offset keep their order. Edits that overlap throw an error.
 
@@ -348,42 +318,36 @@ const spaces = tokenize(source).tokens.filter((token) => token.kind === 'whitesp
 applyEdits(source, spaces.map((token) => ({ start: token.start, end: token.end, text: ' ' }))); // "select 'two  spaces' , 1"
 ```
 
+This example removes the casts of string literals and writes `BETWEEN` as two comparisons:
+
+```ts
+import { ast, nodeFrom, parseAst, rewrite } from 'open-grammar/postgres/query';
+
+rewrite(parseAst("a = 'x'::text and b between 1 and 5", ast.expression).ast!, {
+	cast: (node) => (node.expression.kind === 'stringLiteral' ? node.expression : node),
+	between: (node) => nodeFrom(node, 'and', {
+		operands: [
+			nodeFrom(node, 'binaryExpression', { operator: ['>='], left: node.expression, right: node.lower }),
+			nodeFrom(node, 'binaryExpression', { operator: ['<='], left: node.expression, right: node.upper }),
+		],
+	}),
+});
+```
+
+To compare two texts by meaning, a caller can parse them with `parseAst` or `parse`, bring both trees to one form with `rewrite`, and compare the results with its own rules.
+
 ### The AST is public API
 
 The AST node types of an entry point are public API. Every node has `kind`, `start` and `end`, and `start` and `end` are UTF-16 offsets of the text. A change of the shape of a node is a breaking change and follows semver.
 
-### Queries of views
-
-`isSameQuery(left, right, options)` compares two queries by meaning. It is for the query of a view as the schema has it and as `pg_get_viewdef` gives it. The result is `true` for the same meaning, `false` for a difference, and `null` if the comparison cannot tell.
-
-```ts
-import { isSameQuery, type SchemaDescription } from 'open-grammar/postgres/query';
-
-const schema: SchemaDescription = { schemas: [{ name: 'public', relations: [{ name: 'users', kind: 'table', columns: [{ name: 'id' }, { name: 'name' }] }] }] };
-isSameQuery('select * from users', 'SELECT id, name FROM users', { schema }); // true
-isSameQuery('select * from users', 'SELECT id FROM users', { schema }); // false
-isSameQuery('select * from users', 'SELECT id FROM users'); // null
-```
-
-A caller must decide what `null` means for it. `null` is falsy, so `if (!isSameQuery(left, right))` treats a query that the comparison cannot read as a difference. Write the comparison with `true` or `false` instead:
-
-```ts
-if (isSameQuery(left, right, { schema }) !== false) keepView(); // keeps the view unless a difference is known
-if (isSameQuery(left, right, { schema }) === true) skipCheck(); // skips the check only if the queries are known to be the same
-```
-
-- `options.schema` gives the tables with their columns in order. The comparison needs it for `*` and for a column without a qualifier in a query with more than one relation.
-- These rewrites of Postgres make no difference: `*` as the list of columns, the relation before the name of a column, the name of every output column as its alias, the expression in place of a number or an output name in `GROUP BY` and `ORDER BY`, the casts that Postgres adds, a schema of the search path, and the rewrites of `isSameAst`.
-- A cast that only one side has makes no difference, unless it is the whole expression of an output column. So `where age::text = '5'` is equal to `where age = '5'`.
-- Two texts of one date or time are equal. A text without a time zone is equal to a text with the same date and time in any time zone, because Postgres stores the time zone of the session.
-- The result is `null` if a text has a syntax error or is no single query, if a name cannot be resolved, and for the forms that Postgres stores in a way that the comparison does not build: `NATURAL JOIN`, `*` over `JOIN ... USING`, a column alias list of a table, `SIMILAR TO` and a locking clause.
+### Size of the entry point
 
 The entry point has no completion, no knowledge, no highlighting, no schema and no expected set. Its bundle holds no code of these and no recovery. Of the other statements, it holds only what the definitions need. The sizes with esbuild (`--bundle --minify --format=esm --target=es2022`), measured with `node tools/measure-entry.ts`:
 
 | Entry point | Raw | gzip -9 | brotli -q 11 | Of it, the tables (brotli) |
 | --- | ---: | ---: | ---: | ---: |
 | `open-grammar/postgres` | 1,087,207 | 225,134 | 185,303 | 76,763 |
-| `open-grammar/postgres/query` | 451,867 | 117,496 | 99,474 | 39,376 |
+| `open-grammar/postgres/query` | 440,484 | 112,902 | 95,801 | 39,387 |
 
 The view statements cost 1,148 bytes brotli of the query entry point.
 

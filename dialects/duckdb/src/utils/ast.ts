@@ -1,3 +1,5 @@
+import type { NodeBase } from '../../../../shared/ast/node.ts';
+import * as sharedRewrite from '../../../../shared/ast/rewrite.ts';
 import * as shared from '../../../../shared/ast/walk.ts';
 import type { NodeLike } from '../../../../shared/ast/walk.ts';
 import { childFields } from '../ast/schema.ts';
@@ -21,6 +23,9 @@ export type KindVisitor<T extends NodeLike> = shared.KindVisitor<T, AstNode>;
 /** A function per node kind, called on enter, or `{ enter, exit }`. `enter` and `exit` are called for every node. */
 export type Visitor = shared.Visitor<AstNode>;
 
+/** A function per node kind. It gets the node with its rewritten children and the node before the rewrite, and gives the node that takes the place. */
+export type RewriteRules = sharedRewrite.RewriteRules<AstNode>;
+
 // The shared helpers are generic in the nodes of a dialect, and each one is bound here to the DuckDB nodes.
 
 export const isNode: (value: unknown) => value is AstNode = shared.isNode<AstNode>;
@@ -33,6 +38,15 @@ export const childrenOf: (node: NodeLike) => AstNode[] = (node) => shared.childr
  * The walk uses its own stack, so a deep tree, such as a chain of 10,000 `UNION` items, does not overflow.
  */
 export const walk: (node: NodeLike, visitor: Visitor) => void = (node, visitor) => shared.walk<AstNode>(childFields, node, visitor);
+
+/**
+ * Returns a copy of the tree. The children are rewritten first. Then the rule of the node's kind gets the node with its new children,
+ * and the result takes the place of the node. The input does not change.
+ */
+export const rewrite: (node: NodeLike, rules: RewriteRules) => AstNode = (node, rules) => sharedRewrite.rewrite<AstNode>(childFields, node, rules);
+
+/** Creates a node of the kind at the place of `source`: it takes `start`, `end` and the `cst` link of `source`. */
+export const nodeFrom: <K extends AstNodeKind>(source: NodeBase, kind: K, fields: sharedRewrite.NewNodeFields<NodeOfKind<K>>) => NodeOfKind<K> = (source, kind, fields) => sharedRewrite.nodeFrom<AstNode, typeof kind>(source, kind, fields);
 
 /** The node itself and its descendants of the kind, in source order. */
 export function findAll<K extends AstNodeKind>(node: NodeLike, kind: K): NodeOfKind<K>[];

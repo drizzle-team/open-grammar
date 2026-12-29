@@ -99,14 +99,18 @@ interface ChildEntry<N> {
 	readonly index: number | null;
 }
 
+/** The fields of the node that can hold nodes. */
+export function childFieldsOfNode(childFields: ChildFields, node: NodeLike): readonly string[] {
+	// A node of a kind that the dialect does not have, such as a node that a caller made, is walked by all its fields.
+	return childFields.get(node.kind) ?? Object.keys(node).filter((field) => field !== 'kind' && field !== 'start' && field !== 'end');
+}
+
 /**
  * The children with their fields, in source order. The children of a node of a tree of the nodes `N` are nodes `N`.
  */
 function childEntries<N extends NodeLike>(childFields: ChildFields, node: NodeLike): ChildEntry<N>[] {
-	// A node of a kind that the dialect does not have, such as a node that a caller made, is walked by all its fields.
-	const fields = childFields.get(node.kind) ?? Object.keys(node).filter((field) => field !== 'kind' && field !== 'start' && field !== 'end');
 	const entries: ChildEntry<N>[] = [];
-	for (const field of fields) {
+	for (const field of childFieldsOfNode(childFields, node)) {
 		const value = (node as unknown as Record<string, unknown>)[field];
 		if (isNodeLike(value)) {
 			entries.push({ node: value as N, field, index: null });
