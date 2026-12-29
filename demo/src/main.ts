@@ -278,7 +278,7 @@ let traceLoad: Promise<void> | undefined;
 
 function statementLabel(source: string, statement: ParsedStatement): string {
 	const text = source.slice(statement.start, statement.end).replace(/\s+/g, ' ').trim();
-	return `${statement.index + 1}: ${text.length > 48 ? `${text.slice(0, 48)}…` : text || 'empty'}`;
+	return `${statement.index + 1}: ${text.length > 48 ? `${text.slice(0, 48)}...` : text || 'empty'}`;
 }
 
 function renderStatementPicker(): void {
@@ -502,7 +502,7 @@ function addKnownRelations(list: HTMLElement, relations: readonly KnownRelation[
 		const details = document.createElement('details');
 		details.className = 'known-relations';
 		const summary = document.createElement('summary');
-		summary.textContent = `${lines.length} relations: ${relations.slice(0, SHOWN_RELATIONS).map((relation) => relation.name).join(', ')}, …`;
+		summary.textContent = `${lines.length} relations: ${relations.slice(0, SHOWN_RELATIONS).map((relation) => relation.name).join(', ')}, ...`;
 		details.append(summary, ...lines.map((line) => Object.assign(document.createElement('div'), { textContent: line })));
 		details.open = isKnownListOpen;
 		details.addEventListener('toggle', () => (isKnownListOpen = details.open));
@@ -533,7 +533,7 @@ function renderCompletionAtCursor(): void {
 		const sqlDocument = currentDocument();
 		const scope = sqlDocument.scopeAt(offset);
 		const suggestions = sqlDocument.suggest(offset).suggestions;
-		addFact(list, 'Word', scope.prefix ? `"${scope.prefix}" at ${scope.replace.start}–${scope.replace.end}` : 'none');
+		addFact(list, 'Word', scope.prefix ? `"${scope.prefix}" at ${scope.replace.start}-${scope.replace.end}` : 'none');
 		if (scope.qualifier.length > 0) addFact(list, 'Qualifier', scope.qualifier.join('.'));
 		addFact(list, 'Name positions', scope.positions.join(', ') || 'none');
 		const relations = scope.relations.map((relation) => {

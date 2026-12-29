@@ -162,9 +162,9 @@ test('the steps name the tokens, the rules, the errors and the stack', () => {
 test('the text form explains the actions and shows the rules in progress', () => {
 	const text = formatPostgres(tracePostgres('select a from t where b > 1'));
 	assert.match(text, /^The parser keeps a stack/);
-	assert.match(text, /\n {2}read SELECT "select" +in: simple_select: SELECT • opt_all_clause/);
+	assert.match(text, /\n {2}read SELECT "select" +in: simple_select: SELECT \. opt_all_clause/);
 	assert.match(text, /\n {6}built target_el from 1 part: a_expr {2}\(alternative 3, text 7-8\)\n/);
-	assert.match(text, /read WHERE "where" +in: where_clause: WHERE • a_expr\n/);
+	assert.match(text, /read WHERE "where" +in: where_clause: WHERE \. a_expr\n/);
 	assert.match(text, /\n {2}accept: the statement is complete$/);
 	assert.match(formatPostgres(tracePostgres('select 1 from')), /error at the end: the grammar expects /);
 });
@@ -192,7 +192,7 @@ test('itemsInProgress gives the rules in progress as data, and rulesInProgress g
 	const where = steps.find((step) => step.kind === 'shift' && step.token.kind === 'WHERE') as TraceStep;
 	assert.deepEqual(
 		itemsInProgress(tables, where.stack).map((item) => productionText(tables, item.production, item.dot)),
-		['where_clause: WHERE • a_expr'],
+		['where_clause: WHERE . a_expr'],
 	);
 });
 

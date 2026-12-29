@@ -38,18 +38,18 @@ The output below is shortened.
 
 ```
 $ node dialects/postgres/tools/trace.ts "select a from from t"
-  read SELECT "select"                    in: simple_select: SELECT • opt_all_clause opt_target_list ...
+  read SELECT "select"                    in: simple_select: SELECT . opt_all_clause opt_target_list ...
     built opt_all_clause from nothing  (alternative 2, at 7)
-      read IDENT "a"                      in: ColId: IDENT •  |  type_function_name: IDENT •
+      read IDENT "a"                      in: ColId: IDENT .  |  type_function_name: IDENT .
       built ColId from 1 part: IDENT  (alternative 1, text 7-8)
       ...
-          read FROM "from"                in: from_clause: FROM • from_list
+          read FROM "from"                in: from_clause: FROM . from_list
           error at FROM "from": the grammar expects IDENT, ABORT, ABSENT, ABSOLUTE, ... and 429 more
           repair: delete FROM "from"
-            read IDENT "t"                in: ColId: IDENT •  |  type_function_name: IDENT •
+            read IDENT "t"                in: ColId: IDENT .  |  type_function_name: IDENT .
 ```
 
-1. After the first `FROM`, the rule in progress is `from_clause: FROM • from_list`, so the parser waits for a `from_list`.
+1. After the first `FROM`, the rule in progress is `from_clause: FROM . from_list`, so the parser waits for a `from_list`.
 2. Look up `from_list` in `dialects/postgres/grammar/postgres.ts`. It is `list(table_ref, { separator: ',' })`, and a `table_ref` starts with a name, a `(`, `LATERAL` or a function. A second `FROM` is none of them.
 3. The recovery deletes the second `FROM`, and the parse continues with `t`. The CST keeps the deleted token in an `error` node, and the statement gets the error `syntax error at or near "from"`.
 
@@ -73,16 +73,16 @@ Built 6585 states and 3485 rules in 1332 ms.
 Wrote /tmp/archive/tables.ts and /tmp/archive/keywords.ts.
 
 $ node dialects/postgres/tools/trace.ts --dialect /tmp/archive "archive table a, b cascade"
-  read ARCHIVE "archive"                  in: ArchiveStmt: ARCHIVE • TABLE ArchiveStmt_qualified_name_list ArchiveStmt_optional_CASCADE
-    read TABLE "table"                    in: ArchiveStmt: ARCHIVE TABLE • ArchiveStmt_qualified_name_list ArchiveStmt_optional_CASCADE
-      read IDENT "a"                      in: ColId: IDENT •
+  read ARCHIVE "archive"                  in: ArchiveStmt: ARCHIVE . TABLE ArchiveStmt_qualified_name_list ArchiveStmt_optional_CASCADE
+    read TABLE "table"                    in: ArchiveStmt: ARCHIVE TABLE . ArchiveStmt_qualified_name_list ArchiveStmt_optional_CASCADE
+      read IDENT "a"                      in: ColId: IDENT .
       built ColId from 1 part: IDENT  (alternative 1, text 14-15)
       built qualified_name from 1 part: ColId  (alternative 1, text 14-15)
       built ArchiveStmt_qualified_name_list from 1 part: qualified_name  (alternative 1, text 14-15)
-        read ',' ","                      in: ArchiveStmt_qualified_name_list: ArchiveStmt_qualified_name_list ',' • qualified_name
+        read ',' ","                      in: ArchiveStmt_qualified_name_list: ArchiveStmt_qualified_name_list ',' . qualified_name
           ...
       built ArchiveStmt_qualified_name_list from 3 parts: ArchiveStmt_qualified_name_list ',' qualified_name  (alternative 2, text 14-18)
-        read CASCADE "cascade"            in: ArchiveStmt_optional_CASCADE: CASCADE •
+        read CASCADE "cascade"            in: ArchiveStmt_optional_CASCADE: CASCADE .
         built ArchiveStmt_optional_CASCADE from 1 part: CASCADE  (alternative 1, text 19-26)
   built ArchiveStmt from 4 parts: ARCHIVE TABLE ArchiveStmt_qualified_name_list ArchiveStmt_optional_CASCADE  (alternative 1, text 0-26)
   built stmt from 1 part: ArchiveStmt  (alternative 127, text 0-26)

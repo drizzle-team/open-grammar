@@ -191,11 +191,11 @@ export async function createTraceView(
 			line.append(ruleName(tables.symbolNames[tables.r1[item.production]]), ':');
 			const symbols = Array.from(rightSideOfRule(tables, item.production));
 			symbols.forEach((symbol, index) => {
-				if (index === item.dot) line.append(' ', create('span', 'trace-dot', '•'));
+				if (index === item.dot) line.append(' ', create('span', 'trace-dot', '.'));
 				const name = tables.symbolNames[symbol];
 				line.append(' ', symbol >= tables.terminalCount ? ruleName(name) : create('span', 'trace-terminal', terminalText(name)));
 			});
-			if (item.dot === symbols.length) line.append(' ', create('span', 'trace-dot', '•'));
+			if (item.dot === symbols.length) line.append(' ', create('span', 'trace-dot', '.'));
 			rules.append(line);
 		}
 		parts.push(create('h3', undefined, 'Rules in progress'), rules.childElementCount > 0 ? rules : create('p', 'empty', 'none'));

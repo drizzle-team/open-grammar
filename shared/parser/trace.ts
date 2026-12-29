@@ -338,10 +338,10 @@ function symbolText(name: string, texts: TerminalTexts | undefined): string {
 	return texts?.get(name) ?? (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name) ? name : `'${name}'`);
 }
 
-/** A production in one line, for example `target_el: a_expr AS ColLabel`. With a dot position, it puts `•` there. */
+/** A production in one line, for example `target_el: a_expr AS ColLabel`. With a dot position, it puts `.` there. */
 export function productionText(tables: Tables, rule: number, dot?: number, texts?: TerminalTexts): string {
 	const right = Array.from(rightSideOfRule(tables, rule), (symbol) => symbolText(tables.symbolNames[symbol], texts));
-	if (dot !== undefined) right.splice(dot, 0, '•');
+	if (dot !== undefined) right.splice(dot, 0, '.');
 	return `${tables.symbolNames[tables.r1[rule]]}:${right.length === 0 ? '' : ' '}${right.join(' ')}`;
 }
 
@@ -354,10 +354,10 @@ export interface RuleInProgress {
 }
 
 /**
- * The rules in progress at the top of the stack: the items of the state, such as `simple_select: SELECT • opt_all_clause ...`.
+ * The rules in progress at the top of the stack: the items of the state, such as `simple_select: SELECT . opt_all_clause ...`.
  * The dot shows how far the parser is in the rule.
  *
- * The tables do not hold the items, so they are computed from the rules and the stack. An item `A: x y • z` is in the top state
+ * The tables do not hold the items, so they are computed from the rules and the stack. An item `A: x y . z` is in the top state
  * exactly when the top two entries of the stack are `x` and `y`, and the state below them has a goto on `A`.
  */
 export function itemsInProgress(tables: Tables, stack: TraceStackEntry): RuleInProgress[] {

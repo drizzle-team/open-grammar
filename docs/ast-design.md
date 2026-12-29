@@ -101,7 +101,7 @@ The rules of this section are those of Postgres. SQLite keeps the spelling of a 
 ## Types
 
 A `typeName` node has `name`, `modifiers` (expressions), `arrayBounds` (`null` for `[]`), `isSetOf`, `intervalFields` and `isColumnTypeReference` (`x%TYPE`). The keyword types use the internal names of `gram.y` without the `pg_catalog` schema:
-`int`/`integer` → `int4`, `smallint` → `int2`, `bigint` → `int8`, `real` and `float(1..24)` → `float4`, `float`, `float(25..53)` and `double precision` → `float8`, `decimal`/`dec`/`numeric` → `numeric`, `boolean` → `bool`, `char`/`character`/`nchar` → `bpchar`, `varchar`/`character varying` → `varchar`, `bit varying` → `varbit`, `timestamp with time zone` → `timestamptz`, `time with time zone` → `timetz`, `json` → `json`.
+`int`/`integer` -> `int4`, `smallint` -> `int2`, `bigint` -> `int8`, `real` and `float(1..24)` -> `float4`, `float`, `float(25..53)` and `double precision` -> `float8`, `decimal`/`dec`/`numeric` -> `numeric`, `boolean` -> `bool`, `char`/`character`/`nchar` -> `bpchar`, `varchar`/`character varying` -> `varchar`, `bit varying` -> `varbit`, `timestamp with time zone` -> `timestamptz`, `time with time zone` -> `timetz`, `json` -> `json`.
 
 - A written generic name stays as written: `int4` is `['int4']`, quoted `"char"` is `['char']`, `pg_catalog.int4` is `['pg_catalog', 'int4']`.
 - `char` and `bit` without a length have the implied modifier `1`, as in Postgres. A typed literal such as `char 'x'` has no length.

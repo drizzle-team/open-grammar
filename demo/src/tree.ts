@@ -23,7 +23,7 @@ function create<K extends keyof HTMLElementTagNameMap>(tag: K, className?: strin
 }
 
 function rangeLabel(start: number, end: number): HTMLElement {
-	return create('span', 'tree-range', `${start}–${end}`);
+	return create('span', 'tree-range', `${start}-${end}`);
 }
 
 function setRange(element: HTMLElement, start: number, end: number): void {
