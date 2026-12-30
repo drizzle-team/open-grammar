@@ -13,23 +13,34 @@ import { parseArgs } from 'node:util';
 import type { Dialect } from '../../../shared/parser/dialect.ts';
 import type { Tables } from '../../../shared/parser/tables.ts';
 import { formatTrace, trace } from '../../../shared/parser/trace.ts';
-import { createPostgresDialect, postgresDialect, type PostgresDialect } from '../src/dialect.ts';
+import { createPostgresDialect, type PostgresDialect, postgresDialect } from '../src/dialect.ts';
 import type { Keyword } from '../src/generated/keywords.ts';
 import { queryDialect } from '../src/query/dialect.ts';
 
 async function loadDialect(dir: string): Promise<Dialect> {
 	const { tables } = (await import(pathToFileURL(join(dir, 'tables.ts')).href)) as { tables: Tables };
 	const keywordsPath = join(dir, 'keywords.ts');
-	const keywords = existsSync(keywordsPath) ? ((await import(pathToFileURL(keywordsPath).href)) as { keywords: readonly Keyword[] }).keywords : undefined;
+	const keywords = existsSync(keywordsPath)
+		? ((await import(pathToFileURL(keywordsPath).href)) as { keywords: readonly Keyword[] }).keywords
+		: undefined;
 	return createPostgresDialect({ tables, keywords });
 }
 
-const { values, positionals } = parseArgs({ options: { rules: { type: 'string' }, query: { type: 'boolean' }, dialect: { type: 'string' } }, allowPositionals: true });
+const { values, positionals } = parseArgs({
+	options: { rules: { type: 'string' }, query: { type: 'boolean' }, dialect: { type: 'string' } },
+	allowPositionals: true,
+});
 if (positionals.length !== 1) {
-	console.error('Give the SQL text as one argument: node dialects/postgres/tools/trace.ts [--rules <count>] [--query | --dialect <dir>] "select 1"');
+	console.error(
+		'Give the SQL text as one argument: node dialects/postgres/tools/trace.ts [--rules <count>] [--query | --dialect <dir>] "select 1"',
+	);
 	process.exitCode = 2;
 } else {
-	const dialect = values.dialect !== undefined ? await loadDialect(resolve(values.dialect)) : values.query === true ? queryDialect : postgresDialect;
+	const dialect = values.dialect !== undefined
+		? await loadDialect(resolve(values.dialect))
+		: values.query === true
+		? queryDialect
+		: postgresDialect;
 	const keywords = 'keywords' in dialect ? (dialect as PostgresDialect).keywords : postgresDialect.keywords;
 	const ruleLimit = values.rules === undefined ? undefined : Number(values.rules);
 	const texts = new Map(keywords.map((keyword) => [keyword.token, keyword.name.toUpperCase()]));

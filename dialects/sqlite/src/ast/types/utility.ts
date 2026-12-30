@@ -1,4 +1,9 @@
-export type { ObjectName, ReleaseSavepoint, RollbackToSavepoint, Savepoint } from '../../../../../shared/ast/utility.ts';
+export type {
+	ObjectName,
+	ReleaseSavepoint,
+	RollbackToSavepoint,
+	Savepoint,
+} from '../../../../../shared/ast/utility.ts';
 import type { KindsOf, NodeOf } from '../schema.ts';
 import type { SqliteNodes } from './nodes.ts';
 

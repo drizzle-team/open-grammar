@@ -33,13 +33,17 @@ function depthOf(node: AnyNode, kind: string, field: string): { readonly depth: 
  * with one statement.
  */
 export function assertLongStatementsBuild(ast: (sql: string) => unknown): void {
-	const insert = ast(`INSERT INTO t (a, b) VALUES ${repeat(100_000, (index) => `(${index}, 'name ${index}')`, ', ')}`) as AnyNode;
+	const insert = ast(
+		`INSERT INTO t (a, b) VALUES ${repeat(100_000, (index) => `(${index}, 'name ${index}')`, ', ')}`,
+	) as AnyNode;
 	const rows = (insert.query as AnyNode).rows as AnyNode[][];
 	assert.equal(rows.length, 100_000);
 	assert.deepEqual(rows[99_999].map((item) => item.kind), ['integerLiteral', 'stringLiteral']);
 	assert.equal(rows[99_999][0].value, 99_999);
 
-	const select = ast(`SELECT * FROM t0 ${repeat(count, (index) => `JOIN t${index + 1} ON t${index}.a = t${index + 1}.a`, ' ')}`) as AnyNode;
+	const select = ast(
+		`SELECT * FROM t0 ${repeat(count, (index) => `JOIN t${index + 1} ON t${index}.a = t${index + 1}.a`, ' ')}`,
+	) as AnyNode;
 	let item = (select.from as AnyNode[])[0];
 	let depth = 0;
 	for (; item.kind === 'join'; item = item.left as AnyNode) {
@@ -58,11 +62,19 @@ export function assertLongStatementsBuild(ast: (sql: string) => unknown): void {
 	const and = targetOf(ast(`SELECT ${repeat(count, (index) => `a${index}`, ' AND ')}`) as AnyNode);
 	assert.equal(and.kind === 'and' && (and.operands as unknown[]).length, count);
 
-	const sum = depthOf(targetOf(ast(`SELECT ${repeat(count, (index) => String(index), ' + ')}`) as AnyNode), 'binaryExpression', 'left');
+	const sum = depthOf(
+		targetOf(ast(`SELECT ${repeat(count, (index) => String(index), ' + ')}`) as AnyNode),
+		'binaryExpression',
+		'left',
+	);
 	assert.equal(sum.depth, count - 1);
 	assert.equal(sum.inner.kind, 'integerLiteral');
 
-	const union = depthOf(ast(repeat(count, (index) => `SELECT ${index}`, ' UNION ALL ')) as AnyNode, 'setOperation', 'left');
+	const union = depthOf(
+		ast(repeat(count, (index) => `SELECT ${index}`, ' UNION ALL ')) as AnyNode,
+		'setOperation',
+		'left',
+	);
 	assert.equal(union.depth, count - 1);
 	assert.equal(union.inner.kind, 'select');
 }

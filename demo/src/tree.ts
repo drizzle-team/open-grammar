@@ -15,7 +15,11 @@ export interface CstOptions {
 /** The paths of the collapsed rows, so that a new render keeps what the reader closed. */
 export type CollapsedPaths = Set<string>;
 
-function create<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
+function create<K extends keyof HTMLElementTagNameMap>(
+	tag: K,
+	className?: string,
+	text?: string,
+): HTMLElementTagNameMap[K] {
 	const element = document.createElement(tag);
 	if (className) element.className = className;
 	if (text !== undefined) element.textContent = text;
@@ -31,7 +35,11 @@ function setRange(element: HTMLElement, start: number, end: number): void {
 	element.dataset.end = String(end);
 }
 
-function branch(path: string, collapsed: CollapsedPaths, summaryContent: Node[]): { details: HTMLDetailsElement; summary: HTMLElement; body: HTMLElement } {
+function branch(
+	path: string,
+	collapsed: CollapsedPaths,
+	summaryContent: Node[],
+): { details: HTMLDetailsElement; summary: HTMLElement; body: HTMLElement } {
 	const details = create('details', 'tree-branch');
 	details.open = !collapsed.has(path);
 	details.dataset.path = path;
@@ -119,7 +127,10 @@ export function renderAst(container: HTMLElement, value: unknown, collapsed: Col
 	const add = (parent: HTMLElement, key: string | undefined, current: unknown, path: string) => {
 		const keyLabel = key === undefined ? [] : [create('span', 'tree-key', `${key}:`)];
 		if (Array.isArray(current)) {
-			const { details, body } = branch(path, collapsed, [...keyLabel, create('span', 'tree-count', `[${current.length}]`)]);
+			const { details, body } = branch(path, collapsed, [
+				...keyLabel,
+				create('span', 'tree-count', `[${current.length}]`),
+			]);
 			parent.append(details);
 			current.forEach((item, index) => add(body, String(index), item, `${path}.${index}`));
 			return;
@@ -141,7 +152,9 @@ export function renderAst(container: HTMLElement, value: unknown, collapsed: Col
 			}
 			return;
 		}
-		parent.append(leaf([...keyLabel, create('code', 'tree-text', current === undefined ? 'undefined' : JSON.stringify(current))]));
+		parent.append(
+			leaf([...keyLabel, create('code', 'tree-text', current === undefined ? 'undefined' : JSON.stringify(current))]),
+		);
 	};
 	const tree = create('div', 'tree-root');
 	add(tree, undefined, value, '0');

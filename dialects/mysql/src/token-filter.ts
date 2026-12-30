@@ -21,10 +21,16 @@ export function filterTokens(source: string, tokens: readonly LexToken[]): Filte
 	for (let index = 0; index < tokens.length; index++) {
 		const token = tokens[index];
 		let kind = token.kind;
-		if (kind === 'INTERVAL' && tokens[index + 1]?.kind === '(' && hasTopLevelComma(tokens, index + 1)) kind = 'INTERVAL_FUNCTION';
-		else if ((kind === 'NOT' || kind === 'NOT_HIGH_PRECEDENCE') && predicateKeywords.has(tokens[index + 1]?.kind ?? '')) kind = 'NOT_PREDICATE';
+		if (kind === 'INTERVAL' && tokens[index + 1]?.kind === '(' && hasTopLevelComma(tokens, index + 1)) {
+			kind = 'INTERVAL_FUNCTION';
+		} else if (
+			(kind === 'NOT' || kind === 'NOT_HIGH_PRECEDENCE') && predicateKeywords.has(tokens[index + 1]?.kind ?? '')
+		) kind = 'NOT_PREDICATE';
 		else if (kind === 'WITH' && startsCheckOption(tokens, index + 1)) kind = 'WITH_CHECK_OPTION';
-		else if (kind === 'IDENT' && tokens[index + 1]?.kind === 'NUM' && source.slice(token.start, token.end).toUpperCase() === 'COUNT') kind = 'COUNT';
+		else if (
+			kind === 'IDENT' && tokens[index + 1]?.kind === 'NUM'
+			&& source.slice(token.start, token.end).toUpperCase() === 'COUNT'
+		) kind = 'COUNT';
 		result.push({ kind, start: token.start, end: token.end, tokenIndex: index, tokenCount: 1 });
 	}
 	return { tokens: result };
@@ -77,7 +83,12 @@ export const recoveryCosts: RecoveryCosts = recoveryCostsOf(keywords);
  * The servers quote the rest of the statement after the failing token. This message names the token only. The code is
  * the SQLSTATE of the syntax error 1064.
  */
-export function describeSyntaxError(source: string, token: GrammarToken | null): { readonly message: string; readonly code: string } {
-	if (token === null || token.kind === ';' || token.kind === 'CLIENT_DELIMITER') return { message: 'syntax error at the end of the statement', code: '42000' };
+export function describeSyntaxError(
+	source: string,
+	token: GrammarToken | null,
+): { readonly message: string; readonly code: string } {
+	if (token === null || token.kind === ';' || token.kind === 'CLIENT_DELIMITER') {
+		return { message: 'syntax error at the end of the statement', code: '42000' };
+	}
 	return { message: `syntax error near "${source.slice(token.start, token.end)}"`, code: '42000' };
 }

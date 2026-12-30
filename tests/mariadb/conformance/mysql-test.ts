@@ -8,9 +8,18 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runMysqlTest, type MysqlTestSource } from '../../mysql/conformance/mysql-test.ts';
+import { type MysqlTestSource, runMysqlTest } from '../../mysql/conformance/mysql-test.ts';
 import { mariadbTarget } from './oracle.ts';
 
-export const mariadbTestSource: MysqlTestSource = { repository: 'https://github.com/MariaDB/server.git', tag: 'mariadb-13.1.2' };
+export const mariadbTestSource: MysqlTestSource = {
+	repository: 'https://github.com/MariaDB/server.git',
+	tag: 'mariadb-13.1.2',
+};
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await runMysqlTest(mariadbTestSource, mariadbTarget, process.argv[2] ?? join(homedir(), '.cache', 'open-grammar-mariadb-test'));
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+	await runMysqlTest(
+		mariadbTestSource,
+		mariadbTarget,
+		process.argv[2] ?? join(homedir(), '.cache', 'open-grammar-mariadb-test'),
+	);
+}

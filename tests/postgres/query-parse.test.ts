@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createRandom } from '../kit/random.ts';
 import { buildAst } from '../../dialects/postgres/src/ast/index.ts';
 import { parse as parsePostgres } from '../../dialects/postgres/src/dialect.ts';
 import { parse } from '../../dialects/postgres/src/query/index.ts';
+import { createRandom } from '../kit/random.ts';
 import { compareQuerySubset } from './conformance/query-subset.ts';
-import { corpusPath, readJson, type CorpusEntry } from './conformance/report.ts';
+import { type CorpusEntry, corpusPath, readJson } from './conformance/report.ts';
 
 /** The view definitions that drizzle-kit reads: queries, and whole CREATE VIEW and CREATE MATERIALIZED VIEW statements. */
 const viewDefinitions = [
@@ -84,16 +84,36 @@ test('a text without a statement has no error and no AST', () => {
 test('a second statement is an error, and a syntax error in one of the statements comes before it', () => {
 	const { cst, ast, errors } = parse('select 1;; create view v as select 2; select 3');
 	assert.deepEqual([cst.start, cst.end, ast], [0, 46, null]);
-	assert.deepEqual(errors, [{ kind: 'check', message: 'the text has more than one statement', start: 11, end: 36, statement: 2 }]);
+	assert.deepEqual(errors, [{
+		kind: 'check',
+		message: 'the text has more than one statement',
+		start: 11,
+		end: 36,
+		statement: 2,
+	}]);
 	const invalid = parse('select 1; select from where');
 	assert.deepEqual([invalid.cst.kind, invalid.ast], ['error', null]);
-	assert.deepEqual(invalid.errors, [{ kind: 'syntax', message: 'syntax error at or near "where"', code: '42601', start: 22, end: 27, statement: 1 }]);
+	assert.deepEqual(invalid.errors, [{
+		kind: 'syntax',
+		message: 'syntax error at or near "where"',
+		code: '42601',
+		start: 22,
+		end: 27,
+		statement: 1,
+	}]);
 });
 
 test('a statement with a syntax error has one error, no AST and an error root', () => {
 	const { cst, ast, errors } = parse('select a from t where');
 	assert.deepEqual([cst.kind, ast], ['error', null]);
-	assert.deepEqual(errors, [{ kind: 'syntax', message: 'syntax error at end of input', code: '42601', start: 21, end: 21, statement: 0 }]);
+	assert.deepEqual(errors, [{
+		kind: 'syntax',
+		message: 'syntax error at end of input',
+		code: '42601',
+		start: 21,
+		end: 21,
+		statement: 0,
+	}]);
 });
 
 test('the view definitions parse and give the AST of the full parser', () => {
@@ -127,7 +147,14 @@ test('a statement of another kind is a syntax error at its first keyword', () =>
 	];
 	for (const sql of statements) {
 		const word = sql.split(' ')[0];
-		assert.deepEqual(parse(sql).errors, [{ kind: 'syntax', message: `syntax error at or near "${word}"`, code: '42601', start: 0, end: word.length, statement: 0 }], sql);
+		assert.deepEqual(parse(sql).errors, [{
+			kind: 'syntax',
+			message: `syntax error at or near "${word}"`,
+			code: '42601',
+			start: 0,
+			end: word.length,
+			statement: 0,
+		}], sql);
 	}
 });
 
@@ -142,7 +169,14 @@ test('a CREATE or WITH statement of another kind is a syntax error at the first 
 	];
 	for (const [sql, word] of statements) {
 		const start = sql.indexOf(` ${word}`) + 1;
-		assert.deepEqual(parse(sql).errors, [{ kind: 'syntax', message: `syntax error at or near "${word}"`, code: '42601', start, end: start + word.length, statement: 0 }], sql);
+		assert.deepEqual(parse(sql).errors, [{
+			kind: 'syntax',
+			message: `syntax error at or near "${word}"`,
+			code: '42601',
+			start,
+			end: start + word.length,
+			statement: 0,
+		}], sql);
 	}
 });
 
@@ -174,8 +208,14 @@ test('on a sample of the corpus, the query entry point agrees with the full pars
 	const sample = Array.from({ length: 3000 }, () => entries[Math.floor(random() * entries.length)].sql);
 	const comparison = compareQuerySubset(sample);
 	assert.deepEqual(comparison.differences, []);
-	assert.ok(comparison.acceptedWithEqualAst > 500, `${comparison.acceptedWithEqualAst} statements of the subset kinds are accepted.`);
-	assert.ok(comparison.rejectedAtFirstToken > 500, `${comparison.rejectedAtFirstToken} statements of other kinds are rejected at the first token.`);
+	assert.ok(
+		comparison.acceptedWithEqualAst > 500,
+		`${comparison.acceptedWithEqualAst} statements of the subset kinds are accepted.`,
+	);
+	assert.ok(
+		comparison.rejectedAtFirstToken > 500,
+		`${comparison.rejectedAtFirstToken} statements of other kinds are rejected at the first token.`,
+	);
 	assert.deepEqual(
 		[...comparison.rejectedLater.keys()].filter((keyword) => keyword !== 'CREATE' && keyword !== 'WITH'),
 		[],

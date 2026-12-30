@@ -1,8 +1,18 @@
-import type { CstNodes } from '../../generated/cst.ts';
-import { childrenOfKind, nodeAt, wordOf, type BuildContext } from '../cst.ts';
-import { childOf, createNode, findChild, findFilledChild, hasToken, matchProduction, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import { setOnce } from '../../../../../shared/ast/clauses.ts';
+import {
+	childOf,
+	createNode,
+	findChild,
+	findFilledChild,
+	hasToken,
+	matchProduction,
+	productionOf,
+	unexpectedNode,
+} from '../../../../../shared/ast/cst.ts';
+import type { CstNodes } from '../../generated/cst.ts';
 import { buildStatementNode } from '../builder.ts';
+import { type BuildContext, childrenOfKind, nodeAt, wordOf } from '../cst.ts';
+import type { NodeBase } from '../types/node.ts';
 import type {
 	AlterFunction,
 	AtomicBlock,
@@ -13,15 +23,20 @@ import type {
 	FunctionReturn,
 	ReturnsTable,
 } from '../types/routines.ts';
-import type { NodeBase } from '../types/node.ts';
 import type { Statement } from '../types/statement.ts';
 import type { SettingChange, SettingReset } from '../types/utility.ts';
 import { buildExpression, buildStringLiteral } from './expressions.ts';
 import { buildQualifiedName } from './names.ts';
+import { buildDropBehavior } from './object-types.ts';
 import { buildNumericOnly } from './options.ts';
 import { buildSetResetClause } from './settings.ts';
-import { buildDropBehavior } from './object-types.ts';
-import { buildAggregateSignatureList, buildFunctionParameter, buildFunctionParameters, buildFunctionSignature, buildFunctionSignatureList } from './signatures.ts';
+import {
+	buildAggregateSignatureList,
+	buildFunctionParameter,
+	buildFunctionParameters,
+	buildFunctionSignature,
+	buildFunctionSignatureList,
+} from './signatures.ts';
 import { buildFunctionType, buildTypeName } from './type-names.ts';
 
 /** Builds a CreateFunctionStmt: CREATE FUNCTION or CREATE PROCEDURE. */
@@ -72,7 +87,10 @@ function buildRoutineBody(ctx: BuildContext, node: CstNodes['opt_routine_body'])
 }
 
 function buildReturn(ctx: BuildContext, node: CstNodes['ReturnStmt']): FunctionReturn {
-	return createNode<FunctionReturn>(node, { kind: 'functionReturn', value: buildExpression(ctx, childOf(node, 'a_expr')) });
+	return createNode<FunctionReturn>(node, {
+		kind: 'functionReturn',
+		value: buildExpression(ctx, childOf(node, 'a_expr')),
+	});
 }
 
 /** The string of NonReservedWord_or_Sconst. */
@@ -82,29 +100,66 @@ export function buildWordOrString(ctx: BuildContext, node: CstNodes['NonReserved
 }
 
 type FunctionOptions = Omit<AlterFunction, keyof NodeBase | 'kind' | 'objectType' | 'function'>;
-type CreateOptions = Pick<CreateFunction, keyof FunctionOptions | 'language' | 'transforms' | 'isWindow' | 'definition'>;
-type OptionFields<Options> = { -readonly [Name in keyof Options]: Options[Name] | null } & { settings: (SettingChange | SettingReset)[] };
+type CreateOptions = Pick<
+	CreateFunction,
+	keyof FunctionOptions | 'language' | 'transforms' | 'isWindow' | 'definition'
+>;
+type OptionFields<Options> = { -readonly [Name in keyof Options]: Options[Name] | null } & {
+	settings: (SettingChange | SettingReset)[];
+};
 
 function createOptionFields(): OptionFields<FunctionOptions> {
-	return { isStrict: null, volatility: null, security: null, isLeakproof: null, cost: null, rows: null, support: null, parallel: null, settings: [] };
+	return {
+		isStrict: null,
+		volatility: null,
+		security: null,
+		isLeakproof: null,
+		cost: null,
+		rows: null,
+		support: null,
+		parallel: null,
+		settings: [],
+	};
 }
 
 function buildCreateOptions(ctx: BuildContext, node: CstNodes['opt_createfunc_opt_list']): CreateOptions {
-	const fields: OptionFields<CreateOptions> = { language: null, transforms: null, isWindow: null, definition: null, ...createOptionFields() };
+	const fields: OptionFields<CreateOptions> = {
+		language: null,
+		transforms: null,
+		isWindow: null,
+		definition: null,
+		...createOptionFields(),
+	};
 	const list = findChild(node, 'createfunc_opt_list');
 	for (const item of list === null ? [] : childrenOfKind(list, 'createfunc_opt_item')) {
 		const { text, matched } = matchProduction(ctx, item);
 		switch (text) {
 			case 'AS func_as': {
-				const strings = childrenOfKind(childOf(matched, 'func_as'), 'Sconst').map((string) => buildStringLiteral(ctx, string).value);
-				setOnce(fields, 'definition', createNode<FunctionDefinition>(item, { kind: 'functionDefinition', definition: strings[0], linkSymbol: strings[1] ?? null }), 'AS');
+				const strings = childrenOfKind(childOf(matched, 'func_as'), 'Sconst').map((string) =>
+					buildStringLiteral(ctx, string).value
+				);
+				setOnce(
+					fields,
+					'definition',
+					createNode<FunctionDefinition>(item, {
+						kind: 'functionDefinition',
+						definition: strings[0],
+						linkSymbol: strings[1] ?? null,
+					}),
+					'AS',
+				);
 				break;
 			}
 			case 'LANGUAGE NonReservedWord_or_Sconst':
 				setOnce(fields, 'language', buildWordOrString(ctx, childOf(matched, 'NonReservedWord_or_Sconst')), 'LANGUAGE');
 				break;
 			case 'TRANSFORM transform_type_list':
-				setOnce(fields, 'transforms', childrenOfKind(childOf(matched, 'transform_type_list'), 'Typename').map((type) => buildTypeName(ctx, type)), 'TRANSFORM');
+				setOnce(
+					fields,
+					'transforms',
+					childrenOfKind(childOf(matched, 'transform_type_list'), 'Typename').map((type) => buildTypeName(ctx, type)),
+					'TRANSFORM',
+				);
 				break;
 			case 'WINDOW':
 				setOnce(fields, 'isWindow', true, 'WINDOW');
@@ -126,7 +181,11 @@ function buildAlterOptions(ctx: BuildContext, node: CstNodes['alterfunc_opt_list
 }
 
 /** Puts a common_func_opt_item into its field. Postgres rejects each repeated option apart from `SET` and `RESET`. */
-function readFunctionOption(ctx: BuildContext, node: CstNodes['common_func_opt_item'], fields: OptionFields<FunctionOptions>): void {
+function readFunctionOption(
+	ctx: BuildContext,
+	node: CstNodes['common_func_opt_item'],
+	fields: OptionFields<FunctionOptions>,
+): void {
 	const { text, matched } = matchProduction(ctx, node);
 	switch (text) {
 		case 'CALLED ON NULL_P INPUT_P':
@@ -174,7 +233,9 @@ export function buildAlterFunction(ctx: BuildContext, node: CstNodes['AlterFunct
 }
 
 /** The object type of a statement with the keyword FUNCTION, PROCEDURE or ROUTINE. */
-export function routineObjectType(node: CstNodes['RemoveFuncStmt' | 'AlterFunctionStmt']): 'function' | 'procedure' | 'routine' {
+export function routineObjectType(
+	node: CstNodes['RemoveFuncStmt' | 'AlterFunctionStmt'],
+): 'function' | 'procedure' | 'routine' {
 	const keyword = node.children[1];
 	if (keyword.type === 'token') {
 		if (keyword.kind === 'FUNCTION') return 'function';

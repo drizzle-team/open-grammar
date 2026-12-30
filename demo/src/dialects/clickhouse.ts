@@ -1,7 +1,16 @@
-import { clickhouseDialect, clickhouseEditorDialect, format, type SchemaDescription } from '../../../dialects/clickhouse/src/index.ts';
+import {
+	clickhouseDialect,
+	clickhouseEditorDialect,
+	format,
+	type SchemaDescription,
+} from '../../../dialects/clickhouse/src/index.ts';
 import type { DemoDialectFile } from './index.ts';
 
-const column = (name: string, type: string, extra: { readonly isPrimaryKey?: boolean } = {}) => ({ name, type, ...extra });
+const column = (name: string, type: string, extra: { readonly isPrimaryKey?: boolean } = {}) => ({
+	name,
+	type,
+	...extra,
+});
 
 /** The schema of the ClickHouse sample, as system.columns describes it. The database `shop` is the current database. */
 const schema: SchemaDescription = {
@@ -15,7 +24,7 @@ const schema: SchemaDescription = {
 					columns: [
 						column('event_date', 'Date', { isPrimaryKey: true }),
 						column('user_id', 'UInt64', { isPrimaryKey: true }),
-						column('event_type', "LowCardinality(String)"),
+						column('event_type', 'LowCardinality(String)'),
 						column('url', 'String'),
 						column('tags', 'Array(String)'),
 						column('properties.key', 'Array(String)'),
@@ -23,8 +32,21 @@ const schema: SchemaDescription = {
 						column('duration_ms', 'UInt32'),
 					],
 				},
-				{ name: 'users', kind: 'table', columns: [column('id', 'UInt64', { isPrimaryKey: true }), column('name', 'String'), column('country', "LowCardinality(String)"), column('created_at', 'DateTime')] },
-				{ name: 'daily_visits', kind: 'materialized view', columns: [column('event_date', 'Date'), column('visits', 'AggregateFunction(count)')] },
+				{
+					name: 'users',
+					kind: 'table',
+					columns: [
+						column('id', 'UInt64', { isPrimaryKey: true }),
+						column('name', 'String'),
+						column('country', 'LowCardinality(String)'),
+						column('created_at', 'DateTime'),
+					],
+				},
+				{
+					name: 'daily_visits',
+					kind: 'materialized view',
+					columns: [column('event_date', 'Date'), column('visits', 'AggregateFunction(count)')],
+				},
 			],
 		},
 	],

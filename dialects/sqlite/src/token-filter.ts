@@ -50,7 +50,10 @@ function lookaheadKind(tokens: readonly LexToken[], index: number, fallbackToken
 	const token = tokens[index];
 	if (token === undefined) return illegal;
 	const kind = token.kind;
-	if (kind === 'ID' || kind === 'STRING' || kind === 'JOIN_KW' || kind === 'WINDOW' || kind === 'OVER' || fallbackTokens.has(kind)) return 'ID';
+	if (
+		kind === 'ID' || kind === 'STRING' || kind === 'JOIN_KW' || kind === 'WINDOW' || kind === 'OVER'
+		|| fallbackTokens.has(kind)
+	) return 'ID';
 	return kind;
 }
 
@@ -59,7 +62,9 @@ function lookaheadKind(tokens: readonly LexToken[], index: number, fallbackToken
  * or a name. FILTER is a keyword after `)` and before `(`. Otherwise each is a name. The previous token is the token that the
  * parser got last, after this filter.
  */
-export function createTokenFilter(fallbackTokens: ReadonlySet<string>): (source: string, tokens: readonly LexToken[]) => FilterResult {
+export function createTokenFilter(
+	fallbackTokens: ReadonlySet<string>,
+): (source: string, tokens: readonly LexToken[]) => FilterResult {
 	return (_source, tokens) => {
 		const result: GrammarToken[] = [];
 		let previous = '';
@@ -67,7 +72,10 @@ export function createTokenFilter(fallbackTokens: ReadonlySet<string>): (source:
 			const token = tokens[index];
 			let kind = token.kind;
 			if (kind === 'WINDOW') {
-				kind = lookaheadKind(tokens, index + 1, fallbackTokens) === 'ID' && lookaheadKind(tokens, index + 2, fallbackTokens) === 'AS' ? 'WINDOW' : 'ID';
+				kind = lookaheadKind(tokens, index + 1, fallbackTokens) === 'ID'
+						&& lookaheadKind(tokens, index + 2, fallbackTokens) === 'AS'
+					? 'WINDOW'
+					: 'ID';
 			} else if (kind === 'OVER') {
 				const next = lookaheadKind(tokens, index + 1, fallbackTokens);
 				kind = previous === 'RP' && (next === 'LP' || next === 'ID') ? 'OVER' : 'ID';

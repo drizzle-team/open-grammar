@@ -34,7 +34,9 @@ test('the AST of each statement maps to the tree of the judge, except for the kn
 		compared++;
 		const ast = printed(astFacts(buildAst(entry.sql, statements[0], options), entry.sql));
 		const judge = printed(tree);
-		if (ast !== judge) found.push({ sql: entry.sql, ...(entry.settings === undefined ? {} : { settings: entry.settings }), ast, judge });
+		if (ast !== judge) {
+			found.push({ sql: entry.sql, ...(entry.settings === undefined ? {} : { settings: entry.settings }), ast, judge });
+		}
 	}
 	const known = assertKnownDifferences({
 		found,

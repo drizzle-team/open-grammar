@@ -1,6 +1,6 @@
+import { textOf } from '../../../../shared/ast/cst-walk.ts';
 import type { CheckError, GrammarCheck } from '../../../../shared/parser/dialect.ts';
 import type { CstElement, CstNode } from '../../../../shared/parser/types.ts';
-import { textOf } from '../../../../shared/ast/cst-walk.ts';
 import { dequote, nameKey } from '../lexer.ts';
 
 /**
@@ -68,7 +68,9 @@ function checkVariable(node: CstNode, source: string): CheckError | undefined {
 	const [token] = node.children;
 	if (node.children.length !== 1 || token.type !== 'token' || token.kind !== 'VARIABLE') return undefined;
 	const text = textOf(source, token);
-	return text[0] === '#' && text.charCodeAt(1) >= 48 && text.charCodeAt(1) <= 57 ? checkError(token, `near "${text}": syntax error`) : undefined;
+	return text[0] === '#' && text.charCodeAt(1) >= 48 && text.charCodeAt(1) <= 57
+		? checkError(token, `near "${text}": syntax error`)
+		: undefined;
 }
 
 function isDigit(character: string | undefined): boolean {
@@ -96,7 +98,9 @@ function checkNumber(node: CstNode, source: string): CheckError | undefined {
 			buffer[output++] = character;
 			continue;
 		}
-		const isValid = isHex ? isHexDigit(buffer[input - 1]) && isHexDigit(buffer[input + 1]) : isDigit(buffer[input - 1]) && isDigit(buffer[input + 1]);
+		const isValid = isHex
+			? isHexDigit(buffer[input - 1]) && isHexDigit(buffer[input + 1])
+			: isDigit(buffer[input - 1]) && isDigit(buffer[input + 1]);
 		if (!isValid) message = `unrecognized token: "${buffer.join('')}"`;
 	}
 	return message === undefined ? undefined : checkError(token, message);
@@ -142,13 +146,19 @@ function checkCompound(node: CstNode, source: string): CheckError | undefined {
 		const limit = childNode(prior, 'limit_opt');
 		const clause = !isEmpty(orderBy) ? orderBy : !isEmpty(limit) ? limit : undefined;
 		if (clause !== undefined) {
-			return checkError(clause, `${clause === orderBy ? 'ORDER BY' : 'LIMIT'} clause should come after ${compoundOperator(operators[index - 1], source)} not before`);
+			return checkError(
+				clause,
+				`${clause === orderBy ? 'ORDER BY' : 'LIMIT'} clause should come after ${
+					compoundOperator(operators[index - 1], source)
+				} not before`,
+			);
 		}
 	}
 	return undefined;
 }
 
-const qualifiedNameMessage = 'qualified table names are not allowed on INSERT, UPDATE, and DELETE statements within triggers';
+const qualifiedNameMessage =
+	'qualified table names are not allowed on INSERT, UPDATE, and DELETE statements within triggers';
 
 /** True when a `nm dbnm` or `fullname` node names a schema other than `temp`, the schema of the temporary objects. */
 function hasOtherSchema(node: CstNode, source: string): boolean {
@@ -169,14 +179,18 @@ function checkTriggerSteps(node: CstNode, source: string): CheckError | undefine
 	if (declaration === undefined || !isEmpty(childNode(declaration, 'temp'))) return undefined;
 	const isNamedQualified = !isEmpty(childNode(declaration, 'dbnm'));
 	const table = childNode(declaration, 'fullname');
-	const isOtherSchema = isNamedQualified ? hasOtherSchema(declaration, source) : table !== undefined && hasOtherSchema(table, source);
+	const isOtherSchema = isNamedQualified
+		? hasOtherSchema(declaration, source)
+		: table !== undefined && hasOtherSchema(table, source);
 	if (!isOtherSchema) return undefined;
 	const pending: CstElement[] = [...node.children];
 	for (let element = pending.shift(); element !== undefined; element = pending.shift()) {
 		if (element.type !== 'node') continue;
 		if (element.kind === 'trigger_cmd') {
 			const target = childNode(element, 'xfullname');
-			if (target !== undefined && target.children.some((child) => child.type === 'token' && child.kind === 'DOT')) return checkError(target, qualifiedNameMessage);
+			if (target !== undefined && target.children.some((child) => child.type === 'token' && child.kind === 'DOT')) {
+				return checkError(target, qualifiedNameMessage);
+			}
 			continue;
 		}
 		if (element.kind === 'trigger_cmd_list') pending.unshift(...element.children);
@@ -188,9 +202,14 @@ function checkTriggerSteps(node: CstNode, source: string): CheckError | undefine
 function checkFromItem(node: CstNode): CheckError | undefined {
 	const [prefix] = node.children;
 	const condition = node.children[node.children.length - 1];
-	if (!isNode(prefix, 'stl_prefix') || !isEmpty(prefix) || !isNode(condition, 'on_using') || isEmpty(condition)) return undefined;
+	if (!isNode(prefix, 'stl_prefix') || !isEmpty(prefix) || !isNode(condition, 'on_using') || isEmpty(condition)) {
+		return undefined;
+	}
 	const [keyword] = condition.children;
-	return checkError(condition, `a JOIN clause is required before ${keyword.type === 'token' && keyword.kind === 'ON' ? 'ON' : 'USING'}`);
+	return checkError(
+		condition,
+		`a JOIN clause is required before ${keyword.type === 'token' && keyword.kind === 'ON' ? 'ON' : 'USING'}`,
+	);
 }
 
 /** The folded names of the columns of a `columnlist` node, and the node that the set belongs to. */
@@ -240,7 +259,10 @@ function primaryKeyClauses(root: CstElement, into: CstNode[]): void {
 	while (pending.length > 0) {
 		const element = pending.pop() as CstElement;
 		if (element.type !== 'node') continue;
-		if ((element.kind === 'ccons' || element.kind === 'tcons') && element.children[0]?.type === 'token' && element.children[0].kind === 'PRIMARY') {
+		if (
+			(element.kind === 'ccons' || element.kind === 'tcons') && element.children[0]?.type === 'token'
+			&& element.children[0].kind === 'PRIMARY'
+		) {
 			into.push(element);
 			continue;
 		}

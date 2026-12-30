@@ -1,9 +1,21 @@
-import type { DialectParser } from '../parser/parse.ts';
-import type { ParsedStatement } from '../parser/types.ts';
-import type { ColumnDefinition, CreateTable, FromItem, FunctionParameter, InsertTarget, Relation, SelectStatement, SetItem, Statement, TableConstraint, TableLike, TypeName } from '../ast/dialects.ts';
+import type {
+	ColumnDefinition,
+	CreateTable,
+	FromItem,
+	FunctionParameter,
+	InsertTarget,
+	Relation,
+	SelectStatement,
+	SetItem,
+	Statement,
+	TableConstraint,
+	TableLike,
+} from '../ast/dialects.ts';
 import type { QualifiedName } from '../ast/node.ts';
 import type { NodeLike } from '../ast/walk.ts';
 import type { NameRules, SchemaRelation } from '../names/index.ts';
+import type { DialectParser } from '../parser/parse.ts';
+import type { ParsedStatement } from '../parser/types.ts';
 import type { KnowledgeDialect, KnowledgeOrigin, SessionNameKind } from './types.ts';
 
 export interface Reference {
@@ -12,20 +24,35 @@ export interface Reference {
 }
 
 /** A column of a definition, or all columns of a relation or a composite type at that point of the text. */
-export type ColumnSource = { readonly name: string; readonly type?: string } | { readonly copy: Reference; readonly from: 'relation' | 'type' };
+export type ColumnSource = { readonly name: string; readonly type?: string } | {
+	readonly copy: Reference;
+	readonly from: 'relation' | 'type';
+};
 
 export type Category = 'relation' | 'type' | 'function';
 
 /** One fact of a statement. The facts of all statements are applied in text order. Facts hold no offsets. */
 export type Operation =
-	| { readonly kind: 'defineRelation'; readonly target: Reference; readonly relationKind: SchemaRelation['kind']; readonly columns: readonly ColumnSource[]; readonly isComplete: boolean; readonly hasSystemColumns?: false }
+	| {
+		readonly kind: 'defineRelation';
+		readonly target: Reference;
+		readonly relationKind: SchemaRelation['kind'];
+		readonly columns: readonly ColumnSource[];
+		readonly isComplete: boolean;
+		readonly hasSystemColumns?: false;
+	}
 	| { readonly kind: 'useRelation'; readonly target: Reference; readonly columns: readonly string[] }
 	| { readonly kind: 'addColumn'; readonly target: Reference; readonly name: string; readonly type?: string }
 	| { readonly kind: 'dropColumn'; readonly target: Reference; readonly name: string }
 	| { readonly kind: 'renameColumn'; readonly target: Reference; readonly name: string; readonly newName: string }
 	| { readonly kind: 'setColumnType'; readonly target: Reference; readonly name: string; readonly type: string }
 	| { readonly kind: 'defineType'; readonly target: Reference; readonly attributes: readonly ColumnSource[] }
-	| { readonly kind: 'defineFunction'; readonly target: Reference; readonly signature: string; readonly isProcedure?: boolean }
+	| {
+		readonly kind: 'defineFunction';
+		readonly target: Reference;
+		readonly signature: string;
+		readonly isProcedure?: boolean;
+	}
 	| { readonly kind: 'useFunction'; readonly target: Reference }
 	| { readonly kind: 'rename'; readonly category: Category; readonly target: Reference; readonly newName: string }
 	| { readonly kind: 'move'; readonly category: Category; readonly target: Reference; readonly newSchema: string }
@@ -33,7 +60,12 @@ export type Operation =
 	| { readonly kind: 'defineSchema'; readonly name: string }
 	| { readonly kind: 'renameSchema'; readonly name: string; readonly newName: string }
 	| { readonly kind: 'dropSchema'; readonly name: string }
-	| { readonly kind: 'addSessionName'; readonly category: SessionNameKind; readonly name: string; readonly origin: KnowledgeOrigin }
+	| {
+		readonly kind: 'addSessionName';
+		readonly category: SessionNameKind;
+		readonly name: string;
+		readonly origin: KnowledgeOrigin;
+	}
 	/** A null name removes all names of the category. */
 	| { readonly kind: 'removeSessionName'; readonly category: SessionNameKind; readonly name: string | null };
 
@@ -65,12 +97,16 @@ const relationObjectTypes: Readonly<Record<string, SchemaRelation['kind']>> = {
 function categoryOf(objectType: string): Category | undefined {
 	if (relationObjectTypes[objectType] !== undefined) return 'relation';
 	if (objectType === 'type' || objectType === 'domain') return 'type';
-	if (objectType === 'function' || objectType === 'procedure' || objectType === 'routine' || objectType === 'aggregate') return 'function';
+	if (
+		objectType === 'function' || objectType === 'procedure' || objectType === 'routine' || objectType === 'aggregate'
+	) return 'function';
 	return undefined;
 }
 
 /** A node of the AST as plain data, for the walk over all fields. */
-type AnyNode = { readonly kind: string; readonly start: number; readonly end: number } & Readonly<Record<string, unknown>>;
+type AnyNode =
+	& { readonly kind: string; readonly start: number; readonly end: number }
+	& Readonly<Record<string, unknown>>;
 
 function isNode(value: unknown): value is AnyNode {
 	return typeof value === 'object' && value !== null && typeof (value as { kind?: unknown }).kind === 'string';
@@ -142,7 +178,9 @@ class AstReader {
 				this.commonTableExpressions.add(this.key(value.name as string));
 				for (const column of value.columns as string[]) this.commonTableExpressionColumns.add(this.key(column));
 			}
-			if (isInSource && value.kind === 'target' && typeof value.alias === 'string') this.commonTableExpressionColumns.add(this.key(value.alias));
+			if (isInSource && value.kind === 'target' && typeof value.alias === 'string') {
+				this.commonTableExpressionColumns.add(this.key(value.alias));
+			}
 			const isSource = isInSource || value.kind === 'commonTableExpression' || value.kind === 'subquerySource';
 			for (const key in value) {
 				const field = value[key];
@@ -154,7 +192,16 @@ class AstReader {
 	statement(node: Statement, defaultSchema?: string): void {
 		switch (node.kind) {
 			case 'createTable':
-				this.createTable(node.name, 'table', node, 'inherits' in node ? node.inherits : [], 'partitionOf' in node ? node.partitionOf : null, 'ofType' in node ? node.ofType : null, defaultSchema, !('hasRowid' in node) || node.hasRowid);
+				this.createTable(
+					node.name,
+					'table',
+					node,
+					'inherits' in node ? node.inherits : [],
+					'partitionOf' in node ? node.partitionOf : null,
+					'ofType' in node ? node.ofType : null,
+					defaultSchema,
+					!('hasRowid' in node) || node.hasRowid,
+				);
 				return;
 			case 'createForeignTable':
 				this.createTable(node.name, 'foreign table', node, node.inherits, node.partitionOf, null, defaultSchema);
@@ -164,13 +211,28 @@ class AstReader {
 				const columns: readonly (string | ColumnDefinition)[] = 'columns' in node ? node.columns : [];
 				const names = columns.filter((column) => typeof column === 'string');
 				const definitions = columns.filter((column) => typeof column !== 'string');
-				this.createFromQuery(node.name, 'table', names, node.query, defaultSchema, definitions.map((column) => this.column(column)));
+				this.createFromQuery(
+					node.name,
+					'table',
+					names,
+					node.query,
+					defaultSchema,
+					definitions.map((column) => this.column(column)),
+				);
 				return;
 			}
 			case 'createTableLike': {
 				const target = referenceOf(node.name, defaultSchema);
 				const copy = referenceOf(node.table);
-				if (target !== undefined && copy !== undefined) this.operations.push({ kind: 'defineRelation', target, relationKind: 'table', columns: [{ copy, from: 'relation' }], isComplete: true });
+				if (target !== undefined && copy !== undefined) {
+					this.operations.push({
+						kind: 'defineRelation',
+						target,
+						relationKind: 'table',
+						columns: [{ copy, from: 'relation' }],
+						isComplete: true,
+					});
+				}
 				return;
 			}
 			case 'createMaterializedView':
@@ -181,16 +243,33 @@ class AstReader {
 				return;
 			case 'createTableAsExecute': {
 				const target = referenceOf(node.name, defaultSchema);
-				if (target !== undefined) this.operations.push({ kind: 'defineRelation', target, relationKind: 'table', columns: node.columns.map((name) => ({ name })), isComplete: false });
+				if (target !== undefined) {
+					this.operations.push({
+						kind: 'defineRelation',
+						target,
+						relationKind: 'table',
+						columns: node.columns.map((name) => ({ name })),
+						isComplete: false,
+					});
+				}
 				return;
 			}
 			case 'select':
-				if ('into' in node && node.into !== null && 'table' in node.into) this.createFromQuery(node.into.table, 'table', [], node, defaultSchema);
-				else this.walk(node, []);
+				if ('into' in node && node.into !== null && 'table' in node.into) {
+					this.createFromQuery(node.into.table, 'table', [], node, defaultSchema);
+				} else this.walk(node, []);
 				return;
 			case 'createSequence': {
 				const target = referenceOf(node.name, defaultSchema);
-				if (target !== undefined) this.operations.push({ kind: 'defineRelation', target, relationKind: 'sequence', columns: [], isComplete: true });
+				if (target !== undefined) {
+					this.operations.push({
+						kind: 'defineRelation',
+						target,
+						relationKind: 'sequence',
+						columns: [],
+						isComplete: true,
+					});
+				}
 				return;
 			}
 			case 'createSchema':
@@ -213,7 +292,11 @@ class AstReader {
 				return;
 			case 'createFunction': {
 				const returns = node.returns === null ? '' : ` returns ${this.textOf(node.returns)}`;
-				this.defineFunction(node.name, `${this.parameters(node.parameters)}${node.isProcedure ? '' : returns}`, defaultSchema);
+				this.defineFunction(
+					node.name,
+					`${this.parameters(node.parameters)}${node.isProcedure ? '' : returns}`,
+					defaultSchema,
+				);
 				this.isInRoutine = true;
 				this.walk(node.body, []);
 				return;
@@ -233,13 +316,17 @@ class AstReader {
 			case 'alterObjectSchema': {
 				const category = categoryOf(node.objectType);
 				const target = this.objectReference(node.object);
-				if (category !== undefined && target !== undefined) this.operations.push({ kind: 'move', category, target, newSchema: node.newSchema });
+				if (category !== undefined && target !== undefined) {
+					this.operations.push({ kind: 'move', category, target, newSchema: node.newSchema });
+				}
 				return;
 			}
 			case 'drop':
 				for (const object of node.objects) {
 					if (node.objectType === 'schema' || (node.objectType === 'database' && this.isDatabaseSchema)) {
-						if (object.kind === 'objectName' && object.name.length === 1) this.operations.push({ kind: 'dropSchema', name: object.name[0] });
+						if (object.kind === 'objectName' && object.name.length === 1) {
+							this.operations.push({ kind: 'dropSchema', name: object.name[0] });
+						}
 						continue;
 					}
 					const category = categoryOf(node.objectType);
@@ -255,7 +342,10 @@ class AstReader {
 				}
 				return;
 			case 'comment':
-				if (node.object.kind === 'objectName' && (node.objectType === 'column' || relationObjectTypes[node.objectType] !== undefined)) {
+				if (
+					node.object.kind === 'objectName'
+					&& (node.objectType === 'column' || relationObjectTypes[node.objectType] !== undefined)
+				) {
 					const name = node.object.name;
 					const isColumn = node.objectType === 'column';
 					const target = referenceOf(isColumn ? name.slice(0, -1) : name);
@@ -265,15 +355,25 @@ class AstReader {
 			case 'createIndex': {
 				const target = referenceOf(node.table);
 				if (target === undefined) return;
-				const columns = [...node.elements, ...('include' in node ? node.include : [])].map((element) => element.column).filter((column) => column !== null);
+				const columns = [...node.elements, ...('include' in node ? node.include : [])].map((element) => element.column)
+					.filter((column) => column !== null);
 				this.use(target, columns);
-				const level: Level = { names: new Map([[this.key(target.name), target]]), single: target, outputNames: emptyNames };
+				const level: Level = {
+					names: new Map([[this.key(target.name), target]]),
+					single: target,
+					outputNames: emptyNames,
+				};
 				this.walk(node.elements, [level]);
 				this.walk('where' in node ? node.where : null, [level]);
 				return;
 			}
 			case 'prepare':
-				this.operations.push({ kind: 'addSessionName', category: 'preparedStatement', name: node.name, origin: 'definition' });
+				this.operations.push({
+					kind: 'addSessionName',
+					category: 'preparedStatement',
+					name: node.name,
+					origin: 'definition',
+				});
 				if ('statement' in node) this.walk(node.statement, []);
 				return;
 			case 'deallocate':
@@ -312,7 +412,13 @@ class AstReader {
 				if (this.isDatabaseSchema) this.operations.push({ kind: 'defineSchema', name: node.name as string });
 				return true;
 			case 'alterView':
-				this.createFromQuery(node.name as QualifiedName, 'view', node.columns as string[], node.query as SelectStatement, defaultSchema);
+				this.createFromQuery(
+					node.name as QualifiedName,
+					'view',
+					node.columns as string[],
+					node.query as SelectStatement,
+					defaultSchema,
+				);
 				return true;
 			case 'createLoadableFunction':
 				this.defineFunction(node.name as QualifiedName, '', defaultSchema);
@@ -328,7 +434,9 @@ class AstReader {
 			case 'createEvent':
 			case 'alterEvent':
 				// A name in a body can be a parameter or a local variable, so the body teaches no column.
-				if ((node.kind === 'createProcedure' || node.kind === 'createStoredFunction') && Array.isArray(node.name)) this.defineFunction(node.name as QualifiedName, '', defaultSchema, node.kind === 'createProcedure');
+				if ((node.kind === 'createProcedure' || node.kind === 'createStoredFunction') && Array.isArray(node.name)) {
+					this.defineFunction(node.name as QualifiedName, '', defaultSchema, node.kind === 'createProcedure');
+				}
 				this.isInRoutine = true;
 				this.walk(node, []);
 				return true;
@@ -336,7 +444,9 @@ class AstReader {
 				for (const rename of node.renames as readonly AnyNode[]) {
 					const target = referenceOf(rename.name as QualifiedName);
 					const newName = (rename.newName as QualifiedName).at(-1);
-					if (target !== undefined && newName !== undefined) this.operations.push({ kind: 'rename', category: 'relation', target, newName });
+					if (target !== undefined && newName !== undefined) {
+						this.operations.push({ kind: 'rename', category: 'relation', target, newName });
+					}
 				}
 				return true;
 		}
@@ -344,7 +454,15 @@ class AstReader {
 	}
 
 	parameters(parameters: readonly FunctionParameter[]): string {
-		const written = parameters.map((parameter) => [parameter.mode === 'out' || parameter.mode === 'inOut' || parameter.mode === 'variadic' ? parameter.mode.replace('inOut', 'inout') : null, parameter.name, this.textOf(parameter.type)].filter((part) => part !== null).join(' '));
+		const written = parameters.map((parameter) =>
+			[
+				parameter.mode === 'out' || parameter.mode === 'inOut' || parameter.mode === 'variadic'
+					? parameter.mode.replace('inOut', 'inout')
+					: null,
+				parameter.name,
+				this.textOf(parameter.type),
+			].filter((part) => part !== null).join(' ')
+		);
 		return `(${written.join(', ')})`;
 	}
 
@@ -355,7 +473,9 @@ class AstReader {
 
 	defineFunction(name: QualifiedName, signature: string, defaultSchema?: string, isProcedure = false): void {
 		const target = referenceOf(name, defaultSchema);
-		if (target !== undefined) this.operations.push({ kind: 'defineFunction', target, signature, ...(isProcedure ? { isProcedure } : {}) });
+		if (target !== undefined) {
+			this.operations.push({ kind: 'defineFunction', target, signature, ...(isProcedure ? { isProcedure } : {}) });
+		}
 	}
 
 	objectReference(object: { readonly kind: string; readonly name?: unknown }): Reference | undefined {
@@ -372,28 +492,51 @@ class AstReader {
 		}
 		if (objectType === 'column' && node.kind === 'objectMember') {
 			const target = referenceOf((node.relation as Relation).name);
-			if (target !== undefined) this.operations.push({ kind: 'renameColumn', target, name: node.name as string, newName });
+			if (target !== undefined) {
+				this.operations.push({ kind: 'renameColumn', target, name: node.name as string, newName });
+			}
 			return;
 		}
 		const category = categoryOf(objectType);
 		const target = this.objectReference(node);
-		if (category !== undefined && target !== undefined) this.operations.push({ kind: 'rename', category, target, newName });
+		if (category !== undefined && target !== undefined) {
+			this.operations.push({ kind: 'rename', category, target, newName });
+		}
 	}
 
 	foreignKeys(elements: readonly (ColumnDefinition | TableConstraint)[], columnOwner?: Reference): void {
 		for (const element of elements) {
 			if (element.kind === 'foreignKeyConstraint') {
 				const target = referenceOf(element.referencedTable);
-				if (target !== undefined) this.use(target, element.referencedColumns.flatMap((column) => (typeof column === 'string' ? [column] : column.column === null ? [] : [column.column])));
+				if (target !== undefined) {
+					this.use(
+						target,
+						element.referencedColumns.flatMap((
+							column,
+						) => (typeof column === 'string' ? [column] : column.column === null ? [] : [column.column])),
+					);
+				}
 			}
 			if (element.kind === 'columnDefinition') {
 				for (const reference of 'references' in element ? element.references : []) {
 					const target = referenceOf(reference.table);
-					if (target !== undefined) this.use(target, reference.columns.flatMap((column) => (typeof column === 'string' ? [column] : column.column === null ? [] : [column.column])));
+					if (target !== undefined) {
+						this.use(
+							target,
+							reference.columns.flatMap((
+								column,
+							) => (typeof column === 'string' ? [column] : column.column === null ? [] : [column.column])),
+						);
+					}
 				}
 			}
 			if (columnOwner !== undefined) {
-				const columns = element.kind === 'uniqueConstraint' || element.kind === 'primaryKeyConstraint' || element.kind === 'foreignKeyConstraint' ? columnNamesOf(element.columns) : element.kind === 'notNullConstraint' ? [element.column] : [];
+				const columns = element.kind === 'uniqueConstraint' || element.kind === 'primaryKeyConstraint'
+						|| element.kind === 'foreignKeyConstraint'
+					? columnNamesOf(element.columns)
+					: element.kind === 'notNullConstraint'
+					? [element.column]
+					: [];
 				if (columns.length > 0) this.use(columnOwner, columns);
 			}
 		}
@@ -423,16 +566,32 @@ class AstReader {
 			if (item.kind === 'columnDefinition') columns.push(this.column(item));
 			else if (copy !== undefined) columns.push({ copy, from: 'relation' });
 		}
-		this.operations.push({ kind: 'defineRelation', target, relationKind, columns, isComplete: true, ...(hasSystemColumns ? {} : { hasSystemColumns }) });
+		this.operations.push({
+			kind: 'defineRelation',
+			target,
+			relationKind,
+			columns,
+			isComplete: true,
+			...(hasSystemColumns ? {} : { hasSystemColumns }),
+		});
 		this.foreignKeys([...items.columns, ...items.constraints]);
 	}
 
 	column(definition: ColumnDefinition): ColumnSource {
-		return definition.type !== null ? { name: definition.name, type: this.textOf(definition.type) } : { name: definition.name };
+		return definition.type !== null
+			? { name: definition.name, type: this.textOf(definition.type) }
+			: { name: definition.name };
 	}
 
 	/** CREATE TABLE AS, CREATE VIEW, CREATE MATERIALIZED VIEW and SELECT INTO: the output names of the query. */
-	createFromQuery(name: QualifiedName, relationKind: SchemaRelation['kind'], names: readonly string[], query: SelectStatement, defaultSchema?: string, ownColumns: readonly ColumnSource[] = []): void {
+	createFromQuery(
+		name: QualifiedName,
+		relationKind: SchemaRelation['kind'],
+		names: readonly string[],
+		query: SelectStatement,
+		defaultSchema?: string,
+		ownColumns: readonly ColumnSource[] = [],
+	): void {
 		const target = referenceOf(name, defaultSchema);
 		this.collectCommonTableExpressions(query);
 		this.walk(query, []);
@@ -443,14 +602,29 @@ class AstReader {
 		if (names.length > 0) {
 			// The column list names the first columns of the query.
 			isComplete = isComplete && !columns.some((column) => 'copy' in column) && columns.length <= names.length;
-			columns = [...names.map((column) => ({ name: column })), ...columns.slice(names.length).filter((column) => !('copy' in column))];
+			columns = [
+				...names.map((column) => ({ name: column })),
+				...columns.slice(names.length).filter((column) => !('copy' in column)),
+			];
 		}
-		this.operations.push({ kind: 'defineRelation', target, relationKind, columns: [...ownColumns, ...columns], isComplete });
+		this.operations.push({
+			kind: 'defineRelation',
+			target,
+			relationKind,
+			columns: [...ownColumns, ...columns],
+			isComplete,
+		});
 	}
 
 	outputColumns(query: SelectStatement): { columns: ColumnSource[]; isComplete: boolean } {
-		while (query.kind === 'setOperation' || query.kind === 'parenthesizedQuery') query = query.kind === 'setOperation' ? query.left : query.query;
-		if (query.kind === 'values') return { columns: (query.rows[0] ?? []).map((_, index) => ({ name: `column${index + 1}` })), isComplete: true };
+		while (query.kind === 'setOperation' || query.kind === 'parenthesizedQuery') {
+			query = query.kind === 'setOperation'
+				? query.left
+				: query.query;
+		}
+		if (query.kind === 'values') {
+			return { columns: (query.rows[0] ?? []).map((_, index) => ({ name: `column${index + 1}` })), isComplete: true };
+		}
 		const columns: ColumnSource[] = [];
 		let isComplete = true;
 		const fromNames = new Map<string, Reference | null>();
@@ -466,8 +640,11 @@ class AstReader {
 				pending.push(item.left);
 				continue;
 			}
-			const reference = item.kind === 'relation' && !this.isCommonTableExpression(item.name) ? (referenceOf(item.name) ?? null) : null;
-			const label = ('alias' in item ? item.alias?.name : undefined) ?? (item.kind === 'relation' ? item.name[item.name.length - 1] : undefined);
+			const reference = item.kind === 'relation' && !this.isCommonTableExpression(item.name)
+				? (referenceOf(item.name) ?? null)
+				: null;
+			const label = ('alias' in item ? item.alias?.name : undefined)
+				?? (item.kind === 'relation' ? item.name[item.name.length - 1] : undefined);
 			if (label !== undefined) fromNames.set(this.key(label), reference);
 		}
 		for (const target of query.targets) {
@@ -478,7 +655,9 @@ class AstReader {
 			const expression = target.expression;
 			if (expression.kind === 'allColumns') {
 				const qualifier = expression.qualifier;
-				const references = qualifier.length === 0 ? [...fromNames.values()] : [fromNames.get(this.key(qualifier[qualifier.length - 1])) ?? null];
+				const references = qualifier.length === 0
+					? [...fromNames.values()]
+					: [fromNames.get(this.key(qualifier[qualifier.length - 1])) ?? null];
 				if (references.length === 0) isComplete = false;
 				for (const reference of references) {
 					if (reference === null) isComplete = false;
@@ -501,7 +680,12 @@ class AstReader {
 		for (const action of node.actions) {
 			switch (action.kind) {
 				case 'addColumn':
-					this.operations.push({ kind: 'addColumn', target, name: action.column.name, ...(action.column.type !== null ? { type: this.textOf(action.column.type) } : {}) });
+					this.operations.push({
+						kind: 'addColumn',
+						target,
+						name: action.column.name,
+						...(action.column.type !== null ? { type: this.textOf(action.column.type) } : {}),
+					});
 					this.foreignKeys([action.column]);
 					break;
 				case 'dropColumn':
@@ -511,11 +695,23 @@ class AstReader {
 					this.operations.push({ kind: 'renameColumn', target, name: action.column, newName: action.newName });
 					break;
 				case 'renameTable':
-					this.operations.push({ kind: 'rename', category: 'relation', target, newName: typeof action.newName === 'string' ? action.newName : action.newName[action.newName.length - 1] });
+					this.operations.push({
+						kind: 'rename',
+						category: 'relation',
+						target,
+						newName: typeof action.newName === 'string' ? action.newName : action.newName[action.newName.length - 1],
+					});
 					break;
 				case 'alterColumnType':
 					this.use(target, [action.column]);
-					if (action.type !== null) this.operations.push({ kind: 'setColumnType', target, name: action.column, type: this.textOf(action.type) });
+					if (action.type !== null) {
+						this.operations.push({
+							kind: 'setColumnType',
+							target,
+							name: action.column,
+							type: this.textOf(action.type),
+						});
+					}
 					break;
 				case 'addConstraint':
 					this.foreignKeys([action.constraint], target);
@@ -523,8 +719,17 @@ class AstReader {
 				case 'alterColumn': {
 					const { definition } = action;
 					this.use(target, [action.column]);
-					if (this.key(action.column) !== this.key(definition.name)) this.operations.push({ kind: 'renameColumn', target, name: action.column, newName: definition.name });
-					if (definition.type !== null) this.operations.push({ kind: 'setColumnType', target, name: definition.name, type: this.textOf(definition.type) });
+					if (this.key(action.column) !== this.key(definition.name)) {
+						this.operations.push({ kind: 'renameColumn', target, name: action.column, newName: definition.name });
+					}
+					if (definition.type !== null) {
+						this.operations.push({
+							kind: 'setColumnType',
+							target,
+							name: definition.name,
+							type: this.textOf(definition.type),
+						});
+					}
 					this.foreignKeys([definition]);
 					break;
 				}
@@ -540,7 +745,14 @@ class AstReader {
 		switch (action.kind) {
 			case 'addColumns': {
 				const { columns, constraints } = action as unknown as Pick<CreateTable, 'columns' | 'constraints'>;
-				for (const column of columns) this.operations.push({ kind: 'addColumn', target, name: column.name, ...(column.type !== null ? { type: this.textOf(column.type) } : {}) });
+				for (const column of columns) {
+					this.operations.push({
+						kind: 'addColumn',
+						target,
+						name: column.name,
+						...(column.type !== null ? { type: this.textOf(column.type) } : {}),
+					});
+				}
 				this.foreignKeys([...columns, ...constraints], target);
 				return;
 			}
@@ -549,8 +761,17 @@ class AstReader {
 				if (definition === undefined) return;
 				const column = action.kind === 'changeColumn' ? (action.column as string) : definition.name;
 				this.use(target, [column]);
-				if (this.key(column) !== this.key(definition.name)) this.operations.push({ kind: 'renameColumn', target, name: column, newName: definition.name });
-				if (definition.type !== null) this.operations.push({ kind: 'setColumnType', target, name: definition.name, type: this.textOf(definition.type) });
+				if (this.key(column) !== this.key(definition.name)) {
+					this.operations.push({ kind: 'renameColumn', target, name: column, newName: definition.name });
+				}
+				if (definition.type !== null) {
+					this.operations.push({
+						kind: 'setColumnType',
+						target,
+						name: definition.name,
+						type: this.textOf(definition.type),
+					});
+				}
 				return;
 			}
 		}
@@ -558,7 +779,11 @@ class AstReader {
 	}
 
 	/** The level of a FROM list. It records each real relation as used, and walks the subqueries and function calls. */
-	level(items: readonly FromItem[], outer: readonly Level[], outputNames: ReadonlySet<string> = emptyNames): { level: Level; joins: FromItem[] } {
+	level(
+		items: readonly FromItem[],
+		outer: readonly Level[],
+		outputNames: ReadonlySet<string> = emptyNames,
+	): { level: Level; joins: FromItem[] } {
 		const names = new Map<string, Reference | null>();
 		const joins: FromItem[] = [];
 		// A join comes out of the stack a second time, after its two sides, to keep the inner joins first.
@@ -568,7 +793,10 @@ class AstReader {
 			switch (item.kind) {
 				case 'join':
 					if (isDone) joins.push(item);
-					else pending.push({ item, isDone: true }, { item: item.right, isDone: false }, { item: item.left, isDone: false });
+					else {pending.push({ item, isDone: true }, { item: item.right, isDone: false }, {
+							item: item.left,
+							isDone: false,
+						});}
 					break;
 				case 'relation': {
 					const reference = this.isCommonTableExpression(item.name) ? undefined : referenceOf(item.name);
@@ -590,7 +818,9 @@ class AstReader {
 			}
 		}
 		const first = items[0];
-		const single = items.length === 1 && first.kind === 'relation' ? (names.get(this.key(first.alias?.name ?? first.name[first.name.length - 1])) ?? null) : null;
+		const single = items.length === 1 && first.kind === 'relation'
+			? (names.get(this.key(first.alias?.name ?? first.name[first.name.length - 1])) ?? null)
+			: null;
 		return { level: { names, single, outputNames }, joins };
 	}
 
@@ -608,7 +838,9 @@ class AstReader {
 			const targets = item.kind === 'assignment' ? [item.target] : item.targets;
 			for (const assignment of targets) {
 				const qualifier = 'qualifier' in assignment ? (assignment.qualifier as QualifiedName) : [];
-				const target = qualifier.length === 0 ? level.single : (level.names.get(this.key(qualifier[qualifier.length - 1])) ?? null);
+				const target = qualifier.length === 0
+					? level.single
+					: (level.names.get(this.key(qualifier[qualifier.length - 1])) ?? null);
 				if (target !== null) this.use(target, [assignment.name]);
 			}
 			this.walk(item.value, levels);
@@ -667,14 +899,22 @@ class AstReader {
 				// selects stays a column.
 				const outputNames = new Set<string>();
 				for (const target of value.targets as readonly { alias: string | null; expression: AnyNode }[]) {
-					if (target.alias !== null && !(target.expression.kind === 'columnReference' && (target.expression.name as QualifiedName).at(-1) === target.alias)) outputNames.add(this.key(target.alias));
+					if (
+						target.alias !== null
+						&& !(target.expression.kind === 'columnReference'
+							&& (target.expression.name as QualifiedName).at(-1) === target.alias)
+					) outputNames.add(this.key(target.alias));
 				}
 				const ordered = [{ ...level, outputNames }, ...levels];
 				const isEveryClauseNamed = this.names.outputNameVisibility('where', false) === 'beforeColumns';
-				if (isEveryClauseNamed) for (const name of this.names.definedNames?.(value as NodeLike) ?? []) outputNames.add(this.key(name));
+				if (isEveryClauseNamed) {
+					for (const name of this.names.definedNames?.(value as NodeLike) ?? []) outputNames.add(this.key(name));
+				}
 				const inner = isEveryClauseNamed ? ordered : [level, ...levels];
 				for (const join of joins) this.walk((join as Extract<FromItem, { kind: 'join' }>).on, inner);
-				for (const key of ['distinct', 'targets', 'where', 'having', 'windows', 'limit', 'offset']) this.walk(value[key], inner);
+				for (const key of ['distinct', 'targets', 'where', 'having', 'windows', 'limit', 'offset']) {
+					this.walk(value[key], inner);
+				}
 				this.walk(value.groupBy, ordered);
 				this.walk(value.orderBy, ordered);
 				return;
@@ -686,23 +926,42 @@ class AstReader {
 				this.walk(value.with, levels);
 				const name = (value.table as InsertTarget).name;
 				const target = this.isCommonTableExpression(name) ? null : (referenceOf(name) ?? null);
-				if (target !== null) this.use(target, (value.columns as readonly { name: string }[]).map((column) => column.name));
+				if (target !== null) {
+					this.use(
+						target,
+						(value.columns as readonly { name: string }[]).map((column) => column.name),
+					);
+				}
 				this.walk(value.query, levels);
-				const names = new Map<string, Reference | null>([[this.key((value.alias as string | null | undefined) ?? name[name.length - 1]), target]]);
+				const names = new Map<string, Reference | null>([[
+					this.key((value.alias as string | null | undefined) ?? name[name.length - 1]),
+					target,
+				]]);
 				names.set('excluded', null);
 				// The row alias of MySQL names the new row, whose columns are the columns of the target.
 				const rowAlias = value.rowAlias as { readonly name: string } | null | undefined;
 				if (rowAlias !== null && rowAlias !== undefined) names.set(this.key(rowAlias.name), target);
 				const inner = [{ names, single: target, outputNames: emptyNames }, ...levels];
 				// MySQL has INSERT ... SET and ON DUPLICATE KEY UPDATE.
-				for (const key of ['assignments', 'onDuplicateKeyUpdate']) if (Array.isArray(value[key])) this.assignments(target, value[key] as SetItem[], inner);
+				for (const key of ['assignments', 'onDuplicateKeyUpdate']) {
+					if (Array.isArray(value[key])) this.assignments(target, value[key] as SetItem[], inner);
+				}
 				// Postgres has one ON CONFLICT clause, and SQLite a list of them.
-				const conflicts = ('upserts' in value ? value.upserts : value.onConflict === null || value.onConflict === undefined ? [] : [value.onConflict]) as readonly AnyNode[];
+				const conflicts = ('upserts' in value
+					? value.upserts
+					: value.onConflict === null || value.onConflict === undefined
+					? []
+					: [value.onConflict]) as readonly AnyNode[];
 				for (const conflict of conflicts) {
 					const conflictTarget = conflict.target as AnyNode | null;
 					if (conflictTarget !== null && conflictTarget.kind === 'conflictTarget') {
 						const elements = conflictTarget.elements as readonly { column: string | null }[];
-						if (target !== null) this.use(target, elements.map((element) => element.column).filter((column) => column !== null));
+						if (target !== null) {
+							this.use(
+								target,
+								elements.map((element) => element.column).filter((column) => column !== null),
+							);
+						}
 						this.walk(conflictTarget.elements, inner);
 						this.walk(conflictTarget.where, inner);
 					}
@@ -717,15 +976,27 @@ class AstReader {
 			case 'merge': {
 				this.walk(value.with, levels);
 				// A MySQL UPDATE has its tables in `tables`, and a MySQL DELETE in `from`, without a single target.
-				const tables = (value.kind === 'update' ? value.tables : value.kind === 'delete' ? (Array.isArray(value.from) ? value.from : undefined) : undefined) as FromItem[] | undefined;
+				const tables = (value.kind === 'update'
+					? value.tables
+					: value.kind === 'delete'
+					? (Array.isArray(value.from) ? value.from : undefined)
+					: undefined) as FromItem[] | undefined;
 				const table = (value.kind === 'merge' ? value.target : value.table) as Relation | undefined;
-				const others = (tables ?? (value.kind === 'update' ? value.from : value.kind === 'delete' ? (value.using ?? []) : [value.source])) as FromItem[];
+				const others = (tables
+					?? (value.kind === 'update'
+						? value.from
+						: value.kind === 'delete'
+						? (value.using ?? [])
+						: [value.source])) as FromItem[];
 				const { level, joins } = this.level(table !== undefined ? [table, ...others] : others, levels);
-				const target = table !== undefined ? (level.names.get(this.key(table.alias?.name ?? table.name[table.name.length - 1])) ?? null) : level.single;
+				const target = table !== undefined
+					? (level.names.get(this.key(table.alias?.name ?? table.name[table.name.length - 1])) ?? null)
+					: level.single;
 				const inner = [level, ...levels];
 				for (const join of joins) this.walk((join as Extract<FromItem, { kind: 'join' }>).on, inner);
-				if (value.kind === 'update' && table === undefined) this.qualifiedAssignments(level, value.assignments as SetItem[], inner);
-				else if (value.kind === 'update') this.assignments(target, value.assignments as SetItem[], inner);
+				if (value.kind === 'update' && table === undefined) {
+					this.qualifiedAssignments(level, value.assignments as SetItem[], inner);
+				} else if (value.kind === 'update') this.assignments(target, value.assignments as SetItem[], inner);
 				if (value.kind === 'merge') {
 					this.walk(value.condition, inner);
 					for (const clause of value.whenClauses as readonly AnyNode[]) {
@@ -733,7 +1004,12 @@ class AstReader {
 						const action = clause.action as AnyNode;
 						if (action.kind === 'mergeUpdate') this.assignments(target, action.assignments as SetItem[], inner);
 						if (action.kind === 'mergeInsert') {
-							if (target !== null) this.use(target, (action.columns as readonly { name: string }[]).map((column) => column.name));
+							if (target !== null) {
+								this.use(
+									target,
+									(action.columns as readonly { name: string }[]).map((column) => column.name),
+								);
+							}
 							this.walk(action.values, inner);
 						}
 					}
@@ -774,7 +1050,10 @@ class AstReader {
 		if (name.length === 3) {
 			for (const level of levels) {
 				for (const [label, target] of level.names) {
-					if (target !== null && label === this.key(target.name) && this.key(target.name) === this.key(name[1]) && target.schema !== undefined && this.key(target.schema) === this.key(name[0])) {
+					if (
+						target !== null && label === this.key(target.name) && this.key(target.name) === this.key(name[1])
+						&& target.schema !== undefined && this.key(target.schema) === this.key(name[0])
+					) {
 						this.use(target, [column]);
 						return;
 					}
@@ -789,10 +1068,22 @@ function cstOperations(dialect: KnowledgeDialect, text: string, statement: Parse
 	const names = dialect.readStatementNames(text, statement.cst);
 	const operations: Operation[] = [];
 	const referenceOfRelation = (relation: { readonly schema?: string; readonly name?: string }): Reference | undefined =>
-		relation.name === undefined ? undefined : relation.schema !== undefined ? { schema: relation.schema, name: relation.name } : { name: relation.name };
+		relation.name === undefined
+			? undefined
+			: relation.schema !== undefined
+			? { schema: relation.schema, name: relation.name }
+			: { name: relation.name };
 	if (names.created !== undefined) {
 		const target = referenceOfRelation(names.created.relation);
-		if (target !== undefined) operations.push({ kind: 'defineRelation', target, relationKind: 'table', columns: names.created.columns, isComplete: false });
+		if (target !== undefined) {
+			operations.push({
+				kind: 'defineRelation',
+				target,
+				relationKind: 'table',
+				columns: names.created.columns,
+				isComplete: false,
+			});
+		}
 	}
 	for (const relation of names.relations) {
 		const target = referenceOfRelation(relation);
@@ -808,7 +1099,12 @@ function cstOperations(dialect: KnowledgeDialect, text: string, statement: Parse
 			continue;
 		}
 		if (change.kind === 'defineFunction') {
-			operations.push({ kind: 'defineFunction', target: change.schema !== undefined ? { schema: change.schema, name: change.name } : { name: change.name }, signature: '', ...(change.isProcedure === true ? { isProcedure: true } : {}) });
+			operations.push({
+				kind: 'defineFunction',
+				target: change.schema !== undefined ? { schema: change.schema, name: change.name } : { name: change.name },
+				signature: '',
+				...(change.isProcedure === true ? { isProcedure: true } : {}),
+			});
 			continue;
 		}
 		if (change.kind === 'addSessionName') {
@@ -823,7 +1119,12 @@ function cstOperations(dialect: KnowledgeDialect, text: string, statement: Parse
 		if (target === undefined) continue;
 		switch (change.kind) {
 			case 'addColumn':
-				operations.push({ kind: 'addColumn', target, name: change.name, ...(change.type !== undefined ? { type: change.type } : {}) });
+				operations.push({
+					kind: 'addColumn',
+					target,
+					name: change.name,
+					...(change.type !== undefined ? { type: change.type } : {}),
+				});
 				break;
 			case 'dropColumn':
 				operations.push({ kind: 'dropColumn', target, name: change.name });
@@ -841,8 +1142,16 @@ function cstOperations(dialect: KnowledgeDialect, text: string, statement: Parse
 				operations.push({ kind: 'drop', category: 'relation', target });
 				break;
 			case 'defineView': {
-				const copies = change.starRelations.map(referenceOfRelation).filter((reference) => reference !== undefined).map((copy) => ({ copy, from: 'relation' as const }));
-				operations.push({ kind: 'defineRelation', target, relationKind: 'view', columns: [...change.columns.map((name) => ({ name })), ...copies], isComplete: false });
+				const copies = change.starRelations.map(referenceOfRelation).filter((reference) => reference !== undefined).map(
+					(copy) => ({ copy, from: 'relation' as const }),
+				);
+				operations.push({
+					kind: 'defineRelation',
+					target,
+					relationKind: 'view',
+					columns: [...change.columns.map((name) => ({ name })), ...copies],
+					isComplete: false,
+				});
 				break;
 			}
 		}
@@ -851,7 +1160,11 @@ function cstOperations(dialect: KnowledgeDialect, text: string, statement: Parse
 }
 
 /** The facts of a statement from its AST. `source` is the text that the offsets of the AST point into. */
-export function readAstOperations(dialect: Pick<KnowledgeDialect, 'names'>, source: string, ast: Statement): Operation[] {
+export function readAstOperations(
+	dialect: Pick<KnowledgeDialect, 'names'>,
+	source: string,
+	ast: Statement,
+): Operation[] {
 	const reader = new AstReader(source, dialect.names);
 	reader.collectCommonTableExpressions(ast);
 	reader.statement(ast);

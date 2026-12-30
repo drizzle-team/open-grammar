@@ -1,8 +1,8 @@
+import { firstToken, tokensOf } from '../../../../shared/ast/cst.ts';
 import type { CheckError } from '../../../../shared/parser/dialect.ts';
 import type { CstNode } from '../../../../shared/parser/types.ts';
-import { checkError, findNodes, isNode, nameOf, syntaxError } from './helpers.ts';
-import { firstToken, tokensOf } from '../../../../shared/ast/cst.ts';
 import { nodePartsOf } from '../ast/cst.ts';
+import { checkError, findNodes, isNode, nameOf, syntaxError } from './helpers.ts';
 import { itemsOf } from './options.ts';
 
 const viewModifierOrder = ['OR', 'ALGORITHM', 'MATERIALIZED', 'DEFINER', 'SQL'];
@@ -31,7 +31,9 @@ export function checkCreateView(node: CstNode, source: string): CheckError | und
 	if (modifierError !== undefined) return modifierError;
 	const ifNotExists = nodePartsOf(node, 'if_not_exists_clause')[0];
 	const list = nodePartsOf(node, 'view_modifier_list')[0];
-	if (ifNotExists !== undefined && list !== undefined && firstToken(list)?.kind === 'OR') return syntaxError(ifNotExists, source);
+	if (ifNotExists !== undefined && list !== undefined && firstToken(list)?.kind === 'OR') {
+		return syntaxError(ifNotExists, source);
+	}
 	return checkViewDefinition(node, source);
 }
 
@@ -43,17 +45,31 @@ function checkViewDefinition(node: CstNode, source: string): CheckError | undefi
 	const definition = nodePartsOf(node, 'view_definition')[0];
 	const isDuality = tokensOf(nodePartsOf(node, 'view_kind')[0]).some((token) => token.kind === 'DUALITY');
 	if (isDuality) {
-		if (nodePartsOf(definition, 'name_list_in_parentheses').length > 0) return checkError(6477, 'Invalid JSON duality view definition: Specifying column list is not supported for duality views.', definition);
+		if (nodePartsOf(definition, 'name_list_in_parentheses').length > 0) {
+			return checkError(
+				6477,
+				'Invalid JSON duality view definition: Specifying column list is not supported for duality views.',
+				definition,
+			);
+		}
 		if (tokensOf(definition).some((token) => token.kind === 'WITH_CHECK_OPTION')) {
-			return checkError(6448, 'Invalid JSON duality view definition: WITH [LOCAL/CASCADED] CHECK OPTION clause is not supported.', definition);
+			return checkError(
+				6448,
+				'Invalid JSON duality view definition: WITH [LOCAL/CASCADED] CHECK OPTION clause is not supported.',
+				definition,
+			);
 		}
 	}
 	const query = nodePartsOf(definition, 'select_statement')[0];
-	const tailInto = findNodes(query, 'select_tail_part', () => false).find((part) => isNode(part.children[0], 'select_into'));
+	const tailInto = findNodes(query, 'select_tail_part', () => false).find((part) =>
+		isNode(part.children[0], 'select_into')
+	);
 	if (tailInto !== undefined) return syntaxError(tailInto, source);
 	const into = findNodes(query, 'select_into', () => false)[0];
 	if (into !== undefined) return checkError(1350, "View's SELECT contains a 'INTO' clause", into);
-	const variable = tokensOf(query).find((token) => ['PARAM_MARKER', 'USER_VARIABLE', 'AT_AT', 'AT_SIGN'].includes(token.kind));
+	const variable = tokensOf(query).find((token) =>
+		['PARAM_MARKER', 'USER_VARIABLE', 'AT_AT', 'AT_SIGN'].includes(token.kind)
+	);
 	if (variable !== undefined) return checkError(1351, "View's SELECT contains a variable or parameter", variable);
 	return undefined;
 }
@@ -73,7 +89,11 @@ export function checkDualityPlacement(statement: CstNode): CheckError | undefine
 	const objects = findNodes(statement, 'duality_object', (node) => node.kind === 'statement');
 	if (objects.length === 0) return undefined;
 	const inner = statement.children[0];
-	const view = isNode(inner, 'create_view_statement') || isNode(inner, 'alter_view_statement') ? nodePartsOf(inner, 'view_kind')[0] : undefined;
+	const view = isNode(inner, 'create_view_statement') || isNode(inner, 'alter_view_statement')
+		? nodePartsOf(inner, 'view_kind')[0]
+		: undefined;
 	const isDuality = view !== undefined && tokensOf(view).some((token) => token.kind === 'DUALITY');
-	return isDuality ? undefined : checkError(6484, 'JSON_DUALITY_OBJECT() can only be used to define a JSON duality view.', objects[0]);
+	return isDuality
+		? undefined
+		: checkError(6484, 'JSON_DUALITY_OBJECT() can only be used to define a JSON duality view.', objects[0]);
 }

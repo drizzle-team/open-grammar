@@ -9,7 +9,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parse, type MssqlOptions, type ParseResult } from '../../../dialects/mssql/src/index.ts';
+import { type MssqlOptions, parse, type ParseResult } from '../../../dialects/mssql/src/index.ts';
 
 export interface Entry {
 	readonly source: string;
@@ -35,7 +35,10 @@ interface ScriptDomError {
 	readonly line: number;
 	readonly column: number;
 }
-export type ScriptDomAnswer = { readonly accepted: true; readonly batches: readonly Batch[] } | { readonly accepted: false; readonly errors: readonly ScriptDomError[] };
+export type ScriptDomAnswer = { readonly accepted: true; readonly batches: readonly Batch[] } | {
+	readonly accepted: false;
+	readonly errors: readonly ScriptDomError[];
+};
 export interface OracleEntry {
 	readonly answer: ScriptDomAnswer;
 	readonly quotedIdentifierOff?: ScriptDomAnswer;
@@ -74,15 +77,27 @@ export interface Verdict {
 
 export function verdictOf(scriptDom: ScriptDomAnswer, server: ServerVerdict | undefined): Verdict {
 	const batches = scriptDom.accepted ? scriptDom.batches : undefined;
-	if (server === undefined || server === 'skipped') return scriptDom.accepted ? { isAccepted: true, batches } : { isAccepted: false, offset: scriptDom.errors[0].offset };
+	if (server === undefined || server === 'skipped') {
+		return scriptDom.accepted
+			? { isAccepted: true, batches }
+			: { isAccepted: false, offset: scriptDom.errors[0].offset };
+	}
 	if (server === true) return { isAccepted: true, batches };
 	const first = server[0];
-	if (stateErrors.has(first[0])) return scriptDom.accepted ? { isAccepted: true, batches } : { isAccepted: false, offset: scriptDom.errors[0].offset };
+	if (stateErrors.has(first[0])) {
+		return scriptDom.accepted
+			? { isAccepted: true, batches }
+			: { isAccepted: false, offset: scriptDom.errors[0].offset };
+	}
 	if (scriptDom.accepted) return { isAccepted: true, serverError: first, batches };
 	return { isAccepted: false, offset: scriptDom.errors[0].offset, line: first[1] };
 }
 
-export type DifferenceKind = 'accepted by the judge only' | 'accepted by the parser only' | 'other error position' | 'other statement ranges';
+export type DifferenceKind =
+	| 'accepted by the judge only'
+	| 'accepted by the parser only'
+	| 'other error position'
+	| 'other statement ranges';
 
 export interface Difference {
 	readonly sql: string;
@@ -106,7 +121,11 @@ function rangesOf(result: ParseResult): string {
 	let last: { start: number; end: number } | undefined;
 	for (const statement of result.statements) {
 		const kind = statement.cst.children[0]?.type === 'node' ? statement.cst.children[0].kind : '';
-		if (kind === 'batch_statement' && statement.cst.children[0].type === 'node' && statement.cst.children[0].children[0]?.type === 'node' && statement.cst.children[0].children[0].kind === 'go_command') {
+		if (
+			kind === 'batch_statement' && statement.cst.children[0].type === 'node'
+			&& statement.cst.children[0].children[0]?.type === 'node'
+			&& statement.cst.children[0].children[0].kind === 'go_command'
+		) {
 			batches.push([]);
 			last = undefined;
 			continue;
@@ -147,11 +166,15 @@ export function compareText(sql: string, verdict: Verdict, options: MssqlOptions
 	}
 	if (verdict.isAccepted) {
 		const serverError = verdict.serverError;
-		if (serverError !== undefined && error.code === String(serverError[0]) && lineOf(sql, error.start) === serverError[1]) return null;
+		if (
+			serverError !== undefined && error.code === String(serverError[0]) && lineOf(sql, error.start) === serverError[1]
+		) return null;
 		return { sql, ...setting, kind: 'accepted by the judge only', parser: error.start };
 	}
 	if (error === undefined) return { sql, ...setting, kind: 'accepted by the parser only', judge: verdict.offset };
-	if (verdict.offset !== undefined && verdict.offset !== error.start) return { sql, ...setting, kind: 'other error position', parser: error.start, judge: verdict.offset };
+	if (verdict.offset !== undefined && verdict.offset !== error.start) {
+		return { sql, ...setting, kind: 'other error position', parser: error.start, judge: verdict.offset };
+	}
 	return null;
 }
 
@@ -161,7 +184,9 @@ export function compareEntry(entry: Entry, oracle: OracleEntry, server?: ServerE
 	const on = compareText(entry.sql, verdictOf(oracle.answer, server?.parseonly), {});
 	if (on !== null) differences.push(on);
 	if (oracle.quotedIdentifierOff !== undefined) {
-		const off = compareText(entry.sql, verdictOf(oracle.quotedIdentifierOff, server?.parseonlyOff), { quotedIdentifier: false });
+		const off = compareText(entry.sql, verdictOf(oracle.quotedIdentifierOff, server?.parseonlyOff), {
+			quotedIdentifier: false,
+		});
 		if (off !== null) differences.push(off);
 	}
 	return differences;
@@ -179,13 +204,20 @@ function leadingWords(sql: string): string {
 
 async function main() {
 	const directory = join(homedir(), '.cache', 'open-grammar-mssql-tests');
-	const [corpusPath = join(directory, 'corpus-full.json'), oraclePath = join(directory, 'corpus-full-oracle.json'), outputPath, serverPath] = process.argv.slice(2);
+	const [
+		corpusPath = join(directory, 'corpus-full.json'),
+		oraclePath = join(directory, 'corpus-full-oracle.json'),
+		outputPath,
+		serverPath,
+	] = process.argv.slice(2);
 	const entries = readJson<Entry[]>(corpusPath);
 	const answers = readJson<OracleEntry[]>(oraclePath);
 	const servers = serverPath === undefined ? undefined : readJson<ServerEntry[]>(serverPath);
 	const started = performance.now();
 	const differences: Difference[] = [];
-	for (let index = 0; index < entries.length; index++) differences.push(...compareEntry(entries[index], answers[index], servers?.[index] ?? undefined));
+	for (let index = 0; index < entries.length; index++) {
+		differences.push(...compareEntry(entries[index], answers[index], servers?.[index] ?? undefined));
+	}
 	const seconds = (performance.now() - started) / 1000;
 	const accepted = answers.filter((answer) => answer.answer.accepted).length;
 	const groups = new Map<string, Difference[]>();
@@ -193,13 +225,27 @@ async function main() {
 		const key = `${difference.kind}: ${leadingWords(difference.sql)}`;
 		groups.set(key, [...(groups.get(key) ?? []), difference]);
 	}
-	for (const [key, items] of [...groups].sort((left, right) => right[1].length - left[1].length).slice(0, Number(process.env.GROUPS ?? 60))) {
+	for (
+		const [key, items] of [...groups].sort((left, right) => right[1].length - left[1].length).slice(
+			0,
+			Number(process.env.GROUPS ?? 60),
+		)
+	) {
 		console.log(`${items.length}\t${key}`);
-		for (const item of items.slice(0, 2)) console.log(`\t\t${item.sql.slice(0, 200).replace(/\s+/g, ' ')}${item.parser !== undefined ? ` @${item.parser}` : ''}${item.judge !== undefined ? ` judge @${item.judge}` : ''}`);
+		for (const item of items.slice(0, 2)) {
+			console.log(
+				`\t\t${item.sql.slice(0, 200).replace(/\s+/g, ' ')}${item.parser !== undefined ? ` @${item.parser}` : ''}${
+					item.judge !== undefined ? ` judge @${item.judge}` : ''
+				}`,
+			);
+		}
 	}
 	const byKind = new Map<string, number>();
 	for (const difference of differences) byKind.set(difference.kind, (byKind.get(difference.kind) ?? 0) + 1);
-	console.log(`${entries.length} texts, ${accepted} accepted by ScriptDOM, ${seconds.toFixed(1)} s.`, Object.fromEntries(byKind));
+	console.log(
+		`${entries.length} texts, ${accepted} accepted by ScriptDOM, ${seconds.toFixed(1)} s.`,
+		Object.fromEntries(byKind),
+	);
 	if (outputPath !== undefined) writeFileSync(outputPath, JSON.stringify(differences, null, '\t'));
 }
 

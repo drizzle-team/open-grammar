@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import corpus from '../postgres/conformance/corpus.json' with { type: 'json' };
-import { AstBuildError } from '../../shared/ast/errors.ts';
 import { buildAst } from '../../dialects/postgres/src/ast/index.ts';
-import { createRandom } from '../kit/random.ts';
-import { completeScope, expectedAt, readDocument, suggest } from './postgres.ts';
-import type { ArrangeSuggestions, Suggestion, SuggestionContext } from '../../shared/completion/index.ts';
-import type { SchemaDescription } from '../../shared/names/index.ts';
-import { highlightTokens } from '../../dialects/postgres/src/highlight.ts';
 import { parse } from '../../dialects/postgres/src/dialect.ts';
 import { createDocument, type SqlDocument } from '../../dialects/postgres/src/document.ts';
+import { highlightTokens } from '../../dialects/postgres/src/highlight.ts';
+import { AstBuildError } from '../../shared/ast/errors.ts';
+import type { ArrangeSuggestions, Suggestion, SuggestionContext } from '../../shared/completion/index.ts';
+import type { SchemaDescription } from '../../shared/names/index.ts';
+import { createRandom } from '../kit/random.ts';
+import corpus from '../postgres/conformance/corpus.json' with { type: 'json' };
+import { completeScope, expectedAt, readDocument, suggest } from './postgres.ts';
 
 const schema: SchemaDescription = {
 	schemas: [
@@ -17,7 +17,11 @@ const schema: SchemaDescription = {
 			name: 'public',
 			relations: [
 				{ name: 'users', kind: 'table', columns: [{ name: 'id', type: 'integer' }, { name: 'email', type: 'text' }] },
-				{ name: 'onek', kind: 'table', columns: [{ name: 'unique1', type: 'integer' }, { name: 'stringu1', type: 'name' }] },
+				{
+					name: 'onek',
+					kind: 'table',
+					columns: [{ name: 'unique1', type: 'integer' }, { name: 'stringu1', type: 'name' }],
+				},
 			],
 			functions: [{ name: 'user_count', signature: '() returns bigint' }],
 		},
@@ -25,7 +29,10 @@ const schema: SchemaDescription = {
 };
 
 const otherSchema: SchemaDescription = {
-	schemas: [{ name: 'public', relations: [{ name: 'orders', kind: 'table', columns: [{ name: 'total', type: 'numeric' }] }] }],
+	schemas: [{
+		name: 'public',
+		relations: [{ name: 'orders', kind: 'table', columns: [{ name: 'total', type: 'numeric' }] }],
+	}],
 };
 
 /** A description with every kind of gap: a partial relation, a partial schema, a schema name of two schemas and a search path that is not known. */
@@ -33,8 +40,22 @@ const partialSchema: SchemaDescription = {
 	isPartial: true,
 	isSearchPathKnown: false,
 	schemas: [
-		{ ...schema.schemas[0], isPartial: true, relations: schema.schemas[0].relations.map((relation) => (relation.name === 'users' ? { ...relation, isPartial: true } : relation)) },
-		{ name: 'auth', relations: [{ name: 'users', kind: 'table', columns: [{ name: 'id' }, { name: 'nick' }], isColumnOrderKnown: false }] },
+		{
+			...schema.schemas[0],
+			isPartial: true,
+			relations: schema.schemas[0].relations.map((
+				relation,
+			) => (relation.name === 'users' ? { ...relation, isPartial: true } : relation)),
+		},
+		{
+			name: 'auth',
+			relations: [{
+				name: 'users',
+				kind: 'table',
+				columns: [{ name: 'id' }, { name: 'nick' }],
+				isColumnOrderKnown: false,
+			}],
+		},
 	],
 };
 
@@ -96,13 +117,30 @@ test('sql document: keywordCase sets the case of the keyword suggestions only', 
 	const lower = document.suggest(offset).suggestions;
 	assert.deepEqual(
 		lower.map((suggestion) => suggestion.label),
-		upper.map((suggestion) => (suggestion.kind === 'keyword' || suggestion.origin === undefined ? suggestion.label.toLowerCase() : suggestion.label)),
+		upper.map((
+			suggestion,
+		) => (suggestion.kind === 'keyword' || suggestion.origin === undefined
+			? suggestion.label.toLowerCase()
+			: suggestion.label)
+		),
 	);
-	assert.ok(lower.every((suggestion) => suggestion.kind !== 'keyword' || (suggestion.label === suggestion.label.toLowerCase() && suggestion.insertText === undefined)));
+	assert.ok(
+		lower.every((suggestion) =>
+			suggestion.kind !== 'keyword'
+			|| (suggestion.label === suggestion.label.toLowerCase() && suggestion.insertText === undefined)
+		),
+	);
 	const typed = createDocument('select * from orders whe', { keywordCase: 'lower' });
-	assert.deepEqual(typed.suggest(typed.source.length).suggestions.filter((suggestion) => suggestion.kind === 'keyword').map((suggestion) => suggestion.label), ['where']);
+	assert.deepEqual(
+		typed.suggest(typed.source.length).suggestions.filter((suggestion) => suggestion.kind === 'keyword').map((
+			suggestion,
+		) => suggestion.label),
+		['where'],
+	);
 	const typedUpper = createDocument('select * from orders WHE', { keywordCase: 'lower' });
-	assert.ok(typedUpper.suggest(typedUpper.source.length).suggestions.some((suggestion) => suggestion.label === 'where'));
+	assert.ok(
+		typedUpper.suggest(typedUpper.source.length).suggestions.some((suggestion) => suggestion.label === 'where'),
+	);
 	document.setKeywordCase('upper');
 	assert.deepEqual(document.suggest(offset), createDocument(document.source).suggest(offset));
 });
@@ -112,8 +150,15 @@ function typedKeywords(text: string): string[] {
 	const offset = text.includes('|') ? text.indexOf('|') : text.length;
 	const source = text.replace('|', '');
 	const document = createDocument(source, { keywordCase: 'typed' });
-	const labels = document.suggest(offset).suggestions.filter((suggestion) => suggestion.kind === 'keyword').map((suggestion) => suggestion.label);
-	assert.deepEqual(labels, suggest(source, offset, undefined, 'typed').suggestions.filter((suggestion) => suggestion.kind === 'keyword').map((suggestion) => suggestion.label));
+	const labels = document.suggest(offset).suggestions.filter((suggestion) => suggestion.kind === 'keyword').map((
+		suggestion,
+	) => suggestion.label);
+	assert.deepEqual(
+		labels,
+		suggest(source, offset, undefined, 'typed').suggestions.filter((suggestion) => suggestion.kind === 'keyword').map((
+			suggestion,
+		) => suggestion.label),
+	);
 	return labels;
 }
 
@@ -144,7 +189,9 @@ test('sql document: suggest without a schema uses what the text shows', () => {
 });
 
 test('sql document: suggest with a schema merges the schema and the text', () => {
-	const document = createDocument('select  from users u join audit_log a on true; create table audit_log (note text)', { schema });
+	const document = createDocument('select  from users u join audit_log a on true; create table audit_log (note text)', {
+		schema,
+	});
 	assert.deepEqual(document.suggest(7), suggest(document.source, 7, schema));
 	assert.ok(labels(document, 7).includes('email'));
 	assert.ok(labels(document, 7).includes('note'));
@@ -166,11 +213,20 @@ test('sql document: the word at the cursor does not teach the completion about i
 test('sql document: arrangeSuggestions can remove, reorder and change the suggestions', () => {
 	const text = 'select  from users';
 	const plain = createDocument(text, { schema }).suggest(7);
-	const withoutKeywords = createDocument(text, { schema, arrangeSuggestions: (suggestions) => suggestions.filter((suggestion) => suggestion.kind !== 'keyword') });
-	assert.deepEqual(withoutKeywords.suggest(7), { ...plain, suggestions: plain.suggestions.filter((suggestion) => suggestion.kind !== 'keyword') });
+	const withoutKeywords = createDocument(text, {
+		schema,
+		arrangeSuggestions: (suggestions) => suggestions.filter((suggestion) => suggestion.kind !== 'keyword'),
+	});
+	assert.deepEqual(withoutKeywords.suggest(7), {
+		...plain,
+		suggestions: plain.suggestions.filter((suggestion) => suggestion.kind !== 'keyword'),
+	});
 	const reversed = createDocument(text, { schema, arrangeSuggestions: (suggestions) => [...suggestions].reverse() });
 	assert.deepEqual(reversed.suggest(7).suggestions, [...plain.suggestions].reverse());
-	const changed = createDocument(text, { schema, arrangeSuggestions: (suggestions) => suggestions.map((suggestion) => ({ ...suggestion, detail: 'changed' })) });
+	const changed = createDocument(text, {
+		schema,
+		arrangeSuggestions: (suggestions) => suggestions.map((suggestion) => ({ ...suggestion, detail: 'changed' })),
+	});
 	assert.ok(changed.suggest(7).suggestions.every((suggestion) => suggestion.detail === 'changed'));
 });
 
@@ -219,7 +275,10 @@ test('sql document: an error of arrangeSuggestions reaches the caller of suggest
 
 test('sql document: arrangeSuggestions gets the prefix, the qualifier, the name positions, the relations in scope and the offset', () => {
 	const catalog: SchemaDescription = {
-		schemas: [...schema.schemas, { name: 'pg_catalog', relations: [{ name: 'pg_class', kind: 'table', columns: [{ name: 'relname', type: 'name' }] }] }],
+		schemas: [...schema.schemas, {
+			name: 'pg_catalog',
+			relations: [{ name: 'pg_class', kind: 'table', columns: [{ name: 'relname', type: 'name' }] }],
+		}],
 		searchPath: ['pg_catalog', 'public'],
 	};
 	const contexts: SuggestionContext[] = [];
@@ -227,7 +286,10 @@ test('sql document: arrangeSuggestions gets the prefix, the qualifier, the name 
 		contexts.push(context);
 		return suggestions;
 	};
-	const document = createDocument('select c.rel from pg_class c join public.users on true', { schema: catalog, arrangeSuggestions });
+	const document = createDocument('select c.rel from pg_class c join public.users on true', {
+		schema: catalog,
+		arrangeSuggestions,
+	});
 	const columns = document.suggest(12).suggestions;
 	assert.deepEqual(contexts[0], {
 		prefix: 'rel',
@@ -240,10 +302,17 @@ test('sql document: arrangeSuggestions gets the prefix, the qualifier, the name 
 		offset: 12,
 	});
 	assert.ok(contexts[0].positions.includes('column'));
-	assert.deepEqual(columns.map((suggestion) => [suggestion.label, suggestion.relation]), [['relname', { name: 'pg_class', schema: 'pg_catalog' }]]);
+	assert.deepEqual(columns.map((suggestion) => [suggestion.label, suggestion.relation]), [['relname', {
+		name: 'pg_class',
+		schema: 'pg_catalog',
+	}]]);
 	document.update('select * from pg_catalog.');
 	document.suggest(document.source.length);
-	assert.deepEqual([contexts[1].prefix, contexts[1].qualifier, contexts[1].offset], ['', ['pg_catalog'], document.source.length]);
+	assert.deepEqual([contexts[1].prefix, contexts[1].qualifier, contexts[1].offset], [
+		'',
+		['pg_catalog'],
+		document.source.length,
+	]);
 	assert.ok(contexts[1].positions.includes('relation'));
 });
 
@@ -317,20 +386,27 @@ function offsetsOf(root: unknown): number[] {
 	return offsets;
 }
 
-for (const [name, separator, select] of [
-	['UNION', ' union ', (index: number) => `select a, ${index} from t`],
-	['||', ' || ', (index: number) => `'item ${index}'`],
-] as const) {
+for (
+	const [name, separator, select] of [
+		['UNION', ' union ', (index: number) => `select a, ${index} from t`],
+		['||', ' || ', (index: number) => `'item ${index}'`],
+	] as const
+) {
 	test(`sql document: a statement with 20,000 ${name} items works for every call`, () => {
 		const items = Array.from({ length: 20_000 }, (_, index) => select(index));
-		const text = `${name === 'UNION' ? items.join(separator) : `select ${items.join(separator)} from t where a > 0 and a < 9`};`;
+		const text = `${
+			name === 'UNION' ? items.join(separator) : `select ${items.join(separator)} from t where a > 0 and a < 9`
+		};`;
 		// The last name `a` of the text. The other uses of `a` teach the column, because the word at the cursor is not a fact.
 		const last = text.lastIndexOf(' a') + 1;
 		const document = createDocument(text);
 		assert.equal(document.errors.length, 0);
 		assert.ok(['select', 'setOperation'].includes(document.ast(0).kind));
 		assert.equal(document.highlight().length, createDocument(text).highlight().length);
-		assert.deepEqual(document.knowledge.relations.map((relation) => [relation.name, relation.columns.map((column) => column.name)]), [['t', ['a']]]);
+		assert.deepEqual(
+			document.knowledge.relations.map((relation) => [relation.name, relation.columns.map((column) => column.name)]),
+			[['t', ['a']]],
+		);
 		assert.ok(labels(document, last).includes('a'));
 		const offset = text.indexOf(name === 'UNION' ? 'select a, 10000' : "'item 10000'") + (name === 'UNION' ? 7 : 0);
 		assert.ok(labels(document, offset).includes('a'));
@@ -349,7 +425,9 @@ for (const [name, separator, select] of [
 }
 
 test('sql document: CREATE TABLE AS with 20,000 UNION items defines the table', () => {
-	const text = `create table wide as ${Array.from({ length: 20_000 }, (_, index) => `select ${index} as total`).join(' union ')}`;
+	const text = `create table wide as ${
+		Array.from({ length: 20_000 }, (_, index) => `select ${index} as total`).join(' union ')
+	}`;
 	const relation = createDocument(text).knowledge.relations.find((candidate) => candidate.name === 'wide');
 	assert.equal(relation?.origin, 'definition');
 	assert.deepEqual(relation?.columns.map((column) => column.name), ['total']);
@@ -362,7 +440,10 @@ test('sql document: an update analyzes only the changed statement unless the def
 	assert.equal(first.length, 50);
 	assert.equal(document.nameProblems(), first);
 	document.update(`select 1;\n${text}`);
-	assert.deepEqual(document.nameProblems().map((problem) => problem.statement), Array.from({ length: 50 }, (_, index) => index + 1));
+	assert.deepEqual(
+		document.nameProblems().map((problem) => problem.statement),
+		Array.from({ length: 50 }, (_, index) => index + 1),
+	);
 	document.update(`create table users (emial3 int);\n${text}`);
 	assert.equal(document.nameProblems().length, 49);
 	document.setSchema(undefined);
@@ -375,7 +456,29 @@ test('sql document: an update analyzes only the changed statement unless the def
 
 const statements = (corpus as { sql: string }[]).map((item) => item.sql);
 
-const fragments = ['a', 'x', ' ', ';', "'", '"', '(', ')', ',', '.', '-', '--', '/*', '*/', '$$', '\n', '1', 'select ', 'from ', 'end', 'begin atomic '];
+const fragments = [
+	'a',
+	'x',
+	' ',
+	';',
+	"'",
+	'"',
+	'(',
+	')',
+	',',
+	'.',
+	'-',
+	'--',
+	'/*',
+	'*/',
+	'$$',
+	'\n',
+	'1',
+	'select ',
+	'from ',
+	'end',
+	'begin atomic ',
+];
 
 function pick<T>(random: () => number, items: readonly T[]): T {
 	return items[Math.floor(random() * items.length)];
@@ -398,23 +501,43 @@ function editText(random: () => number, document: SqlDocument): { text: string; 
 	const text = document.source;
 	const position = Math.floor(random() * (text.length + 1));
 	const choice = random();
-	if (choice < 0.2) return { text: text.slice(0, position) + pick(random, fragments) + text.slice(position), name: 'insert' };
-	if (choice < 0.35) return { text: text.slice(0, position) + text.slice(position + 1 + Math.floor(random() * 4)), name: 'delete' };
-	if (choice < 0.5) return { text: text.slice(0, position) + pick(random, fragments) + text.slice(position + 1 + Math.floor(random() * 3)), name: 'replace' };
+	if (choice < 0.2) {
+		return { text: text.slice(0, position) + pick(random, fragments) + text.slice(position), name: 'insert' };
+	}
+	if (choice < 0.35) {
+		return { text: text.slice(0, position) + text.slice(position + 1 + Math.floor(random() * 4)), name: 'delete' };
+	}
+	if (choice < 0.5) {
+		return {
+			text: text.slice(0, position) + pick(random, fragments) + text.slice(position + 1 + Math.floor(random() * 3)),
+			name: 'replace',
+		};
+	}
 	if (choice < 0.62) {
-		const boundary = document.statements.length === 0 ? 0 : (pick(random, document.statements).terminator?.end ?? text.length);
-		return { text: `${text.slice(0, boundary)}\n${randomStatement(random)};${text.slice(boundary)}`, name: 'paste a statement' };
+		const boundary = document.statements.length === 0
+			? 0
+			: (pick(random, document.statements).terminator?.end ?? text.length);
+		return {
+			text: `${text.slice(0, boundary)}\n${randomStatement(random)};${text.slice(boundary)}`,
+			name: 'paste a statement',
+		};
 	}
 	if (choice < 0.72 && document.statements.length > 0) {
 		const statement = pick(random, document.statements);
-		return { text: text.slice(0, statement.start) + text.slice(statement.terminator?.end ?? statement.end), name: 'delete a statement' };
+		return {
+			text: text.slice(0, statement.start) + text.slice(statement.terminator?.end ?? statement.end),
+			name: 'delete a statement',
+		};
 	}
 	if (choice < 0.9) {
 		const inside = document.highlight().filter((token) => token.class === 'string' || token.class === 'comment');
 		if (inside.length > 0) {
 			const token = pick(random, inside);
 			const at = token.start + 1 + Math.floor(random() * Math.max(1, token.end - token.start - 1));
-			return { text: text.slice(0, at) + pick(random, ["'", ';', '*/', '\n', '$$', 'x']) + text.slice(at), name: 'edit inside a string or a comment' };
+			return {
+				text: text.slice(0, at) + pick(random, ["'", ';', '*/', '\n', '$$', 'x']) + text.slice(at),
+				name: 'edit inside a string or a comment',
+			};
 		}
 	}
 	if (choice < 0.95) return { text: `${randomStatement(random)};\n${text}`, name: 'paste before the first statement' };
@@ -472,9 +595,19 @@ function compare(random: () => number, document: SqlDocument, message: string): 
 		assert.deepStrictEqual(document.suggest(offset), fresh.suggest(offset), `${message} at offset ${offset}`);
 		assert.deepStrictEqual(document.knowledgeAt(offset), fresh.knowledgeAt(offset), `${message} at offset ${offset}`);
 		assert.deepStrictEqual(document.scopeAt(offset), fresh.scopeAt(offset), `${message} at offset ${offset}`);
-		if (random() < 0.3) assert.deepStrictEqual(fresh.scopeAt(offset), completeScope(source, offset), `${message} at offset ${offset}`);
-		if (random() < 0.3) assert.deepStrictEqual(fresh.suggest(offset), suggest(source, offset, document.schema, document.keywordCase), `${message} at offset ${offset}`);
-		if (random() < 0.3) assert.deepStrictEqual(document.expectedAt(offset), expectedAt(source, offset), `${message} at offset ${offset}`);
+		if (random() < 0.3) {
+			assert.deepStrictEqual(fresh.scopeAt(offset), completeScope(source, offset), `${message} at offset ${offset}`);
+		}
+		if (random() < 0.3) {
+			assert.deepStrictEqual(
+				fresh.suggest(offset),
+				suggest(source, offset, document.schema, document.keywordCase),
+				`${message} at offset ${offset}`,
+			);
+		}
+		if (random() < 0.3) {
+			assert.deepStrictEqual(document.expectedAt(offset), expectedAt(source, offset), `${message} at offset ${offset}`);
+		}
 	}
 }
 
@@ -487,11 +620,17 @@ test(`sql document: ${totalSteps} random edits give the same results as a fresh 
 	let steps = 0;
 	for (let seed = firstSeed; steps < totalSteps; seed++) {
 		const random = createRandom(seed);
-		const document = createDocument(randomText(random), { schema: random() < 0.5 ? pick(random, [schema, partialSchema]) : undefined });
+		const document = createDocument(randomText(random), {
+			schema: random() < 0.5 ? pick(random, [schema, partialSchema]) : undefined,
+		});
 		for (let step = 0; step < stepsPerSequence && steps < totalSteps; step++, steps++) {
-			if (random() < 0.05) document.setSchema(random() < 0.5 ? undefined : pick(random, [schema, otherSchema, partialSchema]));
+			if (random() < 0.05) {
+				document.setSchema(random() < 0.5 ? undefined : pick(random, [schema, otherSchema, partialSchema]));
+			}
 			if (random() < 0.05) document.setKeywordCase(pick(random, ['upper', 'lower', 'typed'] as const));
-			const edit = document.source.length > 1200 ? { text: randomText(random), name: 'replace the text' } : editText(random, document);
+			const edit = document.source.length > 1200
+				? { text: randomText(random), name: 'replace the text' }
+				: editText(random, document);
 			document.update(edit.text);
 			compare(random, document, `seed ${seed}, step ${step} (${edit.name})`);
 		}

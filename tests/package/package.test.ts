@@ -6,20 +6,26 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { dialects, type DialectEntry } from '../../dialects/index.ts';
+import { type DialectEntry, dialects } from '../../dialects/index.ts';
 
 const repositoryDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const distDir = join(repositoryDir, 'dist');
 
 // The build takes a few seconds, so the test always builds and never tests an old dist/.
 rmSync(distDir, { recursive: true, force: true });
-execFileSync(process.execPath, [join(repositoryDir, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', join(repositoryDir, 'tsconfig.build.json')], { stdio: 'inherit' });
+execFileSync(process.execPath, [
+	join(repositoryDir, 'node_modules', 'typescript', 'bin', 'tsc'),
+	'-p',
+	join(repositoryDir, 'tsconfig.build.json'),
+], { stdio: 'inherit' });
 execFileSync(process.execPath, [join(repositoryDir, 'tools', 'add-field-comments.ts')], { stdio: 'inherit' });
 
 const files = readdirSync(distDir, { recursive: true, encoding: 'utf8' }).map((file) => join(distDir, file));
 
 test('the entry points load through the package name in plain Node, and the one-shot functions are gone', () => {
-	const output = execFileSync(process.execPath, [join(repositoryDir, 'tests', 'package', 'package-consumer.mjs')], { encoding: 'utf8' });
+	const output = execFileSync(process.execPath, [join(repositoryDir, 'tests', 'package', 'package-consumer.mjs')], {
+		encoding: 'utf8',
+	});
 	assert.deepEqual(JSON.parse(output), {
 		errorCount: 0,
 		text: 'select a from t',
@@ -37,17 +43,33 @@ test('the entry points load through the package name in plain Node, and the one-
 		isUtilsShared: true,
 		expressionKind: 'binaryExpression',
 		viewReads: ['t'],
-		codemirrorMembers: ['completion', 'completionSource', 'diagnostics', 'extension', 'highlighting', 'inlineSuggestions', 'keymap', 'nameDiagnostics'],
+		codemirrorMembers: [
+			'completion',
+			'completionSource',
+			'diagnostics',
+			'extension',
+			'highlighting',
+			'inlineSuggestions',
+			'keymap',
+			'nameDiagnostics',
+		],
 	});
 });
 
 test('the published types keep the comments of the fields that a schema takes from another file', () => {
 	const commentOf = (dialect: string, typeName: string, fieldName: string): string => {
-		const program = ts.createProgram([join(distDir, 'dialects', dialect, 'src', 'index.d.ts')], { module: ts.ModuleKind.NodeNext, target: ts.ScriptTarget.ES2022, strict: true, types: [] });
+		const program = ts.createProgram([join(distDir, 'dialects', dialect, 'src', 'index.d.ts')], {
+			module: ts.ModuleKind.NodeNext,
+			target: ts.ScriptTarget.ES2022,
+			strict: true,
+			types: [],
+		});
 		const checker = program.getTypeChecker();
 		const entry = checker.getSymbolAtLocation(program.getSourceFile(program.getRootFileNames()[0])!)!;
 		const exported = checker.getExportsOfModule(entry).find((symbol) => symbol.name === typeName)!;
-		const type = checker.getDeclaredTypeOfSymbol(exported.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(exported) : exported);
+		const type = checker.getDeclaredTypeOfSymbol(
+			exported.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(exported) : exported,
+		);
 		return ts.displayPartsToString(type.getProperty(fieldName)!.getDocumentationComment(checker));
 	};
 	assert.equal(commentOf('libsql', 'CreateTable', 'isStrict'), 'True for `STRICT`.');
@@ -63,7 +85,9 @@ test('the build holds no WebAssembly and imports neither Node modules nor PGlite
 	const badImports: string[] = [];
 	for (const file of files.filter((name) => name.endsWith('.js') || name.endsWith('.d.ts'))) {
 		for (const match of readFileSync(file, 'utf8').matchAll(importPattern)) {
-			if (match[1].startsWith('node:') || match[1].startsWith('@electric-sql/pglite')) badImports.push(`${file}: ${match[1]}`);
+			if (match[1].startsWith('node:') || match[1].startsWith('@electric-sql/pglite')) {
+				badImports.push(`${file}: ${match[1]}`);
+			}
 		}
 	}
 	assert.deepEqual(badImports, []);
@@ -80,8 +104,21 @@ test('the query entry point imports no completion, knowledge, name problem, high
 		for (const match of readFileSync(file, 'utf8').matchAll(importPattern)) pending.push(join(dirname(file), match[1]));
 	}
 	const names = [...reached].map((file) => file.slice(distDir.length + 1)).sort();
-	assert.ok(names.includes('dialects/postgres/src/query/generated/tables.js') && names.includes('dialects/postgres/src/ast/build/views.js'), names.join(', '));
-	const forbidden = [/^dialects\/postgres\/src\/completion\//, /^shared\/(completion|knowledge|problems)\//, /^dialects\/postgres\/src\/(highlight|document)\.js$/, /^shared\/(highlight|document\/sql-document)\.js$/, /^shared\/parser\/(recovery|expected)\.js$/, /^dialects\/postgres\/src\/generated\/tables\.js$/, /^dialects\/postgres\/src\/ast\/statements\//, /^dialects\/postgres\/src\/checks\/statements\.js$/];
+	assert.ok(
+		names.includes('dialects/postgres/src/query/generated/tables.js')
+			&& names.includes('dialects/postgres/src/ast/build/views.js'),
+		names.join(', '),
+	);
+	const forbidden = [
+		/^dialects\/postgres\/src\/completion\//,
+		/^shared\/(completion|knowledge|problems)\//,
+		/^dialects\/postgres\/src\/(highlight|document)\.js$/,
+		/^shared\/(highlight|document\/sql-document)\.js$/,
+		/^shared\/parser\/(recovery|expected)\.js$/,
+		/^dialects\/postgres\/src\/generated\/tables\.js$/,
+		/^dialects\/postgres\/src\/ast\/statements\//,
+		/^dialects\/postgres\/src\/checks\/statements\.js$/,
+	];
 	assert.deepEqual(
 		names.filter((name) => forbidden.some((pattern) => pattern.test(name))),
 		[],
@@ -95,11 +132,23 @@ function bundledFiles(source: string): string[] | null {
 		writeFileSync(join(dir, 'consumer.ts'), source);
 		const metafile = join(dir, 'meta.json');
 		try {
-			execFileSync('npx', ['--yes', 'esbuild', join(dir, 'consumer.ts'), '--bundle', '--minify', '--format=esm', `--metafile=${metafile}`, `--outfile=${join(dir, 'out.js')}`, '--log-level=error'], { cwd: repositoryDir, stdio: 'ignore' });
+			execFileSync('npx', [
+				'--yes',
+				'esbuild',
+				join(dir, 'consumer.ts'),
+				'--bundle',
+				'--minify',
+				'--format=esm',
+				`--metafile=${metafile}`,
+				`--outfile=${join(dir, 'out.js')}`,
+				'--log-level=error',
+			], { cwd: repositoryDir, stdio: 'ignore' });
 		} catch {
 			return null;
 		}
-		const meta = JSON.parse(readFileSync(metafile, 'utf8')) as { outputs: Record<string, { inputs: Record<string, { bytesInOutput: number }> }> };
+		const meta = JSON.parse(readFileSync(metafile, 'utf8')) as {
+			outputs: Record<string, { inputs: Record<string, { bytesInOutput: number }> }>;
+		};
 		return Object.entries(Object.values(meta.outputs)[0].inputs)
 			.filter(([, input]) => input.bytesInOutput > 0)
 			.map(([path]) => relative(repositoryDir, resolve(repositoryDir, path)));
@@ -110,20 +159,30 @@ function bundledFiles(source: string): string[] | null {
 
 test('a consumer that does not use utils bundles none of it, and a consumer of utils gets no completion code from the query entry point', (context) => {
 	const entry = join(repositoryDir, 'dialects', 'postgres', 'src', 'query', 'index.ts');
-	const plain = bundledFiles(`import { parse } from ${JSON.stringify(entry)};\nconsole.log(parse('select 1').ast.kind);\n`);
+	const plain = bundledFiles(
+		`import { parse } from ${JSON.stringify(entry)};\nconsole.log(parse('select 1').ast.kind);\n`,
+	);
 	if (plain === null) {
 		context.skip('esbuild is not available');
 		return;
 	}
 	assert.ok(plain.includes('dialects/postgres/src/ast/build/views.ts'), plain.join(', '));
 	assert.deepEqual(
-		plain.filter((file) => file.startsWith('dialects/postgres/src/utils/') || ['shared/ast/walk.ts', 'shared/ast/cst-walk.ts'].includes(file) || file.startsWith('shared/names/') || file === 'dialects/postgres/src/utils/names.ts'),
+		plain.filter((file) =>
+			file.startsWith('dialects/postgres/src/utils/') || ['shared/ast/walk.ts', 'shared/ast/cst-walk.ts'].includes(file)
+			|| file.startsWith('shared/names/') || file === 'dialects/postgres/src/utils/names.ts'
+		),
 		[],
 	);
-	const withUtils = bundledFiles(`import { parse, utils } from ${JSON.stringify(entry)};\nutils.ast.walk(parse('select 1').ast, {});\n`) ?? [];
+	const withUtils =
+		bundledFiles(`import { parse, utils } from ${JSON.stringify(entry)};\nutils.ast.walk(parse('select 1').ast, {});\n`)
+			?? [];
 	assert.ok(withUtils.includes('shared/ast/walk.ts'), withUtils.join(', '));
 	assert.deepEqual(
-		withUtils.filter((file) => /^dialects\/postgres\/src\/(completion\/|highlight\.ts|document\.ts|generated\/tables\.ts|ast\/statements\/)|^shared\/(completion\/|knowledge\/|problems\/|highlight\.ts|document\/sql-document\.ts)|^shared\/parser\/(recovery|expected)\.ts/.test(file)),
+		withUtils.filter((file) =>
+			/^dialects\/postgres\/src\/(completion\/|highlight\.ts|document\.ts|generated\/tables\.ts|ast\/statements\/)|^shared\/(completion\/|knowledge\/|problems\/|highlight\.ts|document\/sql-document\.ts)|^shared\/parser\/(recovery|expected)\.ts/
+				.test(file)
+		),
 		[],
 	);
 });
@@ -153,7 +212,10 @@ test('the parser entry point imports only the files of shared/parser/', () => {
 
 test('the build holds only the code of the entry points, with declarations and without paths of this machine', () => {
 	const names = files.filter((file) => !statSync(file).isDirectory()).map((file) => relative(distDir, file));
-	assert.ok(names.includes(join('dialects', 'postgres', 'src', 'index.d.ts')) && names.includes(join('shared', 'parser', 'index.d.ts')));
+	assert.ok(
+		names.includes(join('dialects', 'postgres', 'src', 'index.d.ts'))
+			&& names.includes(join('shared', 'parser', 'index.d.ts')),
+	);
 	assert.deepEqual(
 		names.filter((name) => !/^(dialects\/[a-z]+\/src|shared|codemirror)\//.test(name) || !/\.(js|d\.ts)$/.test(name)),
 		[],
@@ -182,16 +244,22 @@ function tablesOf(dialect: DialectEntry, extension: string): string[] {
 function isForeign(dialect: DialectEntry, file: string, extension: string): boolean {
 	const base = dialects.find((other) => other.name === dialect.base);
 	if (base !== undefined && tablesOf(base, extension).includes(file)) return true;
-	return file.startsWith('dialects/') && !file.startsWith(`dialects/${dialect.name}/src/`) && (base === undefined || !file.startsWith(`dialects/${base.name}/src/`));
+	return file.startsWith('dialects/') && !file.startsWith(`dialects/${dialect.name}/src/`)
+		&& (base === undefined || !file.startsWith(`dialects/${base.name}/src/`));
 }
 
 test('each entry point of a dialect imports only the files of the dialect, of its base without its tables, and of shared/', () => {
 	for (const dialect of dialects) {
 		for (const entry of dialect.entryPoints) {
 			const names = reachedFiles(entry.file.replace(/\.ts$/, '.js'));
-			assert.ok(names.some((name) => tablesOf(dialect, '.js').includes(name)), `${entry.packagePath}: ${names.join(', ')}`);
+			assert.ok(
+				names.some((name) => tablesOf(dialect, '.js').includes(name)),
+				`${entry.packagePath}: ${names.join(', ')}`,
+			);
 			assert.deepEqual(
-				names.filter((name) => isForeign(dialect, name, '.js') || (!name.startsWith('dialects/') && !name.startsWith('shared/'))),
+				names.filter((name) =>
+					isForeign(dialect, name, '.js') || (!name.startsWith('dialects/') && !name.startsWith('shared/'))
+				),
 				[],
 				entry.packagePath,
 			);
@@ -203,7 +271,11 @@ test('a consumer of the editor bundles only the dialect that it imports', (conte
 	const editorEntry = JSON.stringify(join(repositoryDir, 'codemirror', 'index.ts'));
 	for (const dialect of dialects.filter((item) => item.hasEditor)) {
 		const name = `${dialect.name}EditorDialect`;
-		const files = bundledFiles(`import { sqlEditor } from ${editorEntry};\nimport { ${name} } from ${JSON.stringify(join(repositoryDir, dialect.entryPoints[0].file))};\nconsole.log(sqlEditor(${name}));\n`);
+		const files = bundledFiles(
+			`import { sqlEditor } from ${editorEntry};\nimport { ${name} } from ${
+				JSON.stringify(join(repositoryDir, dialect.entryPoints[0].file))
+			};\nconsole.log(sqlEditor(${name}));\n`,
+		);
 		if (files === null) {
 			context.skip('esbuild is not available');
 			return;
@@ -219,7 +291,9 @@ test('a consumer of the editor bundles only the dialect that it imports', (conte
 
 test('only the codemirror entry point imports CodeMirror, and no other entry point reaches it', () => {
 	const importPattern = /^(?:(?:import|export)\b[^;\n]*?\bfrom|import) ['"]([^'"]+)['"];$/gm;
-	const exportsField = (JSON.parse(readFileSync(join(repositoryDir, 'package.json'), 'utf8')) as { exports: Record<string, { default: string }> }).exports;
+	const exportsField = (JSON.parse(readFileSync(join(repositoryDir, 'package.json'), 'utf8')) as {
+		exports: Record<string, { default: string }>;
+	}).exports;
 	const pending = Object.entries(exportsField)
 		.filter(([name]) => name !== './codemirror')
 		.map(([, target]) => join(repositoryDir, target.default));
@@ -241,10 +315,17 @@ test('only the codemirror entry point imports CodeMirror, and no other entry poi
 		[],
 	);
 	assert.deepEqual(bad, []);
-	const outside = files.filter((file) => file.endsWith('.js') && !file.includes(`${join('dist', 'codemirror')}`) && readFileSync(file, 'utf8').includes('@codemirror/'));
+	const outside = files.filter((file) =>
+		file.endsWith('.js') && !file.includes(`${join('dist', 'codemirror')}`)
+		&& readFileSync(file, 'utf8').includes('@codemirror/')
+	);
 	assert.deepEqual(outside, []);
 });
 
 test('the code of the package outside codemirror/ compiles without the DOM library', () => {
-	execFileSync(process.execPath, [join(repositoryDir, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', join(repositoryDir, 'tsconfig.nodom.json')], { stdio: 'inherit' });
+	execFileSync(process.execPath, [
+		join(repositoryDir, 'node_modules', 'typescript', 'bin', 'tsc'),
+		'-p',
+		join(repositoryDir, 'tsconfig.nodom.json'),
+	], { stdio: 'inherit' });
 });

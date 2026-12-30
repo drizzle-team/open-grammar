@@ -17,11 +17,19 @@ test('the name problems agree with MySQL on the queries and writes of the corpus
 	for (const [index, result] of results.entries()) {
 		assertFewFalseProblems(result.falseProblems.length, result.resolved);
 		const tables = index === 0 ? 'the columns of the statements' : 'only the filler column';
-		context.diagnostic(`With ${tables}: ${result.resolved} statements that the server resolves, ${result.falseProblems.length} false problems.`);
-		context.diagnostic(`With ${tables}: ${result.rejectedForName} statements that the server rejects for a name, ${result.misses.length} misses, ${result.otherMessages.length} other messages.`);
+		context.diagnostic(
+			`With ${tables}: ${result.resolved} statements that the server resolves, ${result.falseProblems.length} false problems.`,
+		);
+		context.diagnostic(
+			`With ${tables}: ${result.rejectedForName} statements that the server rejects for a name, ${result.misses.length} misses, ${result.otherMessages.length} other messages.`,
+		);
 	}
 });
 
 test('each error of a name that the problems find has the message of the server, when the tables have the columns of the statement', () => {
-	assert.deepEqual(compareNames(entries).otherMessages, [], 'The server rejects these statements for a name with a message that none of our problems has.');
+	assert.deepEqual(
+		compareNames(entries).otherMessages,
+		[],
+		'The server rejects these statements for a name with a message that none of our problems has.',
+	);
 });

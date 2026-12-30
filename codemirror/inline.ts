@@ -1,5 +1,5 @@
-import { pickedCompletion, type Completion } from '@codemirror/autocomplete';
-import { StateEffect, StateField, type EditorState, type TransactionSpec } from '@codemirror/state';
+import { type Completion, pickedCompletion } from '@codemirror/autocomplete';
+import { type EditorState, StateEffect, StateField, type TransactionSpec } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import type { NamePosition, Suggestion, SuggestionList } from '../shared/completion/index.ts';
 import type { HighlightToken } from '../shared/highlight.ts';
@@ -30,7 +30,13 @@ export const inlineHiddenField = StateField.define<boolean>({
 	},
 });
 
-const sessionPositions: ReadonlySet<NamePosition> = new Set(['relation', 'preparedStatement', 'cursor', 'savepoint', 'channel']);
+const sessionPositions: ReadonlySet<NamePosition> = new Set([
+	'relation',
+	'preparedStatement',
+	'cursor',
+	'savepoint',
+	'channel',
+]);
 const nameClasses: ReadonlySet<string> = new Set(['identifier', 'quoted_identifier', 'function', 'type']);
 const triviaClasses: ReadonlySet<string> = new Set(['whitespace', 'comment']);
 
@@ -42,7 +48,8 @@ export function insertTextOf(suggestion: Suggestion): string {
 /** True when a suggestion is a function that the place calls, and no parenthesis follows the word. */
 export function isCall(state: EditorState, list: SuggestionList, suggestion: Suggestion): boolean {
 	const { positions } = list.syntax;
-	return suggestion.kind === 'function' && (positions.includes('column') || positions.includes('relation')) && !/^\s*\(/.test(state.sliceDoc(list.replace.end, list.replace.end + 20));
+	return suggestion.kind === 'function' && (positions.includes('column') || positions.includes('relation'))
+		&& !/^\s*\(/.test(state.sliceDoc(list.replace.end, list.replace.end + 20));
 }
 
 /** Inserts a call with the cursor between its parentheses. */
@@ -58,7 +65,10 @@ export function applyCall(view: EditorView, completion: Completion, from: number
 }
 
 /** The tokens next to the offset, without whitespace and comments. */
-function tokensAround(tokens: readonly HighlightToken[], offset: number): { before?: HighlightToken; after?: HighlightToken } {
+function tokensAround(
+	tokens: readonly HighlightToken[],
+	offset: number,
+): { before?: HighlightToken; after?: HighlightToken } {
 	let low = 0;
 	let high = tokens.length;
 	while (low < high) {
@@ -67,9 +77,13 @@ function tokensAround(tokens: readonly HighlightToken[], offset: number): { befo
 		else high = middle;
 	}
 	let before: HighlightToken | undefined;
-	for (let index = low - 1; index >= 0 && before === undefined; index--) if (!triviaClasses.has(tokens[index].class)) before = tokens[index];
+	for (let index = low - 1; index >= 0 && before === undefined; index--) {
+		if (!triviaClasses.has(tokens[index].class)) before = tokens[index];
+	}
 	let after: HighlightToken | undefined;
-	for (let index = low; index < tokens.length && after === undefined; index++) if (!triviaClasses.has(tokens[index].class)) after = tokens[index];
+	for (let index = low; index < tokens.length && after === undefined; index++) {
+		if (!triviaClasses.has(tokens[index].class)) after = tokens[index];
+	}
 	return { before, after };
 }
 
@@ -81,13 +95,18 @@ function tokensAround(tokens: readonly HighlightToken[], offset: number): { befo
  */
 function isQuietNamePlace(state: EditorState, list: SuggestionList, offset: number): boolean {
 	const syntax = list.syntax;
-	if (syntax.qualifier.length > 0 || syntax.positions.includes('column') || syntax.keywords.includes('IF') || syntax.keywords.includes('TEMPORARY')) return false;
+	if (
+		syntax.qualifier.length > 0 || syntax.positions.includes('column') || syntax.keywords.includes('IF')
+		|| syntax.keywords.includes('TEMPORARY')
+	) return false;
 	if (!syntax.positions.some((position) => sessionPositions.has(position))) return false;
 	const first = list.suggestions[0];
 	if (first === undefined || first.kind === 'keyword') return false;
 	const document = state.field(documentField).current();
 	const statement = document.statementAt(offset);
-	if (statement !== undefined && /^create\b/i.test(document.source.slice(statement.start, statement.start + 7))) return false;
+	if (statement !== undefined && /^create\b/i.test(document.source.slice(statement.start, statement.start + 7))) {
+		return false;
+	}
 	const { before, after } = tokensAround(document.highlight(), offset);
 	return before?.class === 'keyword' && (after === undefined || !nameClasses.has(after.class));
 }
@@ -123,7 +142,10 @@ function spacesEnd(source: string, offset: number): number {
 /** The inline suggestion of an editor state, or null. The view also hides it without focus, or when `inlineSuggestions` is not installed. */
 export function inlineSuggestionAt(state: EditorState): InlineSuggestion | null {
 	const selection = state.selection;
-	if (state.readOnly || selection.ranges.length > 1 || !selection.main.empty || state.field(inlineHiddenField, false) === true) return null;
+	if (
+		state.readOnly || selection.ranges.length > 1 || !selection.main.empty
+		|| state.field(inlineHiddenField, false) === true
+	) return null;
 	const value = state.field(documentField);
 	// A slow parse waits for the next frame, and the inline suggestion waits with it.
 	if (value.isStale) return null;
@@ -187,7 +209,8 @@ export type TabAction =
  */
 export function tabActionOf(inline: InlineSuggestion | null, selected: Completion | null): TabAction {
 	if (selected !== null) {
-		const isSame = inline !== null && isSuggestionCompletion(selected) && selected.suggestion.kind === inline.suggestion.kind && selected.suggestion.label === inline.suggestion.label;
+		const isSame = inline !== null && isSuggestionCompletion(selected)
+			&& selected.suggestion.kind === inline.suggestion.kind && selected.suggestion.label === inline.suggestion.label;
 		return isSame ? { kind: 'inline', inline } : { kind: 'popup', completion: selected };
 	}
 	return inline !== null ? { kind: 'inline', inline } : { kind: 'none' };

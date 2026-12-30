@@ -1,6 +1,6 @@
+import { PGlite } from '@electric-sql/pglite';
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { PGlite } from '@electric-sql/pglite';
 import { tokenize } from '../../dialects/postgres/src/lexer.ts';
 import { filterTokens, lookaheadKind } from '../../dialects/postgres/src/token-filter.ts';
 

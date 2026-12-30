@@ -1,6 +1,6 @@
-import type { CstNodes } from '../../generated/cst.ts';
 import { childOf, createNode, hasToken } from '../../../../../shared/ast/cst.ts';
-import { type BuildContext } from '../cst.ts';
+import type { CstNodes } from '../../generated/cst.ts';
+import type { BuildContext } from '../cst.ts';
 import type { AlterSequence, CreateSequence } from '../types/tables.ts';
 import { buildOptionalSequenceOptions, buildSequenceOptions } from './columns.ts';
 import { buildQualifiedName } from './names.ts';

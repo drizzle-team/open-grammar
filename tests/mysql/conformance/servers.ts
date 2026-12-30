@@ -2,8 +2,8 @@
 // supported version, and the containers that run them. The MariaDB tools
 // start their servers here too.
 
-import { execFileSync } from 'node:child_process';
 import mysql from 'mysql2/promise';
+import { execFileSync } from 'node:child_process';
 
 export interface Server {
 	readonly version: string;
@@ -43,7 +43,19 @@ export async function startServer(server: Server): Promise<RunningServer> {
 	const isRunning = docker('ps', '--filter', `name=^${name}$`, '--format', '{{.Names}}') === name;
 	if (!isRunning) {
 		docker('rm', '-f', name);
-		docker('run', '--detach', '--name', name, '--publish', '127.0.0.1::3306', '--tmpfs', '/var/lib/mysql', '--env', `MYSQL_ROOT_PASSWORD=${rootPassword}`, server.image);
+		docker(
+			'run',
+			'--detach',
+			'--name',
+			name,
+			'--publish',
+			'127.0.0.1::3306',
+			'--tmpfs',
+			'/var/lib/mysql',
+			'--env',
+			`MYSQL_ROOT_PASSWORD=${rootPassword}`,
+			server.image,
+		);
 	}
 	const port = Number(docker('port', name, '3306/tcp').split('\n')[0].split(':').pop());
 	const connect = (user = 'root', password = rootPassword, database?: string) =>
@@ -66,13 +78,17 @@ export async function startServer(server: Server): Promise<RunningServer> {
 			const [rows] = await connection.query<mysql.RowDataPacket[]>('SELECT VERSION() AS version');
 			await connection.end();
 			// MariaDB adds a suffix, such as 11.4.14-MariaDB-ubu2404.
-			if (rows[0].version.split('-')[0] !== server.version) throw new Error(`The image ${server.image} runs the version ${rows[0].version}, not ${server.version}.`);
+			if (rows[0].version.split('-')[0] !== server.version) {
+				throw new Error(`The image ${server.image} runs the version ${rows[0].version}, not ${server.version}.`);
+			}
 			break;
 		} catch (error) {
 			if (error instanceof Error && error.message.startsWith('The image')) throw error;
 			// The image runs a temporary server without networking during its
 			// first start, so the connection fails until the real server is up.
-			if (Date.now() > deadline) throw new Error(`The server ${server.version} did not start in ${name}.`, { cause: error });
+			if (Date.now() > deadline) {
+				throw new Error(`The server ${server.version} did not start in ${name}.`, { cause: error });
+			}
 			await new Promise((resolve) => setTimeout(resolve, 1000));
 		}
 	}

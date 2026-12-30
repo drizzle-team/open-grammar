@@ -3,8 +3,12 @@ import type { LexToken } from '../../../shared/parser/types.ts';
 import { keywords } from './generated/keywords.ts';
 
 const keywordKinds: ReadonlySet<string> = new Set(keywords.map((keyword) => keyword.token));
-const unreservedKinds: ReadonlySet<string> = new Set(keywords.filter((keyword) => keyword.category === 'unreserved').map((keyword) => keyword.token));
-const reservedWords: ReadonlySet<string> = new Set(keywords.filter((keyword) => keyword.category === 'reserved').map((keyword) => keyword.name.toUpperCase()));
+const unreservedKinds: ReadonlySet<string> = new Set(
+	keywords.filter((keyword) => keyword.category === 'unreserved').map((keyword) => keyword.token),
+);
+const reservedWords: ReadonlySet<string> = new Set(
+	keywords.filter((keyword) => keyword.category === 'reserved').map((keyword) => keyword.name.toUpperCase()),
+);
 
 /** The table hints that can stand in brackets without WITH directly after a table, as `t (NOLOCK)`. */
 const oldTableHints: ReadonlySet<string> = new Set([
@@ -44,14 +48,64 @@ const phrases: readonly { readonly words: readonly string[]; readonly kind: stri
 	{ words: ['FOR', 'PATH'], kind: 'FOR_PATH' },
 ];
 const phrasesByFirstWord = new Map<string, (typeof phrases)[number][]>();
-for (const phrase of phrases) phrasesByFirstWord.set(phrase.words[0], [...(phrasesByFirstWord.get(phrase.words[0]) ?? []), phrase]);
+for (const phrase of phrases) {
+	phrasesByFirstWord.set(phrase.words[0], [...(phrasesByFirstWord.get(phrase.words[0]) ?? []), phrase]);
+}
 
 /** The first words of the kinds of objects of DROP. DROP before another word is a clause of an ALTER, as in `ALTER ROLE r DROP MEMBER u`. */
 const dropKindWords: ReadonlySet<string> = new Set([
-	'AGGREGATE', 'APPLICATION', 'ASSEMBLY', 'ASYMMETRIC', 'AVAILABILITY', 'BROKER', 'CERTIFICATE', 'COLUMN', 'CONTRACT', 'COUNTER', 'CREDENTIAL', 'CRYPTOGRAPHIC',
-	'DATABASE', 'DEFAULT', 'ENDPOINT', 'EVENT', 'EXTERNAL', 'FEDERATION', 'FULLTEXT', 'FUNCTION', 'INDEX', 'LOGIN', 'MASTER', 'MATERIALIZED', 'MESSAGE',
-	'PARTITION', 'PROC', 'PROCEDURE', 'QUEUE', 'REMOTE', 'RESOURCE', 'ROLE', 'ROUTE', 'RULE', 'SCHEMA', 'SEARCH', 'SECURITY', 'SENSITIVITY', 'SEQUENCE',
-	'SERVER', 'SERVICE', 'SIGNATURE', 'STATISTICS', 'SYMMETRIC', 'SYNONYM', 'TABLE', 'TRIGGER', 'TYPE', 'USER', 'VIEW', 'WORKLOAD', 'XML',
+	'AGGREGATE',
+	'APPLICATION',
+	'ASSEMBLY',
+	'ASYMMETRIC',
+	'AVAILABILITY',
+	'BROKER',
+	'CERTIFICATE',
+	'COLUMN',
+	'CONTRACT',
+	'COUNTER',
+	'CREDENTIAL',
+	'CRYPTOGRAPHIC',
+	'DATABASE',
+	'DEFAULT',
+	'ENDPOINT',
+	'EVENT',
+	'EXTERNAL',
+	'FEDERATION',
+	'FULLTEXT',
+	'FUNCTION',
+	'INDEX',
+	'LOGIN',
+	'MASTER',
+	'MATERIALIZED',
+	'MESSAGE',
+	'PARTITION',
+	'PROC',
+	'PROCEDURE',
+	'QUEUE',
+	'REMOTE',
+	'RESOURCE',
+	'ROLE',
+	'ROUTE',
+	'RULE',
+	'SCHEMA',
+	'SEARCH',
+	'SECURITY',
+	'SENSITIVITY',
+	'SEQUENCE',
+	'SERVER',
+	'SERVICE',
+	'SIGNATURE',
+	'STATISTICS',
+	'SYMMETRIC',
+	'SYNONYM',
+	'TABLE',
+	'TRIGGER',
+	'TYPE',
+	'USER',
+	'VIEW',
+	'WORKLOAD',
+	'XML',
 ]);
 
 /** True when DROP before these words is a clause: no kind of object follows, or COLUMN or EVENT without the rest of a kind. */
@@ -79,7 +133,8 @@ function followsPredicate(source: string, tokens: readonly LexToken[], index: nu
 }
 
 function isName(token: LexToken | undefined): boolean {
-	return token !== undefined && (token.kind === 'IDENT' || token.kind === 'QUOTED_IDENT' || unreservedKinds.has(token.kind));
+	return token !== undefined
+		&& (token.kind === 'IDENT' || token.kind === 'QUOTED_IDENT' || unreservedKinds.has(token.kind));
 }
 
 /** The index after the bracket that closes the one at `open`, or -1. */
@@ -100,7 +155,9 @@ function closingIndex(tokens: readonly LexToken[], open: number): number {
 function startsCtes(source: string, tokens: readonly LexToken[], index: number): boolean {
 	const next = tokens[index + 1];
 	if (next === undefined) return false;
-	if ((next.kind === 'XMLNAMESPACES' || next.kind === 'CHANGE_TRACKING_CONTEXT') && tokens[index + 2]?.kind === '(') return true;
+	if ((next.kind === 'XMLNAMESPACES' || next.kind === 'CHANGE_TRACKING_CONTEXT') && tokens[index + 2]?.kind === '(') {
+		return true;
+	}
 	if (!isName(next)) return false;
 	let after = index + 2;
 	if (tokens[after]?.kind === '(') {
@@ -130,13 +187,21 @@ export function filterTokens(source: string, tokens: readonly LexToken[]): Filte
 		const token = tokens[index];
 		let kind = token.kind;
 		let count = 1;
-		const phrase = phrasesByFirstWord.get(upper(index))?.find((candidate) => candidate.words.every((word, offset) => upper(index + offset) === word && tokens[index + offset].kind !== 'QUOTED_IDENT'));
+		const phrase = phrasesByFirstWord.get(upper(index))?.find((candidate) =>
+			candidate.words.every((word, offset) =>
+				upper(index + offset) === word && tokens[index + offset].kind !== 'QUOTED_IDENT'
+			)
+		);
 		if (phrase !== undefined) {
 			kind = phrase.kind;
 			count = phrase.words.length;
 		} else if (kind === 'DROP' && isDropClause(upper(index + 1), upper(index + 2))) {
 			kind = 'DROP_CLAUSE';
-		} else if (kind === 'ALTER' && (['FILTER', 'BLOCK'].includes(upper(index + 1)) || (upper(index + 1) === 'COLUMN' && !['MASTER', 'ENCRYPTION'].includes(upper(index + 2))))) {
+		} else if (
+			kind === 'ALTER'
+			&& (['FILTER', 'BLOCK'].includes(upper(index + 1))
+				|| (upper(index + 1) === 'COLUMN' && !['MASTER', 'ENCRYPTION'].includes(upper(index + 2))))
+		) {
 			kind = 'ALTER_CLAUSE';
 		} else if (upper(index) === 'START' && upper(index + 1) === 'UPDATE' && upper(index + 2) === 'POPULATION') {
 			kind = 'START_UPDATE';
@@ -144,12 +209,18 @@ export function filterTokens(source: string, tokens: readonly LexToken[]): Filte
 		} else if (kind === 'MERGE' && upper(index + 1) === 'RANGE' && tokens[index + 2]?.kind === '(') {
 			kind = 'MERGE_RANGE';
 			count = 2;
-		} else if ((kind === 'AFTER' || kind === 'BEFORE') && ['INSERT', 'UPDATE', 'DELETE'].includes(upper(index + 1)) && followsPredicate(source, tokens, index)) {
+		} else if (
+			(kind === 'AFTER' || kind === 'BEFORE') && ['INSERT', 'UPDATE', 'DELETE'].includes(upper(index + 1))
+			&& followsPredicate(source, tokens, index)
+		) {
 			kind = 'DML_EVENT';
 			count = 2;
 		} else if (wordsWithFollowers.has(kind) && !wordsWithFollowers.get(kind)!.has(tokens[index + 1]?.kind ?? '')) {
 			kind = 'IDENT';
-		} else if (kind === 'IF' && tokens[index + 1]?.kind === 'EXISTS' && tokens[index + 2] !== undefined && tokens[index + 2].kind !== '(') {
+		} else if (
+			kind === 'IF' && tokens[index + 1]?.kind === 'EXISTS' && tokens[index + 2] !== undefined
+			&& tokens[index + 2].kind !== '('
+		) {
 			kind = 'IF_EXISTS';
 			count = 2;
 		} else if (kind === 'SET' && tokens[index + 1]?.kind === '(') {
@@ -167,11 +238,16 @@ export function filterTokens(source: string, tokens: readonly LexToken[]): Filte
 		} else if (kind === '(') {
 			const next = tokens[index + 1];
 			if (next?.kind === 'SELECT') kind = 'QUERY_PARENTHESIS';
-			else if (isName(tokens[index - 1]) && next !== undefined && oldTableHints.has(upper(index + 1)) && next.kind !== 'QUOTED_IDENT') {
+			else if (
+				isName(tokens[index - 1]) && next !== undefined && oldTableHints.has(upper(index + 1))
+				&& next.kind !== 'QUOTED_IDENT'
+			) {
 				const after = tokens[index + 2]?.kind;
 				if (after === ')' || after === ',' || (upper(index + 1) === 'INDEX' && (after === '(' || after === '='))) {
 					const close = closingIndex(tokens, index);
-					kind = close > 0 && (tokens[close]?.kind === 'AS' || isName(tokens[close])) ? 'HINT_PARENTHESIS_BEFORE_ALIAS' : 'HINT_PARENTHESIS';
+					kind = close > 0 && (tokens[close]?.kind === 'AS' || isName(tokens[close]))
+						? 'HINT_PARENTHESIS_BEFORE_ALIAS'
+						: 'HINT_PARENTHESIS';
 				}
 			}
 		}
@@ -218,14 +294,20 @@ export function describeSyntaxError(
 	if (token === null) return { message: 'Incorrect syntax near the end of the batch.', code: '102' };
 	const first = tokens[0];
 	const firstWord = first === undefined ? '' : source.slice(first.start, first.end).toUpperCase();
-	if (index === 1 && token.kind === '<' && reservedWords.has(firstWord)) return { ...messageAt(source, token), start: first.start, end: first.end };
+	if (index === 1 && token.kind === '<' && reservedWords.has(firstWord)) {
+		return { ...messageAt(source, token), start: first.start, end: first.end };
+	}
 	const kind = tokens[1];
-	if (index === 2 && token.kind === '<' && definitionWords.has(firstWord) && unreservedKinds.has(kind.kind)) return { ...messageAt(source, token), start: kind.start, end: kind.end };
+	if (index === 2 && token.kind === '<' && definitionWords.has(firstWord) && unreservedKinds.has(kind.kind)) {
+		return { ...messageAt(source, token), start: kind.start, end: kind.end };
+	}
 	return messageAt(source, token);
 }
 
 function messageAt(source: string, token: GrammarToken): { readonly message: string; readonly code: string } {
 	const text = source.slice(token.start, token.end);
-	if ((keywordKinds.has(token.kind) && !unreservedKinds.has(token.kind)) || reservedWords.has(text.toUpperCase())) return { message: `Incorrect syntax near the keyword '${text}'.`, code: '156' };
+	if ((keywordKinds.has(token.kind) && !unreservedKinds.has(token.kind)) || reservedWords.has(text.toUpperCase())) {
+		return { message: `Incorrect syntax near the keyword '${text}'.`, code: '156' };
+	}
 	return { message: `Incorrect syntax near '${text}'.`, code: '102' };
 }

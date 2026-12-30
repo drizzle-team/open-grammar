@@ -1,31 +1,116 @@
+import {
+	childrenOf,
+	type FormatDialect,
+	type FormatOptions as LayoutOptions,
+	type FormatRules,
+	formatText as formatWith,
+	innermost,
+	isOfKind,
+	LayoutBuilder,
+} from '../../../shared/format/format.ts';
+import {
+	concat,
+	exactText,
+	group,
+	hardLine,
+	indent,
+	join,
+	type Layout,
+	line,
+	print,
+} from '../../../shared/format/layout.ts';
 import type { CstElement, CstNode, CstToken, ParseResult } from '../../../shared/parser/types.ts';
-import { childrenOf, formatText as formatWith, innermost, isOfKind, LayoutBuilder, type FormatDialect, type FormatOptions as LayoutOptions, type FormatRules } from '../../../shared/format/format.ts';
-import { concat, exactText, group, hardLine, indent, join, line, print, type Layout } from '../../../shared/format/layout.ts';
-import { parse, tokenize, type MssqlOptions } from './dialect.ts';
+import { type MssqlOptions, parse, tokenize } from './dialect.ts';
 import { highlightRules, keywordWordsOf } from './highlight.ts';
 
 export interface FormatOptions extends LayoutOptions, MssqlOptions {}
 
 const rules: Omit<FormatRules, 'parse' | 'tokenize'> = {
 	highlight: highlightRules,
-	punctuation: { QUERY_PARENTHESIS: '(', HINT_PARENTHESIS: '(', HINT_PARENTHESIS_BEFORE_ALIAS: '(', DOUBLE_COLON: '::', LEFT_BRACE: '{', RIGHT_BRACE: '}' },
-	attachedParenthesisRules: new Set(['function_call', 'special_function', 'cast_function', 'rowset_function', 'function_table', 'member_access', 'static_member', 'table_hint', 'create_function', 'predicate', 'set_clause', 'change_target']),
-	attachedRules: new Set([
-		'data_type_optional_left_parenthesis_list_right_parenthesis', 'data_type_optional_left_parenthesis_type_argument_right_parenthesis', 'for_option_optional_left_parenthesis_STRING_right_parenthesis',
-		'member_access_optional_left_parenthesis_optional_right_parenthesis', 'static_member_optional_left_parenthesis_optional_right_parenthesis',
+	punctuation: {
+		QUERY_PARENTHESIS: '(',
+		HINT_PARENTHESIS: '(',
+		HINT_PARENTHESIS_BEFORE_ALIAS: '(',
+		DOUBLE_COLON: '::',
+		LEFT_BRACE: '{',
+		RIGHT_BRACE: '}',
+	},
+	attachedParenthesisRules: new Set([
+		'function_call',
+		'special_function',
+		'cast_function',
+		'rowset_function',
+		'function_table',
+		'member_access',
+		'static_member',
+		'table_hint',
+		'create_function',
+		'predicate',
+		'set_clause',
+		'change_target',
 	]),
-	separateWords: new Set(['AS', 'WHEN', 'THEN', 'ELSE', ',', 'FROM', 'USING', 'AND', 'OR', 'NOT', 'IN', 'EXISTS', 'ALL', 'ANY', 'SOME']),
+	attachedRules: new Set([
+		'data_type_optional_left_parenthesis_list_right_parenthesis',
+		'data_type_optional_left_parenthesis_type_argument_right_parenthesis',
+		'for_option_optional_left_parenthesis_STRING_right_parenthesis',
+		'member_access_optional_left_parenthesis_optional_right_parenthesis',
+		'static_member_optional_left_parenthesis_optional_right_parenthesis',
+	]),
+	separateWords: new Set([
+		'AS',
+		'WHEN',
+		'THEN',
+		'ELSE',
+		',',
+		'FROM',
+		'USING',
+		'AND',
+		'OR',
+		'NOT',
+		'IN',
+		'EXISTS',
+		'ALL',
+		'ANY',
+		'SOME',
+	]),
 	quantifiers: new Set(),
 	tightTokens: {},
 	unspacedTokens: new Set(['::']),
 	signRules: new Set(['expression', 'simple_value', 'set_value', 'type_argument', 'set_statement']),
 	expressionRules: new Set(['expression', 'condition']),
-	breakingOperators: new Set(['+', '-', '*', '/', '%', '^', 'AMPERSAND', 'VERTICAL_LINE', 'LEFT_SHIFT', 'RIGHT_SHIFT', 'CONCAT']),
-	clauseRules: new Set(['select_statement', 'select_body', 'select_clause', 'simple_select', 'values_clause', 'cte_statement', 'insert_statement', 'update_statement', 'delete_statement', 'merge_statement']),
+	breakingOperators: new Set([
+		'+',
+		'-',
+		'*',
+		'/',
+		'%',
+		'^',
+		'AMPERSAND',
+		'VERTICAL_LINE',
+		'LEFT_SHIFT',
+		'RIGHT_SHIFT',
+		'CONCAT',
+	]),
+	clauseRules: new Set([
+		'select_statement',
+		'select_body',
+		'select_clause',
+		'simple_select',
+		'values_clause',
+		'cte_statement',
+		'insert_statement',
+		'update_statement',
+		'delete_statement',
+		'merge_statement',
+	]),
 	columnListRules: new Set(['table_definition_table_element_list']),
 	optionListRules: new Set(),
 	ownLineRules: new Set(),
-	innerClauseRules: new Set(['window_specification_optional_PARTITION_BY_expression_list', 'window_specification_optional_sort_clause', 'window_specification_optional_frame_clause']),
+	innerClauseRules: new Set([
+		'window_specification_optional_PARTITION_BY_expression_list',
+		'window_specification_optional_sort_clause',
+		'window_specification_optional_frame_clause',
+	]),
 	innerListRules: new Set(['window_specification']),
 	breakingParts: {
 		table_constraint: new Set(['REFERENCES', 'references_clause_optional_list']),
@@ -40,8 +125,23 @@ const rules: Omit<FormatRules, 'parse' | 'tokenize'> = {
 
 /** The clauses of a query or a write that `clausePart` lays out. */
 const clausePartRules: ReadonlySet<string> = new Set([
-	'with_clause', 'into_clause', 'from_clause', 'where_clause', 'group_clause', 'having_clause', 'window_clause', 'sort_clause', 'offset_clause', 'for_clause', 'option_clause',
-	'output_clause', 'select_statement', 'select_body', 'select_clause', 'simple_select', 'values_clause',
+	'with_clause',
+	'into_clause',
+	'from_clause',
+	'where_clause',
+	'group_clause',
+	'having_clause',
+	'window_clause',
+	'sort_clause',
+	'offset_clause',
+	'for_clause',
+	'option_clause',
+	'output_clause',
+	'select_statement',
+	'select_body',
+	'select_clause',
+	'simple_select',
+	'values_clause',
 ]);
 
 /** The rules whose words keep the white space of the source between them, because they take any word and any operator. */
@@ -49,8 +149,20 @@ const wordRules: ReadonlySet<string> = new Set(['phrase_words', 'option_item', '
 
 /** The tokens that the token filter joins from several words, such as AT TIME ZONE. */
 const joinedKinds: ReadonlySet<string> = new Set([
-	'AT_TIME_ZONE', 'NEXT_VALUE_FOR', 'WITHIN_GROUP', 'NULLS_TREATMENT', 'NULL_ON_NULL', 'ABSENT_ON_NULL', 'FOR_SYSTEM_TIME', 'FOR_PATH', 'WITH_CHECK_OPTION', 'IF_EXISTS',
-	'END_CONVERSATION', 'START_UPDATE', 'MERGE_RANGE', 'DML_EVENT',
+	'AT_TIME_ZONE',
+	'NEXT_VALUE_FOR',
+	'WITHIN_GROUP',
+	'NULLS_TREATMENT',
+	'NULL_ON_NULL',
+	'ABSENT_ON_NULL',
+	'FOR_SYSTEM_TIME',
+	'FOR_PATH',
+	'WITH_CHECK_OPTION',
+	'IF_EXISTS',
+	'END_CONVERSATION',
+	'START_UPDATE',
+	'MERGE_RANGE',
+	'DML_EVENT',
 ]);
 
 class MssqlLayout extends LayoutBuilder {
@@ -59,12 +171,18 @@ class MssqlLayout extends LayoutBuilder {
 
 	constructor(...[rules, source, options, comments, statement, tokens]: ConstructorParameters<typeof LayoutBuilder>) {
 		super(rules, source, options, comments, statement, tokens);
-		this.rootWithGo = tokens.some((token) => token.kind !== 'GO' && this.textOf(token).toUpperCase() === 'GO') ? statement.cst : undefined;
-		if (options.keywordCase !== 'preserve') for (const start of keywordWordsOf(source, statement.cst)) this.keywords.add(start);
+		this.rootWithGo = tokens.some((token) => token.kind !== 'GO' && this.textOf(token).toUpperCase() === 'GO')
+			? statement.cst
+			: undefined;
+		if (options.keywordCase !== 'preserve') {
+			for (const start of keywordWordsOf(source, statement.cst)) this.keywords.add(start);
+		}
 		// The keyword case changes each word of a token that the filter made from several words.
 		for (const token of tokens) {
 			if (!this.keywords.has(token.start) || !joinedKinds.has(token.kind)) continue;
-			for (const word of this.rules.tokenize(this.textOf(token)).tokens.slice(1)) if (!word.isTrivia) this.keywords.add(token.start + word.start);
+			for (const word of this.rules.tokenize(this.textOf(token)).tokens.slice(1)) {
+				if (!word.isTrivia) this.keywords.add(token.start + word.start);
+			}
 		}
 	}
 
@@ -105,7 +223,9 @@ class MssqlLayout extends LayoutBuilder {
 	readonly detached = new Set<CstToken>();
 
 	override withComments(first: CstToken, text: Layout, last: CstToken): Layout {
-		return this.detached.has(first) ? concat([text, ...this.commentsAfter(last)]) : super.withComments(first, text, last);
+		return this.detached.has(first)
+			? concat([text, ...this.commentsAfter(last)])
+			: super.withComments(first, text, last);
 	}
 
 	/** A statement of a list as a group. The comments before it stand outside the group, so that they do not break its lines. */
@@ -123,11 +243,18 @@ class MssqlLayout extends LayoutBuilder {
 		const next = this.tokensByStart.get(right.start);
 		if (previous !== undefined && next !== undefined) {
 			const gap = previous.end === next.start ? '' : ' ';
-			if (wordRules.has(parent.kind) || previous.kind === 'PROCEDURE_SEMICOLON' || next.kind === 'PROCEDURE_SEMICOLON') return gap;
+			if (
+				wordRules.has(parent.kind) || previous.kind === 'PROCEDURE_SEMICOLON' || next.kind === 'PROCEDURE_SEMICOLON'
+			) return gap;
 			// The name of a function before `(` and the parameters of CREATE FUNCTION.
 			if (parent.kind === 'create_function' && this.kindOf(next) === '(') return left.type === 'node' ? '' : ' ';
 			// A name directly before `:` would become a label.
-			if (this.kindOf(next) === ':') return previous.tokenClass === 'identifier' || previous.tokenClass === 'quoted_identifier' || previous.tokenClass === 'keyword' ? ' ' : '';
+			if (this.kindOf(next) === ':') {
+				return previous.tokenClass === 'identifier' || previous.tokenClass === 'quoted_identifier'
+						|| previous.tokenClass === 'keyword'
+					? ' '
+					: '';
+			}
 		}
 		return super.separator(left, right, parent);
 	}
@@ -142,10 +269,13 @@ class MssqlLayout extends LayoutBuilder {
 				return this.setOperation(node, children);
 			case 'simple_select': {
 				const targets = children.findIndex((child) => isOfKind(child, 'target_list'));
-				return [this.clause(children.slice(0, targets + 1), node), ...children.slice(targets + 1).flatMap((child) => this.clausePart(child))];
+				return [
+					this.clause(children.slice(0, targets + 1), node),
+					...children.slice(targets + 1).flatMap((child) => this.clausePart(child)),
+				];
 			}
 			case 'values_clause':
-				return [this.rows(children[0], this.partsOf(children[1] as CstNode), children[1] as CstNode)];
+				return [this.rows(children[0], this.partsOf(children[1] as CstNode))];
 			case 'insert_statement':
 				return this.insert(node, children);
 			case 'merge_statement':
@@ -167,7 +297,10 @@ class MssqlLayout extends LayoutBuilder {
 		const result = this.clauses(operations[operations.length - 1].children[0]);
 		for (const operation of operations.reverse()) {
 			const right = operation.children.length - 1;
-			result.push(this.sequence(operation.children.slice(1, right), operation.node), ...this.clauses(operation.children[right]));
+			result.push(
+				this.sequence(operation.children.slice(1, right), operation.node),
+				...this.clauses(operation.children[right]),
+			);
 		}
 		return result;
 	}
@@ -180,8 +313,9 @@ class MssqlLayout extends LayoutBuilder {
 		const result: Layout[] = [this.sequence(children.slice(0, head), node)];
 		for (const child of children.slice(head, source)) result.push(...this.clausePart(child));
 		const [first, ...rest] = childrenOf(children[source] as CstNode);
-		if (rest.length === 0 && first.type === 'node') result.push(...(this.clauseStatement(first) !== undefined ? this.clauses(first) : [this.build(first)]));
-		else result.push(this.sequence([first, ...rest], children[source] as CstNode));
+		if (rest.length === 0 && first.type === 'node') {
+			result.push(...(this.clauseStatement(first) !== undefined ? this.clauses(first) : [this.build(first)]));
+		} else result.push(this.sequence([first, ...rest], children[source] as CstNode));
 		for (const child of children.slice(source + 1)) result.push(...this.clausePart(child));
 		return result;
 	}
@@ -202,10 +336,16 @@ class MssqlLayout extends LayoutBuilder {
 		const using = children.findIndex((child) => this.isToken(child, 'USING'));
 		const on = children.findIndex((child) => this.isToken(child, 'ON'));
 		const result: Layout[] = [this.sequence(children.slice(0, using), node)];
-		result.push(group(this.sequence(children.slice(using, on), node), indent(line, this.build(children[on]), ' ', this.content(children[on + 1]))));
+		result.push(
+			group(
+				this.sequence(children.slice(using, on), node),
+				indent(line, this.build(children[on]), ' ', this.content(children[on + 1])),
+			),
+		);
 		for (const child of children.slice(on + 2)) {
-			if (isOfKind(child, 'merge_statement_merge_when_clause_list')) result.push(...childrenOf(child).map((when) => this.whenClause(when as CstNode)));
-			else result.push(...this.clausePart(child));
+			if (isOfKind(child, 'merge_statement_merge_when_clause_list')) {
+				result.push(...childrenOf(child).map((when) => this.whenClause(when as CstNode)));
+			} else result.push(...this.clausePart(child));
 		}
 		return result;
 	}
@@ -218,13 +358,15 @@ class MssqlLayout extends LayoutBuilder {
 	}
 
 	/** VALUES and its rows, all on one line when they fit, otherwise one row per line. */
-	rows(word: CstElement, elements: readonly CstElement[], parent: CstNode): Layout {
+	rows(word: CstElement, elements: readonly CstElement[]): Layout {
 		const rows: Layout[] = [];
 		for (const element of elements) {
 			if (this.isToken(element, ',')) rows[rows.length - 1] = concat([rows[rows.length - 1], this.build(element)]);
 			else rows.push(this.build(element));
 		}
-		return rows.length === 1 ? concat([this.build(word), ' ', rows[0]]) : group(this.build(word), indent(line, join(rows, line)));
+		return rows.length === 1
+			? concat([this.build(word), ' ', rows[0]])
+			: group(this.build(word), indent(line, join(rows, line)));
 	}
 
 	/** The clause of `clausePartRules` that the element holds, or undefined. */
@@ -243,7 +385,7 @@ class MssqlLayout extends LayoutBuilder {
 				return [concat([this.build(children[0]), ' ', this.sequence(this.partsOf(list), list)])];
 			}
 			case 'from_clause':
-				return this.tableLines(children[0], children[1] as CstNode, node);
+				return this.tableLines(children[0], children[1] as CstNode);
 			case 'where_clause':
 			case 'having_clause':
 			case 'window_clause':
@@ -252,7 +394,9 @@ class MssqlLayout extends LayoutBuilder {
 			case 'group_clause': {
 				const list = children.findIndex((child) => child.type === 'node' && child.kind.endsWith('_list'));
 				const clause = this.clause(children.slice(0, list + 1), node);
-				return [list === children.length - 1 ? clause : concat([clause, ' ', this.sequence(children.slice(list + 1), node)])];
+				return [
+					list === children.length - 1 ? clause : concat([clause, ' ', this.sequence(children.slice(list + 1), node)]),
+				];
 			}
 			case 'output_clause':
 				return children.map((part) => this.outputPart(part as CstNode));
@@ -280,7 +424,7 @@ class MssqlLayout extends LayoutBuilder {
 	}
 
 	/** FROM and its tables: one entry per join, and the joins stand at the level of the clause. */
-	tableLines(word: CstElement, list: CstNode, parent: CstNode): Layout[] {
+	tableLines(word: CstElement, list: CstNode): Layout[] {
 		const items = this.partsOf(list);
 		if (items.length > 1) return [group(this.build(word), indent(line, this.sequence(items, list)))];
 		const [first, ...joins] = this.joins(items[0]);
@@ -297,7 +441,9 @@ class MssqlLayout extends LayoutBuilder {
 			const children = childrenOf(inner);
 			const on = children.findIndex((child) => this.isToken(child, 'ON'));
 			const table = this.sequence(children.slice(1, on < 0 ? children.length : on), inner);
-			joins.push(on < 0 ? table : group(table, indent(line, this.build(children[on]), ' ', this.content(children[on + 1]))));
+			joins.push(
+				on < 0 ? table : group(table, indent(line, this.build(children[on]), ' ', this.content(children[on + 1]))),
+			);
 			current = children[0];
 		}
 		return [this.build(current), ...joins.reverse()];
@@ -306,7 +452,12 @@ class MssqlLayout extends LayoutBuilder {
 	caseExpression(node: CstNode, children: readonly CstElement[]): Layout {
 		const list = children.findIndex((child) => child.type === 'node' && child.kind.endsWith('_when_list'));
 		const lines = [...childrenOf(children[list] as CstNode), ...children.slice(list + 1, -1)];
-		return group(this.sequence(children.slice(0, list), node), indent(...lines.flatMap((child): Layout[] => [line, this.build(child)])), line, this.build(children[children.length - 1]));
+		return group(
+			this.sequence(children.slice(0, list), node),
+			indent(...lines.flatMap((child): Layout[] => [line, this.build(child)])),
+			line,
+			this.build(children[children.length - 1]),
+		);
 	}
 
 	layoutOf(node: CstNode, children: readonly CstElement[]): Layout | undefined {
@@ -328,7 +479,9 @@ class MssqlLayout extends LayoutBuilder {
 			case 'create_trigger':
 				return this.module(node, children);
 			case 'declare_statement':
-				return isOfKind(children[1], 'declare_statement_variable_declaration_list') ? group(this.build(children[0]), indent(line, this.sequence(this.partsOf(children[1]), children[1]))) : undefined;
+				return isOfKind(children[1], 'declare_statement_variable_declaration_list')
+					? group(this.build(children[0]), indent(line, this.sequence(this.partsOf(children[1]), children[1])))
+					: undefined;
 			case 'execute_statement':
 				return this.execute(node, children);
 			case 'merge_action':
@@ -345,7 +498,11 @@ class MssqlLayout extends LayoutBuilder {
 
 	/** The node with the children of its nodes of the kinds in their place, so that `breakingParts` can name the parts of those nodes. */
 	flattened(node: CstNode, kinds: ReadonlySet<string>): CstNode {
-		const flat = (element: CstElement): CstElement[] => (element.type === 'node' && kinds.has(element.kind) ? childrenOf(element).flatMap(flat) : [element]);
+		const flat = (
+			element: CstElement,
+		): CstElement[] => (element.type === 'node' && kinds.has(element.kind)
+			? childrenOf(element).flatMap(flat)
+			: [element]);
 		return { ...node, children: childrenOf(node).flatMap(flat) };
 	}
 
@@ -353,8 +510,9 @@ class MssqlLayout extends LayoutBuilder {
 	statementLines(list: CstNode): Layout[] {
 		const lines: Layout[] = [];
 		for (const child of childrenOf(list)) {
-			if (this.isToken(child, ';') && lines.length > 0) lines[lines.length - 1] = concat([lines[lines.length - 1], this.build(child)]);
-			else lines.push(this.statementGroup(child));
+			if (this.isToken(child, ';') && lines.length > 0) {
+				lines[lines.length - 1] = concat([lines[lines.length - 1], this.build(child)]);
+			} else lines.push(this.statementGroup(child));
 		}
 		return lines;
 	}
@@ -392,20 +550,23 @@ class MssqlLayout extends LayoutBuilder {
 	/** True for a statement that is a block, which stands at the level of the words before it. */
 	isBlock(element: CstElement): boolean {
 		const inner = innermost(element);
-		return isOfKind(inner, 'block_statement') || isOfKind(inner, 'try_statement') || isOfKind(inner, 'atomic_block_statement');
+		return isOfKind(inner, 'block_statement') || isOfKind(inner, 'try_statement')
+			|| isOfKind(inner, 'atomic_block_statement');
 	}
 
 	/** A branch of IF, ELSE or WHILE on a line of its own: indented, unless it is a block. */
 	branch(node: CstNode): Layout {
 		const [statement, semicolons] = childrenOf(node);
-		const layout = semicolons === undefined ? this.statementGroup(statement) : concat([this.statementGroup(statement), this.build(semicolons)]);
+		const layout = semicolons === undefined
+			? this.statementGroup(statement)
+			: concat([this.statementGroup(statement), this.build(semicolons)]);
 		return this.isBlock(statement) ? concat([hardLine, layout]) : indent(hardLine, layout);
 	}
 
 	/** IF with its branches. ELSE IF stays on one line, and a chain of them nests to the right, so the walk uses a loop. */
 	ifStatement(node: CstNode): Layout {
 		const parts: Layout[] = [];
-		for (let current: CstNode | undefined = node; current !== undefined; ) {
+		for (let current: CstNode | undefined = node; current !== undefined;) {
 			const [word, condition, then, otherwise, rest] = childrenOf(current);
 			parts.push(this.clause([word, condition], current), this.branch(then as CstNode));
 			current = undefined;
@@ -440,9 +601,13 @@ class MssqlLayout extends LayoutBuilder {
 			const first = this.tokensByStart.get(child.start);
 			if (isOfKind(child, 'module_body')) {
 				const list = childrenOf(child)[0];
-				const statements = isOfKind(list, 'statement_list') ? childrenOf(list).filter((item) => !this.isToken(item, ';')) : [];
+				const statements = isOfKind(list, 'statement_list')
+					? childrenOf(list).filter((item) => !this.isToken(item, ';'))
+					: [];
 				if (!isOfKind(list, 'statement_list')) body = this.build(child);
-				else body = statements.length === 1 && this.isBlock(statements[0]) ? join(this.statementLines(list), hardLine) : this.indentedStatements(list);
+				else {body = statements.length === 1 && this.isBlock(statements[0])
+						? join(this.statementLines(list), hardLine)
+						: this.indentedStatements(list);}
 				break;
 			}
 			if (this.isBlock(child)) {
@@ -453,17 +618,31 @@ class MssqlLayout extends LayoutBuilder {
 			if (isOfKind(parameters, 'procedure_parameters')) {
 				const parts = childrenOf(parameters);
 				if (parts.length === 1) lines[lines.length - 1].push(this.parameterLines(parts[0]));
-				else lines[lines.length - 1].push(' ', this.build(parts[0]), this.parameterLines(parts[1]), hardLine, this.build(parts[2]));
+				else {lines[lines.length - 1].push(
+						' ',
+						this.build(parts[0]),
+						this.parameterLines(parts[1]),
+						hardLine,
+						this.build(parts[2]),
+					);}
 				continue;
 			}
 			if (node.kind === 'create_function' && this.isToken(child, '(')) {
 				const list = isOfKind(children[index + 1], 'create_function_optional_list') ? children[++index] : undefined;
-				const parts = [this.build(child), ...(list === undefined ? [] : [this.parameterLines(childrenOf(list as CstNode)[0]), hardLine]), this.build(children[++index])];
+				const parts = [
+					this.build(child),
+					...(list === undefined ? [] : [this.parameterLines(childrenOf(list as CstNode)[0]), hardLine]),
+					this.build(children[++index]),
+				];
 				lines[lines.length - 1].push(...parts);
 				continue;
 			}
 			const isQuery = this.clauseStatement(child) !== undefined && first !== undefined && this.kindOf(first) !== '(';
-			if (isQuery || (first !== undefined && startsLine.has(first.kind) && lines[lines.length - 1].length > 0 && !this.isToken(children[index - 1], 'RETURN'))) lines.push([]);
+			if (
+				isQuery
+				|| (first !== undefined && startsLine.has(first.kind) && lines[lines.length - 1].length > 0
+					&& !this.isToken(children[index - 1], 'RETURN'))
+			) lines.push([]);
 			add(isQuery ? join(this.clauses(child), hardLine) : this.build(child));
 		}
 		const result = join(
@@ -486,9 +665,18 @@ class MssqlLayout extends LayoutBuilder {
 
 	/** EXECUTE: the procedure, then its arguments and options indented below when they do not fit. */
 	execute(node: CstNode, children: readonly CstElement[]): Layout | undefined {
-		const start = children.findIndex((child) => isOfKind(child, 'execute_statement_optional_execute_arguments') || isOfKind(child, 'execute_statement_optional_execute_options'));
+		const start = children.findIndex((child) =>
+			isOfKind(child, 'execute_statement_optional_execute_arguments')
+			|| isOfKind(child, 'execute_statement_optional_execute_options')
+		);
 		if (start < 0) return undefined;
-		const rest = children.slice(start).flatMap((child, index): Layout[] => [index === 0 || isOfKind(child, 'execute_statement_optional_execute_options') ? line : ' ', this.build(child)]);
+		const rest = children.slice(start).flatMap((
+			child,
+			index,
+		): Layout[] => [
+			index === 0 || isOfKind(child, 'execute_statement_optional_execute_options') ? line : ' ',
+			this.build(child),
+		]);
 		return group(this.sequence(children.slice(0, start), node), indent(...rest.slice(0, 2)), ...rest.slice(2));
 	}
 }
@@ -502,12 +690,19 @@ function formatOf(options: MssqlOptions, isCondition: boolean): FormatDialect {
 		return last.result;
 	};
 	return {
-		rules: { ...rules, parse: parseText, tokenize: (text: string) => tokenize(text, options), expression: isCondition ? { prefix: 'select 1 where ', listRule: 'condition' } : rules.expression },
+		rules: {
+			...rules,
+			parse: parseText,
+			tokenize: (text: string) => tokenize(text, options),
+			expression: isCondition ? { prefix: 'select 1 where ', listRule: 'condition' } : rules.expression,
+		},
 		builder: MssqlLayout,
 	};
 }
 
-const formats = [false, true].flatMap((isOff) => [false, true].map((isCondition) => formatOf(isOff ? { quotedIdentifier: false } : {}, isCondition)));
+const formats = [false, true].flatMap((isOff) =>
+	[false, true].map((isCondition) => formatOf(isOff ? { quotedIdentifier: false } : {}, isCondition))
+);
 
 /**
  * Formats a SQL Server text. See `formatText` of the shared formatter. `quotedIdentifier` reads the text as `parse` does.
@@ -518,7 +713,8 @@ export function formatText(source: string, options: FormatOptions, onKept: (text
 	// form `select 1 where ...`.
 	const isOff = options.quotedIdentifier === false;
 	const format = formats[isOff ? 2 : 0];
-	const isCondition = format.rules.parse(source).errors.length > 0 && format.rules.parse(format.rules.expression.prefix + source).errors.length > 0;
+	const isCondition = format.rules.parse(source).errors.length > 0
+		&& format.rules.parse(format.rules.expression.prefix + source).errors.length > 0;
 	return formatWith(formats[(isOff ? 2 : 0) + (isCondition ? 1 : 0)], source, options, onKept);
 }
 

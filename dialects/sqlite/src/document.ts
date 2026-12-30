@@ -1,5 +1,10 @@
 import type { DocumentDialect } from '../../../shared/document/document-dialect.ts';
-import { createSqlDocument, type DocumentOptions, type EditorDialect, type SqlDocument as SharedSqlDocument } from '../../../shared/document/sql-document.ts';
+import {
+	createSqlDocument,
+	type DocumentOptions,
+	type EditorDialect,
+	type SqlDocument as SharedSqlDocument,
+} from '../../../shared/document/sql-document.ts';
 import { buildAst } from './ast/index.ts';
 import type { Statement } from './ast/types/statement.ts';
 import { completionRules } from './completion/marks.ts';
@@ -38,4 +43,10 @@ export function createDocument(source: string, options: DocumentOptions = {}): S
 }
 
 /** What the editor extension of `open-grammar/codemirror` needs of SQLite. */
-export const sqliteEditorDialect: EditorDialect = { createDocument, nameQuotes: completionRules.nameQuotes, lineComment: '--', defaultSearchPath: nameRules.defaultSearchPath, relationHint: problemRules.messages.relationHint };
+export const sqliteEditorDialect: EditorDialect = {
+	createDocument,
+	nameQuotes: completionRules.nameQuotes,
+	lineComment: '--',
+	defaultSearchPath: nameRules.defaultSearchPath,
+	relationHint: problemRules.messages.relationHint,
+};

@@ -1,12 +1,18 @@
+import { findAll } from '../../../../shared/ast/cst-walk.ts';
+import { hasToken, tokensOf } from '../../../../shared/ast/cst.ts';
+import {
+	childOfKind,
+	findFirst,
+	hasMissingToken,
+	pathTo,
+	rangeOf,
+	resolvedRelation,
+} from '../../../../shared/completion/index.ts';
+import type { StatementNames } from '../../../../shared/knowledge/index.ts';
+import type { JoinSides, Scope, ScopeRelation, SelectAlias, UsingJoin } from '../../../../shared/names/index.ts';
 import type { CstElement, CstNode, CstToken } from '../../../../shared/parser/types.ts';
 import { keywords } from '../generated/keywords.ts';
 import { tokenValue } from '../lexer.ts';
-import type { JoinSides, Scope, ScopeRelation, SelectAlias, UsingJoin } from '../../../../shared/names/index.ts';
-import type { TextRange } from '../../../../shared/ast/node.ts';
-import type { StatementNames } from '../../../../shared/knowledge/index.ts';
-import { hasToken, tokensOf } from '../../../../shared/ast/cst.ts';
-import { childOfKind, findFirst, hasMissingToken, pathTo, pushChildren, rangeOf, resolvedRelation } from '../../../../shared/completion/index.ts';
-import { findAll } from '../../../../shared/ast/cst-walk.ts';
 
 type MutableRelation = { -readonly [K in keyof ScopeRelation]: ScopeRelation[K] };
 
@@ -88,7 +94,10 @@ class ScopeReader {
 			const relation = this.commonTableExpression(node);
 			if (relation === undefined || own.some((expression) => expression.name === relation.name)) continue;
 			own.push(relation);
-			this.expressions = [...own, ...outer.filter((expression) => !own.some((inner) => inner.name === expression.name))];
+			this.expressions = [
+				...own,
+				...outer.filter((expression) => !own.some((inner) => inner.name === expression.name)),
+			];
 		}
 	}
 
@@ -98,7 +107,9 @@ class ScopeReader {
 	 */
 	output(query: CstNode): Pick<ScopeRelation, 'columns' | 'starRelations'> {
 		const changing = findFirst(query, 'returning_clause', new Set(['with_clause', 'simple_select']));
-		const statement = changing !== undefined ? query.children.find((child): child is CstNode => child.type === 'node') : findFirst(query, 'simple_select', new Set(['with_clause']));
+		const statement = changing !== undefined
+			? query.children.find((child): child is CstNode => child.type === 'node')
+			: findFirst(query, 'simple_select', new Set(['with_clause']));
 		const list = findFirst(changing ?? statement ?? query, 'target_list', subqueryKinds);
 		if (statement === undefined || list === undefined) return {};
 		const around = this.expressions;
@@ -120,7 +131,9 @@ class ScopeReader {
 				continue;
 			}
 			let expression: CstElement = target.children[0];
-			while (expression.type === 'node' && expression.kind !== 'columnref' && expression.children.length === 1) expression = expression.children[0];
+			while (expression.type === 'node' && expression.kind !== 'columnref' && expression.children.length === 1) {
+				expression = expression.children[0];
+			}
 			if (expression.type === 'token') {
 				if (expression.kind === '*') starRelations.push(...sources);
 				continue;
@@ -130,10 +143,16 @@ class ScopeReader {
 			const last = tokens[tokens.length - 1];
 			if (last === undefined || last === this.placeholder) continue;
 			if (last.kind === '*') {
-				const [qualifier, schema] = tokens.slice(0, -1).filter((token) => token.kind !== '.').map((token) => this.nameOf(token)).reverse();
-				const source = sources.find((relation) => (relation.alias ?? relation.name) === qualifier && (schema === undefined || relation.schema === schema));
+				const [qualifier, schema] = tokens.slice(0, -1).filter((token) => token.kind !== '.').map((token) =>
+					this.nameOf(token)
+				).reverse();
+				const source = sources.find((relation) =>
+					(relation.alias ?? relation.name) === qualifier && (schema === undefined || relation.schema === schema)
+				);
 				if (source !== undefined) starRelations.push(source);
-			} else if (last.tokenClass === 'identifier' || last.tokenClass === 'keyword' || last.tokenClass === 'quoted_identifier') {
+			} else if (
+				last.tokenClass === 'identifier' || last.tokenClass === 'keyword' || last.tokenClass === 'quoted_identifier'
+			) {
 				columns.push(this.nameOf(last));
 			}
 		}
@@ -154,11 +173,21 @@ class ScopeReader {
 	}
 
 	/** A table of a FROM item, a target or a definition. `place` is the whole item. */
-	table(place: CstElement, qualifiedName: CstNode | undefined, aliasNode: CstNode | undefined, aliasName?: CstNode): ScopeRelation | undefined {
+	table(
+		place: CstElement,
+		qualifiedName: CstNode | undefined,
+		aliasNode: CstNode | undefined,
+		aliasName?: CstNode,
+	): ScopeRelation | undefined {
 		if (qualifiedName === undefined) return undefined;
 		const names = this.dottedNames(qualifiedName);
 		if (names === undefined || names.length === 0) return undefined;
-		const relation: MutableRelation = { kind: 'table', name: names[names.length - 1], ...rangeOf(place), nameRange: rangeOf(qualifiedName) };
+		const relation: MutableRelation = {
+			kind: 'table',
+			name: names[names.length - 1],
+			...rangeOf(place),
+			nameRange: rangeOf(qualifiedName),
+		};
 		if (names.length >= 2) relation.schema = names[names.length - 2];
 		const alias = aliasName !== undefined ? { alias: this.nameIn(aliasName) } : this.alias(aliasNode);
 		if (alias.alias !== undefined) relation.alias = alias.alias;
@@ -177,7 +206,11 @@ class ScopeReader {
 				case 'table_ref': {
 					const relationExpression = childOfKind(element, 'relation_expr');
 					if (relationExpression !== undefined) {
-						const relation = this.table(element, findFirst(relationExpression, 'qualified_name', subqueryKinds), childOfKind(element, 'opt_alias_clause'));
+						const relation = this.table(
+							element,
+							findFirst(relationExpression, 'qualified_name', subqueryKinds),
+							childOfKind(element, 'opt_alias_clause'),
+						);
 						if (relation !== undefined) into.push(relation);
 						continue;
 					}
@@ -185,13 +218,21 @@ class ScopeReader {
 					if (subquery !== undefined && this.path.has(subquery)) continue;
 					if (subquery !== undefined) {
 						const alias = this.alias(childOfKind(element, 'opt_alias_clause'));
-						into.push({ kind: 'subquery', ...rangeOf(element), ...(alias.columns === undefined ? this.output(subquery) : {}), ...alias });
+						into.push({
+							kind: 'subquery',
+							...rangeOf(element),
+							...(alias.columns === undefined ? this.output(subquery) : {}),
+							...alias,
+						});
 						continue;
 					}
-					const functionNode = childOfKind(element, 'func_table') ?? childOfKind(element, 'xmltable') ?? childOfKind(element, 'json_table');
+					const functionNode = childOfKind(element, 'func_table') ?? childOfKind(element, 'xmltable')
+						?? childOfKind(element, 'json_table');
 					if (functionNode !== undefined) {
 						if (this.path.has(functionNode)) continue;
-						const alias = this.alias(childOfKind(element, 'func_alias_clause') ?? childOfKind(element, 'opt_alias_clause'));
+						const alias = this.alias(
+							childOfKind(element, 'func_alias_clause') ?? childOfKind(element, 'opt_alias_clause'),
+						);
 						into.push({ kind: 'function', ...rangeOf(element), ...alias });
 						continue;
 					}
@@ -200,8 +241,15 @@ class ScopeReader {
 				}
 				case 'joined_table': {
 					const qualifier = childOfKind(element, 'join_qual');
-					if (qualifier !== undefined && hasToken(qualifier, 'USING')) this.usingJoins.push({ ...rangeOf(element), columns: this.nameList(childOfKind(qualifier, 'name_list')) ?? [] });
-					children = element.children.filter((child) => child.type === 'node' && (child.kind === 'table_ref' || child.kind === 'joined_table'));
+					if (qualifier !== undefined && hasToken(qualifier, 'USING')) {
+						this.usingJoins.push({
+							...rangeOf(element),
+							columns: this.nameList(childOfKind(qualifier, 'name_list')) ?? [],
+						});
+					}
+					children = element.children.filter((child) =>
+						child.type === 'node' && (child.kind === 'table_ref' || child.kind === 'joined_table')
+					);
 					break;
 				}
 				case 'select_with_parens':
@@ -216,7 +264,9 @@ class ScopeReader {
 	/** The relations of the FROM items of a list, a FROM clause or a USING clause. */
 	itemsOf(list: CstNode): CstNode[] {
 		const inner = list.kind === 'from_list' ? list : childOfKind(list, 'from_list');
-		return (inner?.children ?? []).filter((child): child is CstNode => child.type === 'node' && child.kind === 'table_ref');
+		return (inner?.children ?? []).filter((child): child is CstNode =>
+			child.type === 'node' && child.kind === 'table_ref'
+		);
 	}
 
 	/**
@@ -251,7 +301,9 @@ class ScopeReader {
 				continue;
 			}
 			if (current.kind !== 'joined_table') return [];
-			const [left, right] = current.children.filter((child): child is CstNode => child.type === 'node' && child.kind === 'table_ref');
+			const [left, right] = current.children.filter((child): child is CstNode =>
+				child.type === 'node' && child.kind === 'table_ref'
+			);
 			if (inner.kind === 'joined_table' || inner === left) {
 				current = inner;
 			} else if (inner === right) {
@@ -293,7 +345,11 @@ class ScopeReader {
 				const from = childOfKind(node, 'from_clause') ?? childOfKind(node, 'using_clause');
 				const source = childOfKind(node, 'table_ref');
 				// A FROM item of UPDATE or DELETE, or the source of MERGE, does not see the target.
-				const visible = from !== undefined ? this.visibleFrom(from) : source !== undefined && this.path.has(source) ? this.visibleIn(source, []) : undefined;
+				const visible = from !== undefined
+					? this.visibleFrom(from)
+					: source !== undefined && this.path.has(source)
+					? this.visibleIn(source, [])
+					: undefined;
 				if (visible !== undefined) {
 					into.push(...visible);
 					return;
@@ -327,8 +383,12 @@ class ScopeReader {
 		if (!this.path.has(node)) return undefined;
 		for (const element of this.path) {
 			if (element.type !== 'node' || !hasToken(element, 'REFERENCES')) continue;
-			const list = element.children.find((child) => child.type === 'node' && (child.kind === 'opt_column_list' || child.kind === 'opt_column_and_period_list'));
-			if (list !== undefined && this.path.has(list)) return this.table(element, childOfKind(element, 'qualified_name'), undefined);
+			const list = element.children.find((child) =>
+				child.type === 'node' && (child.kind === 'opt_column_list' || child.kind === 'opt_column_and_period_list')
+			);
+			if (list !== undefined && this.path.has(list)) {
+				return this.table(element, childOfKind(element, 'qualified_name'), undefined);
+			}
 		}
 		return this.table(node, findFirst(node, 'qualified_name', subqueryKinds), undefined);
 	}
@@ -337,7 +397,8 @@ class ScopeReader {
 	errorRelations(node: CstNode, into: ScopeRelation[]): void {
 		const children = node.children;
 		const index = children.findIndex((child) => this.path.has(child));
-		const isFromPart = (child: CstElement): boolean => child.type === 'node' && (fromListKinds.has(child.kind) || child.kind === 'table_ref');
+		const isFromPart = (child: CstElement): boolean =>
+			child.type === 'node' && (fromListKinds.has(child.kind) || child.kind === 'table_ref');
 		const before = (): ScopeRelation[] => {
 			const found: ScopeRelation[] = [];
 			for (const child of children.slice(0, index)) if (isFromPart(child)) this.fromItems(child, found);
@@ -345,13 +406,20 @@ class ScopeReader {
 		};
 		const onPath = children[index];
 		if (onPath?.type === 'node' && isFromPart(onPath)) {
-			into.push(...(onPath.kind === 'table_ref' ? this.visibleIn(onPath, before()) : (this.visibleFrom(onPath, before()) ?? [])));
+			into.push(
+				...(onPath.kind === 'table_ref'
+					? this.visibleIn(onPath, before())
+					: (this.visibleFrom(onPath, before()) ?? [])),
+			);
 			return;
 		}
 		// An unclosed query in parentheses after the start of a FROM item is a subquery in FROM.
 		const opening = children[index - 1];
 		const start = children[index - 2];
-		if (onPath?.type === 'node' && opening?.type === 'token' && opening.kind === '(' && start?.type === 'token' && fromItemStarts.has(start.kind)) {
+		if (
+			onPath?.type === 'node' && opening?.type === 'token' && opening.kind === '(' && start?.type === 'token'
+			&& fromItemStarts.has(start.kind)
+		) {
 			if (start.kind === 'LATERAL_P') into.push(...before());
 			return;
 		}
@@ -373,7 +441,12 @@ class ScopeReader {
 		if (node === undefined) return;
 		const relationExpression = childOfKind(node, 'relation_expr');
 		if (relationExpression === undefined) return;
-		const relation = this.table(node, findFirst(relationExpression, 'qualified_name', subqueryKinds), undefined, childOfKind(node, 'ColId'));
+		const relation = this.table(
+			node,
+			findFirst(relationExpression, 'qualified_name', subqueryKinds),
+			undefined,
+			childOfKind(node, 'ColId'),
+		);
 		if (relation !== undefined) into.push(relation);
 	}
 
@@ -403,7 +476,9 @@ function commonTableExpressionsOf(withClause: CstNode): CstNode[] {
 		const element = pending.pop() as CstElement;
 		if (element.type !== 'node') continue;
 		if (element.kind === 'common_table_expr') result.push(element);
-		else if (element.kind === 'cte_list') for (let index = element.children.length - 1; index >= 0; index--) pending.push(element.children[index]);
+		else if (element.kind === 'cte_list') {
+			for (let index = element.children.length - 1; index >= 0; index--) pending.push(element.children[index]);
+		}
 	}
 	return result;
 }
@@ -417,12 +492,19 @@ function aliasQueryOf(ancestors: readonly CstNode[], placeholder: CstToken): Cst
 	if (index < 0) return undefined;
 	const item = ancestors[index];
 	const expression = item.children[0];
-	if (expression.type !== 'node' || expression.kind !== 'a_expr' || tokensOf(expression).length !== 1 || !tokensOf(expression).includes(placeholder)) return undefined;
+	if (
+		expression.type !== 'node' || expression.kind !== 'a_expr' || tokensOf(expression).length !== 1
+		|| !tokensOf(expression).includes(placeholder)
+	) return undefined;
 	const listKind = item.kind === 'sortby' ? 'sortby_list' : 'group_by_list';
 	let above = index + 1;
 	while (ancestors[above]?.kind === listKind) above++;
 	const [clause, query] = [ancestors[above], ancestors[above + 1]];
-	if (item.kind === 'group_by_item') return clause?.kind === 'group_clause' && query?.kind === 'simple_select' ? query : undefined;
+	if (item.kind === 'group_by_item') {
+		return clause?.kind === 'group_clause' && query?.kind === 'simple_select'
+			? query
+			: undefined;
+	}
 	// Before LIMIT, OFFSET or FOR UPDATE, the grammar puts the sort_clause into an opt_sort_clause.
 	const owner = query?.kind === 'opt_sort_clause' ? ancestors[above + 2] : query;
 	if (clause?.kind !== 'sort_clause' || owner?.kind !== 'select_no_parens') return undefined;
@@ -431,7 +513,12 @@ function aliasQueryOf(ancestors: readonly CstNode[], placeholder: CstToken): Cst
 }
 
 /** The sides of the join whose whole ON condition is the placeholder. `visible` holds the relations that the condition sees. */
-function joinSidesOf(reader: ScopeReader, ancestors: readonly CstNode[], placeholder: CstToken, visible: readonly ScopeRelation[]): JoinSides | undefined {
+function joinSidesOf(
+	reader: ScopeReader,
+	ancestors: readonly CstNode[],
+	placeholder: CstToken,
+	visible: readonly ScopeRelation[],
+): JoinSides | undefined {
 	const index = ancestors.findIndex((node) => tokensOf(node).length > 1);
 	if (index < 1) return undefined;
 	const parent = ancestors[index];
@@ -439,7 +526,11 @@ function joinSidesOf(reader: ScopeReader, ancestors: readonly CstNode[], placeho
 	const before = parent.children[position - 1];
 	if (before?.type !== 'token' || before.kind !== 'ON' || ancestors[index - 1].children.length === 0) return undefined;
 	const join = ancestors[index + 1];
-	if (parent.kind !== 'join_qual' || join?.kind !== 'joined_table') return visible.length > 1 ? { left: visible.slice(0, -1), right: visible.slice(-1) } : undefined;
+	if (parent.kind !== 'join_qual' || join?.kind !== 'joined_table') {
+		return visible.length > 1
+			? { left: visible.slice(0, -1), right: visible.slice(-1) }
+			: undefined;
+	}
 	const [left, right] = join.children
 		.filter((child) => child.type === 'node' && child.kind === 'table_ref')
 		.map((side) => {
@@ -456,13 +547,17 @@ function joinSidesOf(reader: ScopeReader, ancestors: readonly CstNode[], placeho
  */
 export function scopeAt(source: string, root: CstNode, placeholder: CstToken): Scope {
 	const path: CstElement[] = [];
-	if (!pathTo(root, placeholder, path)) return { relations: [], commonTableExpressions: [], selectAliases: [], usingJoins: [] };
+	if (!pathTo(root, placeholder, path)) {
+		return { relations: [], commonTableExpressions: [], selectAliases: [], usingJoins: [] };
+	}
 	const onPath = new Set<CstElement>(path);
 	const reader = new ScopeReader(source, placeholder, onPath);
 	const ancestors = path.slice(0, -1).reverse() as CstNode[];
 
 	for (const ancestor of ancestors.slice().reverse()) {
-		const withClause = ancestor.kind === 'error' ? ancestor.children.find((child): child is CstNode => child.type === 'node' && child.kind === 'with_clause') : withClauseOf(ancestor);
+		const withClause = ancestor.kind === 'error'
+			? ancestor.children.find((child): child is CstNode => child.type === 'node' && child.kind === 'with_clause')
+			: withClauseOf(ancestor);
 		if (withClause === undefined) continue;
 		const nodes = commonTableExpressionsOf(withClause);
 		let visible = nodes;
@@ -491,21 +586,46 @@ export function scopeAt(source: string, root: CstNode, placeholder: CstToken): S
 	}
 	const aliasQuery = aliasQueryOf(ancestors, placeholder);
 	// A join counts when its relations are visible. A join that the reader read for an item that is not visible does not.
-	const usingJoins = reader.usingJoins.filter((join) => relations.some((relation) => relation.start >= join.start && relation.end <= join.end));
+	const usingJoins = reader.usingJoins.filter((join) =>
+		relations.some((relation) => relation.start >= join.start && relation.end <= join.end)
+	);
 	const joinSides = joinSidesOf(reader, ancestors, placeholder, innermost);
-	return { relations, commonTableExpressions, selectAliases: aliasQuery !== undefined ? reader.selectAliases(aliasQuery) : [], usingJoins, ...(joinSides !== undefined ? { joinSides } : {}) };
+	return {
+		relations,
+		commonTableExpressions,
+		selectAliases: aliasQuery !== undefined ? reader.selectAliases(aliasQuery) : [],
+		usingJoins,
+		...(joinSides !== undefined ? { joinSides } : {}),
+	};
 }
 
 /** A reserved keyword is never a relation name without quotes, so a broken statement that gives one has read a keyword. */
-const reservedWords: ReadonlySet<string> = new Set(keywords.filter((keyword) => keyword.category === 'reserved').map((keyword) => keyword.name));
+const reservedWords: ReadonlySet<string> = new Set(
+	keywords.filter((keyword) => keyword.category === 'reserved').map((keyword) => keyword.name),
+);
 
 /** The node kinds whose FROM clause or target `ScopeReader.queryRelations` reads. */
-const relationNodeKinds: ReadonlySet<string> = new Set(['simple_select', 'UpdateStmt', 'DeleteStmt', 'MergeStmt', 'InsertStmt', 'error']);
+const relationNodeKinds: ReadonlySet<string> = new Set([
+	'simple_select',
+	'UpdateStmt',
+	'DeleteStmt',
+	'MergeStmt',
+	'InsertStmt',
+	'error',
+]);
 
 /** Reads the relations and the qualified column references of a whole statement, without a cursor. */
 export function readStatementNames(source: string, root: CstNode): StatementNames {
 	// A token that is not in the tree, so that no name counts as the cursor.
-	const absent: CstToken = { type: 'token', kind: 'IDENT', tokenClass: 'identifier', start: -1, end: -1, leading: [], isMissing: true };
+	const absent: CstToken = {
+		type: 'token',
+		kind: 'IDENT',
+		tokenClass: 'identifier',
+		start: -1,
+		end: -1,
+		leading: [],
+		isMissing: true,
+	};
 	const reader = new ScopeReader(source, absent, new Set());
 	const found: ScopeRelation[] = [];
 	const commonTableExpressionNames = new Set<string>();
@@ -532,31 +652,46 @@ export function readStatementNames(source: string, root: CstNode): StatementName
 		if (element.kind === 'common_table_expr') {
 			const name = reader.nameIn(childOfKind(element, 'name'));
 			if (name !== undefined) commonTableExpressionNames.add(name);
-			for (const column of reader.nameList(childOfKind(childOfKind(element, 'opt_name_list') ?? element, 'name_list')) ?? []) outputNames.add(column);
+			for (
+				const column of reader.nameList(childOfKind(childOfKind(element, 'opt_name_list') ?? element, 'name_list'))
+					?? []
+			) outputNames.add(column);
 		}
 		if (element.kind === 'target_el') {
 			const label = reader.nameIn(childOfKind(element, 'ColLabel') ?? childOfKind(element, 'BareColLabel'));
 			if (label !== undefined) outputNames.add(label);
 		}
-		if (element.kind === 'alias_clause') for (const column of reader.nameList(childOfKind(element, 'name_list')) ?? []) outputNames.add(column);
+		if (element.kind === 'alias_clause') {
+			for (const column of reader.nameList(childOfKind(element, 'name_list')) ?? []) {
+				outputNames.add(column);
+			}
+		}
 		if (element.kind === 'columnref') unqualified.push({ reference: element, level: own });
 		if (element.kind === 'select_no_parens') {
 			// ORDER BY, LIMIT and FOR UPDATE follow the query that they apply to, so they belong to its level.
 			const select = childOfKind(element, 'select_clause');
-			const simple = select !== undefined && select.children.length === 1 ? childOfKind(select, 'simple_select') : undefined;
+			const simple = select !== undefined && select.children.length === 1
+				? childOfKind(select, 'simple_select')
+				: undefined;
 			const ordered: ScopeRelation[] = [];
 			if (simple !== undefined) reader.queryRelations(simple, ordered);
 			for (let index = element.children.length - 1; index >= 0; index--) {
 				const child = element.children[index];
-				pending.push({ element: child, level: child.type === 'node' && !querySideKinds.has(child.kind) ? ordered : own });
+				pending.push({
+					element: child,
+					level: child.type === 'node' && !querySideKinds.has(child.kind) ? ordered : own,
+				});
 			}
 			continue;
 		}
-		for (let index = element.children.length - 1; index >= 0; index--) pending.push({ element: element.children[index], level: own });
+		for (let index = element.children.length - 1; index >= 0; index--) {
+			pending.push({ element: element.children[index], level: own });
+		}
 	}
 
 	const isReal = (relation: ScopeRelation): boolean =>
-		relation.kind === 'table' && !reservedWords.has(relation.name as string) && !(relation.schema === undefined && commonTableExpressionNames.has(relation.name as string));
+		relation.kind === 'table' && !reservedWords.has(relation.name as string)
+		&& !(relation.schema === undefined && commonTableExpressionNames.has(relation.name as string));
 	const relations = found.filter(isReal);
 	const columns: { relation: ScopeRelation; name: string }[] = [];
 	// An unqualified column belongs to the relation of its query level when the FROM list holds exactly that one real relation.
@@ -575,7 +710,9 @@ export function readStatementNames(source: string, root: CstNode): StatementName
 		const qualifier = names[names.length - 2];
 		const schema = names.length === 3 ? names[0] : undefined;
 		const relation = relations.find((candidate) =>
-			candidate.alias !== undefined ? schema === undefined && candidate.alias === qualifier : candidate.name === qualifier && (schema === undefined || candidate.schema === schema),
+			candidate.alias !== undefined
+				? schema === undefined && candidate.alias === qualifier
+				: candidate.name === qualifier && (schema === undefined || candidate.schema === schema)
 		);
 		if (relation !== undefined) columns.push({ relation, name: names[names.length - 1] });
 	}
@@ -592,7 +729,9 @@ export function readStatementNames(source: string, root: CstNode): StatementName
 	}
 
 	const create = findAll(root, 'CreateStmt')[0];
-	const createdName = create !== undefined ? reader.table(create, childOfKind(create, 'qualified_name'), undefined) : undefined;
+	const createdName = create !== undefined
+		? reader.table(create, childOfKind(create, 'qualified_name'), undefined)
+		: undefined;
 	if (create === undefined || createdName === undefined) return { relations, columns };
 	const createdColumns: { name: string; type?: string }[] = [];
 	const elements = childOfKind(create, 'OptTableElementList');
@@ -601,7 +740,9 @@ export function readStatementNames(source: string, root: CstNode): StatementName
 		if (name === undefined) continue;
 		const typeNode = childOfKind(definition, 'Typename');
 		const typeTokens = typeNode !== undefined ? tokensOf(typeNode) : [];
-		const type = typeTokens.length > 0 ? source.slice(typeTokens[0].start, typeTokens[typeTokens.length - 1].end).replace(/\s+/g, ' ') : undefined;
+		const type = typeTokens.length > 0
+			? source.slice(typeTokens[0].start, typeTokens[typeTokens.length - 1].end).replace(/\s+/g, ' ')
+			: undefined;
 		createdColumns.push(type !== undefined ? { name, type } : { name });
 	}
 	return { relations, columns, created: { relation: createdName, columns: createdColumns } };

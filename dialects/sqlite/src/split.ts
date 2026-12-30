@@ -8,7 +8,14 @@ export const upstreamFiles = {
 
 const semicolon = 0;
 const other = 2;
-const tokenNumbers: Readonly<Record<string, number>> = { SEMI: semicolon, EXPLAIN: 3, CREATE: 4, TEMP: 5, TRIGGER: 6, END: 7 };
+const tokenNumbers: Readonly<Record<string, number>> = {
+	SEMI: semicolon,
+	EXPLAIN: 3,
+	CREATE: 4,
+	TEMP: 5,
+	TRIGGER: 6,
+	END: 7,
+};
 const startState = 1;
 
 /**
@@ -42,7 +49,11 @@ export function splitStatements(tokens: readonly LexToken[]): StatementRange[] {
 		if (token.isTrivia) continue;
 		state = transitions[state][tokenNumbers[token.kind] ?? other];
 		if (token.kind === 'SEMI' && state === startState) {
-			ranges.push(first < 0 ? { start: index, end: index, terminator: index } : { start: first, end: last + 1, terminator: index });
+			ranges.push(
+				first < 0
+					? { start: index, end: index, terminator: index }
+					: { start: first, end: last + 1, terminator: index },
+			);
 			first = -1;
 			continue;
 		}

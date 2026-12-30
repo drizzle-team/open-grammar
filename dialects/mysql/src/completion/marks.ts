@@ -1,13 +1,21 @@
+import type { TextRange } from '../../../../shared/ast/node.ts';
+import type { CompletionRules, NamePosition, SyntaxAnalysis } from '../../../../shared/completion/index.ts';
 import { rightSideOfRule, type Tables } from '../../../../shared/parser/tables.ts';
 import type { LexToken } from '../../../../shared/parser/types.ts';
-import type { CompletionRules, NamePosition, SyntaxAnalysis } from '../../../../shared/completion/index.ts';
-import type { TextRange } from '../../../../shared/ast/node.ts';
-import { modifierPlaces } from '../checks/queries.ts';
 import { nativeFunctionArguments } from '../checks/functions.ts';
-import { keywords } from '../keywords.ts';
-import { predicateKeywords, type LexicalMode } from '../lexer.ts';
+import { modifierPlaces } from '../checks/queries.ts';
 import { modifierPrefixes, showRuleOf } from '../checks/statements.ts';
-import { characterSets, collations, dataVersions, engines, privileges, serverFunctions, systemVariables } from './data.ts';
+import { keywords } from '../keywords.ts';
+import { type LexicalMode, predicateKeywords } from '../lexer.ts';
+import {
+	characterSets,
+	collations,
+	dataVersions,
+	engines,
+	privileges,
+	serverFunctions,
+	systemVariables,
+} from './data.ts';
 
 /**
  * The kinds of name that a nonterminal of the MySQL grammar stands for. The grammar writes most names as `identifier` and
@@ -34,10 +42,32 @@ const nameMarks: Readonly<Record<string, readonly NamePosition[]>> = {
 };
 
 /** The words of the objects that CREATE gives a new name. */
-const createdObjects: ReadonlySet<string> = new Set(['TABLE', 'VIEW', 'PROCEDURE', 'FUNCTION', 'TRIGGER', 'EVENT', 'LIBRARY', 'POLICY', 'INDEX', 'DATABASE', 'SCHEMA', 'TABLESPACE', 'SERVER']);
+const createdObjects: ReadonlySet<string> = new Set([
+	'TABLE',
+	'VIEW',
+	'PROCEDURE',
+	'FUNCTION',
+	'TRIGGER',
+	'EVENT',
+	'LIBRARY',
+	'POLICY',
+	'INDEX',
+	'DATABASE',
+	'SCHEMA',
+	'TABLESPACE',
+	'SERVER',
+]);
 /** The objects that DROP, ALTER and SHOW CREATE name, other than tables and views. */
 const routineObjects: ReadonlySet<string> = new Set(['PROCEDURE', 'FUNCTION']);
-const plainObjects: ReadonlySet<string> = new Set(['TRIGGER', 'EVENT', 'LIBRARY', 'POLICY', 'TABLESPACE', 'SERVER', 'GROUP']);
+const plainObjects: ReadonlySet<string> = new Set([
+	'TRIGGER',
+	'EVENT',
+	'LIBRARY',
+	'POLICY',
+	'TABLESPACE',
+	'SERVER',
+	'GROUP',
+]);
 const databaseObjects: ReadonlySet<string> = new Set(['DATABASE', 'SCHEMA']);
 
 const grantObjectTypes: ReadonlySet<string> = new Set(['TABLE', 'FUNCTION', 'PROCEDURE', 'EVENT', 'LIBRARY']);
@@ -62,7 +92,9 @@ function tokenBeforeOpenList(before: readonly LexToken[]): LexToken | undefined 
 /** The object word of a statement that starts with CREATE, DROP, ALTER or SHOW CREATE: the first word of `objects` after its modifiers. */
 function objectWordOf(before: readonly LexToken[], objects: ReadonlySet<string>): string | undefined {
 	const start = before[0]?.kind === 'SHOW' && before[1]?.kind === 'CREATE' ? 2 : 1;
-	for (let index = start; index < before.length && index < 12; index++) if (objects.has(before[index].kind)) return before[index].kind;
+	for (let index = start; index < before.length && index < 12; index++) {
+		if (objects.has(before[index].kind)) return before[index].kind;
+	}
 	return undefined;
 }
 
@@ -82,11 +114,18 @@ function relationPositionAfter(before: readonly LexToken[], last: string | undef
 	}
 	if (first === 'CREATE') {
 		const object = objectWordOf(before, createdObjects);
-		if (object !== undefined && isRightAfterObject(before, object)) return databaseObjects.has(object) ? 'name' : 'name';
+		if (object !== undefined && isRightAfterObject(before, object)) {
+			return databaseObjects.has(object)
+				? 'name'
+				: 'name';
+		}
 		return undefined;
 	}
 	if (first === 'DROP' || first === 'ALTER' || (first === 'SHOW' && before[1]?.kind === 'CREATE')) {
-		const object = objectWordOf(before, new Set([...routineObjects, ...plainObjects, ...databaseObjects, 'TABLE', 'TABLES', 'VIEW', 'INDEX']));
+		const object = objectWordOf(
+			before,
+			new Set([...routineObjects, ...plainObjects, ...databaseObjects, 'TABLE', 'TABLES', 'VIEW', 'INDEX']),
+		);
 		if (object === undefined || !isRightAfterObject(before, object)) return undefined;
 		if (routineObjects.has(object)) return 'routine';
 		if (plainObjects.has(object)) return 'name';
@@ -95,24 +134,43 @@ function relationPositionAfter(before: readonly LexToken[], last: string | undef
 	return undefined;
 }
 
-function namePositionAfter(before: readonly LexToken[], beforeLast: string | undefined, last: string | undefined, isInTrigger: boolean): NamePosition | undefined {
+function namePositionAfter(
+	before: readonly LexToken[],
+	beforeLast: string | undefined,
+	last: string | undefined,
+	isInTrigger: boolean,
+): NamePosition | undefined {
 	const first = before[0]?.kind;
 	const kinds = before.map((token) => token.kind).join(' ');
 	if (first === 'USE' && before.length === 1) return 'schema';
 	// The object of GRANT and REVOKE: a table, or a database before `.*`.
-	if ((first === 'GRANT' || first === 'REVOKE') && (last === 'ON' || (beforeLast === 'ON' && last !== undefined && grantObjectTypes.has(last)))) return 'relation';
-	if (first === 'SHOW' && (last === 'FROM' || last === 'IN') && !before.some((token) => token.kind === 'COLUMNS' || token.kind === 'FIELDS' || token.kind === 'INDEX' || token.kind === 'INDEXES' || token.kind === 'KEYS')) return 'schema';
+	if (
+		(first === 'GRANT' || first === 'REVOKE')
+		&& (last === 'ON' || (beforeLast === 'ON' && last !== undefined && grantObjectTypes.has(last)))
+	) return 'relation';
+	if (
+		first === 'SHOW' && (last === 'FROM' || last === 'IN')
+		&& !before.some((token) =>
+			token.kind === 'COLUMNS' || token.kind === 'FIELDS' || token.kind === 'INDEX' || token.kind === 'INDEXES'
+			|| token.kind === 'KEYS'
+		)
+	) return 'schema';
 	if (first === 'ALTER' && databaseObjects.has(before[1]?.kind ?? '') && before.length === 2) return 'schema';
 	if (/^(ROLLBACK( WORK)? TO( SAVEPOINT)?|RELEASE SAVEPOINT)$/.test(kinds)) return 'savepoint';
 	if (/^(EXECUTE|DEALLOCATE PREPARE|DROP PREPARE)$/.test(kinds)) return 'preparedStatement';
-	if (last === 'OPEN' || last === 'CLOSE' || (last === 'FETCH' || (last === 'FROM' && (beforeLast === 'FETCH' || beforeLast === 'NEXT')))) return 'cursor';
+	if (
+		last === 'OPEN' || last === 'CLOSE'
+		|| (last === 'FETCH' || (last === 'FROM' && (beforeLast === 'FETCH' || beforeLast === 'NEXT')))
+	) return 'cursor';
 	if (last === 'LEAVE' || last === 'ITERATE') return 'label';
 	// A SET of a trigger body sets a column of NEW.
 	if ((last === 'SET' || last === ',') && isInTrigger && before.some((token) => token.kind === 'SET')) return 'column';
 	if (isVariablePlace(before)) return 'variable';
 	if (first === 'ALTER' && before[1]?.kind === 'TABLE') {
 		if (last !== undefined && columnCommands.has(last)) return 'column';
-		if (last === 'COLUMN' && beforeLast !== undefined && (columnCommands.has(beforeLast) || beforeLast === 'RENAME')) return 'column';
+		if (last === 'COLUMN' && beforeLast !== undefined && (columnCommands.has(beforeLast) || beforeLast === 'RENAME')) {
+			return 'column';
+		}
 	}
 	if (tokenBeforeOpenList(before)?.kind === 'USING' && (last === '(' || last === ',')) return 'column';
 	return undefined;
@@ -125,12 +183,20 @@ function isVariablePlace(before: readonly LexToken[]): boolean {
 	const last = before[before.length - 1]?.kind;
 	if (last === 'AT_AT' || last === 'INTO' || last === 'LIMIT' || last === 'OFFSET') return true;
 	const statement = statementStart(before);
-	if (before[statement]?.kind !== 'SET' || before.some((token, index) => index > statement && (token.kind === 'TRANSACTION' || token.kind === 'PASSWORD' || token.kind === 'ROLE'))) {
+	if (
+		before[statement]?.kind !== 'SET'
+		|| before.some((token, index) =>
+			index > statement && (token.kind === 'TRANSACTION' || token.kind === 'PASSWORD' || token.kind === 'ROLE')
+		)
+	) {
 		// The list of INTO and of FETCH ... INTO takes more variables after a comma.
 		const into = before.map((token) => token.kind).lastIndexOf('INTO');
-		return last === ',' && into >= 0 && before.slice(into + 1).every((token, index) => (index % 2 === 1 ? token.kind === ',' : token.kind !== ','));
+		return last === ',' && into >= 0
+			&& before.slice(into + 1).every((token, index) => (index % 2 === 1 ? token.kind === ',' : token.kind !== ','));
 	}
-	if (last === 'SET' || (last !== undefined && variableScopes.has(last) && before[before.length - 2]?.kind === 'SET')) return true;
+	if (last === 'SET' || (last !== undefined && variableScopes.has(last) && before[before.length - 2]?.kind === 'SET')) {
+		return true;
+	}
 	if (last !== ',') return false;
 	let depth = 0;
 	for (const token of before.slice(statement)) {
@@ -163,7 +229,10 @@ export function statementTokens(before: readonly LexToken[]): readonly LexToken[
 function statementStart(before: readonly LexToken[]): number {
 	for (let index = before.length - 1; index >= 0; index--) {
 		const kind = before[index].kind;
-		if (kind === ';' || kind === 'BEGIN' || kind === 'THEN' || kind === 'ELSE' || kind === 'DO' || kind === 'LOOP' || kind === 'REPEAT' || (kind === ':' && index > 0)) return index + 1;
+		if (
+			kind === ';' || kind === 'BEGIN' || kind === 'THEN' || kind === 'ELSE' || kind === 'DO' || kind === 'LOOP'
+			|| kind === 'REPEAT' || (kind === ':' && index > 0)
+		) return index + 1;
 		if (kind === 'ROW' && before[index - 1]?.kind === 'EACH') return index + 1;
 	}
 	return 0;
@@ -192,12 +261,29 @@ const modifierWords: ReadonlySet<string> = new Set(Object.values(modifierPlaces)
 /** The words before the listing of SHOW, and the listings that take them, by the rules of the grammar check. */
 const showModifierWords: ReadonlySet<string> = new Set(['GLOBAL', 'SESSION', 'LOCAL', 'EXTENDED', 'FULL', 'STORAGE']);
 /** A listing word with the word after it that the check of SHOW needs to know the listing. */
-const showListings: Readonly<Record<string, string>> = { COLUMNS: 'COLUMNS FROM', FIELDS: 'FIELDS FROM', INDEX: 'INDEX FROM', INDEXES: 'INDEXES FROM', KEYS: 'KEYS FROM', TABLE: 'TABLE STATUS', OPEN: 'OPEN TABLES', CHARACTER: 'CHARACTER SET' };
+const showListings: Readonly<Record<string, string>> = {
+	COLUMNS: 'COLUMNS FROM',
+	FIELDS: 'FIELDS FROM',
+	INDEX: 'INDEX FROM',
+	INDEXES: 'INDEXES FROM',
+	KEYS: 'KEYS FROM',
+	TABLE: 'TABLE STATUS',
+	OPEN: 'OPEN TABLES',
+	CHARACTER: 'CHARACTER SET',
+};
 
 export function keywordsAfter(keywords: readonly string[], before: readonly LexToken[]): readonly string[] {
-	if (before[0]?.kind === 'SHOW' && before.length > 1 && before.slice(1).every((token) => showModifierWords.has(token.kind))) {
+	if (
+		before[0]?.kind === 'SHOW' && before.length > 1
+		&& before.slice(1).every((token) => showModifierWords.has(token.kind))
+	) {
 		const written = before.slice(1).map((token) => token.kind).join(' ');
-		return keywords.filter((keyword) => (showModifierWords.has(keyword) ? modifierPrefixes.includes(`${written} ${keyword}`) : showRuleOf(showListings[keyword] ?? keyword).modifiers.includes(written)));
+		return keywords.filter((
+			keyword,
+		) => (showModifierWords.has(keyword)
+			? modifierPrefixes.includes(`${written} ${keyword}`)
+			: showRuleOf(showListings[keyword] ?? keyword).modifiers.includes(written))
+		);
 	}
 	const allowed = modifiersAt(before);
 	if (allowed === undefined) return keywords;
@@ -207,16 +293,78 @@ export function keywordsAfter(keywords: readonly string[], before: readonly LexT
 /** The grammar token that the token filter makes of NOT and WITH before a token of `nextKind`. */
 function lookaheadKind(pendingKind: string, nextKind: string | undefined): string {
 	if (pendingKind === 'NOT') return nextKind !== undefined && predicateKeywords.has(nextKind) ? 'NOT_PREDICATE' : 'NOT';
-	if (pendingKind === 'WITH') return nextKind === 'CHECK' || nextKind === 'CASCADED' || nextKind === 'LOCAL' ? 'WITH_CHECK_OPTION' : 'WITH';
+	if (pendingKind === 'WITH') {
+		return nextKind === 'CHECK' || nextKind === 'CASCADED' || nextKind === 'LOCAL'
+			? 'WITH_CHECK_OPTION'
+			: 'WITH';
+	}
 	return pendingKind;
 }
 
 /** The keywords that start a type, which the type position gives as types. */
 const typeWords: ReadonlySet<string> = new Set([
-	'TINYINT', 'SMALLINT', 'MEDIUMINT', 'MIDDLEINT', 'INT', 'INTEGER', 'BIGINT', 'INT1', 'INT2', 'INT3', 'INT4', 'INT8', 'FLOAT', 'FLOAT4', 'FLOAT8', 'DECIMAL', 'DEC',
-	'NUMERIC', 'FIXED', 'REAL', 'DOUBLE', 'BIT', 'BOOL', 'BOOLEAN', 'SERIAL', 'DATE', 'TIME', 'DATETIME', 'TIMESTAMP', 'YEAR', 'CHAR', 'CHARACTER', 'VARCHAR', 'VARCHARACTER',
-	'NCHAR', 'NATIONAL', 'NVARCHAR', 'BINARY', 'VARBINARY', 'BLOB', 'TINYBLOB', 'MEDIUMBLOB', 'LONGBLOB', 'LONG', 'TEXT', 'TINYTEXT', 'MEDIUMTEXT', 'LONGTEXT', 'ENUM', 'SET',
-	'JSON', 'GEOMETRY', 'POINT', 'LINESTRING', 'POLYGON', 'MULTIPOINT', 'MULTILINESTRING', 'MULTIPOLYGON', 'GEOMETRYCOLLECTION', 'GEOMCOLLECTION', 'VECTOR', 'SIGNED',
+	'TINYINT',
+	'SMALLINT',
+	'MEDIUMINT',
+	'MIDDLEINT',
+	'INT',
+	'INTEGER',
+	'BIGINT',
+	'INT1',
+	'INT2',
+	'INT3',
+	'INT4',
+	'INT8',
+	'FLOAT',
+	'FLOAT4',
+	'FLOAT8',
+	'DECIMAL',
+	'DEC',
+	'NUMERIC',
+	'FIXED',
+	'REAL',
+	'DOUBLE',
+	'BIT',
+	'BOOL',
+	'BOOLEAN',
+	'SERIAL',
+	'DATE',
+	'TIME',
+	'DATETIME',
+	'TIMESTAMP',
+	'YEAR',
+	'CHAR',
+	'CHARACTER',
+	'VARCHAR',
+	'VARCHARACTER',
+	'NCHAR',
+	'NATIONAL',
+	'NVARCHAR',
+	'BINARY',
+	'VARBINARY',
+	'BLOB',
+	'TINYBLOB',
+	'MEDIUMBLOB',
+	'LONGBLOB',
+	'LONG',
+	'TEXT',
+	'TINYTEXT',
+	'MEDIUMTEXT',
+	'LONGTEXT',
+	'ENUM',
+	'SET',
+	'JSON',
+	'GEOMETRY',
+	'POINT',
+	'LINESTRING',
+	'POLYGON',
+	'MULTIPOINT',
+	'MULTILINESTRING',
+	'MULTIPOLYGON',
+	'GEOMETRYCOLLECTION',
+	'GEOMCOLLECTION',
+	'VECTOR',
+	'SIGNED',
 	'UNSIGNED',
 ]);
 
@@ -228,8 +376,13 @@ function optionValuesAt(before: readonly LexToken[]): readonly string[] | undefi
 	const option = kinds[last];
 	if (option === 'ENGINE') return engines;
 	if (option === 'COLLATE') return collations;
-	if (option === 'CHARSET' || option === 'NAMES' || (option === 'SET' && (kinds[last - 1] === 'CHARACTER' || kinds[last - 1] === 'CHAR'))) return characterSets;
-	if (option === 'USING' && kinds[last - 2] !== 'JOIN' && kinds.lastIndexOf('CONVERT') > kinds.lastIndexOf('JOIN')) return characterSets;
+	if (
+		option === 'CHARSET' || option === 'NAMES'
+		|| (option === 'SET' && (kinds[last - 1] === 'CHARACTER' || kinds[last - 1] === 'CHAR'))
+	) return characterSets;
+	if (option === 'USING' && kinds[last - 2] !== 'JOIN' && kinds.lastIndexOf('CONVERT') > kinds.lastIndexOf('JOIN')) {
+		return characterSets;
+	}
 	return undefined;
 }
 
@@ -237,7 +390,10 @@ function optionValuesAt(before: readonly LexToken[]): readonly string[] | undefi
 function userVariablesOf(source: string, tokens: readonly LexToken[], cursor: TextRange): string[] {
 	const names: string[] = [];
 	const name = String.raw`@(?:[A-Za-z0-9_$.]+|\x60[^\x60]*\x60|'[^']*'|"[^"]*")`;
-	const pattern = new RegExp(String.raw`(?:\bset\s+|,\s*)(${name})\s*:?=|(${name})\s*:=|\binto\s+((?:${name}\s*,\s*)*${name})`, 'gi');
+	const pattern = new RegExp(
+		String.raw`(?:\bset\s+|,\s*)(${name})\s*:?=|(${name})\s*:=|\binto\s+((?:${name}\s*,\s*)*${name})`,
+		'gi',
+	);
 	// Strings and comments become spaces, so that a name in them sets nothing. The offsets stay.
 	const parts: string[] = [];
 	let end = 0;
@@ -249,14 +405,18 @@ function userVariablesOf(source: string, tokens: readonly LexToken[], cursor: Te
 	const text = parts.join('') + source.slice(end);
 	for (const match of text.matchAll(pattern)) {
 		if (match.index <= cursor.start && cursor.start < match.index + match[0].length) continue;
-		for (const found of (match[1] ?? match[2] ?? match[3]).split(/\s*,\s*/)) if (!names.includes(found)) names.push(found);
+		for (const found of (match[1] ?? match[2] ?? match[3]).split(/\s*,\s*/)) {
+			if (!names.includes(found)) names.push(found);
+		}
 	}
 	return names;
 }
 
 /** The system variables of the version in a scope, or in all scopes. */
 function systemVariablesOf(mask: number, scope: 'global' | 'session' | undefined): string[] {
-	return systemVariables.filter(([, scopes, versions]) => (versions & mask) !== 0 && (scope === undefined || scopes === 'both' || scopes === scope)).map(([name]) => name);
+	return systemVariables.filter(([, scopes, versions]) =>
+		(versions & mask) !== 0 && (scope === undefined || scopes === 'both' || scopes === scope)
+	).map(([name]) => name);
 }
 
 /** The scope that the words before a system variable name: GLOBAL and PERSIST, or SESSION and LOCAL. */
@@ -273,28 +433,59 @@ function wordsAtOf(mask: number): (analysis: SyntaxAnalysis) => ReturnType<NonNu
 		const source = analysis.cursor.source;
 		const before = statementTokens(analysis.cursor.before);
 		const first = before[0]?.kind;
-		const words = (kind: 'keyword' | 'type' | 'variable', labels: readonly string[], replacesKeywords = false) => ({ words: labels.map((label) => ({ kind, label })), replacesKeywords });
-		if (analysis.prefix.startsWith('@')) return words('variable', userVariablesOf(source, analysis.cursor.tokens, analysis.replace), true);
+		const words = (kind: 'keyword' | 'type' | 'variable', labels: readonly string[], replacesKeywords = false) => ({
+			words: labels.map((label) => ({ kind, label })),
+			replacesKeywords,
+		});
+		if (analysis.prefix.startsWith('@')) {
+			return words('variable', userVariablesOf(source, analysis.cursor.tokens, analysis.replace), true);
+		}
 		if (analysis.positions.includes('variable')) {
 			const qualifier = analysis.qualifier;
 			const atSign = before.length - 1 - qualifier.length * 2;
-			if (before[atSign]?.kind === 'AT_AT') return words('variable', systemVariablesOf(mask, variableScopeOf(qualifier[0])), true);
+			if (before[atSign]?.kind === 'AT_AT') {
+				return words('variable', systemVariablesOf(mask, variableScopeOf(qualifier[0])), true);
+			}
 			const last = before[before.length - 1]?.kind;
-			if (last === 'INTO' || last === 'LIMIT' || last === 'OFFSET' || last === ',') return words('variable', last === ',' && before.some((token) => token.kind === 'SET') ? systemVariablesOf(mask, 'session') : []);
+			if (last === 'INTO' || last === 'LIMIT' || last === 'OFFSET' || last === ',') {
+				return words(
+					'variable',
+					last === ',' && before.some((token) => token.kind === 'SET')
+						? systemVariablesOf(mask, 'session')
+						: [],
+				);
+			}
 			// SET without a scope sets the session value.
 			return words('variable', systemVariablesOf(mask, last === 'SET' ? 'session' : variableScopeOf(last)));
 		}
 		const values = analysis.positions.includes('column') ? undefined : optionValuesAt(before);
 		if (values !== undefined) return words('keyword', values);
 		// After IF the grammar takes NOT and NOT_HIGH_PRECEDENCE, so the phrase does not follow from the grammar alone.
-		if (analysis.keywords.includes('IF') && !analysis.positions.includes('function') && (first === 'CREATE' || first === 'DROP')) return words('keyword', [first === 'CREATE' ? 'IF NOT EXISTS' : 'IF EXISTS']);
+		if (
+			analysis.keywords.includes('IF') && !analysis.positions.includes('function')
+			&& (first === 'CREATE' || first === 'DROP')
+		) return words('keyword', [first === 'CREATE' ? 'IF NOT EXISTS' : 'IF EXISTS']);
 		// The index hints after a table take INDEX or KEY.
-		if (analysis.keywords.includes('USE') && analysis.keywords.includes('FORCE')) return words('keyword', ['USE INDEX', 'FORCE INDEX', 'IGNORE INDEX']);
-		if (analysis.positions.includes('type')) return words('type', analysis.keywords.filter((keyword) => typeWords.has(keyword)), true);
+		if (analysis.keywords.includes('USE') && analysis.keywords.includes('FORCE')) {
+			return words('keyword', ['USE INDEX', 'FORCE INDEX', 'IGNORE INDEX']);
+		}
+		if (analysis.positions.includes('type')) {
+			return words(
+				'type',
+				analysis.keywords.filter((keyword) => typeWords.has(keyword)),
+				true,
+			);
+		}
 		// The attributes of a column: NOT takes NULL, ENFORCED and SECONDARY, and PRIMARY KEY shares its state with KEY.
-		if (analysis.keywords.includes('AUTO_INCREMENT') && analysis.keywords.includes('COMMENT')) return words('keyword', ['NOT NULL', 'PRIMARY KEY']);
+		if (analysis.keywords.includes('AUTO_INCREMENT') && analysis.keywords.includes('COMMENT')) {
+			return words('keyword', ['NOT NULL', 'PRIMARY KEY']);
+		}
 		// The privileges of GRANT and REVOKE: the words of the grammar and the names that the grammar reads as roles.
-		if ((first === 'GRANT' || first === 'REVOKE') && !before.some((token) => token.kind === 'ON' || token.kind === 'TO' || token.kind === 'FROM') && (before.length === 1 || before[before.length - 1].kind === ',')) {
+		if (
+			(first === 'GRANT' || first === 'REVOKE')
+			&& !before.some((token) => token.kind === 'ON' || token.kind === 'TO' || token.kind === 'FROM')
+			&& (before.length === 1 || before[before.length - 1].kind === ',')
+		) {
 			return words('keyword', ['ALL PRIVILEGES', ...privileges], true);
 		}
 		return words('keyword', []);
@@ -314,15 +505,32 @@ function firstTokensOf(tables: Tables, kinds: ReadonlySet<string>): string[] {
 
 /** The tokens that name a function: the called keywords, the aggregates, the window functions and the functions with a syntax of their own. */
 export function calledTokensOf(tables: Tables): string[] {
-	return [...firstTokensOf(tables, new Set(['callable_keyword', 'niladic_keyword', 'aggregate_name', 'window_function_name', 'special_function', 'window_function_call'])), 'EXISTS'];
+	return [
+		...firstTokensOf(
+			tables,
+			new Set([
+				'callable_keyword',
+				'niladic_keyword',
+				'aggregate_name',
+				'window_function_name',
+				'special_function',
+				'window_function_call',
+			]),
+		),
+		'EXISTS',
+	];
 }
 
 /** The class of a built-in function: an aggregate or a window function, from the rules of the grammar. */
 function functionClassesOf(tables: Tables): ReadonlyMap<string, string> {
 	const classes = new Map<string, string>();
-	for (const name of firstTokensOf(tables, new Set(['aggregate_name']))) classes.set(name.toLowerCase(), 'aggregate function');
+	for (const name of firstTokensOf(tables, new Set(['aggregate_name']))) {
+		classes.set(name.toLowerCase(), 'aggregate function');
+	}
 	classes.set('group_concat', 'aggregate function');
-	for (const name of firstTokensOf(tables, new Set(['window_function_name', 'window_function_call']))) classes.set(name.toLowerCase(), 'window function');
+	for (const name of firstTokensOf(tables, new Set(['window_function_name', 'window_function_call']))) {
+		classes.set(name.toLowerCase(), 'window function');
+	}
 	return classes;
 }
 
@@ -337,7 +545,11 @@ export function completionRulesOf(tables: Tables, mode: LexicalMode, version: st
 	const mask = 1 << (bit < 0 ? dataVersions.length - 1 : bit);
 	// The native functions of functions.ts exist in every supported version. Some of them, such as EXTRACTVALUE, have no help topic in a category of functions.
 	const native = [...nativeFunctionArguments.keys()].filter((name) => !called.has(name));
-	const names = [...serverFunctions.filter(([name, versions]) => (versions & mask) !== 0 && !called.has(name)).map(([name]) => name), ...native, ...calledTokens.filter((kind) => !keywords.has(kind))];
+	const names = [
+		...serverFunctions.filter(([name, versions]) => (versions & mask) !== 0 && !called.has(name)).map(([name]) => name),
+		...native,
+		...calledTokens.filter((kind) => !keywords.has(kind)),
+	];
 	const functions = [...new Set(names.map((name) => name.toLowerCase()))].sort();
 	return {
 		identifierKind: 'IDENT',
@@ -355,7 +567,9 @@ export function completionRulesOf(tables: Tables, mode: LexicalMode, version: st
 			if (position === 'column' && last === 'AT_AT') return 'variable';
 			const statement = statementTokens(before);
 			if (position === 'relation') return relationPositionAfter(statement, last);
-			if (position === 'name') return namePositionAfter(statement, beforeLast, last, routineKindOf(before) === 'TRIGGER');
+			if (position === 'name') {
+				return namePositionAfter(statement, beforeLast, last, routineKindOf(before) === 'TRIGGER');
+			}
 			return undefined;
 		},
 		keywordsAfter: (keywords, before) => keywordsAfter(keywords, statementTokens(before)),

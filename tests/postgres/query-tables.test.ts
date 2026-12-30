@@ -3,22 +3,24 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { bisonPath, runBison } from '../../generator/bison/bison.ts';
-import { compareWithBisonReport } from '../../generator/bison/compare.ts';
-import { grammarPath } from '../../dialects/postgres/import/bison.ts';
-import { compileGrammar } from '../../generator/compile.ts';
-import { buildTables } from '../../generator/main.ts';
 import { grammar as queryGrammar, queryStatements } from '../../dialects/postgres/grammar/query.ts';
-import { grammarOf } from '../../shared/parser/parser.ts';
-import { rightSideOfRule, type Tables } from '../../shared/parser/tables.ts';
-import { queryChecks } from '../../dialects/postgres/src/checks/queries.ts';
+import { grammarPath } from '../../dialects/postgres/import/bison.ts';
 import { nestedListKinds } from '../../dialects/postgres/src/ast/cst.ts';
+import { checkedProductions } from '../../dialects/postgres/src/checks/index.ts';
+import { queryChecks } from '../../dialects/postgres/src/checks/queries.ts';
 import { tables as postgresTables } from '../../dialects/postgres/src/generated/tables.ts';
 import { tables as queryTables } from '../../dialects/postgres/src/query/generated/tables.ts';
 import { ast } from '../../dialects/postgres/src/query/index.ts';
-import { checkedProductions } from '../../dialects/postgres/src/checks/index.ts';
+import { bisonPath, runBison } from '../../generator/bison/bison.ts';
+import { compareWithBisonReport } from '../../generator/bison/compare.ts';
+import { compileGrammar } from '../../generator/compile.ts';
+import { buildTables } from '../../generator/main.ts';
+import { grammarOf } from '../../shared/parser/parser.ts';
+import { rightSideOfRule, type Tables } from '../../shared/parser/tables.ts';
 
-const skip = existsSync(bisonPath) ? false : `Bison is not installed at ${bisonPath}. Set BISON to the path of Bison 3.8.2.`;
+const skip = existsSync(bisonPath)
+	? false
+	: `Bison is not installed at ${bisonPath}. Set BISON to the path of Bison 3.8.2.`;
 
 const statements = ['SelectStmt', 'ViewStmt', 'CreateMatViewStmt'];
 
@@ -44,13 +46,23 @@ const queryModes = ['MODE_TYPE_NAME'];
 /** The gram.y text with only the statement kinds and modes of the query dialect. Bison removes the rules that are no longer used. */
 function queryGrammarText(): string {
 	let text = readFileSync(grammarPath, 'utf8');
-	text = keepAlternatives(text, 'stmt', (alternative) => alternative.startsWith('/*EMPTY*/') || statements.includes(alternative.split(/\s/)[0]));
+	text = keepAlternatives(
+		text,
+		'stmt',
+		(alternative) => alternative.startsWith('/*EMPTY*/') || statements.includes(alternative.split(/\s/)[0]),
+	);
 	text = keepAlternatives(text, 'toplevel_stmt', (alternative) => !alternative.startsWith('TransactionStmtLegacy'));
-	return keepAlternatives(text, 'parse_toplevel', (alternative) => !alternative.startsWith('MODE_') || queryModes.includes(alternative.split(/\s/)[0]));
+	return keepAlternatives(
+		text,
+		'parse_toplevel',
+		(alternative) => !alternative.startsWith('MODE_') || queryModes.includes(alternative.split(/\s/)[0]),
+	);
 }
 
 function ruleText(tables: Tables, rule: number): string {
-	return `${tables.symbolNames[tables.r1[rule]]}: ${Array.from(rightSideOfRule(tables, rule), (symbol) => tables.symbolNames[symbol]).join(' ')}`;
+	return `${tables.symbolNames[tables.r1[rule]]}: ${
+		Array.from(rightSideOfRule(tables, rule), (symbol) => tables.symbolNames[symbol]).join(' ')
+	}`;
 }
 
 /** The production texts of each rule, in the order of the tables. */
@@ -71,7 +83,9 @@ test('every rule of the query tables has the productions of gram.y in the same o
 	const differences: string[] = [];
 	for (const [rule, productions] of productionsByRule(queryTables)) {
 		// `gram.y` has no rule for `CURRENT OF c`, so only the query tables have `current_of_clause`.
-		if (rule === 'stmt' || rule === 'toplevel_stmt' || rule === 'parse_toplevel' || rule === 'current_of_clause') continue;
+		if (rule === 'stmt' || rule === 'toplevel_stmt' || rule === 'parse_toplevel' || rule === 'current_of_clause') {
+			continue;
+		}
 		if (productions.join('\n') !== full.get(rule)?.join('\n')) differences.push(rule);
 	}
 	assert.deepEqual(differences, []);
@@ -79,12 +93,18 @@ test('every rule of the query tables has the productions of gram.y in the same o
 
 test('the query dialect has exactly the checks of the rules that its tables hold', () => {
 	const queryRules = new Set(queryTables.symbolNames.slice(queryTables.terminalCount));
-	const key = (production: { readonly rule: string; readonly alternative: number }): string => `${production.rule}:${production.alternative}`;
-	assert.deepEqual(queryChecks.map(key).sort(), checkedProductions.filter((production) => queryRules.has(production.rule)).map(key).sort());
+	const key = (production: { readonly rule: string; readonly alternative: number }): string =>
+		`${production.rule}:${production.alternative}`;
+	assert.deepEqual(
+		queryChecks.map(key).sort(),
+		checkedProductions.filter((production) => queryRules.has(production.rule)).map(key).sort(),
+	);
 });
 
 test('the start tokens of the query tables are the start tokens of the definitions', () => {
-	const starts = productionsByRule(queryTables).get('parse_toplevel')!.flatMap((production) => production.match(/MODE_\w+/) ?? []);
+	const starts = productionsByRule(queryTables).get('parse_toplevel')!.flatMap((production) =>
+		production.match(/MODE_\w+/) ?? []
+	);
 	// The definitions of the node kinds of one rule have the same start token.
 	assert.deepEqual([...new Set(Object.values(ast).map(({ mode }) => mode))].sort(), starts.sort());
 });
@@ -99,7 +119,13 @@ function findNestedListKinds(tables: Tables): string[] {
 		const count = right.filter((symbol) => symbol === left).length;
 		if (count === 0) continue;
 		let side = -1;
-		if (splicePositions[rule] === 0 && count === 1) side = right[0] === left ? 0 : right[right.length - 1] === left ? 1 : -1;
+		if (splicePositions[rule] === 0 && count === 1) {
+			side = right[0] === left
+				? 0
+				: right[right.length - 1] === left
+				? 1
+				: -1;
+		}
 		const previous = sides.get(left);
 		sides.set(left, previous === undefined || previous === side ? side : -1);
 	}
@@ -109,13 +135,18 @@ function findNestedListKinds(tables: Tables): string[] {
 test('the nested list kinds of the CST helpers are those of the Postgres tables and a subset of them for the query tables', () => {
 	assert.deepEqual(findNestedListKinds(postgresTables), [...nestedListKinds].sort());
 	const queryRules = new Set(queryTables.symbolNames.slice(queryTables.terminalCount));
-	assert.deepEqual(findNestedListKinds(queryTables), [...nestedListKinds].filter((kind) => queryRules.has(kind)).sort());
+	assert.deepEqual(
+		findNestedListKinds(queryTables),
+		[...nestedListKinds].filter((kind) => queryRules.has(kind)).sort(),
+	);
 });
 
 const buildQuery = (): ReturnType<typeof buildTables> => buildTables(compileGrammar(queryGrammar).grammar);
 
 test('the query definition keeps the statements and the modes that the Bison comparison removes from gram.y', () => {
-	const kept = compileGrammar(queryGrammar).grammar.productions.filter((production) => production.ruleName === 'stmt' && production.symbols.length === 1).map((production) => production.symbols[0]);
+	const kept = compileGrammar(queryGrammar).grammar.productions.filter((production) =>
+		production.ruleName === 'stmt' && production.symbols.length === 1
+	).map((production) => production.symbols[0]);
 	assert.deepEqual(kept.sort(), [...statements].sort());
 	assert.deepEqual(queryGrammar.modes?.map((item) => item.name), queryModes);
 });

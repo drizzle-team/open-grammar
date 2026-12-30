@@ -1,4 +1,10 @@
-import { createImpliedNode as createSharedImpliedNode, createNodeAt as createSharedNodeAt, firstToken, unexpectedNode, type SourceContext } from '../../../../shared/ast/cst.ts';
+import {
+	createImpliedNode as createSharedImpliedNode,
+	createNodeAt as createSharedNodeAt,
+	firstToken,
+	type SourceContext,
+	unexpectedNode,
+} from '../../../../shared/ast/cst.ts';
 import type { ChildAt, ChildKind, ChildOf } from '../../../../shared/ast/typed-cst.ts';
 import type { CstElement, CstNode, CstToken } from '../../../../shared/parser/types.ts';
 import type { CstNodes } from '../generated/cst.ts';
@@ -16,7 +22,9 @@ export interface ParameterNumber {
 export type StatementBuilder = (ctx: BuildContext, node: CstNode) => Statement;
 
 /** The builders of the statement kinds, keyed by the child kind of `stmt`, such as `CreateStmt`. */
-export type BuildersByKind = { readonly [Kind in keyof CstNodes]?: (ctx: BuildContext, node: CstNodes[Kind]) => Statement };
+export type BuildersByKind = {
+	readonly [Kind in keyof CstNodes]?: (ctx: BuildContext, node: CstNodes[Kind]) => Statement;
+};
 
 /** The data that every DuckDB builder needs. `parameters` maps the start of each parameter token to its number. */
 export interface BuildContext extends SourceContext {
@@ -26,7 +34,18 @@ export interface BuildContext extends SourceContext {
 	readonly overrides: Map<CstElement, Expression>;
 }
 
-export { childOf, findChild, findFilledChild, hasToken, isProduction, matchProduction, productionOf, sourceText, tokenAt, unexpectedNode } from '../../../../shared/ast/cst.ts';
+export {
+	childOf,
+	findChild,
+	findFilledChild,
+	hasToken,
+	isProduction,
+	matchProduction,
+	productionOf,
+	sourceText,
+	tokenAt,
+	unexpectedNode,
+} from '../../../../shared/ast/cst.ts';
 
 export function isNode(element: CstElement | undefined): element is CstNode {
 	return element !== undefined && element.type === 'node';
@@ -85,7 +104,10 @@ type NodeOfKind<K extends AstNode['kind']> = NodesByKind[K];
 
 type NodeFields<K extends AstNode['kind']> = Omit<NodeOfKind<K>, 'kind' | 'start' | 'end' | 'cst'>;
 
-function fieldsWithKind<K extends AstNode['kind']>(kind: K, fields: NodeFields<K>): Omit<NodeOfKind<K>, 'start' | 'end' | 'cst'> {
+function fieldsWithKind<K extends AstNode['kind']>(
+	kind: K,
+	fields: NodeFields<K>,
+): Omit<NodeOfKind<K>, 'start' | 'end' | 'cst'> {
 	return { kind, ...fields } as Omit<NodeOfKind<K>, 'start' | 'end' | 'cst'>;
 }
 
@@ -95,17 +117,31 @@ export function createNode<K extends AstNode['kind']>(cst: CstElement, kind: K, 
 }
 
 /** Creates a node of the kind with an explicit range. */
-export function createNodeAt<K extends AstNode['kind']>(cst: CstElement, start: number, end: number, kind: K, fields: NodeFields<K>): NodeOfKind<K> {
+export function createNodeAt<K extends AstNode['kind']>(
+	cst: CstElement,
+	start: number,
+	end: number,
+	kind: K,
+	fields: NodeFields<K>,
+): NodeOfKind<K> {
 	return createSharedNodeAt<NodeOfKind<K>>(cst, start, end, fieldsWithKind(kind, fields));
 }
 
 /** Creates a node that the SQL implies, with zero width at the end of the CST element. */
-export function createImpliedNode<K extends AstNode['kind']>(cst: CstElement, kind: K, fields: NodeFields<K>): NodeOfKind<K> {
+export function createImpliedNode<K extends AstNode['kind']>(
+	cst: CstElement,
+	kind: K,
+	fields: NodeFields<K>,
+): NodeOfKind<K> {
 	return createSharedImpliedNode<NodeOfKind<K>>(cst, fieldsWithKind(kind, fields));
 }
 
 /** A copy of the node with another range and the same CST link, for a node that a clause around it extends. */
-export function withRange<T extends { readonly start: number; readonly end: number; readonly cst: CstElement }>(node: T, start: number, end: number): T {
+export function withRange<T extends { readonly start: number; readonly end: number; readonly cst: CstElement }>(
+	node: T,
+	start: number,
+	end: number,
+): T {
 	const copy = { ...node, start, end };
 	Object.defineProperty(copy, 'cst', { value: node.cst, enumerable: false, writable: false, configurable: false });
 	return copy;

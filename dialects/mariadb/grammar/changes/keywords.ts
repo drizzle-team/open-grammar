@@ -3,7 +3,29 @@
 // every supported version knows it and none takes it as a column name. tests/mariadb/parse.test.ts checks this file
 // against the list.
 import { addAlternatives, keyword, removeAlternatives } from '../../../../generator/rules.ts';
-import { ACCESSIBLE, CUBE, DATABASE, EMPTY, FUNCTION, GENERATED, GET, JSON_TABLE, LAST_VALUE, OF, OFFSET, OPTION, RETURNING, ROW_NUMBER, SCHEMA, STATS_AUTO_RECALC, STATS_PERSISTENT, STATS_SAMPLE_PAGES, STORED, VIRTUAL, alias_keyword } from '../../../mysql/grammar/keywords.ts';
+import {
+	ACCESSIBLE,
+	alias_keyword,
+	CUBE,
+	DATABASE,
+	EMPTY,
+	FUNCTION,
+	GENERATED,
+	GET,
+	JSON_TABLE,
+	LAST_VALUE,
+	OF,
+	OFFSET,
+	OPTION,
+	RETURNING,
+	ROW_NUMBER,
+	SCHEMA,
+	STATS_AUTO_RECALC,
+	STATS_PERSISTENT,
+	STATS_SAMPLE_PAGES,
+	STORED,
+	VIRTUAL,
+} from '../../../mysql/grammar/keywords.ts';
 import { SYSDATE } from '../../../mysql/grammar/tokens.ts';
 
 export const ATOMIC = keyword('atomic', 'unreserved', 'bare label');

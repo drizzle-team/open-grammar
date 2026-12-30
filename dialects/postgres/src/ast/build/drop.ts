@@ -1,8 +1,13 @@
-import type { CstNodes } from '../../generated/cst.ts';
-import { childrenOfKind, type BuildContext } from '../cst.ts';
 import { childOf, createNode, findChild, hasToken, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import type { CstNodes } from '../../generated/cst.ts';
+import { type BuildContext, childrenOfKind } from '../cst.ts';
 import type { Drop, ObjectReference, ObjectType } from '../types/utility.ts';
-import { buildDropBehavior, buildObjectTypeAnyName, buildObjectTypeName, buildObjectTypeOnName } from './object-types.ts';
+import {
+	buildDropBehavior,
+	buildObjectTypeAnyName,
+	buildObjectTypeName,
+	buildObjectTypeOnName,
+} from './object-types.ts';
 import { buildTypeName } from './type-names.ts';
 import { buildObjectMember, buildObjectName } from './utility-objects.ts';
 

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { parse } from '../../../dialects/duckdb/src/index.ts';
 import { buildAst, type Select } from '../../../dialects/duckdb/src/ast/index.ts';
-import { structurePath, type StructureCase } from '../conformance/structure.ts';
+import { parse } from '../../../dialects/duckdb/src/index.ts';
+import { type StructureCase, structurePath } from '../conformance/structure.ts';
 
 type Group = string | readonly Group[];
 
@@ -39,7 +39,9 @@ function astGrouping(value: unknown): Group {
 }
 
 test('the AST groups an arrow as DuckDB 2.0 does, also where the CST groups it as the legacy parser does', () => {
-	const cases = (JSON.parse(readFileSync(structurePath, 'utf8')) as StructureCase[]).filter((item) => /->(?!>)/.test(item.expression));
+	const cases = (JSON.parse(readFileSync(structurePath, 'utf8')) as StructureCase[]).filter((item) =>
+		/->(?!>)/.test(item.expression)
+	);
 	assert.ok(cases.length > 60);
 	const wrong: string[] = [];
 	for (const item of cases) {
@@ -47,7 +49,9 @@ test('the AST groups an arrow as DuckDB 2.0 does, also where the CST groups it a
 		const sql = `SELECT ${item.expression}`;
 		const [statement] = parse(sql).statements;
 		const expression = (buildAst(sql, statement) as Select).targets[0].expression;
-		if (canonical(astGrouping(expression)) !== canonical(treeGrouping(item.peg))) wrong.push(`${item.expression}: ${canonical(astGrouping(expression))} and ${canonical(treeGrouping(item.peg))}`);
+		if (canonical(astGrouping(expression)) !== canonical(treeGrouping(item.peg))) {
+			wrong.push(`${item.expression}: ${canonical(astGrouping(expression))} and ${canonical(treeGrouping(item.peg))}`);
+		}
 	}
 	assert.deepEqual(wrong, []);
 });

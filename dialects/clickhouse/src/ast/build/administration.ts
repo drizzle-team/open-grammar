@@ -1,15 +1,45 @@
-import type { CstNodes } from '../../generated/cst.ts';
 import { unexpectedNode } from '../../../../../shared/ast/cst.ts';
-import { createNodeOf, createNodeOfAt, findNode, findToken, hasPart, isNodePart, isTokenPart, nodeOf, nodePartsOf, tokenPartsOf, type BuildContext } from '../cst.ts';
-import type { Backup, BackupElement, Explain, ExplainTransaction, Show, SystemCommand } from '../types/administration.ts';
+import { systemCommands } from '../../checks/phrases.ts';
+import type { CstNodes } from '../../generated/cst.ts';
+import {
+	type BuildContext,
+	createNodeOf,
+	createNodeOfAt,
+	findNode,
+	findToken,
+	hasPart,
+	isNodePart,
+	isTokenPart,
+	nodeOf,
+	nodePartsOf,
+	tokenPartsOf,
+} from '../cst.ts';
+import type {
+	Backup,
+	BackupElement,
+	Explain,
+	ExplainTransaction,
+	Show,
+	SystemCommand,
+} from '../types/administration.ts';
 import type { NamePattern, WordClause } from '../types/definitions.ts';
 import type { Statement } from '../types/statement.ts';
-import { systemCommands } from '../../checks/phrases.ts';
-import { buildExpression, buildExpressionElements } from './expressions.ts';
 import { buildPartition } from './dml.ts';
+import { buildExpression, buildExpressionElements } from './expressions.ts';
 import { clusterOf, qualifiedNameOf, stringOfToken, upperWordsOf } from './names.ts';
 import { buildQueryInBrackets, buildSettingList, buildTableExpression } from './queries.ts';
-import { clausesOf, isName, nameOfItem, parseExpressionAt, phraseAt, stringOfItem, valuesOf, wordItemsOf, type Phrases, type WordItem } from './words.ts';
+import {
+	clausesOf,
+	isName,
+	nameOfItem,
+	parseExpressionAt,
+	phraseAt,
+	type Phrases,
+	stringOfItem,
+	valuesOf,
+	type WordItem,
+	wordItemsOf,
+} from './words.ts';
 
 const explainTypes: Readonly<Record<string, Explain['explainType']>> = {
 	AST: 'ast',
@@ -48,8 +78,13 @@ function explainedStatementOf(ctx: BuildContext, body: CstNodes['query_body' | '
 	return ctx.buildBody(ctx, body);
 }
 
-export function buildExplainStatement(ctx: BuildContext, node: CstNodes['explain_statement']): Explain | ExplainTransaction {
-	if (findNode(node, 'query_body') === null && findNode(node, 'non_query_statement') === null) return createNodeOf(node, { kind: 'explainTransaction' });
+export function buildExplainStatement(
+	ctx: BuildContext,
+	node: CstNodes['explain_statement'],
+): Explain | ExplainTransaction {
+	if (findNode(node, 'query_body') === null && findNode(node, 'non_query_statement') === null) {
+		return createNodeOf(node, { kind: 'explainTransaction' });
+	}
 	return buildExplain(ctx, node);
 }
 
@@ -68,8 +103,19 @@ export function buildDescribe(ctx: BuildContext, node: CstNodes['describe_statem
 
 export function buildExists(ctx: BuildContext, node: CstNodes['exists_statement']): Statement {
 	const words = tokenPartsOf(node).map((token) => token.kind);
-	const objectType = words.includes('DATABASE') ? 'database' : words.includes('DICTIONARY') ? 'dictionary' : words.includes('VIEW') ? 'view' : 'table';
-	return createNodeOf(node, { kind: 'existsObject', objectType, isTemporary: words.includes('TEMPORARY'), name: qualifiedNameOf(ctx, nodeOf(node, 'qualified_name')) });
+	const objectType = words.includes('DATABASE')
+		? 'database'
+		: words.includes('DICTIONARY')
+		? 'dictionary'
+		: words.includes('VIEW')
+		? 'view'
+		: 'table';
+	return createNodeOf(node, {
+		kind: 'existsObject',
+		objectType,
+		isTemporary: words.includes('TEMPORARY'),
+		name: qualifiedNameOf(ctx, nodeOf(node, 'qualified_name')),
+	});
 }
 
 export function buildCheck(ctx: BuildContext, node: CstNodes['check_statement']): Statement {
@@ -86,7 +132,8 @@ export function buildCheck(ctx: BuildContext, node: CstNodes['check_statement'])
 
 export function buildOptimize(ctx: BuildContext, node: CstNodes['optimize_statement']): Statement {
 	const options = nodePartsOf(node, 'optimize_option');
-	const option = (kind: CstNodes['optimize_option']['children'][0]['kind']) => options.find((item) => item.children[0].kind === kind) ?? null;
+	const option = (kind: CstNodes['optimize_option']['children'][0]['kind']) =>
+		options.find((item) => item.children[0].kind === kind) ?? null;
 	const deduplicate = option('DEDUPLICATE');
 	const dryRun = option('DRY');
 	const partition = findNode(node, 'partition');
@@ -97,9 +144,16 @@ export function buildOptimize(ctx: BuildContext, node: CstNodes['optimize_statem
 		partition: partition === null ? null : buildPartition(ctx, partition),
 		isFinal: option('FINAL') !== null,
 		isForce: option('FORCE') !== null,
-		deduplicate: deduplicate === null ? null : createNodeOf(deduplicate, { kind: 'deduplicate', columns: buildExpressionElements(ctx, findNode(deduplicate, 'element_list')) }),
+		deduplicate: deduplicate === null
+			? null
+			: createNodeOf(deduplicate, {
+				kind: 'deduplicate',
+				columns: buildExpressionElements(ctx, findNode(deduplicate, 'element_list')),
+			}),
 		isCleanup: option('CLEANUP') !== null,
-		dryRunParts: dryRun === null ? null : tokenPartsOf(dryRun).filter((token) => token.kind === 'STRING').map((token) => stringOfToken(ctx, token)),
+		dryRunParts: dryRun === null
+			? null
+			: tokenPartsOf(dryRun).filter((token) => token.kind === 'STRING').map((token) => stringOfToken(ctx, token)),
 	});
 }
 
@@ -117,7 +171,14 @@ export function buildKill(ctx: BuildContext, node: CstNodes['kill_statement']): 
 }
 
 /** The words of SHOW that are synonyms of a form. */
-const showSynonyms: Readonly<Record<string, string>> = { FIELDS: 'COLUMNS', INDEX: 'INDEXES', INDICES: 'INDEXES', KEYS: 'INDEXES', PROFILES: 'SETTINGS PROFILES', POLICIES: 'ROW POLICIES' };
+const showSynonyms: Readonly<Record<string, string>> = {
+	FIELDS: 'COLUMNS',
+	INDEX: 'INDEXES',
+	INDICES: 'INDEXES',
+	KEYS: 'INDEXES',
+	PROFILES: 'SETTINGS PROFILES',
+	POLICIES: 'ROW POLICIES',
+};
 
 /** The phrases of the forms of SHOW, after FULL, EXTENDED, TEMPORARY and CHANGED. */
 const showPhrases: Phrases = [
@@ -182,16 +243,40 @@ const showPhrases: Phrases = [
 ];
 
 /** The forms whose name after the phrase is the target. */
-const showTargets: ReadonlySet<string> = new Set(['CLUSTER', 'SETTING', 'DATABASE', 'DICTIONARY', 'VIEW', 'TABLE', 'QUOTA']);
+const showTargets: ReadonlySet<string> = new Set([
+	'CLUSTER',
+	'SETTING',
+	'DATABASE',
+	'DICTIONARY',
+	'VIEW',
+	'TABLE',
+	'QUOTA',
+]);
 
 /** The clause words of SHOW after the form. */
-const showClausePhrases: Phrases = [['FROM'], ['IN'], ['LIKE'], ['ILIKE'], ['NOT', 'LIKE'], ['NOT', 'ILIKE'], ['WHERE'], ['LIMIT'], ['FOR'], ['ON'], ['WITH', 'IMPLICIT'], ['FINAL'], ['EXCEPT']];
+const showClausePhrases: Phrases = [
+	['FROM'],
+	['IN'],
+	['LIKE'],
+	['ILIKE'],
+	['NOT', 'LIKE'],
+	['NOT', 'ILIKE'],
+	['WHERE'],
+	['LIMIT'],
+	['FOR'],
+	['ON'],
+	['WITH', 'IMPLICIT'],
+	['FINAL'],
+	['EXCEPT'],
+];
 
 /** The upper case word of an item for SHOW, which reads NOT before LIKE as NOT_LA. */
 function showWordOf(ctx: BuildContext, item: WordItem): string | null {
 	if (item.word !== null) return item.word;
 	if (item.symbol === 'NOT_LA') return 'NOT';
-	if (item.symbol === 'SETTINGS_PROFILE') return ctx.source.slice(item.node.start, item.node.end).toUpperCase().replace(/\s+/g, ' ');
+	if (item.symbol === 'SETTINGS_PROFILE') {
+		return ctx.source.slice(item.node.start, item.node.end).toUpperCase().replace(/\s+/g, ' ');
+	}
 	return null;
 }
 
@@ -208,7 +293,10 @@ export function buildShow(ctx: BuildContext, node: CstNodes['show_statement']): 
 	});
 	let index = 0;
 	const flags = new Set<string>();
-	while (['FULL', 'EXTENDED', 'TEMPORARY', 'CHANGED'].includes(items[index]?.word ?? '') && phraseAt(items, index, showPhrases) === 0) flags.add(items[index++].word as string);
+	while (
+		['FULL', 'EXTENDED', 'TEMPORARY', 'CHANGED'].includes(items[index]?.word ?? '')
+		&& phraseAt(items, index, showPhrases) === 0
+	) flags.add(items[index++].word as string);
 	const length = phraseAt(items, index, showPhrases);
 	let words = items.slice(index, index + length).map((item) => item.word as string);
 	index += length;
@@ -216,7 +304,10 @@ export function buildShow(ctx: BuildContext, node: CstNodes['show_statement']): 
 		flags.add('TEMPORARY');
 		words = words.filter((word) => word !== 'TEMPORARY');
 	}
-	const form = words.map((word, position) => (position === words.length - 1 || words.length === 1 ? (showSynonyms[word] ?? word) : word)).join(' ');
+	const form = words.map((
+		word,
+		position,
+	) => (position === words.length - 1 || words.length === 1 ? (showSynonyms[word] ?? word) : word)).join(' ');
 	let target = null;
 	const isCreate = words[0] === 'CREATE';
 	if ((showTargets.has(form) || isCreate) && index < items.length && phraseAt(items, index, showClausePhrases) === 0) {
@@ -242,7 +333,9 @@ export function buildShow(ctx: BuildContext, node: CstNodes['show_statement']): 
 		const end = limitIndex < 0 ? rest.length : limitIndex;
 		where = parseExpressionAt(ctx, rest[whereIndex + 1].node.start, rest[end - 1].node.end);
 		if (where !== null) {
-			if (limitIndex >= 0 && limitIndex + 1 < rest.length) limit = parseExpressionAt(ctx, rest[limitIndex + 1].node.start, rest[rest.length - 1].node.end);
+			if (limitIndex >= 0 && limitIndex + 1 < rest.length) {
+				limit = parseExpressionAt(ctx, rest[limitIndex + 1].node.start, rest[rest.length - 1].node.end);
+			}
 			rest = [...rest.slice(0, whereIndex), ...(limit === null ? rest.slice(end) : [])];
 		}
 	}
@@ -252,7 +345,10 @@ export function buildShow(ctx: BuildContext, node: CstNodes['show_statement']): 
 	const others: WordClause[] = [];
 	for (const clause of clauses) {
 		const [value] = clause.values;
-		if ((clause.name === 'FROM' || clause.name === 'IN') && from === null && value !== undefined && (value.kind === 'columnReference' || value.kind === 'stringLiteral')) {
+		if (
+			(clause.name === 'FROM' || clause.name === 'IN') && from === null && value !== undefined
+			&& (value.kind === 'columnReference' || value.kind === 'stringLiteral')
+		) {
 			if (value.kind === 'stringLiteral') from = value.value;
 			else if (value.name.length === 1 && clause.values.length === 1) from = value.name[0];
 			else {
@@ -262,7 +358,12 @@ export function buildShow(ctx: BuildContext, node: CstNodes['show_statement']): 
 			continue;
 		}
 		if (clause.name.endsWith('LIKE') && value !== undefined && value.kind === 'stringLiteral') {
-			like = createNodeOfAt(clause.cst, clause.start, clause.end, { kind: 'namePattern', pattern: value.value, isNegated: clause.name.startsWith('NOT'), isCaseInsensitive: clause.name.endsWith('ILIKE') });
+			like = createNodeOfAt(clause.cst, clause.start, clause.end, {
+				kind: 'namePattern',
+				pattern: value.value,
+				isNegated: clause.name.startsWith('NOT'),
+				isCaseInsensitive: clause.name.endsWith('ILIKE'),
+			});
 			continue;
 		}
 		if (clause.name === 'LIMIT' && limit === null) {
@@ -300,20 +401,43 @@ export function buildSystem(ctx: BuildContext, node: CstNodes['system_statement'
 	const items = wordItemsOf(ctx, nodeOf(node, 'word_list'));
 	const length = phraseAt(items, 0, systemPhrases);
 	const words = items.slice(0, length).map((item) => item.word as string);
-	const command = (words[0] === 'DROP' && words.at(-1)?.startsWith('CACHE') ? ['CLEAR', ...words.slice(1)] : words).join(' ');
+	const command = (words[0] === 'DROP' && words.at(-1)?.startsWith('CACHE') ? ['CLEAR', ...words.slice(1)] : words)
+		.join(' ');
 	let rest = items.slice(length);
 	let cluster: string | null = null;
-	const on = rest.findIndex((item, index) => item.word === 'ON' && rest[index + 1]?.word === 'CLUSTER' && rest[index + 2] !== undefined);
+	const on = rest.findIndex((item, index) =>
+		item.word === 'ON' && rest[index + 1]?.word === 'CLUSTER' && rest[index + 2] !== undefined
+	);
 	if (on >= 0) {
 		const clusterItem = rest[on + 2];
 		cluster = stringOfItem(ctx, clusterItem) ?? nameOfItem(ctx, clusterItem);
 		rest = [...rest.slice(0, on), ...rest.slice(on + 3)];
 	}
-	const clauses = clausesOf(ctx, rest, [['FROM'], ['ON'], ['SETTINGS'], ['WITH'], ['FOR'], ['LIKE'], ['TO'], ['ALL'], ['RETURN'], ['STRICT'], ['LIGHTWEIGHT'], ['PULL'], ['IF', 'EXISTS']]);
+	const clauses = clausesOf(ctx, rest, [
+		['FROM'],
+		['ON'],
+		['SETTINGS'],
+		['WITH'],
+		['FOR'],
+		['LIKE'],
+		['TO'],
+		['ALL'],
+		['RETURN'],
+		['STRICT'],
+		['LIGHTWEIGHT'],
+		['PULL'],
+		['IF', 'EXISTS'],
+	]);
 	return createNodeOf(node, { kind: 'system', command, cluster, clauses });
 }
 
-const backupObjects: Readonly<Record<string, BackupElement['objectType']>> = { TABLE: 'table', VIEW: 'view', DICTIONARY: 'dictionary', DATABASE: 'database', ALL: 'all' };
+const backupObjects: Readonly<Record<string, BackupElement['objectType']>> = {
+	TABLE: 'table',
+	VIEW: 'view',
+	DICTIONARY: 'dictionary',
+	DATABASE: 'database',
+	ALL: 'all',
+};
 
 /** BACKUP and RESTORE: the elements and ON CLUSTER before TO or FROM, the destination and ASYNC. SETTINGS belong to the output. */
 export function buildBackup(ctx: BuildContext, node: CstNodes['backup_statement']): Backup {
@@ -360,10 +484,27 @@ export function buildBackup(ctx: BuildContext, node: CstNodes['backup_statement'
 		}
 		const clauseStart = index;
 		const isCluster = (at: number) => items[at].word === 'ON' && items[at + 1]?.word === 'CLUSTER';
-		while (index < items.length && items[index].word !== directionWord && items[index].symbol !== ',' && !isCluster(index)) index++;
-		const clauses = clausesOf(ctx, items.slice(clauseStart, index), [['PARTITION'], ['PARTITIONS'], ['EXCEPT', 'TABLES'], ['EXCEPT', 'TABLE'], ['EXCEPT', 'DATABASES'], ['EXCEPT', 'DATABASE']]);
+		while (
+			index < items.length && items[index].word !== directionWord && items[index].symbol !== ',' && !isCluster(index)
+		) index++;
+		const clauses = clausesOf(ctx, items.slice(clauseStart, index), [
+			['PARTITION'],
+			['PARTITIONS'],
+			['EXCEPT', 'TABLES'],
+			['EXCEPT', 'TABLE'],
+			['EXCEPT', 'DATABASES'],
+			['EXCEPT', 'DATABASE'],
+		]);
 		const end = items[index - 1].node.end;
-		elements.push(createNodeOfAt(items[start].node, items[start].node.start, end, { kind: 'backupElement', objectType, name, alias, clauses }));
+		elements.push(
+			createNodeOfAt(items[start].node, items[start].node.start, end, {
+				kind: 'backupElement',
+				objectType,
+				name,
+				alias,
+				clauses,
+			}),
+		);
 		if (items[index]?.symbol === ',') index++;
 	}
 	index++;
@@ -374,18 +515,24 @@ export function buildBackup(ctx: BuildContext, node: CstNodes['backup_statement'
 		const list = items[index + 1];
 		const hasList = list !== undefined && isTokenPart(list.node.children[0], '(');
 		const expression = hasList ? parseExpressionAt(ctx, destinationItem.node.start, list.node.end) : null;
-		const values = hasList ? valuesOf(ctx, wordItemsOf(ctx, findNode(list.node, 'word_list'))).filter((value) => value.kind !== 'wordPair' && value.kind !== 'typeName') : [];
-		destination = expression !== null && expression.kind === 'functionCall' ? expression : createNodeOfAt(destinationItem.node, destinationItem.node.start, (hasList ? list : destinationItem).node.end, {
-			kind: 'functionCall',
-			name: [ctx.source.slice(destinationItem.node.start, destinationItem.node.end)],
-			arguments: values,
-			hasStar: false,
-			isDistinct: false,
-			over: null,
-			parameters: null,
-			filter: null,
-			nullTreatment: null,
-		});
+		const values = hasList
+			? valuesOf(ctx, wordItemsOf(ctx, findNode(list.node, 'word_list'))).filter((value) =>
+				value.kind !== 'wordPair' && value.kind !== 'typeName'
+			)
+			: [];
+		destination = expression !== null && expression.kind === 'functionCall'
+			? expression
+			: createNodeOfAt(destinationItem.node, destinationItem.node.start, (hasList ? list : destinationItem).node.end, {
+				kind: 'functionCall',
+				name: [ctx.source.slice(destinationItem.node.start, destinationItem.node.end)],
+				arguments: values,
+				hasStar: false,
+				isDistinct: false,
+				over: null,
+				parameters: null,
+				filter: null,
+				nullTreatment: null,
+			});
 		index += hasList ? 2 : 1;
 	}
 	const rest = items.slice(index);
@@ -399,4 +546,3 @@ export function buildBackup(ctx: BuildContext, node: CstNodes['backup_statement'
 		isAsync: clauses.some((clause) => clause.name === 'ASYNC'),
 	});
 }
-

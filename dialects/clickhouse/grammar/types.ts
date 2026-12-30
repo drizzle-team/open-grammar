@@ -2,10 +2,10 @@
 // grammar takes every argument form for every name. A grammar check decides the second words of the names of several
 // words, and the upstream parser decides the forms of the arguments by the name.
 import { bindsLike, choice, list, optional, rule, sequence } from '../../../generator/rules.ts';
-import { PART_END } from './queries.ts';
 import { constant, expression } from './expressions.ts';
 import * as k from './keywords.ts';
 import { name } from './names.ts';
+import { PART_END } from './queries.ts';
 import { NUMBER, STRING } from './tokens.ts';
 
 /**
@@ -21,10 +21,12 @@ export const data_type = rule(() =>
 		sequence(name, type_name_suffix, '(', optional(type_argument_list), ')'),
 		sequence(name, '(', optional(type_argument_list), ')', type_name_suffix),
 		sequence(name, choice(k.CHAR, k.CHARACTER), optional(type_name_suffix)),
-	),
+	)
 );
 
-export const type_name_suffix = rule(() => choice(k.PRECISION, k.VARYING, sequence(k.LARGE, k.OBJECT), k.SIGNED, k.UNSIGNED));
+export const type_name_suffix = rule(() =>
+	choice(k.PRECISION, k.VARYING, sequence(k.LARGE, k.OBJECT), k.SIGNED, k.UNSIGNED)
+);
 
 export const type_argument_list = rule(() => sequence(list(type_argument, { separator: ',' }), optional(',')));
 
@@ -46,7 +48,7 @@ export const type_argument = rule(() =>
 		sequence(k.SKIP, choice(name, dotted_path)),
 		sequence(k.SKIP, k.REGEXP, STRING),
 		sequence(k.SHARED, choice(name, dotted_path), data_type),
-	),
+	)
 );
 
 /** A path of JSON with at least one dot. */

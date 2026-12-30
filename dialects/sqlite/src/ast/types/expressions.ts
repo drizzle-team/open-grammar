@@ -1,4 +1,12 @@
-export type { AllColumns, BooleanLiteral, IntegerLiteral, NullLiteral, NumericLiteral, StringLiteral, WindowReference } from '../../../../../shared/ast/expressions.ts';
+export type {
+	AllColumns,
+	BooleanLiteral,
+	IntegerLiteral,
+	NullLiteral,
+	NumericLiteral,
+	StringLiteral,
+	WindowReference,
+} from '../../../../../shared/ast/expressions.ts';
 import type { KindsOf, NodeOf } from '../schema.ts';
 import type { SqliteNodes } from './nodes.ts';
 

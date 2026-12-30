@@ -1,4 +1,4 @@
-import type { KindsOf, NodeOf, grantObjectType } from '../schema.ts';
+import type { grantObjectType, KindsOf, NodeOf } from '../schema.ts';
 import type { PostgresNodes } from './nodes.ts';
 
 /**

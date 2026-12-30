@@ -1,10 +1,10 @@
 import type { Dialect } from '../../../shared/parser/dialect.ts';
 import { DialectParser } from '../../../shared/parser/parse.ts';
-import { grammarOf, type Grammar } from '../../../shared/parser/parser.ts';
+import { type Grammar, grammarOf } from '../../../shared/parser/parser.ts';
 import type { LexResult, ParseResult } from '../../../shared/parser/types.ts';
 import { checks } from './checks/index.ts';
 import { tables } from './generated/tables.ts';
-import { lexicalModeOf, mysqlLexicon, tokenize as tokenizeMysql, type LexicalMode } from './lexer.ts';
+import { type LexicalMode, lexicalModeOf, mysqlLexicon, tokenize as tokenizeMysql } from './lexer.ts';
 import { createSplitter, startsStoredProgram } from './split.ts';
 import { describeSyntaxError, filterTokens, recoveryCosts } from './token-filter.ts';
 
@@ -50,7 +50,9 @@ export const mysqlGrammar: Grammar = grammarOf(tables);
 
 /** Parses MySQL SQL into one CST per statement, with the first error of each statement that the server would report. */
 export function parse(source: string, options: MysqlOptions = {}): ParseResult {
-	const dialect = options.sqlMode === undefined && options.version === undefined ? mysqlDialect : createMysqlDialect(options);
+	const dialect = options.sqlMode === undefined && options.version === undefined
+		? mysqlDialect
+		: createMysqlDialect(options);
 	return new DialectParser(dialect, mysqlGrammar).parse(source);
 }
 

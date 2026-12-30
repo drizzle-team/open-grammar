@@ -1,4 +1,14 @@
-import { addAlternatives, choice, keyword, list, optional, removeAlternatives, replaceRule, rule, sequence } from '../../../../generator/rules.ts';
+import {
+	addAlternatives,
+	choice,
+	keyword,
+	list,
+	optional,
+	removeAlternatives,
+	replaceRule,
+	rule,
+	sequence,
+} from '../../../../generator/rules.ts';
 import {
 	a_expr,
 	ARRAY,
@@ -6,8 +16,8 @@ import {
 	create_type_value,
 	ENUM,
 	func_name_keyword,
-	IDENT,
 	Iconst,
+	IDENT,
 	MAP,
 	opt_array_bounds,
 	opt_enum_val_list,
@@ -27,8 +37,10 @@ import {
  * relative to `dialects/duckdb/upstream/`. common.gram has the types, and create_type.gram CREATE TYPE.
  */
 export const upstreamFiles = {
-	'duckdb-v2.0.1/src/parser/peg/grammar/statements/common.gram': 'b44be15b460c916f03abad3215d10cf26747608d4ccdb167715d405cee1bfe87',
-	'duckdb-v2.0.1/src/parser/peg/grammar/statements/create_type.gram': '445adb4812089bc187b3b2956135f097bf3cad2625dbf8a4279a7c034d961a2a',
+	'duckdb-v2.0.1/src/parser/peg/grammar/statements/common.gram':
+		'b44be15b460c916f03abad3215d10cf26747608d4ccdb167715d405cee1bfe87',
+	'duckdb-v2.0.1/src/parser/peg/grammar/statements/create_type.gram':
+		'445adb4812089bc187b3b2956135f097bf3cad2625dbf8a4279a7c034d961a2a',
 } as const;
 
 /**
@@ -76,4 +88,7 @@ export const EnumArrayBounds = rule(() => list(choice(sequence('[', ']'), sequen
  * transformer checks the values.
  */
 export const withoutEnumStrings = removeAlternatives(create_type_value, sequence(ENUM, '(', opt_enum_val_list, ')'));
-export const enumForms = addAlternatives(create_type_value, sequence(ENUM, '(', opt_expr_list_opt_comma, ')', optional(EnumArrayBounds)));
+export const enumForms = addAlternatives(
+	create_type_value,
+	sequence(ENUM, '(', opt_expr_list_opt_comma, ')', optional(EnumArrayBounds)),
+);

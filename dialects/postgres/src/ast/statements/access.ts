@@ -21,12 +21,29 @@ import {
 	buildImportForeignSchema,
 } from '../build/foreign-data.ts';
 import { buildAlterPolicy, buildCreatePolicy } from '../build/policy-statements.ts';
-import { buildAlterDefaultPrivileges, buildGrant, buildGrantRole, buildRevoke, buildRevokeRole } from '../build/privileges.ts';
+import {
+	buildAlterDefaultPrivileges,
+	buildGrant,
+	buildGrantRole,
+	buildRevoke,
+	buildRevokeRole,
+} from '../build/privileges.ts';
 import { buildAlterPublication, buildCreatePublication } from '../build/publication-statements.ts';
-import { buildAlterRole, buildAlterRoleSetting, buildCreateRole, buildDropOwned, buildDropRole, buildReassignOwned } from '../build/role-statements.ts';
+import {
+	buildAlterRole,
+	buildAlterRoleSetting,
+	buildCreateRole,
+	buildDropOwned,
+	buildDropRole,
+	buildReassignOwned,
+} from '../build/role-statements.ts';
 import { buildCreateSchema } from '../build/schema-statements.ts';
 import { buildSecurityLabel } from '../build/security-label.ts';
-import { buildAlterSubscription, buildCreateSubscription, buildDropSubscription } from '../build/subscription-statements.ts';
+import {
+	buildAlterSubscription,
+	buildCreateSubscription,
+	buildDropSubscription,
+} from '../build/subscription-statements.ts';
 import type { BuildersByKind } from '../builder.ts';
 
 export const accessBuilders: BuildersByKind = {

@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { binary, call, column, expressionData, integer, select, statementData, string, target, type } from './helpers.ts';
+import {
+	binary,
+	call,
+	column,
+	expressionData,
+	integer,
+	select,
+	statementData,
+	string,
+	target,
+	type,
+} from './helpers.ts';
 
 const a = column('a');
 const b = column('b');
@@ -32,7 +43,11 @@ test('a minus before a numeric constant gives a negative constant', () => {
 
 test('parameters', () => {
 	assert.deepStrictEqual(expressionData('$1'), { kind: 'parameter', number: 1 });
-	assert.deepStrictEqual(expressionData('$2[1]'), { kind: 'indirection', base: { kind: 'parameter', number: 2 }, path: [{ kind: 'subscript', index: integer(1) }] });
+	assert.deepStrictEqual(expressionData('$2[1]'), {
+		kind: 'indirection',
+		base: { kind: 'parameter', number: 2 },
+		path: [{ kind: 'subscript', index: integer(1) }],
+	});
 });
 
 test('binary and unary operators', () => {
@@ -46,21 +61,61 @@ test('binary and unary operators', () => {
 test('AND and OR chains are flattened, also through parentheses', () => {
 	assert.deepStrictEqual(expressionData('a AND b AND c'), { kind: 'and', operands: [a, b, c] });
 	assert.deepStrictEqual(expressionData('a AND (b AND c)'), { kind: 'and', operands: [a, b, c] });
-	assert.deepStrictEqual(expressionData('a OR b AND c'), { kind: 'or', operands: [a, { kind: 'and', operands: [b, c] }] });
+	assert.deepStrictEqual(expressionData('a OR b AND c'), {
+		kind: 'or',
+		operands: [a, { kind: 'and', operands: [b, c] }],
+	});
 	assert.deepStrictEqual(expressionData('NOT a'), { kind: 'not', operand: a });
 });
 
 test('IS tests', () => {
 	assert.deepStrictEqual(expressionData('a IS NULL'), { kind: 'nullTest', expression: a, isNegated: false });
 	assert.deepStrictEqual(expressionData('a NOTNULL'), { kind: 'nullTest', expression: a, isNegated: true });
-	assert.deepStrictEqual(expressionData('a IS NOT TRUE'), { kind: 'booleanTest', expression: a, value: 'true', isNegated: true });
-	assert.deepStrictEqual(expressionData('a IS UNKNOWN'), { kind: 'booleanTest', expression: a, value: 'unknown', isNegated: false });
-	assert.deepStrictEqual(expressionData('a IS NOT DISTINCT FROM b'), { kind: 'distinctFrom', left: a, right: b, isNegated: true });
+	assert.deepStrictEqual(expressionData('a IS NOT TRUE'), {
+		kind: 'booleanTest',
+		expression: a,
+		value: 'true',
+		isNegated: true,
+	});
+	assert.deepStrictEqual(expressionData('a IS UNKNOWN'), {
+		kind: 'booleanTest',
+		expression: a,
+		value: 'unknown',
+		isNegated: false,
+	});
+	assert.deepStrictEqual(expressionData('a IS NOT DISTINCT FROM b'), {
+		kind: 'distinctFrom',
+		left: a,
+		right: b,
+		isNegated: true,
+	});
 	assert.deepStrictEqual(expressionData('a IS DOCUMENT'), { kind: 'documentTest', expression: a, isNegated: false });
-	assert.deepStrictEqual(expressionData('a IS NFKC NORMALIZED'), { kind: 'normalizedTest', expression: a, form: 'nfkc', isNegated: false });
-	assert.deepStrictEqual(expressionData('a IS NOT NORMALIZED'), { kind: 'normalizedTest', expression: a, form: 'nfc', isNegated: true });
-	assert.deepStrictEqual(expressionData('a IS JSON OBJECT WITH UNIQUE KEYS'), { kind: 'jsonTest', expression: a, type: 'object', hasUniqueKeys: true, isNegated: false });
-	assert.deepStrictEqual(expressionData('a IS NOT JSON'), { kind: 'jsonTest', expression: a, type: 'value', hasUniqueKeys: false, isNegated: true });
+	assert.deepStrictEqual(expressionData('a IS NFKC NORMALIZED'), {
+		kind: 'normalizedTest',
+		expression: a,
+		form: 'nfkc',
+		isNegated: false,
+	});
+	assert.deepStrictEqual(expressionData('a IS NOT NORMALIZED'), {
+		kind: 'normalizedTest',
+		expression: a,
+		form: 'nfc',
+		isNegated: true,
+	});
+	assert.deepStrictEqual(expressionData('a IS JSON OBJECT WITH UNIQUE KEYS'), {
+		kind: 'jsonTest',
+		expression: a,
+		type: 'object',
+		hasUniqueKeys: true,
+		isNegated: false,
+	});
+	assert.deepStrictEqual(expressionData('a IS NOT JSON'), {
+		kind: 'jsonTest',
+		expression: a,
+		type: 'value',
+		hasUniqueKeys: false,
+		isNegated: true,
+	});
 });
 
 test('LIKE, ILIKE and SIMILAR TO', () => {
@@ -72,17 +127,49 @@ test('LIKE, ILIKE and SIMILAR TO', () => {
 		isNegated: true,
 		isCaseInsensitive: true,
 	});
-	assert.deepStrictEqual(expressionData("a LIKE 'x'"), { kind: 'like', expression: a, pattern: string('x'), escape: null, isNegated: false, isCaseInsensitive: false });
-	assert.deepStrictEqual(expressionData("a SIMILAR TO 'x'"), { kind: 'similarTo', expression: a, pattern: string('x'), escape: null, isNegated: false });
+	assert.deepStrictEqual(expressionData("a LIKE 'x'"), {
+		kind: 'like',
+		expression: a,
+		pattern: string('x'),
+		escape: null,
+		isNegated: false,
+		isCaseInsensitive: false,
+	});
+	assert.deepStrictEqual(expressionData("a SIMILAR TO 'x'"), {
+		kind: 'similarTo',
+		expression: a,
+		pattern: string('x'),
+		escape: null,
+		isNegated: false,
+	});
 });
 
 test('BETWEEN', () => {
-	assert.deepStrictEqual(expressionData('a NOT BETWEEN SYMMETRIC b AND c'), { kind: 'between', expression: a, lower: b, upper: c, isNegated: true, isSymmetric: true });
-	assert.deepStrictEqual(expressionData('a BETWEEN ASYMMETRIC b AND c'), { kind: 'between', expression: a, lower: b, upper: c, isNegated: false, isSymmetric: false });
+	assert.deepStrictEqual(expressionData('a NOT BETWEEN SYMMETRIC b AND c'), {
+		kind: 'between',
+		expression: a,
+		lower: b,
+		upper: c,
+		isNegated: true,
+		isSymmetric: true,
+	});
+	assert.deepStrictEqual(expressionData('a BETWEEN ASYMMETRIC b AND c'), {
+		kind: 'between',
+		expression: a,
+		lower: b,
+		upper: c,
+		isNegated: false,
+		isSymmetric: false,
+	});
 });
 
 test('IN with a list and with a subquery', () => {
-	assert.deepStrictEqual(expressionData('a IN (1, 2)'), { kind: 'inList', expression: a, values: [integer(1), integer(2)], isNegated: false });
+	assert.deepStrictEqual(expressionData('a IN (1, 2)'), {
+		kind: 'inList',
+		expression: a,
+		values: [integer(1), integer(2)],
+		isNegated: false,
+	});
 	assert.deepStrictEqual(expressionData('a NOT IN (SELECT 1)'), {
 		kind: 'inSubquery',
 		expression: a,
@@ -96,9 +183,27 @@ test('subquery expressions', () => {
 	assert.deepStrictEqual(expressionData('EXISTS (SELECT 1)'), { kind: 'exists', query });
 	assert.deepStrictEqual(expressionData('(SELECT 1)'), { kind: 'scalarSubquery', query });
 	assert.deepStrictEqual(expressionData('ARRAY(SELECT 1)'), { kind: 'arraySubquery', query });
-	assert.deepStrictEqual(expressionData('a = ANY (SELECT 1)'), { kind: 'subqueryComparison', expression: a, operator: ['='], quantifier: 'any', query });
-	assert.deepStrictEqual(expressionData('a > ALL (b)'), { kind: 'arrayComparison', expression: a, operator: ['>'], quantifier: 'all', array: b });
-	assert.deepStrictEqual(expressionData('a LIKE SOME (b)'), { kind: 'arrayComparison', expression: a, operator: ['~~'], quantifier: 'any', array: b });
+	assert.deepStrictEqual(expressionData('a = ANY (SELECT 1)'), {
+		kind: 'subqueryComparison',
+		expression: a,
+		operator: ['='],
+		quantifier: 'any',
+		query,
+	});
+	assert.deepStrictEqual(expressionData('a > ALL (b)'), {
+		kind: 'arrayComparison',
+		expression: a,
+		operator: ['>'],
+		quantifier: 'all',
+		array: b,
+	});
+	assert.deepStrictEqual(expressionData('a LIKE SOME (b)'), {
+		kind: 'arrayComparison',
+		expression: a,
+		operator: ['~~'],
+		quantifier: 'any',
+		array: b,
+	});
 });
 
 test('CASE', () => {
@@ -122,18 +227,29 @@ test('casts in every spelling', () => {
 	assert.deepStrictEqual(expressionData("CAST('1' AS date)"), cast);
 	assert.deepStrictEqual(expressionData("date '1'"), cast);
 	assert.deepStrictEqual(expressionData("s.t '1'"), { kind: 'cast', expression: string('1'), type: type(['s', 't']) });
-	assert.deepStrictEqual(expressionData("t(3) '1'"), { kind: 'cast', expression: string('1'), type: type(['t'], { modifiers: [integer(3)] }) });
+	assert.deepStrictEqual(expressionData("t(3) '1'"), {
+		kind: 'cast',
+		expression: string('1'),
+		type: type(['t'], { modifiers: [integer(3)] }),
+	});
 	assert.deepStrictEqual(expressionData('TREAT(a AS t)'), { kind: 'treat', expression: a, type: type(['t']) });
 });
 
 test('COLLATE, AT TIME ZONE and AT LOCAL', () => {
 	assert.deepStrictEqual(expressionData('a COLLATE "C"'), { kind: 'collate', expression: a, collation: ['C'] });
-	assert.deepStrictEqual(expressionData("a AT TIME ZONE 'UTC'"), { kind: 'atTimeZone', expression: a, zone: string('UTC') });
+	assert.deepStrictEqual(expressionData("a AT TIME ZONE 'UTC'"), {
+		kind: 'atTimeZone',
+		expression: a,
+		zone: string('UTC'),
+	});
 	assert.deepStrictEqual(expressionData('a AT LOCAL'), { kind: 'atLocal', expression: a });
 });
 
 test('array and row constructors', () => {
-	assert.deepStrictEqual(expressionData('ARRAY[1, 2]'), { kind: 'arrayConstructor', elements: [integer(1), integer(2)] });
+	assert.deepStrictEqual(expressionData('ARRAY[1, 2]'), {
+		kind: 'arrayConstructor',
+		elements: [integer(1), integer(2)],
+	});
 	assert.deepStrictEqual(expressionData('ARRAY[[1], []]'), {
 		kind: 'arrayConstructor',
 		elements: [
@@ -144,7 +260,11 @@ test('array and row constructors', () => {
 	assert.deepStrictEqual(expressionData('ROW(a, b)'), { kind: 'row', items: [a, b] });
 	assert.deepStrictEqual(expressionData('ROW()'), { kind: 'row', items: [] });
 	assert.deepStrictEqual(expressionData('(a, b, c)'), { kind: 'row', items: [a, b, c] });
-	assert.deepStrictEqual(expressionData('(a, b) OVERLAPS (b, c)'), { kind: 'overlaps', left: { kind: 'row', items: [a, b] }, right: { kind: 'row', items: [b, c] } });
+	assert.deepStrictEqual(expressionData('(a, b) OVERLAPS (b, c)'), {
+		kind: 'overlaps',
+		left: { kind: 'row', items: [a, b] },
+		right: { kind: 'row', items: [b, c] },
+	});
 });
 
 test('GROUPING and DEFAULT', () => {
@@ -165,8 +285,14 @@ test('DEFAULT as an operand of an expression', () => {
 	assert.deepStrictEqual(expressionData('(DEFAULT - 1)'), binary('-', value, integer(1)));
 	assert.deepStrictEqual(expressionData('(DEFAULT) AND a'), { kind: 'and', operands: [value, a] });
 	assert.deepStrictEqual(expressionData('DEFAULT::text'), { kind: 'cast', expression: value, type: type(['text']) });
-	assert.deepStrictEqual(expressionData('DEFAULT::text || a'), binary('||', { kind: 'cast', expression: value, type: type(['text']) }, a));
-	assert.deepStrictEqual(expressionData('f(DEFAULT, DEFAULT - 1)'), call(['f'], [value, binary('-', value, integer(1))]));
+	assert.deepStrictEqual(
+		expressionData('DEFAULT::text || a'),
+		binary('||', { kind: 'cast', expression: value, type: type(['text']) }, a),
+	);
+	assert.deepStrictEqual(
+		expressionData('f(DEFAULT, DEFAULT - 1)'),
+		call(['f'], [value, binary('-', value, integer(1))]),
+	);
 });
 
 test('DEFAULT as a value of INSERT and UPDATE', () => {

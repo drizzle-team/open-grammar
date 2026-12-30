@@ -53,4 +53,8 @@ export type NodeKind = keyof Schema['nodes'];
 export type KindsOf<Group extends keyof Schema['groups']> = Schema['groups'][Group][number];
 
 /** The fields of a node kind. An interface in `types/` extends it, so that the compiler prints a short name for the node. */
-export type NodeOf<Kind extends NodeKind, Types extends NodeTypesOf<Schema> = LibsqlNodes> = NodeFrom<Kind, Schema['nodes'][Kind], Types>;
+export type NodeOf<Kind extends NodeKind, Types extends NodeTypesOf<Schema> = LibsqlNodes> = NodeFrom<
+	Kind,
+	Schema['nodes'][Kind],
+	Types
+>;

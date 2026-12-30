@@ -1,8 +1,22 @@
+import { textOf } from '../../../../../shared/ast/cst-walk.ts';
+import { matchProduction, tokensOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { CstElement, CstToken } from '../../../../../shared/parser/types.ts';
 import type { CstNodes } from '../../generated/cst.ts';
-import { matchProduction, tokensOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
-import { createNodeOf, createNodeOfAt, descendantsOf, findNode, isNodePart, isTokenPart, nodeOf, nodePartsOf, partsOf, tokenOf, tokenPartsOf, wordsOf, type BuildContext } from '../cst.ts';
-import { textOf } from '../../../../../shared/ast/cst-walk.ts';
+import {
+	type BuildContext,
+	createNodeOf,
+	createNodeOfAt,
+	descendantsOf,
+	findNode,
+	isNodePart,
+	isTokenPart,
+	nodeOf,
+	nodePartsOf,
+	partsOf,
+	tokenOf,
+	tokenPartsOf,
+	wordsOf,
+} from '../cst.ts';
 import type {
 	AlterView,
 	CpuRange,
@@ -13,8 +27,8 @@ import type {
 	ObjectName,
 	ServerOption,
 	SpatialReferenceAttribute,
-	TablespaceOption,
 	TableRename,
+	TablespaceOption,
 } from '../types/definitions.ts';
 import { buildNumber } from './expressions.ts';
 import { buildStringToken, nameListOf, nameOf, qualifiedNameOf, stringOf } from './names.ts';
@@ -47,13 +61,21 @@ function buildAlterDatabase(ctx: BuildContext, node: CstNodes['alter_database_st
 	const options = buildDefinitionOptions(ctx, findNode(node, 'definition_option_list'));
 	if (leading !== null) {
 		const words = tokensOf(nodeOf(leading, 'reserved_option_name')).map((token) => token.kind);
-		const first = createNodeOf(leading, { kind: 'definitionOption', name: optionNameOf(words), value: buildOptionValue(ctx, nodeOf(leading, 'option_value')) });
+		const first = createNodeOf(leading, {
+			kind: 'definitionOption',
+			name: optionNameOf(words),
+			value: buildOptionValue(ctx, nodeOf(leading, 'option_value')),
+		});
 		return createNodeOf(node, { kind: 'alterDatabase', name: null, options: [first, ...options] });
 	}
 	return createNodeOf(node, { kind: 'alterDatabase', name: name === null ? null : nameOf(ctx, name), options });
 }
 
-const algorithms: Readonly<Record<string, 'undefined' | 'merge' | 'temptable'>> = { UNDEFINED: 'undefined', MERGE: 'merge', TEMPTABLE: 'temptable' };
+const algorithms: Readonly<Record<string, 'undefined' | 'merge' | 'temptable'>> = {
+	UNDEFINED: 'undefined',
+	MERGE: 'merge',
+	TEMPTABLE: 'temptable',
+};
 
 /** The words before VIEW, the kind of the view and the parts of `view_definition`. */
 function viewPropertiesOf(ctx: BuildContext, node: CstNodes['create_view_statement' | 'alter_view_statement']) {
@@ -69,16 +91,28 @@ function viewPropertiesOf(ctx: BuildContext, node: CstNodes['create_view_stateme
 		query: buildSelectStatement(ctx, nodeOf(definition, 'select_statement')),
 		algorithm: algorithms[words[words.indexOf('ALGORITHM') + 2]] ?? null,
 		definer: modifiers === null ? null : buildDefiner(ctx, descendantsOf(modifiers, 'definer_clause')[0] ?? null),
-		security: securityIndex < 0 ? null : words[securityIndex + 1] === 'DEFINER' ? ('definer' as const) : ('invoker' as const),
+		security: securityIndex < 0
+			? null
+			: words[securityIndex + 1] === 'DEFINER'
+			? ('definer' as const)
+			: ('invoker' as const),
 		isMaterialized: words.includes('MATERIALIZED'),
 		isJsonDuality: wordsOf(nodeOf(node, 'view_kind')).includes('DUALITY'),
-		checkOption: !definitionWords.includes('OPTION') ? null : definitionWords.includes('LOCAL') ? ('local' as const) : ('cascaded' as const),
+		checkOption: !definitionWords.includes('OPTION')
+			? null
+			: definitionWords.includes('LOCAL')
+			? ('local' as const)
+			: ('cascaded' as const),
 		hasOrReplace: words.includes('REPLACE'),
 	};
 }
 
 function buildCreateView(ctx: BuildContext, node: CstNodes['create_view_statement']): CreateView {
-	return createNodeOf(node, { kind: 'createView', ...viewPropertiesOf(ctx, node), hasIfNotExists: hasIfNotExistsOf(node) });
+	return createNodeOf(node, {
+		kind: 'createView',
+		...viewPropertiesOf(ctx, node),
+		hasIfNotExists: hasIfNotExistsOf(node),
+	});
 }
 
 function buildAlterView(ctx: BuildContext, node: CstNodes['alter_view_statement']): AlterView {
@@ -118,7 +152,9 @@ function buildDropObjects(ctx: BuildContext, node: CstNodes['drop_object_stateme
 		isTemporary,
 		objects: nodePartsOf(node, 'qualified_name').map((name) => buildObjectName(ctx, name)),
 		isForced: optionParts.some((part) => isTokenPart(part, 'FORCE')),
-		options: optionParts.filter((part) => isNodePart(part, 'definition_option')).map((part) => buildDefinitionOption(ctx, part)),
+		options: optionParts.filter((part) => isNodePart(part, 'definition_option')).map((part) =>
+			buildDefinitionOption(ctx, part)
+		),
 	});
 }
 
@@ -151,13 +187,22 @@ function buildRenameTables(ctx: BuildContext, node: CstNodes['rename_table_state
 	const names = nodePartsOf(node, 'qualified_name');
 	const renames: TableRename[] = [];
 	for (let index = 0; index + 1 < names.length; index += 2) {
-		renames.push(createNodeOfAt(names[index], names[index].start, names[index + 1].end, { kind: 'tableRename', name: qualifiedNameOf(ctx, names[index]), newName: qualifiedNameOf(ctx, names[index + 1]) }));
+		renames.push(
+			createNodeOfAt(names[index], names[index].start, names[index + 1].end, {
+				kind: 'tableRename',
+				name: qualifiedNameOf(ctx, names[index]),
+				newName: qualifiedNameOf(ctx, names[index + 1]),
+			}),
+		);
 	}
 	return createNodeOf(node, { kind: 'renameTables', renames });
 }
 
 /** The options of a tablespace or a log file group in the written order. */
-function buildTablespaceOptions(ctx: BuildContext, node: CstNodes['tablespace_option_list'] | null): TablespaceOption[] {
+function buildTablespaceOptions(
+	ctx: BuildContext,
+	node: CstNodes['tablespace_option_list'] | null,
+): TablespaceOption[] {
 	if (node === null) return [];
 	return descendantsOf(node, 'tablespace_option').map((option): TablespaceOption => {
 		const { text, matched } = matchProduction(ctx, option);
@@ -166,12 +211,24 @@ function buildTablespaceOptions(ctx: BuildContext, node: CstNodes['tablespace_op
 			case 'definition_option':
 				return buildDefinitionOption(ctx, matched.children[0]);
 			case 'USE LOGFILE GROUP identifier':
-				return createNodeOf(option, { kind: 'definitionOption', name: 'useLogfileGroup', value: word(matched.children[3], nameOf(ctx, matched.children[3])) });
+				return createNodeOf(option, {
+					kind: 'definitionOption',
+					name: 'useLogfileGroup',
+					value: word(matched.children[3], nameOf(ctx, matched.children[3])),
+				});
 			case 'RENAME TO identifier':
-				return createNodeOf(option, { kind: 'definitionOption', name: 'renameTo', value: word(matched.children[2], nameOf(ctx, matched.children[2])) });
+				return createNodeOf(option, {
+					kind: 'definitionOption',
+					name: 'renameTo',
+					value: word(matched.children[2], nameOf(ctx, matched.children[2])),
+				});
 			case 'SET ACTIVE':
 			case 'SET INACTIVE':
-				return createNodeOf(option, { kind: 'definitionOption', name: 'set', value: word(matched.children[1], matched.children[1].kind) });
+				return createNodeOf(option, {
+					kind: 'definitionOption',
+					name: 'set',
+					value: word(matched.children[1], matched.children[1].kind),
+				});
 			case 'NO_WAIT':
 				return createNodeOf(option, { kind: 'definitionOption', name: 'noWait', value: null });
 		}
@@ -220,9 +277,14 @@ function buildLogfileGroup(ctx: BuildContext, node: CstNodes['logfile_group_stat
 	});
 }
 
-function buildServerOptions(ctx: BuildContext, node: CstNodes['create_server_statement' | 'alter_server_statement']): ServerOption[] {
+function buildServerOptions(
+	ctx: BuildContext,
+	node: CstNodes['create_server_statement' | 'alter_server_statement'],
+): ServerOption[] {
 	const list = nodeOf(node, 'server_option_list');
-	const tokens = tokenPartsOf(list).filter((token) => token.kind !== 'OPTIONS' && token.kind !== '(' && token.kind !== ')' && token.kind !== ',');
+	const tokens = tokenPartsOf(list).filter((token) =>
+		token.kind !== 'OPTIONS' && token.kind !== '(' && token.kind !== ')' && token.kind !== ','
+	);
 	const options: ServerOption[] = [];
 	for (let index = 0; index + 1 < tokens.length; index += 2) {
 		const value = tokens[index + 1];
@@ -239,19 +301,36 @@ function buildServerOptions(ctx: BuildContext, node: CstNodes['create_server_sta
 
 function buildCreateServer(ctx: BuildContext, node: CstNodes['create_server_statement']): DefinitionStatement {
 	const names = nodePartsOf(node, 'server_name');
-	return createNodeOf(node, { kind: 'createServer', name: serverNameOf(ctx, names[0]), wrapper: serverNameOf(ctx, names[1]), options: buildServerOptions(ctx, node) });
+	return createNodeOf(node, {
+		kind: 'createServer',
+		name: serverNameOf(ctx, names[0]),
+		wrapper: serverNameOf(ctx, names[1]),
+		options: buildServerOptions(ctx, node),
+	});
 }
 
 function buildAlterServer(ctx: BuildContext, node: CstNodes['alter_server_statement']): DefinitionStatement {
-	return createNodeOf(node, { kind: 'alterServer', name: serverNameOf(ctx, nodeOf(node, 'server_name')), options: buildServerOptions(ctx, node) });
+	return createNodeOf(node, {
+		kind: 'alterServer',
+		name: serverNameOf(ctx, nodeOf(node, 'server_name')),
+		options: buildServerOptions(ctx, node),
+	});
 }
 
-function sridOf(ctx: BuildContext, node: CstNodes['create_spatial_reference_system_statement' | 'drop_spatial_reference_system_statement']): number {
+function sridOf(
+	ctx: BuildContext,
+	node: CstNodes['create_spatial_reference_system_statement' | 'drop_spatial_reference_system_statement'],
+): number {
 	const token = tokenPartsOf(nodeOf(node, 'srid_value'))[0];
-	return token.kind === 'HEX_NUMBER' ? Number.parseInt(textOf(ctx.source, token).replace(/^0x|^x'|'$/gi, ''), 16) : Number(textOf(ctx.source, token));
+	return token.kind === 'HEX_NUMBER'
+		? Number.parseInt(textOf(ctx.source, token).replace(/^0x|^x'|'$/gi, ''), 16)
+		: Number(textOf(ctx.source, token));
 }
 
-function buildCreateSpatialReferenceSystem(ctx: BuildContext, node: CstNodes['create_spatial_reference_system_statement']): DefinitionStatement {
+function buildCreateSpatialReferenceSystem(
+	ctx: BuildContext,
+	node: CstNodes['create_spatial_reference_system_statement'],
+): DefinitionStatement {
 	const parts = partsOf(node);
 	const attributes: SpatialReferenceAttribute[] = [];
 	for (let index = 0; index < parts.length; index++) {
@@ -269,7 +348,13 @@ function buildCreateSpatialReferenceSystem(ctx: BuildContext, node: CstNodes['cr
 			}),
 		);
 	}
-	return createNodeOf(node, { kind: 'createSpatialReferenceSystem', hasOrReplace: wordsOf(node).includes('REPLACE'), hasIfNotExists: hasIfNotExistsOf(node), srid: sridOf(ctx, node), attributes });
+	return createNodeOf(node, {
+		kind: 'createSpatialReferenceSystem',
+		hasOrReplace: wordsOf(node).includes('REPLACE'),
+		hasIfNotExists: hasIfNotExistsOf(node),
+		srid: sridOf(ctx, node),
+		attributes,
+	});
 }
 
 /** The CPUs of `vcpu_clause`, a list that nests once per item. */
@@ -282,13 +367,22 @@ function cpusOf(ctx: BuildContext, node: CstNodes['vcpu_clause'] | null): CpuRan
 		if (token.kind !== 'NUM') continue;
 		const isRange = numbers[index + 1]?.kind === '-';
 		const last = isRange ? numbers[index + 2] : null;
-		ranges.push(createNodeOfAt(node, token.start, (last ?? token).end, { kind: 'cpuRange', first: Number(textOf(ctx.source, token)), last: last === null ? null : Number(textOf(ctx.source, last)) }));
+		ranges.push(
+			createNodeOfAt(node, token.start, (last ?? token).end, {
+				kind: 'cpuRange',
+				first: Number(textOf(ctx.source, token)),
+				last: last === null ? null : Number(textOf(ctx.source, last)),
+			}),
+		);
 		if (isRange) index += 2;
 	}
 	return ranges;
 }
 
-function resourceGroupProperties(ctx: BuildContext, node: CstNodes['create_resource_group_statement' | 'alter_resource_group_statement']) {
+function resourceGroupProperties(
+	ctx: BuildContext,
+	node: CstNodes['create_resource_group_statement' | 'alter_resource_group_statement'],
+) {
 	const words = wordsOf(node);
 	const priority = findNode(node, 'thread_priority_clause');
 	const priorityNumber = priority === null ? null : tokenOf(priority, 'NUM');
@@ -317,17 +411,33 @@ export const definitionBuilders = {
 			options: buildDefinitionOptions(ctx, findNode(node, 'definition_option_list')),
 		}),
 	rename_table_statement: buildRenameTables,
-	truncate_statement: (ctx: BuildContext, node: CstNodes['truncate_statement']) => createNodeOf(node, { kind: 'truncate', table: qualifiedNameOf(ctx, nodeOf(node, 'qualified_name')) }),
+	truncate_statement: (ctx: BuildContext, node: CstNodes['truncate_statement']) =>
+		createNodeOf(node, { kind: 'truncate', table: qualifiedNameOf(ctx, nodeOf(node, 'qualified_name')) }),
 	create_tablespace_statement: buildCreateTablespace,
 	alter_tablespace_statement: buildAlterTablespace,
 	logfile_group_statement: buildLogfileGroup,
 	create_server_statement: buildCreateServer,
 	alter_server_statement: buildAlterServer,
 	create_spatial_reference_system_statement: buildCreateSpatialReferenceSystem,
-	drop_spatial_reference_system_statement: (ctx: BuildContext, node: CstNodes['drop_spatial_reference_system_statement']) =>
-		createNodeOf(node, { kind: 'dropSpatialReferenceSystem', hasIfExists: hasIfExistsOf(node), srid: sridOf(ctx, node) }),
+	drop_spatial_reference_system_statement: (
+		ctx: BuildContext,
+		node: CstNodes['drop_spatial_reference_system_statement'],
+	) =>
+		createNodeOf(node, {
+			kind: 'dropSpatialReferenceSystem',
+			hasIfExists: hasIfExistsOf(node),
+			srid: sridOf(ctx, node),
+		}),
 	create_resource_group_statement: (ctx: BuildContext, node: CstNodes['create_resource_group_statement']) =>
-		createNodeOf(node, { kind: 'createResourceGroup', ...resourceGroupProperties(ctx, node), groupType: wordsOf(node).includes('SYSTEM') ? 'system' : 'user' }),
+		createNodeOf(node, {
+			kind: 'createResourceGroup',
+			...resourceGroupProperties(ctx, node),
+			groupType: wordsOf(node).includes('SYSTEM') ? 'system' : 'user',
+		}),
 	alter_resource_group_statement: (ctx: BuildContext, node: CstNodes['alter_resource_group_statement']) =>
-		createNodeOf(node, { kind: 'alterResourceGroup', ...resourceGroupProperties(ctx, node), isForced: wordsOf(node).includes('FORCE') }),
+		createNodeOf(node, {
+			kind: 'alterResourceGroup',
+			...resourceGroupProperties(ctx, node),
+			isForced: wordsOf(node).includes('FORCE'),
+		}),
 };

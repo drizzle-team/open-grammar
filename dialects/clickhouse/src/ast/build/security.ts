@@ -1,12 +1,32 @@
 import type { CstNode } from '../../../../../shared/parser/types.ts';
 import type { CstNodes } from '../../generated/cst.ts';
-import { createNodeOf, createNodeOfAt, findNode, isNodePart, isTokenPart, nodeOf, partsOf, tokenPartsOf, type BuildContext } from '../cst.ts';
+import {
+	type BuildContext,
+	createNodeOf,
+	createNodeOfAt,
+	findNode,
+	isNodePart,
+	isTokenPart,
+	nodeOf,
+	partsOf,
+	tokenPartsOf,
+} from '../cst.ts';
 import type { WordClause } from '../types/definitions.ts';
 import type { AccessName, AccessObjectType, GrantObject, Privilege, RoleList } from '../types/security.ts';
 import type { Statement } from '../types/statement.ts';
-import { buildQueryParameter } from './expressions.ts';
 import { createModeOf } from './definitions.ts';
-import { clausesOf, isName, nameOfItem, parseExpressionAt, parseStatementAt, stringOfItem, wordItemsOf, type Phrases, type WordItem } from './words.ts';
+import { buildQueryParameter } from './expressions.ts';
+import {
+	clausesOf,
+	isName,
+	nameOfItem,
+	parseExpressionAt,
+	parseStatementAt,
+	type Phrases,
+	stringOfItem,
+	type WordItem,
+	wordItemsOf,
+} from './words.ts';
 
 /** The phrases of the clauses of users, roles, quotas, row policies, settings profiles and masking policies. */
 const accessPhrases: Phrases = [
@@ -64,12 +84,21 @@ const accessObjects: Readonly<Record<string, AccessObjectType>> = {
 
 function objectTypeOf(ctx: BuildContext, node: CstNodes['access_statement']): AccessObjectType {
 	const object = nodeOf(node, 'access_object');
-	const words = tokenPartsOf(object).map((token) => (token.kind === 'SETTINGS_PROFILE' ? 'SETTINGS PROFILE' : ctx.source.slice(token.start, token.end).toUpperCase()));
+	const words = tokenPartsOf(object).map((
+		token,
+	) => (token.kind === 'SETTINGS_PROFILE'
+		? 'SETTINGS PROFILE'
+		: ctx.source.slice(token.start, token.end).toUpperCase())
+	);
 	return accessObjects[words.join(' ')];
 }
 
 /** Reads an access name at the index: `name`, `name@host`, `'name'`, or a query parameter. */
-function readAccessName(ctx: BuildContext, items: readonly WordItem[], index: number): { name: AccessName; next: number } | null {
+function readAccessName(
+	ctx: BuildContext,
+	items: readonly WordItem[],
+	index: number,
+): { name: AccessName; next: number } | null {
 	const item = items[index];
 	if (item === undefined) return null;
 	const child = item.node.children[0];
@@ -86,7 +115,8 @@ function readAccessName(ctx: BuildContext, items: readonly WordItem[], index: nu
 	let end = item.node.end;
 	if (items[next]?.symbol === 'AT_SIGN' && items[next + 1] !== undefined) {
 		const hostItem = items[next + 1];
-		host = stringOfItem(ctx, hostItem) ?? (isName(hostItem) ? nameOfItem(ctx, hostItem) : ctx.source.slice(hostItem.node.start, hostItem.node.end));
+		host = stringOfItem(ctx, hostItem)
+			?? (isName(hostItem) ? nameOfItem(ctx, hostItem) : ctx.source.slice(hostItem.node.start, hostItem.node.end));
 		end = hostItem.node.end;
 		next += 2;
 	} else if (items[next]?.symbol === 'AT_SIGN') {
@@ -98,7 +128,12 @@ function readAccessName(ctx: BuildContext, items: readonly WordItem[], index: nu
 }
 
 /** Reads names separated by commas until a word of `stops`. */
-function readAccessNames(ctx: BuildContext, items: readonly WordItem[], start: number, stops: ReadonlySet<string>): { names: AccessName[]; next: number } {
+function readAccessNames(
+	ctx: BuildContext,
+	items: readonly WordItem[],
+	start: number,
+	stops: ReadonlySet<string>,
+): { names: AccessName[]; next: number } {
 	const names: AccessName[] = [];
 	let index = start;
 	while (index < items.length && !stops.has(items[index].word ?? '')) {
@@ -113,7 +148,11 @@ function readAccessNames(ctx: BuildContext, items: readonly WordItem[], start: n
 }
 
 /** Reads a dotted name with `*` parts, such as `db.*`. */
-function readObjectName(ctx: BuildContext, items: readonly WordItem[], start: number): { name: string[]; next: number } {
+function readObjectName(
+	ctx: BuildContext,
+	items: readonly WordItem[],
+	start: number,
+): { name: string[]; next: number } {
 	const name: string[] = [];
 	let index = start;
 	for (;;) {
@@ -140,7 +179,9 @@ function readObjectName(ctx: BuildContext, items: readonly WordItem[], start: nu
 function accessClausesOf(ctx: BuildContext, items: readonly WordItem[]): WordClause[] {
 	return clausesOf(ctx, items, accessPhrases).map((clause) => {
 		if (!expressionClauses.has(clause.name)) return clause;
-		const first = items.find((item) => item.node.start >= clause.start + clause.name.length && item.node.start > clause.start);
+		const first = items.find((item) =>
+			item.node.start >= clause.start + clause.name.length && item.node.start > clause.start
+		);
 		const expression = first === undefined ? null : parseExpressionAt(ctx, first.node.start, clause.end);
 		return expression === null ? clause : { ...clause, values: [expression] };
 	});
@@ -163,7 +204,28 @@ function readAccessHead(ctx: BuildContext, items: readonly WordItem[], objectTyp
 	const on: string[][] = [];
 	let cluster: string | null = null;
 	for (;;) {
-		const read = readAccessNames(ctx, items, index, new Set(['ON', 'IDENTIFIED', 'NOT', 'HOST', 'IN', 'SETTINGS', 'DEFAULT', 'GRANTEES', 'RENAME', 'KEYED', 'FOR', 'TO', 'AS', 'USING', 'VALID']));
+		const read = readAccessNames(
+			ctx,
+			items,
+			index,
+			new Set([
+				'ON',
+				'IDENTIFIED',
+				'NOT',
+				'HOST',
+				'IN',
+				'SETTINGS',
+				'DEFAULT',
+				'GRANTEES',
+				'RENAME',
+				'KEYED',
+				'FOR',
+				'TO',
+				'AS',
+				'USING',
+				'VALID',
+			]),
+		);
 		names.push(...read.names);
 		index = read.next;
 		if (items[index]?.word === 'ON' && items[index + 1]?.word === 'CLUSTER' && items[index + 2] !== undefined) {
@@ -200,11 +262,30 @@ export function buildAccessStatement(ctx: BuildContext, node: CstNodes['access_s
 		const objectType = objectTypeOf(ctx, node);
 		const head = readAccessHead(ctx, items, objectType);
 		const common = { objectType, names: head.names, on: head.on, cluster: head.cluster };
-		if (isNodePart(first, 'create_head')) return createNodeOf(node, { kind: 'createAccess', mode: createModeOf(node), hasIfNotExists: head.hasIfNotExists, ...common, clauses: accessClausesOf(ctx, head.rest) });
-		if (isTokenPart(first, 'ALTER')) return createNodeOf(node, { kind: 'alterAccess', hasIfExists: head.hasIfExists, ...common, clauses: accessClausesOf(ctx, head.rest) });
+		if (isNodePart(first, 'create_head')) {
+			return createNodeOf(node, {
+				kind: 'createAccess',
+				mode: createModeOf(node),
+				hasIfNotExists: head.hasIfNotExists,
+				...common,
+				clauses: accessClausesOf(ctx, head.rest),
+			});
+		}
+		if (isTokenPart(first, 'ALTER')) {
+			return createNodeOf(node, {
+				kind: 'alterAccess',
+				hasIfExists: head.hasIfExists,
+				...common,
+				clauses: accessClausesOf(ctx, head.rest),
+			});
+		}
 		const storageItem = head.rest[head.rest.length - 1];
-		const storage = storageItem === undefined ? null : (stringOfItem(ctx, storageItem) ?? (isName(storageItem) ? nameOfItem(ctx, storageItem) : null));
-		if (isTokenPart(first, 'DROP')) return createNodeOf(node, { kind: 'dropAccess', hasIfExists: head.hasIfExists, ...common, storage });
+		const storage = storageItem === undefined
+			? null
+			: (stringOfItem(ctx, storageItem) ?? (isName(storageItem) ? nameOfItem(ctx, storageItem) : null));
+		if (isTokenPart(first, 'DROP')) {
+			return createNodeOf(node, { kind: 'dropAccess', hasIfExists: head.hasIfExists, ...common, storage });
+		}
 		return createNodeOf(node, { kind: 'moveAccess', ...common, storage: storage ?? '' });
 	}
 	const words = tokenPartsOf(node)
@@ -212,12 +293,21 @@ export function buildAccessStatement(ctx: BuildContext, node: CstNodes['access_s
 		.map((token) => token.kind);
 	if (words[0] === 'GRANT' && words.length === 1) return buildGrant(ctx, node, items);
 	if (words[0] === 'REVOKE') return buildRevoke(ctx, node, items);
-	if (words[0] === 'CHECK') return createNodeOf(node, { kind: 'checkGrant', privileges: readPrivileges(ctx, items, 0, new Set()).privileges });
+	if (words[0] === 'CHECK') {
+		return createNodeOf(node, { kind: 'checkGrant', privileges: readPrivileges(ctx, items, 0, new Set()).privileges });
+	}
 	if (words[0] === 'EXECUTE') {
 		const read = readAccessName(ctx, items, 0);
-		const user = read?.name ?? createNodeOfAt(node, items[0].node.start, items[0].node.end, { kind: 'accessName', name: ctx.source.slice(items[0].node.start, items[0].node.end), host: null });
+		const user = read?.name
+			?? createNodeOfAt(node, items[0].node.start, items[0].node.end, {
+				kind: 'accessName',
+				name: ctx.source.slice(items[0].node.start, items[0].node.end),
+				host: null,
+			});
 		const next = read?.next ?? 1;
-		const statement = next < items.length ? parseStatementAt(ctx, items[next].node.start, items[items.length - 1].node.end) : null;
+		const statement = next < items.length
+			? parseStatementAt(ctx, items[next].node.start, items[items.length - 1].node.end)
+			: null;
 		return createNodeOf(node, { kind: 'executeAs', user, statement });
 	}
 	if (words.includes('DEFAULT')) {
@@ -227,7 +317,9 @@ export function buildAccessStatement(ctx: BuildContext, node: CstNodes['access_s
 		const users = to < 0 ? [] : readAccessNames(ctx, items, to + 1, new Set()).names;
 		return createNodeOf(node, { kind: 'setDefaultRole', cluster, roles, users });
 	}
-	if (items[0]?.word === 'DEFAULT' && items.length === 1) return createNodeOf(node, { kind: 'setRole', roles: null, isDefault: true });
+	if (items[0]?.word === 'DEFAULT' && items.length === 1) {
+		return createNodeOf(node, { kind: 'setRole', roles: null, isDefault: true });
+	}
 	return createNodeOf(node, { kind: 'setRole', roles: readRoleList(ctx, items, node), isDefault: false });
 }
 
@@ -235,7 +327,9 @@ export function buildAccessStatement(ctx: BuildContext, node: CstNodes['access_s
 function readRoleList(ctx: BuildContext, items: readonly WordItem[], node: CstNodes['access_statement']): RoleList {
 	const start = items[0]?.node.start ?? node.end;
 	const end = items[items.length - 1]?.node.end ?? node.end;
-	if (items[0]?.word === 'NONE' && items.length === 1) return createNodeOfAt(node, start, end, { kind: 'roleList', names: [], isAll: false, isNone: true, except: [] });
+	if (items[0]?.word === 'NONE' && items.length === 1) {
+		return createNodeOfAt(node, start, end, { kind: 'roleList', names: [], isAll: false, isNone: true, except: [] });
+	}
 	const isAll = items[0]?.word === 'ALL';
 	const read = isAll ? { names: [], next: 1 } : readAccessNames(ctx, items, 0, new Set(['EXCEPT']));
 	const except = items[read.next]?.word === 'EXCEPT' ? readAccessNames(ctx, items, read.next + 1, new Set()).names : [];
@@ -246,7 +340,12 @@ function readRoleList(ctx: BuildContext, items: readonly WordItem[], node: CstNo
  * Reads the privileges up to TO or FROM: `priv[(columns)], ... ON object, ...`. A privilege without ON is a role. The
  * words of a privilege are in upper case, and ALL PRIVILEGES is ALL.
  */
-function readPrivileges(ctx: BuildContext, items: readonly WordItem[], start: number, stops: ReadonlySet<string>): { privileges: Privilege[]; roles: AccessName[]; next: number } {
+function readPrivileges(
+	ctx: BuildContext,
+	items: readonly WordItem[],
+	start: number,
+	stops: ReadonlySet<string>,
+): { privileges: Privilege[]; roles: AccessName[]; next: number } {
 	const privileges: Privilege[] = [];
 	const roles: AccessName[] = [];
 	let pending: { words: string[]; columns: string[]; start: number; end: number; node: CstNode }[] = [];
@@ -254,11 +353,19 @@ function readPrivileges(ctx: BuildContext, items: readonly WordItem[], start: nu
 	const flush = (on: GrantObject | null) => {
 		for (const item of pending) {
 			if (on === null) {
-				roles.push(createNodeOfAt(item.node, item.start, item.end, { kind: 'accessName', name: item.words.join(' '), host: null }));
+				roles.push(
+					createNodeOfAt(item.node, item.start, item.end, {
+						kind: 'accessName',
+						name: item.words.join(' '),
+						host: null,
+					}),
+				);
 				continue;
 			}
 			const name = item.words.join(' ').toUpperCase().replace(/^ALL PRIVILEGES$/, 'ALL');
-			privileges.push(createNodeOfAt(item.node, item.start, on.end, { kind: 'privilege', name, columns: item.columns, on }));
+			privileges.push(
+				createNodeOfAt(item.node, item.start, on.end, { kind: 'privilege', name, columns: item.columns, on }),
+			);
 		}
 		pending = [];
 	};
@@ -273,14 +380,24 @@ function readPrivileges(ctx: BuildContext, items: readonly WordItem[], start: nu
 			let objectType: string | null = null;
 			let cursor = index + 1;
 			const typeWords: string[] = [];
-			while (cursor < items.length && items[cursor].word !== null && !isObjectStart(items, cursor) && !stops.has(items[cursor].word ?? '')) typeWords.push(items[cursor++].word as string);
+			while (
+				cursor < items.length && items[cursor].word !== null && !isObjectStart(items, cursor)
+				&& !stops.has(items[cursor].word ?? '')
+			) typeWords.push(items[cursor++].word as string);
 			if (typeWords.length > 0) objectType = typeWords.join(' ');
 			const bracket = items[cursor];
-			const pattern = objectType !== null && bracket !== undefined && isTokenPart(bracket.node.children[0], '(') ? stringOfItem(ctx, wordItemsOf(ctx, findNode(bracket.node, 'word_list'))[0]) : null;
+			const pattern = objectType !== null && bracket !== undefined && isTokenPart(bracket.node.children[0], '(')
+				? stringOfItem(ctx, wordItemsOf(ctx, findNode(bracket.node, 'word_list'))[0])
+				: null;
 			if (pattern !== null) cursor++;
 			const object = pattern === null ? readObjectName(ctx, items, cursor) : { name: [], next: cursor };
 			const end = items[Math.max(object.next - 1, cursor - 1)]?.node.end ?? item.node.end;
-			const on = createNodeOfAt(item.node, (onStart ?? item).node.start, end, { kind: 'grantObject', name: object.name, objectType, pattern });
+			const on = createNodeOfAt(item.node, (onStart ?? item).node.start, end, {
+				kind: 'grantObject',
+				name: object.name,
+				objectType,
+				pattern,
+			});
 			flush(on);
 			index = Math.max(object.next, cursor);
 			continue;
@@ -288,7 +405,10 @@ function readPrivileges(ctx: BuildContext, items: readonly WordItem[], start: nu
 		const words: string[] = [];
 		const itemStart = item.node.start;
 		let itemEnd = item.node.end;
-		while (index < items.length && (isName(items[index]) || stringOfItem(ctx, items[index]) !== null) && items[index].word !== 'ON' && !stops.has(items[index].word ?? '')) {
+		while (
+			index < items.length && (isName(items[index]) || stringOfItem(ctx, items[index]) !== null)
+			&& items[index].word !== 'ON' && !stops.has(items[index].word ?? '')
+		) {
 			words.push(isName(items[index]) ? nameOfItem(ctx, items[index]) : (stringOfItem(ctx, items[index]) as string));
 			itemEnd = items[index].node.end;
 			index++;
@@ -322,11 +442,14 @@ function isObjectStart(items: readonly WordItem[], index: number): boolean {
 	const item = items[index];
 	if (item.symbol === '*') return true;
 	const next = items[index + 1];
-	return next === undefined || next.symbol === '.' || next.symbol === ',' || next.symbol === '*' || next.word === 'TO' || next.word === 'FROM' || next.word === 'WITH';
+	return next === undefined || next.symbol === '.' || next.symbol === ',' || next.symbol === '*' || next.word === 'TO'
+		|| next.word === 'FROM' || next.word === 'WITH';
 }
 
 function clusterAt(ctx: BuildContext, items: readonly WordItem[]): { cluster: string | null; next: number } {
-	if (items[0]?.word === 'ON' && items[1]?.word === 'CLUSTER' && items[2] !== undefined) return { cluster: stringOfItem(ctx, items[2]) ?? nameOfItem(ctx, items[2]), next: 3 };
+	if (items[0]?.word === 'ON' && items[1]?.word === 'CLUSTER' && items[2] !== undefined) {
+		return { cluster: stringOfItem(ctx, items[2]) ?? nameOfItem(ctx, items[2]), next: 3 };
+	}
 	return { cluster: null, next: 0 };
 }
 
@@ -366,13 +489,22 @@ function buildRevoke(ctx: BuildContext, node: CstNodes['access_statement'], item
 	if (items[index]?.word === 'GRANT' && items[index + 1]?.word === 'OPTION' && items[index + 2]?.word === 'FOR') {
 		isGrantOption = true;
 		index += 3;
-	} else if (items[index]?.word === 'ADMIN' && items[index + 1]?.word === 'OPTION' && items[index + 2]?.word === 'FOR') {
+	} else if (
+		items[index]?.word === 'ADMIN' && items[index + 1]?.word === 'OPTION' && items[index + 2]?.word === 'FOR'
+	) {
 		isAdminOption = true;
 		index += 3;
 	}
 	const read = readPrivileges(ctx, items, index, new Set(['FROM']));
 	const from = items.findIndex((item, position) => position >= read.next && item.word === 'FROM');
 	const grantees = from < 0 ? null : readRoleList(ctx, items.slice(from + 1), node);
-	return createNodeOf(node, { kind: 'revoke', cluster, privileges: read.privileges, roles: read.roles, grantees, isGrantOption, isAdminOption });
+	return createNodeOf(node, {
+		kind: 'revoke',
+		cluster,
+		privileges: read.privileges,
+		roles: read.roles,
+		grantees,
+		isGrantOption,
+		isAdminOption,
+	});
 }
-

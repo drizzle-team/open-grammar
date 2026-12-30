@@ -1,9 +1,16 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { parse, postgresDialect, tokenize } from '../../../dialects/postgres/src/dialect.ts';
+import {
+	type CstElement,
+	type CstNode,
+	cstText,
+	type Dialect,
+	type ParseResult,
+	parseWith,
+} from '../../../shared/parser/index.ts';
 import { createRandom } from '../../kit/random.ts';
-import { cstText, parseWith, type CstElement, type CstNode, type Dialect, type ParseResult } from '../../../shared/parser/index.ts';
-import { postgresDialect, parse, tokenize } from '../../../dialects/postgres/src/dialect.ts';
 
 const withoutRecovery: Dialect = { ...postgresDialect, recovery: undefined };
 
@@ -47,13 +54,19 @@ function assertOrdered(element: CstElement, state = { offset: 0 }): void {
 			assert.ok(trivia.start >= state.offset, 'trivia goes back');
 			state.offset = trivia.end;
 		}
-		assert.ok(element.start >= state.offset, `token ${element.kind} at ${element.start} goes back before ${state.offset}`);
+		assert.ok(
+			element.start >= state.offset,
+			`token ${element.kind} at ${element.start} goes back before ${state.offset}`,
+		);
 		state.offset = element.end;
 		return;
 	}
 	for (const child of element.children) {
 		if (child.type === 'token' ? !child.isMissing : child.start !== child.end) {
-			assert.ok(child.start >= element.start && child.end <= element.end, `${child.kind} [${child.start}, ${child.end}] lies outside ${element.kind} [${element.start}, ${element.end}]`);
+			assert.ok(
+				child.start >= element.start && child.end <= element.end,
+				`${child.kind} [${child.start}, ${child.end}] lies outside ${element.kind} [${element.start}, ${element.end}]`,
+			);
 		}
 		assertOrdered(child, state);
 	}
@@ -148,9 +161,10 @@ test('a dialect without recovery costs keeps the error root', () => {
 	assert.equal(result.statements[0].hasRepair, false);
 });
 
-
 function brokenStatements(count: number): string[] {
-	const corpus = JSON.parse(readFileSync(new URL('../../postgres/conformance/corpus.json', import.meta.url), 'utf8')) as { sql: string }[];
+	const corpus = JSON.parse(
+		readFileSync(new URL('../../postgres/conformance/corpus.json', import.meta.url), 'utf8'),
+	) as { sql: string }[];
 	const random = createRandom(20261215);
 	const result: string[] = [];
 	while (result.length < count) {
@@ -174,7 +188,11 @@ test('2,000 broken corpus statements rebuild their text, keep the first error an
 		const result = parse(source);
 		times.push(performance.now() - started);
 		assert.equal(rebuild(result), source, `The CST does not give back the source: ${JSON.stringify(source)}`);
-		assert.deepEqual(result.errors, parseWith(withoutRecovery, source).errors, `The first error changed: ${JSON.stringify(source)}`);
+		assert.deepEqual(
+			result.errors,
+			parseWith(withoutRecovery, source).errors,
+			`The first error changed: ${JSON.stringify(source)}`,
+		);
 		for (const statement of result.statements) {
 			try {
 				assertOrdered(statement.cst);
@@ -200,7 +218,11 @@ test('2,000 broken corpus statements rebuild their text, keep the first error an
 	times.sort((left, right) => left - right);
 	const percentile = (fraction: number): string => times[Math.floor(times.length * fraction)].toFixed(3);
 	context.diagnostic(`broken statements: ${broken}, repaired: ${repaired}, error roots: ${errorRoots}`);
-	context.diagnostic(`parse time per input in ms: median ${percentile(0.5)}, p90 ${percentile(0.9)}, p99 ${percentile(0.99)}, max ${times[times.length - 1].toFixed(3)}`);
+	context.diagnostic(
+		`parse time per input in ms: median ${percentile(0.5)}, p90 ${percentile(0.9)}, p99 ${percentile(0.99)}, max ${
+			times[times.length - 1].toFixed(3)
+		}`,
+	);
 	assert.ok(repaired > broken * 0.8, `Only ${repaired} of ${broken} broken statements were repaired`);
 });
 

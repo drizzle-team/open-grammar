@@ -22,9 +22,15 @@ export interface KnownDifferences<Difference> {
  * Fails on a difference that is not known and on a known difference that the check no longer finds, so that the file
  * stays true. Each known difference needs a reason. Gives the known differences.
  */
-export function assertKnownDifferences<Difference>(check: KnownDifferences<Difference>): (Difference & { readonly reason: string })[] {
-	const known = check.file === undefined ? [] : (JSON.parse(readFileSync(check.file, 'utf8')) as (Difference & { readonly reason: string })[]);
-	const path = check.file === undefined ? 'a file of known differences' : relative(repositoryDir, fileURLToPath(check.file));
+export function assertKnownDifferences<Difference>(
+	check: KnownDifferences<Difference>,
+): (Difference & { readonly reason: string })[] {
+	const known = check.file === undefined
+		? []
+		: (JSON.parse(readFileSync(check.file, 'utf8')) as (Difference & { readonly reason: string })[]);
+	const path = check.file === undefined
+		? 'a file of known differences'
+		: relative(repositoryDir, fileURLToPath(check.file));
 	const knownKeys = new Set(known.map(check.key));
 	const foundKeys = new Set(check.found.map(check.key));
 	assert.deepEqual(
@@ -50,5 +56,8 @@ export const maximumFalseProblemShare = 0.002;
 
 /** Fails when the false name problems reach `maximumFalseProblemShare` of the compared statements. */
 export function assertFewFalseProblems(falseProblems: number, compared: number): void {
-	assert.ok(falseProblems < compared * maximumFalseProblemShare, `${falseProblems} false problems on ${compared} statements`);
+	assert.ok(
+		falseProblems < compared * maximumFalseProblemShare,
+		`${falseProblems} false problems on ${compared} statements`,
+	);
 }

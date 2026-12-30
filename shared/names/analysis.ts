@@ -1,18 +1,60 @@
-import type { AllColumns, AssignmentTarget, AstNode, ColumnReference, CommonTableExpression, CreateView, Delete, Expression, FromItem, FunctionSource, Insert, Join, JsonTableColumn, Merge, MergeWhenClause, Relation, RowsFrom, Select, SetOperation, Target, Update, WindowReference, WindowSpecification } from '../ast/dialects.ts';
+import type {
+	AllColumns,
+	AssignmentTarget,
+	AstNode,
+	ColumnReference,
+	CommonTableExpression,
+	CreateView,
+	Delete,
+	Expression,
+	FromItem,
+	FunctionSource,
+	Insert,
+	Join,
+	JsonTableColumn,
+	Merge,
+	MergeWhenClause,
+	Relation,
+	RowsFrom,
+	Select,
+	SetOperation,
+	Target,
+	Update,
+	WindowReference,
+	WindowSpecification,
+} from '../ast/dialects.ts';
 import type { QualifiedName } from '../ast/node.ts';
-import { walk, type NodeLike, type NodeOfKind } from '../ast/walk.ts';
+import { type NodeLike, type NodeOfKind, walk } from '../ast/walk.ts';
 import { isSameName, type NameRules } from './rules.ts';
-import { findRelation, searchedSchemasOf, type SchemaDescription, type SchemaNamespace, type SchemaRelation } from './schema.ts';
+import {
+	findRelation,
+	type SchemaDescription,
+	type SchemaNamespace,
+	type SchemaRelation,
+	searchedSchemasOf,
+} from './schema.ts';
 
 /** A node that is one level of name lookup. */
-export type QueryNode<N extends NodeLike = AstNode> = NodeOfKind<'select' | 'values' | 'setOperation' | 'parenthesizedQuery' | 'insert' | 'update' | 'delete' | 'merge', N>;
+export type QueryNode<N extends NodeLike = AstNode> = NodeOfKind<
+	'select' | 'values' | 'setOperation' | 'parenthesizedQuery' | 'insert' | 'update' | 'delete' | 'merge',
+	N
+>;
 
 /**
  * `table` is a table, view or other relation of the database. `tableFunction` is XMLTABLE or JSON_TABLE.
  * `join` is a join with an alias, or the alias of `JOIN ... USING (...) AS name`.
  * `excluded` is the proposed row of `ON CONFLICT DO UPDATE`, and `old` and `new` are the rows of RETURNING.
  */
-export type VisibleRelationKind = 'table' | 'cte' | 'subquery' | 'function' | 'tableFunction' | 'join' | 'excluded' | 'old' | 'new';
+export type VisibleRelationKind =
+	| 'table'
+	| 'cte'
+	| 'subquery'
+	| 'function'
+	| 'tableFunction'
+	| 'join'
+	| 'excluded'
+	| 'old'
+	| 'new';
 
 /** `target` is the table that INSERT, UPDATE, DELETE or MERGE changes, and the rows `excluded`, `old` and `new` of it. */
 export type VisibleRelationRole = 'from' | 'target' | 'mergeSource';
@@ -51,21 +93,30 @@ export interface QueryScope<N extends NodeLike = AstNode> {
  */
 export type ColumnResolution<N extends NodeLike = AstNode> =
 	| {
-			readonly kind: 'column';
-			/** The relation that holds the column. Through a join, it is the joined relation. */
-			readonly relation: VisibleRelation<N>;
-			readonly column: string;
-			/** The field names after the column, as in `(t.c).f`. */
-			readonly fields: readonly string[];
-			readonly isSystemColumn: boolean;
-			/** The other relations of a column that `JOIN ... USING` merges. */
-			readonly mergedWith: readonly VisibleRelation<N>[];
-	  }
+		readonly kind: 'column';
+		/** The relation that holds the column. Through a join, it is the joined relation. */
+		readonly relation: VisibleRelation<N>;
+		readonly column: string;
+		/** The field names after the column, as in `(t.c).f`. */
+		readonly fields: readonly string[];
+		readonly isSystemColumn: boolean;
+		/** The other relations of a column that `JOIN ... USING` merges. */
+		readonly mergedWith: readonly VisibleRelation<N>[];
+	}
 	| { readonly kind: 'wholeRow'; readonly relation: VisibleRelation<N> }
 	| { readonly kind: 'allColumns'; readonly relations: readonly VisibleRelation<N>[] }
 	/** A name in ORDER BY, GROUP BY or DISTINCT ON that means an output column of the query. */
-	| { readonly kind: 'output'; readonly query: QueryNode<N>; readonly column: string; readonly target: NodeOfKind<'target', N> | null }
-	| { readonly kind: 'ambiguous'; readonly candidates: readonly VisibleRelation<N>[]; readonly targets: readonly NodeOfKind<'target', N>[] }
+	| {
+		readonly kind: 'output';
+		readonly query: QueryNode<N>;
+		readonly column: string;
+		readonly target: NodeOfKind<'target', N> | null;
+	}
+	| {
+		readonly kind: 'ambiguous';
+		readonly candidates: readonly VisibleRelation<N>[];
+		readonly targets: readonly NodeOfKind<'target', N>[];
+	}
 	/** `relation` is the relation that the name qualifies, when the database finds it. */
 	| { readonly kind: 'unresolved'; readonly relation: VisibleRelation<N> | null }
 	| { readonly kind: 'unknown'; readonly candidates: readonly VisibleRelation<N>[] };
@@ -77,14 +128,17 @@ export type ColumnResolution<N extends NodeLike = AstNode> =
 export type RelationResolution<N extends NodeLike = AstNode> =
 	| { readonly kind: 'cte'; readonly definition: NodeOfKind<'commonTableExpression' | 'createView', N> }
 	| {
-			readonly kind: 'relation';
-			readonly status: 'found' | 'missing' | 'unknown';
-			readonly schema: string | null;
-			readonly name: string;
-			readonly relation: SchemaRelation | null;
-	  };
+		readonly kind: 'relation';
+		readonly status: 'found' | 'missing' | 'unknown';
+		readonly schema: string | null;
+		readonly name: string;
+		readonly relation: SchemaRelation | null;
+	};
 
-export type WindowResolution<N extends NodeLike = AstNode> = { readonly kind: 'window'; readonly definition: NodeOfKind<'windowDefinition', N> } | { readonly kind: 'unresolved' };
+export type WindowResolution<N extends NodeLike = AstNode> = {
+	readonly kind: 'window';
+	readonly definition: NodeOfKind<'windowDefinition', N>;
+} | { readonly kind: 'unresolved' };
 
 export type RelationAccess = 'read' | 'write';
 
@@ -120,16 +174,28 @@ export interface NameAnalysis<N extends NodeLike = AstNode> {
 	/** The relations of the database that the statement reads and writes, in the order of their first reference. */
 	relations(): readonly RelationUsage<N>[];
 	/** The nodes that refer to a CTE, to a relation of a scope (by its alias or name), or to a relation of the database. */
-	referencesTo(target: NodeOfKind<'commonTableExpression', N> | VisibleRelation<N> | RelationUsage<N> | { readonly schema?: string | null; readonly name: string }): N[];
+	referencesTo(
+		target: NodeOfKind<'commonTableExpression', N> | VisibleRelation<N> | RelationUsage<N> | {
+			readonly schema?: string | null;
+			readonly name: string;
+		},
+	): N[];
 }
 
-const queryKinds: ReadonlySet<string> = new Set(['select', 'values', 'setOperation', 'parenthesizedQuery', 'insert', 'update', 'delete', 'merge']);
+const queryKinds: ReadonlySet<string> = new Set([
+	'select',
+	'values',
+	'setOperation',
+	'parenthesizedQuery',
+	'insert',
+	'update',
+	'delete',
+	'merge',
+]);
 
 function isQueryNode(node: NodeLike): node is QueryNode {
 	return queryKinds.has(node.kind);
 }
-
-
 
 interface Entry {
 	readonly name: string;
@@ -182,7 +248,13 @@ interface Chain {
 /** The context of a node: the levels for a name in it, or the position of a FROM item, whose visibility depends on the path into it. */
 type Context =
 	| { readonly kind: 'expression'; readonly chain: Chain | null }
-	| { readonly kind: 'from'; readonly query: QueryNode; readonly lateral: readonly Item[]; readonly commonTableExpressions: readonly CommonTableExpressionEntry[]; readonly outer: Chain | null };
+	| {
+		readonly kind: 'from';
+		readonly query: QueryNode;
+		readonly lateral: readonly Item[];
+		readonly commonTableExpressions: readonly CommonTableExpressionEntry[];
+		readonly outer: Chain | null;
+	};
 
 interface ParentInfo {
 	readonly parent: AstNode;
@@ -202,7 +274,10 @@ class RelationInstance implements VisibleRelation {
 	readonly schemaRelation: SchemaRelation | null;
 	readonly #analysis: Analysis;
 
-	constructor(analysis: Analysis, fields: Omit<VisibleRelation, 'columns' | 'isComplete'> & { readonly schemaRelation?: SchemaRelation | null }) {
+	constructor(
+		analysis: Analysis,
+		fields: Omit<VisibleRelation, 'columns' | 'isComplete'> & { readonly schemaRelation?: SchemaRelation | null },
+	) {
 		this.#analysis = analysis;
 		this.kind = fields.kind;
 		this.role = fields.role;
@@ -271,7 +346,6 @@ function lastOf(name: QualifiedName): string {
 	return name[name.length - 1];
 }
 
-
 function entriesOf(relation: RelationInstance, names: readonly string[]): Entry[] {
 	return names.map((name) => ({ name, relation, column: name, mergedWith: [], target: null }));
 }
@@ -283,11 +357,21 @@ function completeList(entries: readonly Entry[]): ColumnList {
 /** An alias column list renames the first columns. */
 function renameColumns(list: ColumnList, names: readonly string[], owner: RelationInstance): ColumnList {
 	if (names.length === 0) return list;
-	if (list.isComplete && list.prefix >= names.length) return { entries: list.entries.map((entry, index) => (index < names.length ? { ...entry, name: names[index] } : entry)), isComplete: true, prefix: list.prefix };
+	if (list.isComplete && list.prefix >= names.length) {
+		return {
+			entries: list.entries.map((entry, index) => (index < names.length ? { ...entry, name: names[index] } : entry)),
+			isComplete: true,
+			prefix: list.prefix,
+		};
+	}
 	const renamed: Entry[] = [];
 	for (let index = 0; index < names.length; index++) {
 		const entry = index < list.prefix ? list.entries[index] : undefined;
-		renamed.push(entry === undefined ? { name: names[index], relation: owner, column: names[index], mergedWith: [], target: null } : { ...entry, name: names[index] });
+		renamed.push(
+			entry === undefined
+				? { name: names[index], relation: owner, column: names[index], mergedWith: [], target: null }
+				: { ...entry, name: names[index] },
+		);
 	}
 	for (let index = names.length; index < list.prefix; index++) renamed.push(list.entries[index]);
 	return { entries: renamed, isComplete: false, prefix: renamed.length };
@@ -331,16 +415,25 @@ class Analysis implements NameAnalysis {
 		this.statement = statement;
 		this.#rules = rules;
 		this.#schema = options.schema;
-		for (const namespace of options.schema?.schemas ?? []) this.#namespaces.set(rules.nameKey(namespace.name), namespace);
+		for (const namespace of options.schema?.schemas ?? []) {
+			this.#namespaces.set(rules.nameKey(namespace.name), namespace);
+		}
 		this.#searchPath = searchedSchemasOf(rules, options.schema);
 		walk(rules.childFields, statement, {
 			enter: (node, path) => {
-				if (path.parent !== null) this.#parents.set(node, { parent: path.parent, field: path.field as string, index: path.index });
+				if (path.parent !== null) {
+					this.#parents.set(node, { parent: path.parent, field: path.field as string, index: path.index });
+				}
 			},
 		});
 		const isOpaque = !queryKinds.has(statement.kind) && !rules.transparentStatements.has(statement.kind);
-		const commonTableExpressions: CommonTableExpressionEntry[] = statement.kind === 'createView' && 'isRecursive' in statement && statement.isRecursive ? [{ name: lastOf(statement.name), definition: statement }] : [];
-		const chain = isOpaque || commonTableExpressions.length > 0 ? { level: { query: null, items: [], commonTableExpressions, isOpaque }, outer: null } : null;
+		const commonTableExpressions: CommonTableExpressionEntry[] =
+			statement.kind === 'createView' && 'isRecursive' in statement && statement.isRecursive
+				? [{ name: lastOf(statement.name), definition: statement }]
+				: [];
+		const chain = isOpaque || commonTableExpressions.length > 0
+			? { level: { query: null, items: [], commonTableExpressions, isOpaque }, outer: null }
+			: null;
 		this.#contexts.set(statement, { kind: 'expression', chain });
 	}
 
@@ -349,7 +442,8 @@ class Analysis implements NameAnalysis {
 	}
 
 	#isSameColumn(left: string | null, right: string | null): boolean {
-		return left === right || (left !== null && right !== null && this.#rules.columnKey(left) === this.#rules.columnKey(right));
+		return left === right
+			|| (left !== null && right !== null && this.#rules.columnKey(left) === this.#rules.columnKey(right));
 	}
 
 	// Contexts.
@@ -373,24 +467,34 @@ class Analysis implements NameAnalysis {
 		for (let index = pending.length - 1; index >= 0; index--) {
 			const child = pending[index];
 			const info = this.#parents.get(child) as ParentInfo;
-			this.#contexts.set(child, this.#childContext(info.parent, this.#contexts.get(info.parent) as Context, child, info.field, info.index));
+			this.#contexts.set(
+				child,
+				this.#childContext(info.parent, this.#contexts.get(info.parent) as Context, child, info.field, info.index),
+			);
 		}
 		return this.#contexts.get(node) as Context;
 	}
 
 	#chainOf(node: AstNode): Chain | null {
 		const context = this.#contextOf(node);
-		return context.kind === 'expression' ? context.chain : this.#pushLevel(context.query, [], context.commonTableExpressions, context.outer);
+		return context.kind === 'expression'
+			? context.chain
+			: this.#pushLevel(context.query, [], context.commonTableExpressions, context.outer);
 	}
 
-	#pushLevel(query: QueryNode | null, items: readonly Item[], commonTableExpressions: readonly CommonTableExpressionEntry[], outer: Chain | null): Chain {
+	#pushLevel(
+		query: QueryNode | null,
+		items: readonly Item[],
+		commonTableExpressions: readonly CommonTableExpressionEntry[],
+		outer: Chain | null,
+	): Chain {
 		return { level: { query, items, commonTableExpressions, isOpaque: false }, outer };
 	}
 
 	#commonTableExpressionsOf(query: QueryNode): CommonTableExpressionEntry[] {
 		let owner: QueryNode = query;
 		if (this.#rules.isWithOfQueryTermSeparate) {
-			for (let first: QueryNode = query; first.kind === 'setOperation' || first.kind === 'parenthesizedQuery'; ) {
+			for (let first: QueryNode = query; first.kind === 'setOperation' || first.kind === 'parenthesizedQuery';) {
 				first = first.kind === 'setOperation' ? first.left : first.query;
 				if ('with' in first && first.with !== null) {
 					owner = first;
@@ -398,7 +502,10 @@ class Analysis implements NameAnalysis {
 				}
 			}
 		}
-		return (('with' in owner ? owner.with?.queries : undefined) ?? []).map((definition) => ({ name: definition.name, definition }));
+		return (('with' in owner ? owner.with?.queries : undefined) ?? []).map((definition) => ({
+			name: definition.name,
+			definition,
+		}));
 	}
 
 	#childContext(parent: AstNode, context: Context, child: NodeLike, field: string, index: number | null): Context {
@@ -407,51 +514,97 @@ class Analysis implements NameAnalysis {
 		if (parent.kind === 'with') {
 			const owner = (this.#parents.get(parent) as ParentInfo).parent as QueryNode;
 			const queries = parent.queries;
-			const isAllVisible = this.#rules.isEveryCommonTableExpressionVisible || (parent.isRecursive && this.#rules.areLaterCommonTableExpressionsVisibleWithRecursive);
+			const isAllVisible = this.#rules.isEveryCommonTableExpressionVisible
+				|| (parent.isRecursive && this.#rules.areLaterCommonTableExpressionsVisibleWithRecursive);
 			const visible = isAllVisible ? queries : queries.slice(0, (index ?? 0) + (parent.isRecursive ? 1 : 0));
-			return { kind: 'expression', chain: this.#pushLevel(owner, [], visible.map((definition) => ({ name: definition.name, definition })), outer) };
+			return {
+				kind: 'expression',
+				chain: this.#pushLevel(owner, [], visible.map((definition) => ({ name: definition.name, definition })), outer),
+			};
 		}
 		if (parent.kind === 'onConflict') {
 			const insert = (this.#parents.get(parent) as ParentInfo).parent as Insert;
-			const items = field === 'target' ? [this.#targetItem(insert)] : [this.#targetItem(insert), this.#rowItem(insert, 'excluded', 'excluded')];
-			return { kind: 'expression', chain: this.#pushLevel(insert, items, this.#commonTableExpressionsOf(insert), this.#chainOf(insert)) };
+			const items = field === 'target'
+				? [this.#targetItem(insert)]
+				: [this.#targetItem(insert), this.#rowItem(insert, 'excluded', 'excluded')];
+			return {
+				kind: 'expression',
+				chain: this.#pushLevel(insert, items, this.#commonTableExpressionsOf(insert), this.#chainOf(insert)),
+			};
 		}
-		if (parent.kind === 'functionCall' && parent.name.length === 1 && this.#rules.insertValueFunctionName !== null && this.#rules.columnKey(parent.name[0]) === this.#rules.insertValueFunctionName) {
+		if (
+			parent.kind === 'functionCall' && parent.name.length === 1 && this.#rules.insertValueFunctionName !== null
+			&& this.#rules.columnKey(parent.name[0]) === this.#rules.insertValueFunctionName
+		) {
 			// VALUES(a) in ON DUPLICATE KEY UPDATE names a column of the target, also when another relation has the name.
 			const insert = outer?.level.query;
-			if (insert?.kind === 'insert') return { kind: 'expression', chain: this.#pushLevel(insert, [this.#targetItem(insert)], [], this.#chainOf(insert)) };
+			if (insert?.kind === 'insert') {
+				return {
+					kind: 'expression',
+					chain: this.#pushLevel(insert, [this.#targetItem(insert)], [], this.#chainOf(insert)),
+				};
+			}
 		}
 		if (!queryKinds.has(parent.kind)) return context;
 		const query = parent as QueryNode;
 		if (field === 'with') return context;
-		if (this.#rules.isWithOfQueryTermSeparate && (query.kind === 'setOperation' || query.kind === 'parenthesizedQuery') && field !== 'orderBy' && 'with' in child && child.with !== null) {
+		if (
+			this.#rules.isWithOfQueryTermSeparate && (query.kind === 'setOperation' || query.kind === 'parenthesizedQuery')
+			&& field !== 'orderBy' && 'with' in child && child.with !== null
+		) {
 			let chain = outer;
-			while (chain !== null && (chain.level.query?.kind === 'setOperation' || chain.level.query?.kind === 'parenthesizedQuery')) chain = chain.outer;
+			while (
+				chain !== null
+				&& (chain.level.query?.kind === 'setOperation' || chain.level.query?.kind === 'parenthesizedQuery')
+			) chain = chain.outer;
 			return { kind: 'expression', chain };
 		}
 		const commonTableExpressions = this.#commonTableExpressionsOf(query);
-		const level = (items: readonly Item[]): Context => ({ kind: 'expression', chain: this.#pushLevel(query, items, commonTableExpressions, outer) });
-		const from = (lateral: readonly Item[]): Context => ({ kind: 'from', query, lateral, commonTableExpressions, outer });
+		const level = (items: readonly Item[]): Context => ({
+			kind: 'expression',
+			chain: this.#pushLevel(query, items, commonTableExpressions, outer),
+		});
+		const from = (lateral: readonly Item[]): Context => ({
+			kind: 'from',
+			query,
+			lateral,
+			commonTableExpressions,
+			outer,
+		});
 		switch (query.kind) {
 			case 'select':
-				return field === 'from' ? from(query.from.slice(0, index ?? 0).flatMap((item) => this.#namespaceOf(item))) : level(this.#fullNamespace(query));
+				return field === 'from'
+					? from(query.from.slice(0, index ?? 0).flatMap((item) => this.#namespaceOf(item)))
+					: level(this.#fullNamespace(query));
 			case 'values':
 				return level([]);
 			case 'parenthesizedQuery':
 				return level([]);
 			case 'setOperation':
-				if (field === 'orderBy' && !this.#rules.isSetOperationOrderLimitedToOutputs) return { kind: 'expression', chain: { level: { query, items: [], commonTableExpressions, isOpaque: true }, outer } };
+				if (field === 'orderBy' && !this.#rules.isSetOperationOrderLimitedToOutputs) {
+					return {
+						kind: 'expression',
+						chain: { level: { query, items: [], commonTableExpressions, isOpaque: true }, outer },
+					};
+				}
 				return level([]);
 			case 'insert':
 				if (field === 'returning') return level(this.#withReturningRows(query, [this.#targetItem(query)]));
-				if (field === 'onConflict' || field === 'upserts') return level([this.#targetItem(query), this.#rowItem(query, 'excluded', 'excluded')]);
+				if (field === 'onConflict' || field === 'upserts') {
+					return level([this.#targetItem(query), this.#rowItem(query, 'excluded', 'excluded')]);
+				}
 				if (field === 'onDuplicateKeyUpdate') return level(this.#duplicateKeyItems(query));
-				if (this.#rules.areTargetColumnsVisibleInInsertValues && (field === 'assignments' || (field === 'query' && child.kind === 'values'))) return level([this.#targetItem(query)]);
+				if (
+					this.#rules.areTargetColumnsVisibleInInsertValues
+					&& (field === 'assignments' || (field === 'query' && child.kind === 'values'))
+				) return level([this.#targetItem(query)]);
 				return level([]);
 			case 'update':
 			case 'delete': {
 				const list = joinedItemsOf(query);
-				if (field === 'from' || field === 'using' || field === 'tables') return from(list.slice(0, index ?? 0).flatMap((item) => this.#namespaceOf(item)));
+				if (field === 'from' || field === 'using' || field === 'tables') {
+					return from(list.slice(0, index ?? 0).flatMap((item) => this.#namespaceOf(item)));
+				}
 				if (field === 'table') return level([]);
 				const items = [...this.#targetItems(query), ...list.flatMap((item) => this.#namespaceOf(item))];
 				return level(field === 'returning' ? this.#withReturningRows(query, items) : items);
@@ -472,11 +625,18 @@ class Analysis implements NameAnalysis {
 	}
 
 	#fromChildContext(parent: FromItem, context: Context & { readonly kind: 'from' }, field: string): Context {
-		const level = (items: readonly Item[]): Context => ({ kind: 'expression', chain: this.#pushLevel(context.query, items, context.commonTableExpressions, context.outer) });
+		const level = (items: readonly Item[]): Context => ({
+			kind: 'expression',
+			chain: this.#pushLevel(context.query, items, context.commonTableExpressions, context.outer),
+		});
 		switch (parent.kind) {
 			case 'join':
 				if (field === 'left') return context;
-				if (field === 'right') return parent.joinType === 'right' || parent.joinType === 'full' ? context : { ...context, lateral: [...context.lateral, ...this.#namespaceOf(parent.left)] };
+				if (field === 'right') {
+					return parent.joinType === 'right' || parent.joinType === 'full'
+						? context
+						: { ...context, lateral: [...context.lateral, ...this.#namespaceOf(parent.left)] };
+				}
 				if (field === 'on') return level([...this.#namespaceOf(parent.left), ...this.#namespaceOf(parent.right)]);
 				return level([]);
 			case 'subquerySource':
@@ -501,15 +661,31 @@ class Analysis implements NameAnalysis {
 		let items: Item[];
 		if (item.kind === 'join') {
 			const hasAlias = 'alias' in item && item.alias !== null;
-			items = [...this.#namespaceOf(item.left), ...this.#namespaceOf(item.right)].map((inner) => ({ relation: inner.relation, isNameVisible: inner.isNameVisible && !hasAlias, areColumnsVisible: false }));
+			items = [...this.#namespaceOf(item.left), ...this.#namespaceOf(item.right)].map((inner) => ({
+				relation: inner.relation,
+				isNameVisible: inner.isNameVisible && !hasAlias,
+				areColumnsVisible: false,
+			}));
 			items.push({ relation: this.#relationOf(item), isNameVisible: hasAlias, areColumnsVisible: true });
-			if ('usingAlias' in item && item.usingAlias !== null) items.push({ relation: this.#usingAliasRelation(item, item.usingAlias), isNameVisible: true, areColumnsVisible: false });
+			if ('usingAlias' in item && item.usingAlias !== null) {
+				items.push({
+					relation: this.#usingAliasRelation(item, item.usingAlias),
+					isNameVisible: true,
+					areColumnsVisible: false,
+				});
+			}
 		} else if (item.kind === 'arrayJoin') {
 			// ARRAY JOIN keeps the items on its left. The names of its own expressions are defined names of the query.
 			items = [...this.#namespaceOf(item.left)];
 		} else if (item.kind === 'nestedTables') {
 			const inner = this.#namespaceOf(item.tables);
-			items = item.alias === null ? [...inner] : [...inner.map((entry) => ({ ...entry, isNameVisible: false })), { relation: this.#relationOf(item), isNameVisible: true, areColumnsVisible: false }];
+			items = item.alias === null
+				? [...inner]
+				: [...inner.map((entry) => ({ ...entry, isNameVisible: false })), {
+					relation: this.#relationOf(item),
+					isNameVisible: true,
+					areColumnsVisible: false,
+				}];
 		} else {
 			items = [{ relation: this.#relationOf(item), isNameVisible: true, areColumnsVisible: true }];
 		}
@@ -554,26 +730,70 @@ class Analysis implements NameAnalysis {
 			case 'pivot':
 			case 'unpivot':
 			case 'showSource':
-				relation = new RelationInstance(this, { kind: 'subquery', role, name: null, schema: null, alias, referenceName: alias, node: item });
+				relation = new RelationInstance(this, {
+					kind: 'subquery',
+					role,
+					name: null,
+					schema: null,
+					alias,
+					referenceName: alias,
+					node: item,
+				});
 				break;
 			case 'functionSource': {
-				const name = item.function.kind === 'functionCall' ? lastOf(item.function.name) : (this.outputName(item.function) ?? null);
-				relation = new RelationInstance(this, { kind: 'function', role, name, schema: item.function.kind === 'functionCall' && item.function.name.length > 1 ? item.function.name[item.function.name.length - 2] : null, alias, referenceName: alias ?? name, node: item });
+				const name = item.function.kind === 'functionCall'
+					? lastOf(item.function.name)
+					: (this.outputName(item.function) ?? null);
+				relation = new RelationInstance(this, {
+					kind: 'function',
+					role,
+					name,
+					schema: item.function.kind === 'functionCall' && item.function.name.length > 1
+						? item.function.name[item.function.name.length - 2]
+						: null,
+					alias,
+					referenceName: alias ?? name,
+					node: item,
+				});
 				break;
 			}
 			case 'rowsFrom':
-				relation = new RelationInstance(this, { kind: 'function', role, name: null, schema: null, alias, referenceName: alias, node: item });
+				relation = new RelationInstance(this, {
+					kind: 'function',
+					role,
+					name: null,
+					schema: null,
+					alias,
+					referenceName: alias,
+					node: item,
+				});
 				break;
 			case 'xmlTable':
 			case 'jsonTable': {
 				const name = item.kind === 'xmlTable' ? 'xmltable' : 'json_table';
-				relation = new RelationInstance(this, { kind: 'tableFunction', role, name, schema: null, alias, referenceName: alias ?? name, node: item });
+				relation = new RelationInstance(this, {
+					kind: 'tableFunction',
+					role,
+					name,
+					schema: null,
+					alias,
+					referenceName: alias ?? name,
+					node: item,
+				});
 				break;
 			}
 			case 'join':
 			case 'nestedTables':
 			case 'arrayJoin':
-				relation = new RelationInstance(this, { kind: 'join', role, name: null, schema: null, alias, referenceName: alias, node: item });
+				relation = new RelationInstance(this, {
+					kind: 'join',
+					role,
+					name: null,
+					schema: null,
+					alias,
+					referenceName: alias,
+					node: item,
+				});
 				break;
 		}
 		this.#relations.set(item, relation);
@@ -584,7 +804,15 @@ class Analysis implements NameAnalysis {
 		const key = `using:${join.start}:${join.end}`;
 		let relation = this.#rowRelations.get(key);
 		if (relation === undefined) {
-			relation = new RelationInstance(this, { kind: 'join', role: this.#roleOf(join), name: null, schema: null, alias: usingAlias, referenceName: usingAlias, node: join });
+			relation = new RelationInstance(this, {
+				kind: 'join',
+				role: this.#roleOf(join),
+				name: null,
+				schema: null,
+				alias: usingAlias,
+				referenceName: usingAlias,
+				node: join,
+			});
 			this.#rowRelations.set(key, relation);
 			this.#usingAliases.add(relation);
 		}
@@ -594,7 +822,8 @@ class Analysis implements NameAnalysis {
 	#isTargetRelation(node: AstNode): boolean {
 		const info = this.#parents.get(node);
 		if (info === undefined) return false;
-		return ((info.parent.kind === 'update' || info.parent.kind === 'delete') && info.field === 'table') || (info.parent.kind === 'merge' && info.field === 'target');
+		return ((info.parent.kind === 'update' || info.parent.kind === 'delete') && info.field === 'table')
+			|| (info.parent.kind === 'merge' && info.field === 'target');
 	}
 
 	/** The target relation, or null for an UPDATE or DELETE whose list of tables holds its targets. */
@@ -618,7 +847,13 @@ class Analysis implements NameAnalysis {
 		if (owner.kind !== 'delete' || info.field !== 'from' || !('targets' in owner)) return false;
 		if (owner.targets.length === 0) return true;
 		const relation = this.#relationOf(node);
-		return owner.targets.some((target) => (target.name.length === 1 ? this.#isSame(relation.referenceName, target.name[0]) : relation.alias === null && this.#isSame(relation.name, lastOf(target.name)) && this.#isSame(relation.schema, target.name[0])));
+		return owner.targets.some((
+			target,
+		) => (target.name.length === 1
+			? this.#isSame(relation.referenceName, target.name[0])
+			: relation.alias === null && this.#isSame(relation.name, lastOf(target.name))
+				&& this.#isSame(relation.schema, target.name[0]))
+		);
 	}
 
 	#targetRelation(query: Insert | Merge): RelationInstance;
@@ -662,7 +897,9 @@ class Analysis implements NameAnalysis {
 	 */
 	#duplicateKeyItems(insert: Insert): Item[] {
 		const items = [this.#targetItem(insert)];
-		if ('rowAlias' in insert && insert.rowAlias !== null) items.push(this.#rowItem(insert, 'excluded', insert.rowAlias.name));
+		if ('rowAlias' in insert && insert.rowAlias !== null) {
+			items.push(this.#rowItem(insert, 'excluded', insert.rowAlias.name));
+		}
 		const query = insert.query;
 		if (query?.kind === 'select' && query.groupBy.length === 0) items.push(...this.#fullNamespace(query));
 		return items;
@@ -673,21 +910,37 @@ class Analysis implements NameAnalysis {
 		const key = `${kind}:${name}:${query.start}:${query.end}`;
 		let relation = this.#rowRelations.get(key);
 		if (relation === undefined) {
-			relation = new RelationInstance(this, { kind, role: 'target', name, schema: null, alias: null, referenceName: name, node: query });
+			relation = new RelationInstance(this, {
+				kind,
+				role: 'target',
+				name,
+				schema: null,
+				alias: null,
+				referenceName: name,
+				node: query,
+			});
 			this.#rowRelations.set(key, relation);
 		}
-		return { relation, isNameVisible: true, areColumnsVisible: kind === 'excluded' && this.#rules.areExcludedColumnsVisible };
+		return {
+			relation,
+			isNameVisible: true,
+			areColumnsVisible: kind === 'excluded' && this.#rules.areExcludedColumnsVisible,
+		};
 	}
 
 	/** RETURNING sees `old` and `new`, by the names of `WITH (OLD AS o, NEW AS n)` or by their own names when no other relation has them. */
 	#withReturningRows(query: Insert | Update | Delete | Merge, items: readonly Item[]): Item[] {
 		const result = [...items];
 		if (!this.#rules.hasReturningRows) return result;
-		const aliases = 'returning' in query && query.returning !== null && 'aliases' in query.returning ? query.returning.aliases : [];
+		const aliases = 'returning' in query && query.returning !== null && 'aliases' in query.returning
+			? query.returning.aliases
+			: [];
 		for (const row of ['old', 'new'] as const) {
 			const alias = aliases.find((item) => item.row === row);
 			if (alias !== undefined) result.push(this.#rowItem(query, row, alias.name));
-			else if (!items.some((item) => item.isNameVisible && this.#isSame(item.relation.referenceName, row))) result.push(this.#rowItem(query, row, row));
+			else if (!items.some((item) => item.isNameVisible && this.#isSame(item.relation.referenceName, row))) {
+				result.push(this.#rowItem(query, row, row));
+			}
 		}
 		return result;
 	}
@@ -717,7 +970,9 @@ class Analysis implements NameAnalysis {
 			case 'new': {
 				if (relation.kind === 'excluded' && node.kind === 'insert' && 'rowAlias' in node && node.rowAlias !== null) {
 					// A row alias names the inserted columns, and its column list renames them.
-					const written = node.columns.length > 0 ? node.columns.map((column) => column.name) : node.assignments.map((assignment) => assignment.target.name);
+					const written = node.columns.length > 0
+						? node.columns.map((column) => column.name)
+						: node.assignments.map((assignment) => assignment.target.name);
 					const names = node.rowAlias.columns.length > 0 ? node.rowAlias.columns : written;
 					if (names.length > 0) return completeList(entriesOf(relation, names));
 				}
@@ -737,41 +992,68 @@ class Analysis implements NameAnalysis {
 			case 'cte': {
 				const item = node as Relation;
 				const resolution = this.#resolveRelation(item);
-				const names = resolution.kind === 'cte' ? this.#commonTableExpressionColumns(resolution.definition) : unknownList;
+				const names = resolution.kind === 'cte'
+					? this.#commonTableExpressionColumns(resolution.definition)
+					: unknownList;
 				return renameColumns(this.#asColumnsOf(relation, names), aliasColumnsOf(item.alias), relation);
 			}
 			case 'subquery': {
 				const item = node as FromItem & { readonly kind: 'subquerySource' };
-				return renameColumns(this.#asColumnsOf(relation, this.#outputsOf(item.query)), aliasColumnsOf(item.alias), relation);
+				return renameColumns(
+					this.#asColumnsOf(relation, this.#outputsOf(item.query)),
+					aliasColumnsOf(item.alias),
+					relation,
+				);
 			}
 			case 'function':
 				return this.#functionColumns(relation, node as FunctionSource | RowsFrom);
 			case 'tableFunction': {
 				const item = node as FromItem & { readonly kind: 'xmlTable' | 'jsonTable' };
-				const names = item.kind === 'xmlTable' ? item.columns.map((column) => column.name) : jsonTableColumnNames(item.columns);
+				const names = item.kind === 'xmlTable'
+					? item.columns.map((column) => column.name)
+					: jsonTableColumnNames(item.columns);
 				return renameColumns(completeList(entriesOf(relation, names)), item.alias?.columns ?? [], relation);
 			}
 			case 'join':
 				if (node.kind !== 'join') return unknownList;
-				return this.#usingAliases.has(relation) ? this.#usingColumns(node as Join) : this.#joinColumns(relation, node as Join);
+				return this.#usingAliases.has(relation)
+					? this.#usingColumns(node as Join)
+					: this.#joinColumns(relation, node as Join);
 		}
 	}
 
 	#asColumnsOf(relation: RelationInstance, list: ColumnList): ColumnList {
-		return { ...list, entries: list.entries.map((entry) => ({ name: entry.name, relation, column: entry.name, mergedWith: [], target: null })) };
+		return {
+			...list,
+			entries: list.entries.map((entry) => ({
+				name: entry.name,
+				relation,
+				column: entry.name,
+				mergedWith: [],
+				target: null,
+			})),
+		};
 	}
 
 	#functionColumns(relation: RelationInstance, item: FunctionSource | RowsFrom): ColumnList {
 		const ownDefinitions = 'columnDefinitions' in item ? item.columnDefinitions : [];
 		const hasOrdinality = 'hasOrdinality' in item && item.hasOrdinality;
-		const definitionLists = item.kind === 'functionSource' ? [ownDefinitions] : item.functions.map((call) => call.columnDefinitions);
-		const hasAllDefinitions = item.kind === 'functionSource' ? ownDefinitions.length > 0 : item.functions.every((call) => call.columnDefinitions.length > 0) || ownDefinitions.length > 0;
+		const definitionLists = item.kind === 'functionSource'
+			? [ownDefinitions]
+			: item.functions.map((call) => call.columnDefinitions);
+		const hasAllDefinitions = item.kind === 'functionSource'
+			? ownDefinitions.length > 0
+			: item.functions.every((call) => call.columnDefinitions.length > 0) || ownDefinitions.length > 0;
 		const aliasColumns = aliasColumnsOf(item.alias);
 		if (!hasAllDefinitions) {
-			const known = aliasColumns.length === 0 && hasOrdinality ? [{ name: 'ordinality', relation, column: 'ordinality', mergedWith: [], target: null }] : [];
+			const known = aliasColumns.length === 0 && hasOrdinality
+				? [{ name: 'ordinality', relation, column: 'ordinality', mergedWith: [], target: null }]
+				: [];
 			return renameColumns({ entries: known, isComplete: false, prefix: 0 }, aliasColumns, relation);
 		}
-		const names = (item.kind === 'rowsFrom' && ownDefinitions.length > 0 ? [ownDefinitions] : definitionLists).flatMap((list) => list.map((column) => column.name));
+		const names = (item.kind === 'rowsFrom' && ownDefinitions.length > 0 ? [ownDefinitions] : definitionLists).flatMap((
+			list,
+		) => list.map((column) => column.name));
 		if (hasOrdinality) names.push('ordinality');
 		return renameColumns(completeList(entriesOf(relation, names)), aliasColumns, relation);
 	}
@@ -783,7 +1065,11 @@ class Analysis implements NameAnalysis {
 		if (join.isNatural) {
 			const rightNames = new Set(right.entries.map((entry) => this.#rules.columnKey(entry.name)));
 			const leftNames = new Map<string, string>();
-			for (const entry of left.entries) if (rightNames.has(this.#rules.columnKey(entry.name))) leftNames.set(this.#rules.columnKey(entry.name), entry.name);
+			for (const entry of left.entries) {
+				if (rightNames.has(this.#rules.columnKey(entry.name))) {
+					leftNames.set(this.#rules.columnKey(entry.name), entry.name);
+				}
+			}
 			using = left.isComplete && right.isComplete ? [...leftNames.values()] : null;
 		}
 		let list: ColumnList;
@@ -791,21 +1077,41 @@ class Analysis implements NameAnalysis {
 			list = unknownList;
 		} else {
 			// The database rejects a USING name that one side does not have, so such a name gives no column.
-			const usable = using.filter((name) => (!left.isComplete || left.entries.some((entry) => this.#isSameColumn(entry.name, name))) && (!right.isComplete || right.entries.some((entry) => this.#isSameColumn(entry.name, name))));
+			const usable = using.filter((name) =>
+				(!left.isComplete || left.entries.some((entry) => this.#isSameColumn(entry.name, name)))
+				&& (!right.isComplete || right.entries.some((entry) => this.#isSameColumn(entry.name, name)))
+			);
 			const usingNames = new Set(usable.map((name) => this.#rules.columnKey(name)));
 			const merged = usable.map((name): Entry => {
 				const fromLeft = left.entries.find((entry) => this.#isSameColumn(entry.name, name));
 				const fromRight = right.entries.find((entry) => this.#isSameColumn(entry.name, name));
 				const [first, second] = join.joinType === 'right' ? [fromRight, fromLeft] : [fromLeft, fromRight];
 				const main = first ?? second;
-				const others = [first === main ? second : undefined].filter((entry) => entry !== undefined).map((entry) => entry.relation);
-				return { name, relation: main?.relation ?? relation, column: main?.column ?? name, mergedWith: others, target: null };
+				const others = [first === main ? second : undefined].filter((entry) => entry !== undefined).map((entry) =>
+					entry.relation
+				);
+				return {
+					name,
+					relation: main?.relation ?? relation,
+					column: main?.column ?? name,
+					mergedWith: others,
+					target: null,
+				};
 			});
-			const rest = [...left.entries.filter((entry) => !usingNames.has(this.#rules.columnKey(entry.name))), ...right.entries.filter((entry) => !usingNames.has(this.#rules.columnKey(entry.name)))];
+			const rest = [
+				...left.entries.filter((entry) => !usingNames.has(this.#rules.columnKey(entry.name))),
+				...right.entries.filter((entry) => !usingNames.has(this.#rules.columnKey(entry.name))),
+			];
 			const isComplete = left.isComplete && right.isComplete;
 			const isLeftOrdered = left.isComplete && left.prefix === left.entries.length;
 			const isOrdered = isComplete && isLeftOrdered && right.prefix === right.entries.length;
-			list = { entries: [...merged, ...rest], isComplete, prefix: isOrdered ? merged.length + rest.length : merged.length + (isLeftOrdered ? left.entries.length - usable.length : 0) };
+			list = {
+				entries: [...merged, ...rest],
+				isComplete,
+				prefix: isOrdered
+					? merged.length + rest.length
+					: merged.length + (isLeftOrdered ? left.entries.length - usable.length : 0),
+			};
 		}
 		return renameColumns(list, aliasColumnsOf('alias' in join ? join.alias : null), relation);
 	}
@@ -813,25 +1119,56 @@ class Analysis implements NameAnalysis {
 	/** The alias of `JOIN ... USING (...) AS name` has only the merged columns. */
 	#usingColumns(join: Join): ColumnList {
 		const joined = this.columnListOf(this.#relationOf(join));
-		return completeList(joined.entries.slice(0, join.using.length).map((entry, index) => ({ ...entry, name: join.using[index] })));
+		return completeList(
+			joined.entries.slice(0, join.using.length).map((entry, index) => ({ ...entry, name: join.using[index] })),
+		);
 	}
 
 	#commonTableExpressionColumns(definition: CommonTableExpression | CreateView): ColumnList {
-		if (definition.kind === 'createView') return completeList(definition.columns.map((name) => ({ name, relation: outputRelation, column: name, mergedWith: [], target: null })));
+		if (definition.kind === 'createView') {
+			return completeList(
+				definition.columns.map((name) => ({
+					name,
+					relation: outputRelation,
+					column: name,
+					mergedWith: [],
+					target: null,
+				})),
+			);
+		}
 		// A COPY of a WITH query runs in DuckDB, and the query that reads the name gets no columns that the analysis knows.
 		const base = definition.query.kind === 'copy' ? unknownList : this.#outputsOf(definition.query);
 		const renamed = definition.columns.length === 0 ? base : this.#renameOutputs(base, definition.columns);
 		const extra: string[] = [];
 		if ('search' in definition && definition.search !== null) extra.push(definition.search.sequenceColumn);
-		if ('cycle' in definition && definition.cycle !== null) extra.push(definition.cycle.markColumn, definition.cycle.pathColumn);
+		if ('cycle' in definition && definition.cycle !== null) {
+			extra.push(definition.cycle.markColumn, definition.cycle.pathColumn);
+		}
 		if (extra.length === 0) return renamed;
-		const entries = [...renamed.entries, ...extra.map((name) => ({ name, relation: outputRelation, column: name, mergedWith: [], target: null }))];
-		return { entries, isComplete: renamed.isComplete, prefix: renamed.isComplete && renamed.prefix === renamed.entries.length ? entries.length : renamed.prefix };
+		const entries = [
+			...renamed.entries,
+			...extra.map((name) => ({ name, relation: outputRelation, column: name, mergedWith: [], target: null })),
+		];
+		return {
+			entries,
+			isComplete: renamed.isComplete,
+			prefix: renamed.isComplete && renamed.prefix === renamed.entries.length ? entries.length : renamed.prefix,
+		};
 	}
 
 	#renameOutputs(list: ColumnList, names: readonly string[]): ColumnList {
-		if (list.isComplete && list.prefix >= names.length) return completeList(list.entries.map((entry, index) => (index < names.length ? { ...entry, name: names[index] } : entry)));
-		const entries = names.map((name, index) => (index < list.prefix ? { ...list.entries[index], name } : { name, relation: outputRelation, column: name, mergedWith: [], target: null }));
+		if (list.isComplete && list.prefix >= names.length) {
+			return completeList(
+				list.entries.map((entry, index) => (index < names.length ? { ...entry, name: names[index] } : entry)),
+			);
+		}
+		const entries = names.map((
+			name,
+			index,
+		) => (index < list.prefix
+			? { ...list.entries[index], name }
+			: { name, relation: outputRelation, column: name, mergedWith: [], target: null })
+		);
 		for (let index = names.length; index < list.prefix; index++) entries.push(list.entries[index]);
 		return { entries, isComplete: false, prefix: entries.length };
 	}
@@ -840,7 +1177,9 @@ class Analysis implements NameAnalysis {
 
 	#outputsOf(query: QueryNode): ColumnList {
 		let current: QueryNode = query;
-		while (current.kind === 'setOperation' || current.kind === 'parenthesizedQuery') current = current.kind === 'setOperation' ? current.left : current.query;
+		while (current.kind === 'setOperation' || current.kind === 'parenthesizedQuery') {
+			current = current.kind === 'setOperation' ? current.left : current.query;
+		}
 		const known = this.#outputs.get(current);
 		if (known !== undefined) return known;
 		if (this.#computing.has(current)) return unknownList;
@@ -858,7 +1197,18 @@ class Analysis implements NameAnalysis {
 	#computeOutputs(query: Exclude<QueryNode, SetOperation | NodeOfKind<'parenthesizedQuery'>>): ColumnList {
 		if (query.kind === 'values') {
 			const count = query.rows[0]?.length ?? 0;
-			return completeList(Array.from({ length: count }, (_, index) => ({ name: this.#rules.valuesColumnName(index), relation: outputRelation, column: this.#rules.valuesColumnName(index), mergedWith: [], target: null })));
+			return completeList(
+				Array.from(
+					{ length: count },
+					(_, index) => ({
+						name: this.#rules.valuesColumnName(index),
+						relation: outputRelation,
+						column: this.#rules.valuesColumnName(index),
+						mergedWith: [],
+						target: null,
+					}),
+				),
+			);
 		}
 		let targets: readonly Target[];
 		let starItems: () => readonly Item[];
@@ -883,7 +1233,9 @@ class Analysis implements NameAnalysis {
 		for (const target of targets) {
 			const expression = target.expression;
 			if (expression.kind === 'allColumns') {
-				const items = expression.qualifier.length === 0 ? starItems().filter((item) => item.areColumnsVisible) : this.#starRelation(expression);
+				const items = expression.qualifier.length === 0
+					? starItems().filter((item) => item.areColumnsVisible)
+					: this.#starRelation(expression);
 				if (items === null) {
 					markIncomplete();
 					continue;
@@ -894,7 +1246,9 @@ class Analysis implements NameAnalysis {
 					else if (list.prefix < list.entries.length && orderedLength < 0) orderedLength = entries.length + list.prefix;
 					for (const entry of list.entries) entries.push({ ...entry, target: null });
 				}
-			} else if (expression.kind === 'indirection' && expression.path[expression.path.length - 1]?.kind === 'allFieldsSelection') {
+			} else if (
+				expression.kind === 'indirection' && expression.path[expression.path.length - 1]?.kind === 'allFieldsSelection'
+			) {
 				markIncomplete();
 			} else {
 				const name = target.alias ?? this.outputName(expression);
@@ -920,8 +1274,11 @@ class Analysis implements NameAnalysis {
 	/** A table has system columns, and so do the rows `old` and `new` of a table. A view, a join and `excluded` have none. */
 	#isSystemColumnOf(relation: RelationInstance, name: string): boolean {
 		if (!this.#rules.systemColumns.has(this.#rules.columnKey(name))) return false;
-		const table = relation.kind === 'old' || relation.kind === 'new' ? this.#targetRelation(relation.node as Insert | Update | Delete | Merge) : relation;
-		return table !== null && table.kind === 'table' && table.schemaRelation !== null && table.schemaRelation.kind !== 'view' && table.schemaRelation.hasSystemColumns !== false;
+		const table = relation.kind === 'old' || relation.kind === 'new'
+			? this.#targetRelation(relation.node as Insert | Update | Delete | Merge)
+			: relation;
+		return table !== null && table.kind === 'table' && table.schemaRelation !== null
+			&& table.schemaRelation.kind !== 'view' && table.schemaRelation.hasSystemColumns !== false;
 	}
 
 	/** True when `name(row)` may be a function of the database, so that `t.name` is no error although `t` has no column `name`. */
@@ -931,15 +1288,27 @@ class Analysis implements NameAnalysis {
 		for (const schemaName of this.#searchPath) {
 			const namespace = this.#namespaces.get(this.#rules.nameKey(schemaName));
 			if (namespace === undefined) {
-				if (this.#isSame(schemaName, this.#rules.catalogSchema) ? this.#rules.rowFunctionNames.has(this.#rules.nameKey(name)) : true) return true;
-			} else if (namespace.functions === undefined || namespace.functions.some((schemaFunction) => this.#isSame(schemaFunction.name, name))) {
+				if (
+					this.#isSame(schemaName, this.#rules.catalogSchema)
+						? this.#rules.rowFunctionNames.has(this.#rules.nameKey(name))
+						: true
+				) return true;
+			} else if (
+				namespace.functions === undefined
+				|| namespace.functions.some((schemaFunction) => this.#isSame(schemaFunction.name, name))
+			) {
 				return true;
 			}
 		}
 		return false;
 	}
 
-	#lookupQualifier(chain: Chain | null, qualifier: QualifiedName): { kind: 'item'; item: Item } | { kind: 'ambiguous'; items: Item[] } | { kind: 'unknown'; items: Item[] } | { kind: 'none' } {
+	#lookupQualifier(
+		chain: Chain | null,
+		qualifier: QualifiedName,
+	): { kind: 'item'; item: Item } | { kind: 'ambiguous'; items: Item[] } | { kind: 'unknown'; items: Item[] } | {
+		kind: 'none';
+	} {
 		if (qualifier.length === 0 || qualifier.length > 3) return { kind: 'none' };
 		const name = lastOf(qualifier);
 		const schema = qualifier.length >= 2 ? qualifier[qualifier.length - 2] : null;
@@ -952,7 +1321,10 @@ class Analysis implements NameAnalysis {
 				const relation = item.relation;
 				if (schema === null) {
 					if (this.#isSame(relation.referenceName, name)) matches.push(item);
-					else if (this.#rules.isTableNameVisibleWithAlias === true && relation.kind === 'table' && this.#isSame(relation.name, name)) possible.push(item);
+					else if (
+						this.#rules.isTableNameVisibleWithAlias === true && relation.kind === 'table'
+						&& this.#isSame(relation.name, name)
+					) possible.push(item);
 				} else if (relation.kind === 'table' && relation.alias === null && this.#isSame(relation.name, name)) {
 					if (this.#isSame(relation.schema, schema)) matches.push(item);
 					else if (relation.schema === null) possible.push(item);
@@ -962,7 +1334,11 @@ class Analysis implements NameAnalysis {
 			if (schema === null && matches.length === 0 && possible.length === 1) return { kind: 'item', item: possible[0] };
 			if (schema === null && matches.length === 1) return { kind: 'item', item: matches[0] };
 			if (possible.length > 0) return { kind: 'unknown', items: [...matches, ...possible] };
-			if (matches.length === 1) return qualifier.length === 3 ? { kind: 'unknown', items: matches } : { kind: 'item', item: matches[0] };
+			if (matches.length === 1) {
+				return qualifier.length === 3
+					? { kind: 'unknown', items: matches }
+					: { kind: 'item', item: matches[0] };
+			}
 		}
 		return { kind: 'none' };
 	}
@@ -974,18 +1350,58 @@ class Analysis implements NameAnalysis {
 		if (matches.length > 1) return { kind: 'ambiguous', candidates: [relation], targets: [] };
 		if (matches.length === 1 && list.isComplete) {
 			const [entry] = matches;
-			return { kind: 'column', relation: entry.relation, column: entry.column, fields, isSystemColumn: false, mergedWith: entry.mergedWith };
+			return {
+				kind: 'column',
+				relation: entry.relation,
+				column: entry.column,
+				fields,
+				isSystemColumn: false,
+				mergedWith: entry.mergedWith,
+			};
 		}
-		if (this.#isSystemColumnOf(relation, name)) return { kind: 'column', relation, column: name, fields, isSystemColumn: true, mergedWith: [] };
+		if (this.#isSystemColumnOf(relation, name)) {
+			return { kind: 'column', relation, column: name, fields, isSystemColumn: true, mergedWith: [] };
+		}
 		// A nested column `n` has the columns `n.a` and `n.b`.
-		if (this.#rules.hasColumnPaths === true && list.entries.some((entry) => this.#rules.columnKey(entry.name).startsWith(`${this.#rules.columnKey(name)}.`))) return { kind: 'unknown', candidates: [relation] };
-		if (relation.kind === 'join' && !isQualified && this.#rules.areSystemColumnsVisibleThroughJoins && this.#rules.systemColumns.has(this.#rules.columnKey(name))) {
-			const tables = this.#namespaceOf(relation.node as Join).filter((inner) => this.#isSystemColumnOf(inner.relation, name));
-			if (tables.length === 1) return { kind: 'column', relation: tables[0].relation, column: name, fields, isSystemColumn: true, mergedWith: [] };
-			if (tables.length > 1) return { kind: 'ambiguous', candidates: tables.map((inner) => inner.relation), targets: [] };
+		if (
+			this.#rules.hasColumnPaths === true
+			&& list.entries.some((entry) => this.#rules.columnKey(entry.name).startsWith(`${this.#rules.columnKey(name)}.`))
+		) return { kind: 'unknown', candidates: [relation] };
+		if (
+			relation.kind === 'join' && !isQualified && this.#rules.areSystemColumnsVisibleThroughJoins
+			&& this.#rules.systemColumns.has(this.#rules.columnKey(name))
+		) {
+			const tables = this.#namespaceOf(relation.node as Join).filter((inner) =>
+				this.#isSystemColumnOf(inner.relation, name)
+			);
+			if (tables.length === 1) {
+				return {
+					kind: 'column',
+					relation: tables[0].relation,
+					column: name,
+					fields,
+					isSystemColumn: true,
+					mergedWith: [],
+				};
+			}
+			if (tables.length > 1) {
+				return {
+					kind: 'ambiguous',
+					candidates: tables.map((inner) => inner.relation),
+					targets: [],
+				};
+			}
 		}
-		if (!list.isComplete) return matches.length === 1 || isQualified ? { kind: 'unknown', candidates: [relation] } : null;
-		if (isQualified) return this.#mayBeRowFunction(name) ? { kind: 'unknown', candidates: [relation] } : { kind: 'unresolved', relation };
+		if (!list.isComplete) {
+			return matches.length === 1 || isQualified
+				? { kind: 'unknown', candidates: [relation] }
+				: null;
+		}
+		if (isQualified) {
+			return this.#mayBeRowFunction(name)
+				? { kind: 'unknown', candidates: [relation] }
+				: { kind: 'unresolved', relation };
+		}
 		return null;
 	}
 
@@ -1000,9 +1416,17 @@ class Analysis implements NameAnalysis {
 	}
 
 	/** A name of the written parts. `canBeOutput` is false for a name that cannot mean an output column, such as a SET target. */
-	#resolveParts(reference: AstNode, parts: QualifiedName, fields: readonly string[], chain: Chain | null, canBeOutput: boolean): ColumnResolution {
+	#resolveParts(
+		reference: AstNode,
+		parts: QualifiedName,
+		fields: readonly string[],
+		chain: Chain | null,
+		canBeOutput: boolean,
+	): ColumnResolution {
 		if (this.#isDefinedName(reference, parts[0])) return { kind: 'unknown', candidates: [] };
-		if (this.#rules.hasColumnPaths === true && parts.length > 1) return this.#resolveColumnPath(reference, parts, fields, chain);
+		if (this.#rules.hasColumnPaths === true && parts.length > 1) {
+			return this.#resolveColumnPath(reference, parts, fields, chain);
+		}
 		if (parts.length === 1) {
 			const output = canBeOutput ? this.#resolveOutputName(reference, parts[0], chain) : null;
 			if (output !== null) return output;
@@ -1012,11 +1436,19 @@ class Analysis implements NameAnalysis {
 		const qualifier = parts.length === 4 ? parts.slice(0, 3) : parts.slice(0, -1);
 		const found = this.#lookupQualifier(chain, parts.length === 4 ? qualifier.slice(1) : qualifier);
 		if (found.kind === 'none') return { kind: 'unresolved', relation: null };
-		if (found.kind === 'ambiguous') return { kind: 'ambiguous', candidates: found.items.map((item) => item.relation), targets: [] };
+		if (found.kind === 'ambiguous') {
+			return {
+				kind: 'ambiguous',
+				candidates: found.items.map((item) => item.relation),
+				targets: [],
+			};
+		}
 		if (found.kind === 'unknown') return { kind: 'unknown', candidates: found.items.map((item) => item.relation) };
 		this.#boundTo.set(reference, found.item.relation);
 		const result = this.#columnIn(found.item, lastOf(parts), fields, true) as ColumnResolution;
-		return parts.length === 4 && result.kind === 'column' ? { kind: 'unknown', candidates: [found.item.relation] } : result;
+		return parts.length === 4 && result.kind === 'column'
+			? { kind: 'unknown', candidates: [found.item.relation] }
+			: result;
 	}
 
 	/**
@@ -1024,7 +1456,12 @@ class Analysis implements NameAnalysis {
 	 * or a column named `a.b`. Only a qualifier that is no relation and no column, and a column that the relation lacks,
 	 * are errors.
 	 */
-	#resolveColumnPath(reference: AstNode, parts: QualifiedName, fields: readonly string[], chain: Chain | null): ColumnResolution {
+	#resolveColumnPath(
+		reference: AstNode,
+		parts: QualifiedName,
+		fields: readonly string[],
+		chain: Chain | null,
+	): ColumnResolution {
 		if (parts.length > 2) return { kind: 'unknown', candidates: [] };
 		const [qualifier, name] = parts;
 		const whole = `${qualifier}.${name}`;
@@ -1033,7 +1470,13 @@ class Analysis implements NameAnalysis {
 		if (asColumn.kind !== 'unresolved' || dotted.kind !== 'unresolved') return { kind: 'unknown', candidates: [] };
 		const found = this.#lookupQualifier(chain, [qualifier]);
 		if (found.kind === 'none') return { kind: 'unresolved', relation: null };
-		if (found.kind === 'ambiguous') return { kind: 'ambiguous', candidates: found.items.map((item) => item.relation), targets: [] };
+		if (found.kind === 'ambiguous') {
+			return {
+				kind: 'ambiguous',
+				candidates: found.items.map((item) => item.relation),
+				targets: [],
+			};
+		}
 		if (found.kind === 'unknown') return { kind: 'unknown', candidates: found.items.map((item) => item.relation) };
 		this.#boundTo.set(reference, found.item.relation);
 		return this.#columnIn(found.item, name, fields, true) as ColumnResolution;
@@ -1057,7 +1500,13 @@ class Analysis implements NameAnalysis {
 		return false;
 	}
 
-	#resolveUnqualified(reference: AstNode, name: string, fields: readonly string[], chain: Chain | null, isLocal: boolean): ColumnResolution {
+	#resolveUnqualified(
+		reference: AstNode,
+		name: string,
+		fields: readonly string[],
+		chain: Chain | null,
+		isLocal: boolean,
+	): ColumnResolution {
 		for (let current = chain; current !== null; current = current.outer) {
 			if (current.level.isOpaque) return { kind: 'unknown', candidates: [] };
 			const output = isLocal ? null : this.#outputNameInExpression(reference, name, current.level.query);
@@ -1072,11 +1521,25 @@ class Analysis implements NameAnalysis {
 			}
 			const certain = found.filter((match) => match.result.kind === 'column' || match.result.kind === 'ambiguous');
 			if (certain.length > 1 || certain.some((match) => match.result.kind === 'ambiguous')) {
-				if (this.#rules.canJoinChooseSharedColumn === true) return { kind: 'unknown', candidates: [...new Set(certain.map((match) => match.item.relation))] };
-				return { kind: 'ambiguous', candidates: [...new Set(certain.map((match) => match.item.relation))], targets: [] };
+				if (this.#rules.canJoinChooseSharedColumn === true) {
+					return {
+						kind: 'unknown',
+						candidates: [...new Set(certain.map((match) => match.item.relation))],
+					};
+				}
+				return {
+					kind: 'ambiguous',
+					candidates: [...new Set(certain.map((match) => match.item.relation))],
+					targets: [],
+				};
 			}
 			const uncertain = found.filter((match) => match.result.kind === 'unknown').map((match) => match.item.relation);
-			if (incomplete.length > 0 || uncertain.length > 0) return { kind: 'unknown', candidates: [...new Set([...certain.map((match) => match.item.relation), ...incomplete, ...uncertain])] };
+			if (incomplete.length > 0 || uncertain.length > 0) {
+				return {
+					kind: 'unknown',
+					candidates: [...new Set([...certain.map((match) => match.item.relation), ...incomplete, ...uncertain])],
+				};
+			}
 			if (certain.length === 1) {
 				this.#boundTo.set(reference, certain[0].item.relation);
 				return certain[0].result;
@@ -1091,7 +1554,13 @@ class Analysis implements NameAnalysis {
 			this.#boundTo.set(reference, found.item.relation);
 			return { kind: 'wholeRow', relation: found.item.relation };
 		}
-		if (found.kind === 'ambiguous') return { kind: 'ambiguous', candidates: found.items.map((item) => item.relation), targets: [] };
+		if (found.kind === 'ambiguous') {
+			return {
+				kind: 'ambiguous',
+				candidates: found.items.map((item) => item.relation),
+				targets: [],
+			};
+		}
 		if (found.kind === 'unknown') return { kind: 'unknown', candidates: found.items.map((item) => item.relation) };
 		return { kind: 'unresolved', relation: null };
 	}
@@ -1100,7 +1569,11 @@ class Analysis implements NameAnalysis {
 	 * The output column of the select with the name, when the dialect lets the field of the select that holds the reference
 	 * name it. `isFirst` is true when the output column counts before the columns of the relations.
 	 */
-	#outputNameInExpression(reference: AstNode, name: string, query: QueryNode | null): { readonly resolution: ColumnResolution; readonly isFirst: boolean } | null {
+	#outputNameInExpression(
+		reference: AstNode,
+		name: string,
+		query: QueryNode | null,
+	): { readonly resolution: ColumnResolution; readonly isFirst: boolean } | null {
 		if (query === null || query.kind !== 'select') return null;
 		let child = reference;
 		let info = this.#parents.get(child);
@@ -1114,7 +1587,9 @@ class Analysis implements NameAnalysis {
 		const visibility = this.#rules.outputNameVisibility(info.field, isInSubquery);
 		if (visibility === 'none') return null;
 		const target = query.targets.find((item) => this.#isSameColumn(item.alias, name));
-		return target === undefined ? null : { resolution: { kind: 'output', query, column: name, target }, isFirst: visibility === 'beforeColumns' };
+		return target === undefined
+			? null
+			: { resolution: { kind: 'output', query, column: name, target }, isFirst: visibility === 'beforeColumns' };
 	}
 
 	/**
@@ -1128,7 +1603,9 @@ class Analysis implements NameAnalysis {
 		let clause: 'orderBy' | 'groupBy' | undefined;
 		if (info.parent.kind === 'sortItem' && info.field === 'expression') {
 			const sortInfo = this.#parents.get(info.parent);
-			if (sortInfo !== undefined && sortInfo.field === 'orderBy' && isQueryNode(sortInfo.parent)) [queryNode, clause] = [sortInfo.parent, 'orderBy'];
+			if (sortInfo !== undefined && sortInfo.field === 'orderBy' && isQueryNode(sortInfo.parent)) {
+				[queryNode, clause] = [sortInfo.parent, 'orderBy'];
+			}
 		} else if (info.parent.kind === 'distinct') {
 			const parent = this.#parents.get(info.parent)?.parent;
 			if (parent !== undefined && isQueryNode(parent)) [queryNode, clause] = [parent, 'orderBy'];
@@ -1137,17 +1614,31 @@ class Analysis implements NameAnalysis {
 		} else if (info.parent.kind === 'rollup' || info.parent.kind === 'cube' || info.parent.kind === 'groupingSets') {
 			let current: ParentInfo | undefined = info;
 			while (current !== undefined && current.parent.kind !== 'select') current = this.#parents.get(current.parent);
-			if (current !== undefined && current.field === 'groupBy' && isQueryNode(current.parent)) [queryNode, clause] = [current.parent, 'groupBy'];
+			if (current !== undefined && current.field === 'groupBy' && isQueryNode(current.parent)) {
+				[queryNode, clause] = [current.parent, 'groupBy'];
+			}
 		}
 		if (queryNode === undefined || clause === undefined) return null;
 		if (clause === 'groupBy') {
 			const local = this.#resolveUnqualified(reference, name, [], chain, true);
-			if (local.kind !== 'unresolved' && !(local.kind === 'ambiguous' && this.#rules.canOutputNameResolveAmbiguousGroupName)) return local;
+			if (
+				local.kind !== 'unresolved'
+				&& !(local.kind === 'ambiguous' && this.#rules.canOutputNameResolveAmbiguousGroupName)
+			) return local;
 		}
 		const outputs = this.#outputsOf(queryNode);
 		const matches = outputs.entries.filter((entry) => this.#isSameColumn(entry.name, name));
 		if (matches.length === 0) return null;
-		if (matches.length > 1 && this.#rules.canOutputNameBeAmbiguous && new Set(matches.map((entry) => this.#outputKey(entry))).size > 1) return { kind: 'ambiguous', candidates: [], targets: matches.map((entry) => entry.target).filter((target) => target !== null) };
+		if (
+			matches.length > 1 && this.#rules.canOutputNameBeAmbiguous
+			&& new Set(matches.map((entry) => this.#outputKey(entry))).size > 1
+		) {
+			return {
+				kind: 'ambiguous',
+				candidates: [],
+				targets: matches.map((entry) => entry.target).filter((target) => target !== null),
+			};
+		}
 		return { kind: 'output', query: queryNode, column: name, target: matches[0].target };
 	}
 
@@ -1157,7 +1648,9 @@ class Analysis implements NameAnalysis {
 		const expression = entry.target.expression;
 		if (expression.kind === 'columnReference') {
 			const result = this.resolve(expression);
-			if (result.kind === 'column') return `column:${this.#relationKey(result.relation as RelationInstance)}:${result.column}`;
+			if (result.kind === 'column') {
+				return `column:${this.#relationKey(result.relation as RelationInstance)}:${result.column}`;
+			}
 		}
 		return `expression:${JSON.stringify(expression, withoutPositions)}`;
 	}
@@ -1179,7 +1672,10 @@ class Analysis implements NameAnalysis {
 			for (let current = chain; current !== null; current = current.outer) {
 				if (current.level.isOpaque) return { kind: 'unknown', candidates: [] };
 				if (current.level.query === null) continue;
-				return { kind: 'allColumns', relations: current.level.items.filter((item) => item.areColumnsVisible).map((item) => item.relation) };
+				return {
+					kind: 'allColumns',
+					relations: current.level.items.filter((item) => item.areColumnsVisible).map((item) => item.relation),
+				};
 			}
 			return { kind: 'allColumns', relations: [] };
 		}
@@ -1190,7 +1686,10 @@ class Analysis implements NameAnalysis {
 			return { kind: 'allColumns', relations: [found.item.relation] };
 		}
 		// `x.*` of a column of a tuple type gives its elements.
-		if (found.kind === 'none' && this.#rules.hasColumnPaths === true && reference.qualifier.length === 1 && this.#resolveUnqualified(reference, reference.qualifier[0], [], chain, false).kind !== 'unresolved') return { kind: 'unknown', candidates: [] };
+		if (
+			found.kind === 'none' && this.#rules.hasColumnPaths === true && reference.qualifier.length === 1
+			&& this.#resolveUnqualified(reference, reference.qualifier[0], [], chain, false).kind !== 'unresolved'
+		) return { kind: 'unknown', candidates: [] };
 		if (found.kind === 'ambiguous') {
 			if (!this.#rules.canStarQualifierBeAmbiguous) return { kind: 'allColumns', relations: [found.items[0].relation] };
 			return { kind: 'ambiguous', candidates: found.items.map((item) => item.relation), targets: [] };
@@ -1201,14 +1700,31 @@ class Analysis implements NameAnalysis {
 
 	#resolveAssignmentTarget(reference: AssignmentTarget): ColumnResolution {
 		let current = this.#parents.get(reference);
-		while (current !== undefined && !(current.parent.kind === 'insert' || current.parent.kind === 'update' || current.parent.kind === 'merge')) current = this.#parents.get(current.parent);
+		while (
+			current !== undefined
+			&& !(current.parent.kind === 'insert' || current.parent.kind === 'update' || current.parent.kind === 'merge')
+		) current = this.#parents.get(current.parent);
 		if (current === undefined) return { kind: 'unknown', candidates: [] };
-		const fields = 'indirection' in reference ? reference.indirection.filter((step) => step.kind === 'fieldSelection').map((step) => step.name) : [];
+		const fields = 'indirection' in reference
+			? reference.indirection.filter((step) => step.kind === 'fieldSelection').map((step) => step.name)
+			: [];
 		const relation = this.#targetRelation(current.parent as Insert | Update | Merge);
-		if (relation === null) return this.#resolveParts(reference, 'qualifier' in reference ? [...reference.qualifier, reference.name] : [reference.name], fields, this.#chainOf(reference), false);
+		if (relation === null) {
+			return this.#resolveParts(
+				reference,
+				'qualifier' in reference ? [...reference.qualifier, reference.name] : [reference.name],
+				fields,
+				this.#chainOf(reference),
+				false,
+			);
+		}
 		const list = this.columnListOf(relation);
-		if (list.entries.some((entry) => this.#isSameColumn(entry.name, reference.name)) && list.isComplete) return { kind: 'column', relation, column: reference.name, fields, isSystemColumn: false, mergedWith: [] };
-		if (this.#isSystemColumnOf(relation, reference.name)) return { kind: 'column', relation, column: reference.name, fields, isSystemColumn: true, mergedWith: [] };
+		if (list.entries.some((entry) => this.#isSameColumn(entry.name, reference.name)) && list.isComplete) {
+			return { kind: 'column', relation, column: reference.name, fields, isSystemColumn: false, mergedWith: [] };
+		}
+		if (this.#isSystemColumnOf(relation, reference.name)) {
+			return { kind: 'column', relation, column: reference.name, fields, isSystemColumn: true, mergedWith: [] };
+		}
 		return list.isComplete ? { kind: 'unresolved', relation } : { kind: 'unknown', candidates: [relation] };
 	}
 
@@ -1273,11 +1789,22 @@ class Analysis implements NameAnalysis {
 			const list = joinedItemsOf(query);
 			add([...this.#targetItems(query), ...list.flatMap((item) => this.#namespaceOf(item))]);
 			relations.sort((left, right) => left.node.start - right.node.start);
-			if (query.kind === 'insert' && (('onConflict' in query ? [query.onConflict] : 'upserts' in query ? query.upserts : []).some((clause) => clause?.action === 'update'))) add([this.#rowItem(query, 'excluded', 'excluded')]);
-			if ('returning' in query && query.returning !== null) add(this.#withReturningRows(query, this.#targetItems(query)).slice(1));
+			if (
+				query.kind === 'insert'
+				&& (('onConflict' in query ? [query.onConflict] : 'upserts' in query ? query.upserts : []).some((clause) =>
+					clause?.action === 'update'
+				))
+			) add([this.#rowItem(query, 'excluded', 'excluded')]);
+			if ('returning' in query && query.returning !== null) {
+				add(this.#withReturningRows(query, this.#targetItems(query)).slice(1));
+			}
 		}
 		const parentNode = this.#parents.get(query)?.parent;
-		const scope = new QueryScopeInstance(query, relations, () => (parentNode === undefined ? null : this.scopeOf(parentNode)));
+		const scope = new QueryScopeInstance(
+			query,
+			relations,
+			() => (parentNode === undefined ? null : this.scopeOf(parentNode)),
+		);
 		this.#scopes.set(query, scope);
 		return scope;
 	}
@@ -1285,7 +1812,16 @@ class Analysis implements NameAnalysis {
 	resolve(reference: ColumnReference | AllColumns | AssignmentTarget): ColumnResolution;
 	resolve(reference: Relation | Insert): RelationResolution;
 	resolve(reference: WindowReference | WindowSpecification): WindowResolution;
-	resolve(reference: ColumnReference | AllColumns | AssignmentTarget | Relation | Insert | WindowReference | WindowSpecification): ColumnResolution | RelationResolution | WindowResolution {
+	resolve(
+		reference:
+			| ColumnReference
+			| AllColumns
+			| AssignmentTarget
+			| Relation
+			| Insert
+			| WindowReference
+			| WindowSpecification,
+	): ColumnResolution | RelationResolution | WindowResolution {
 		const known = this.#resolutions.get(reference);
 		if (known !== undefined) return known;
 		let result: ColumnResolution | RelationResolution | WindowResolution;
@@ -1312,41 +1848,65 @@ class Analysis implements NameAnalysis {
 
 	relations(): readonly RelationUsage[] {
 		if (this.#usages !== undefined) return this.#usages;
-		const usages = new Map<string, { usage: RelationUsage; access: Set<RelationAccess>; references: RelationReference[] }>();
+		const usages = new Map<
+			string,
+			{ usage: RelationUsage; access: Set<RelationAccess>; references: RelationReference[] }
+		>();
 		walk(this.#rules.childFields, this.statement, {
 			enter: (node) => {
 				if (node.kind !== 'relation' && node.kind !== 'insert') return;
 				const resolution = this.resolve(node);
 				if (resolution.kind !== 'relation') return;
-				const access: RelationAccess = node.kind === 'insert' || this.#isTargetRelation(node) || this.#isListTarget(node) ? 'write' : 'read';
-				const key = `${resolution.status}\u0000${this.#rules.nameKey(resolution.schema ?? '')}\u0000${this.#rules.nameKey(resolution.name)}`;
+				const access: RelationAccess =
+					node.kind === 'insert' || this.#isTargetRelation(node) || this.#isListTarget(node) ? 'write' : 'read';
+				const key = `${resolution.status}\u0000${this.#rules.nameKey(resolution.schema ?? '')}\u0000${
+					this.#rules.nameKey(resolution.name)
+				}`;
 				let entry = usages.get(key);
 				if (entry === undefined) {
 					const accessList = new Set<RelationAccess>();
 					const references: RelationReference[] = [];
-					entry = { usage: { schema: resolution.schema, name: resolution.name, status: resolution.status, relation: resolution.relation, access: [], references }, access: accessList, references };
+					entry = {
+						usage: {
+							schema: resolution.schema,
+							name: resolution.name,
+							status: resolution.status,
+							relation: resolution.relation,
+							access: [],
+							references,
+						},
+						access: accessList,
+						references,
+					};
 					usages.set(key, entry);
 				}
 				entry.access.add(access);
 				entry.references.push({ node, access });
 			},
 		});
-		this.#usages = [...usages.values()].map(({ usage, access }) => ({ ...usage, access: (['read', 'write'] as const).filter((item) => access.has(item)) }));
+		this.#usages = [...usages.values()].map(({ usage, access }) => ({
+			...usage,
+			access: (['read', 'write'] as const).filter((item) => access.has(item)),
+		}));
 		return this.#usages;
 	}
 
-	referencesTo(target: CommonTableExpression | VisibleRelation | RelationUsage | { readonly schema?: string | null; readonly name: string }): AstNode[] {
+	referencesTo(
+		target: CommonTableExpression | VisibleRelation | RelationUsage | {
+			readonly schema?: string | null;
+			readonly name: string;
+		},
+	): AstNode[] {
 		const found: AstNode[] = [];
 		if (target instanceof RelationInstance) {
 			walk(this.#rules.childFields, this.statement, {
 				enter: (node) => {
 					if (node.kind !== 'columnReference' && node.kind !== 'allColumns') return;
 					const result = this.resolve(node);
-					const isMatch =
-						this.#boundTo.get(node) === target ||
-						(result.kind === 'column' && (result.relation === target || result.mergedWith.includes(target))) ||
-						(result.kind === 'wholeRow' && result.relation === target) ||
-						(result.kind === 'allColumns' && result.relations.includes(target));
+					const isMatch = this.#boundTo.get(node) === target
+						|| (result.kind === 'column' && (result.relation === target || result.mergedWith.includes(target)))
+						|| (result.kind === 'wholeRow' && result.relation === target)
+						|| (result.kind === 'allColumns' && result.relations.includes(target));
 					if (isMatch) found.push(node);
 				},
 			});
@@ -1364,7 +1924,11 @@ class Analysis implements NameAnalysis {
 		}
 		const wanted = target as { readonly schema?: string | null; readonly name: string };
 		for (const usage of this.relations()) {
-			if (usage === target || (this.#isSame(usage.name, wanted.name) && (wanted.schema === undefined || this.#isSame(usage.schema, wanted.schema)))) found.push(...usage.references.map((reference) => reference.node));
+			if (
+				usage === target
+				|| (this.#isSame(usage.name, wanted.name)
+					&& (wanted.schema === undefined || this.#isSame(usage.schema, wanted.schema)))
+			) found.push(...usage.references.map((reference) => reference.node));
 		}
 		return found.sort((left, right) => left.start - right.start);
 	}

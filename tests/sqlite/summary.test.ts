@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { createDocument } from '../../dialects/sqlite/src/index.ts';
-import { missingModuleMessage } from './conformance/oracle.ts';
 import { actionCodes, openDatabase } from './conformance/database.ts';
+import { missingModuleMessage } from './conformance/oracle.ts';
 
 function summaryOf(source: string): [string, readonly string[] | undefined, boolean] {
 	const { command, writes, returnsRows } = createDocument(source).summary(0);
@@ -26,38 +26,70 @@ test('a statement with an error has no writes, so it does not look like a read',
 });
 
 test('every statement that is not a query writes, also BEGIN and SAVEPOINT, and the command names it', () => {
-	for (const [source, command] of [
-		['begin immediate', 'BEGIN'],
-		['end transaction', 'COMMIT'],
-		['rollback to savepoint s', 'ROLLBACK'],
-		['savepoint s', 'SAVEPOINT'],
-		['release s', 'RELEASE'],
-	])
+	for (
+		const [source, command] of [
+			['begin immediate', 'BEGIN'],
+			['end transaction', 'COMMIT'],
+			['rollback to savepoint s', 'ROLLBACK'],
+			['savepoint s', 'SAVEPOINT'],
+			['release s', 'RELEASE'],
+		]
+	) {
 		assert.deepEqual(summaryOf(source), [command, [command], false], source);
+	}
 });
 
 test('the new statements of SQLite write, and their command names them', () => {
-	for (const [source, command] of [
-		['create temp view v as select 1', 'CREATE VIEW'],
-		['create unique index i on t (a)', 'CREATE INDEX'],
-		['create virtual table v using fts5(a)', 'CREATE VIRTUAL TABLE'],
-		['create temp trigger r after insert on t begin select 1; end', 'CREATE TRIGGER'],
-		['alter table t add b', 'ALTER TABLE'],
-		['drop trigger if exists r', 'DROP TRIGGER'],
-		["attach 'f.db' as s", 'ATTACH'],
-		['detach s', 'DETACH'],
-		["vacuum into 'copy.db'", 'VACUUM'],
-		['reindex', 'REINDEX'],
-		['analyze t', 'ANALYZE'],
-	])
+	for (
+		const [source, command] of [
+			['create temp view v as select 1', 'CREATE VIEW'],
+			['create unique index i on t (a)', 'CREATE INDEX'],
+			['create virtual table v using fts5(a)', 'CREATE VIRTUAL TABLE'],
+			['create temp trigger r after insert on t begin select 1; end', 'CREATE TRIGGER'],
+			['alter table t add b', 'ALTER TABLE'],
+			['drop trigger if exists r', 'DROP TRIGGER'],
+			["attach 'f.db' as s", 'ATTACH'],
+			['detach s', 'DETACH'],
+			["vacuum into 'copy.db'", 'VACUUM'],
+			['reindex', 'REINDEX'],
+			['analyze t', 'ANALYZE'],
+		]
+	) {
 		assert.deepEqual(summaryOf(source), [command, [command], false], source);
+	}
 });
 
 test('a PRAGMA that sets a value or has an effect writes, and one that only reads does not', () => {
-	for (const source of ['pragma user_version = 1', 'pragma main.journal_mode(wal)', 'pragma optimize', 'pragma wal_checkpoint', 'pragma wal_checkpoint(full)', 'pragma incremental_vacuum', 'pragma shrink_memory', 'pragma foreign_keys = off', 'pragma compile_options(1)', 'pragma unknown_name'])
+	for (
+		const source of [
+			'pragma user_version = 1',
+			'pragma main.journal_mode(wal)',
+			'pragma optimize',
+			'pragma wal_checkpoint',
+			'pragma wal_checkpoint(full)',
+			'pragma incremental_vacuum',
+			'pragma shrink_memory',
+			'pragma foreign_keys = off',
+			'pragma compile_options(1)',
+			'pragma unknown_name',
+		]
+	) {
 		assert.deepEqual(summaryOf(source).slice(0, 2), ['PRAGMA', ['PRAGMA']], source);
-	for (const source of ['pragma table_info(t)', 'pragma main.TABLE_XINFO = t', "pragma index_list('t')", 'pragma integrity_check(5)', 'pragma user_version', 'pragma journal_mode', 'pragma foreign_key_check', 'pragma "table_list"'])
+	}
+	for (
+		const source of [
+			'pragma table_info(t)',
+			'pragma main.TABLE_XINFO = t',
+			"pragma index_list('t')",
+			'pragma integrity_check(5)',
+			'pragma user_version',
+			'pragma journal_mode',
+			'pragma foreign_key_check',
+			'pragma "table_list"',
+		]
+	) {
 		assert.deepEqual(summaryOf(source).slice(0, 2), ['PRAGMA', []], source);
+	}
 });
 
 test('a PRAGMA returns rows when SQLite gives them', () => {
@@ -86,10 +118,19 @@ test('a query that reads the table pragma_optimize writes, because SQLite runs t
 });
 
 /** The actions of the authorizer of SQLite that only read. PRAGMA is here, because the authorizer does not tell a read from a write. */
-const readActions: ReadonlySet<number> = new Set([actionCodes.SQLITE_READ, actionCodes.SQLITE_SELECT, actionCodes.SQLITE_FUNCTION, actionCodes.SQLITE_RECURSIVE, actionCodes.SQLITE_PRAGMA]);
+const readActions: ReadonlySet<number> = new Set([
+	actionCodes.SQLITE_READ,
+	actionCodes.SQLITE_SELECT,
+	actionCodes.SQLITE_FUNCTION,
+	actionCodes.SQLITE_RECURSIVE,
+	actionCodes.SQLITE_PRAGMA,
+]);
 
 test('no corpus statement that SQLite prepares with a write action has a summary without writes', (context) => {
-	const corpus = JSON.parse(readFileSync(new URL('./conformance/corpus.json', import.meta.url), 'utf8')) as Record<string, [number, string, unknown][]>;
+	const corpus = JSON.parse(readFileSync(new URL('./conformance/corpus.json', import.meta.url), 'utf8')) as Record<
+		string,
+		[number, string, unknown][]
+	>;
 	const missed: string[] = [];
 	let prepared = 0;
 	let needModules = 0;
@@ -108,11 +149,15 @@ test('no corpus statement that SQLite prepares with a write action has a summary
 				if (message !== null && missingModuleMessage.test(message)) needModules++;
 				if (message !== null) continue;
 				prepared++;
-				if (actions.some((action) => !readActions.has(action)) && document.summary(statement).writes?.length === 0) missed.push(sql);
+				if (actions.some((action) => !readActions.has(action)) && document.summary(statement).writes?.length === 0) {
+					missed.push(sql);
+				}
 			}
 		}
 	}
 	assert.deepEqual(missed, []);
 	assert.ok(prepared > 7000, `${prepared} statements prepared`);
-	context.diagnostic(`${needModules} statements need FTS3, FTS4 or Geopoly, which the package lacks, and are not compared.`);
+	context.diagnostic(
+		`${needModules} statements need FTS3, FTS4 or Geopoly, which the package lacks, and are not compared.`,
+	);
 });

@@ -1,17 +1,23 @@
-import type { ParsedStatement } from '../../../shared/parser/types.ts';
-import type { QualifiedName } from '../../../shared/ast/node.ts';
 import type { AstNode as AnyDialectNode, Statement as AnyDialectStatement } from '../../../shared/ast/dialects.ts';
-import { summarize, type DialectEffect, type StatementSummary, type StatementWrite, type SummaryWords } from '../../../shared/summary.ts';
+import type { QualifiedName } from '../../../shared/ast/node.ts';
 import * as shared from '../../../shared/ast/walk.ts';
+import type { ParsedStatement } from '../../../shared/parser/types.ts';
+import {
+	type DialectEffect,
+	type StatementSummary,
+	type StatementWrite,
+	summarize,
+	type SummaryWords,
+} from '../../../shared/summary.ts';
+import { buildAst } from './ast/index.ts';
 import { childFields } from './ast/schema.ts';
+import type { FunctionCall } from './ast/types/expressions.ts';
 import type { AstNode } from './ast/types/nodes.ts';
 import type { Statement } from './ast/types/statement.ts';
-import type { FunctionCall } from './ast/types/expressions.ts';
-import { parse, tokenize, type MysqlOptions } from './dialect.ts';
-import { buildAst } from './ast/index.ts';
-import { calledTokensOf } from './completion/marks.ts';
-import { dataVersions, serverFunctions } from './completion/data.ts';
 import { nativeFunctionArguments } from './checks/functions.ts';
+import { dataVersions, serverFunctions } from './completion/data.ts';
+import { calledTokensOf } from './completion/marks.ts';
+import { type MysqlOptions, parse, tokenize } from './dialect.ts';
 import { tables } from './generated/tables.ts';
 
 // The rules of this file come from the manual pages "EXPLAIN Statement" (EXPLAIN ANALYZE runs the statement, and INTO
@@ -68,7 +74,11 @@ let builtInFunctions: ReadonlySet<string> | undefined;
  * a call of, the native functions, and the functions whose name is a keyword of the grammar.
  */
 function builtInFunctionNames(): ReadonlySet<string> {
-	builtInFunctions ??= new Set([...serverFunctions.filter(([, versions]) => versions === allVersions).map(([name]) => name), ...nativeFunctionArguments.keys(), ...calledTokensOf(tables)]);
+	builtInFunctions ??= new Set([
+		...serverFunctions.filter(([, versions]) => versions === allVersions).map(([name]) => name),
+		...nativeFunctionArguments.keys(),
+		...calledTokensOf(tables),
+	]);
 	return builtInFunctions;
 }
 
@@ -90,7 +100,9 @@ function partWrites(statement: AnyDialectNode, isEvaluatedOnly = false): Write[]
 		enter(node) {
 			// The trees of the MySQL builders hold MySQL nodes only.
 			if (node.kind === 'functionCall' && canWrite(node as FunctionCall)) writes.push({ node, command: 'FUNCTION' });
-			else if (Object.hasOwn(partCommands, node.kind) && (!isEvaluatedOnly || node.kind === 'variableAssignment')) writes.push({ node, command: partCommands[node.kind] });
+			else if (Object.hasOwn(partCommands, node.kind) && (!isEvaluatedOnly || node.kind === 'variableAssignment')) {
+				writes.push({ node, command: partCommands[node.kind] });
+			}
 		},
 	});
 	return writes;
@@ -211,7 +223,10 @@ function effectOf(statement: AnyDialectStatement): DialectEffect {
 		// A server with super_read_only refuses EXPLAIN of a change of rows, although EXPLAIN without ANALYZE runs nothing.
 		if (!readKinds.has(node.statement.kind)) writes.push({ node: node.statement, command: commandOf(node.statement) });
 		else writes.push(...partWrites(node.statement, !node.isAnalyze));
-		return { writes: writes.sort((left, right) => left.node.start - right.node.start), returnsRows: node.into === null };
+		return {
+			writes: writes.sort((left, right) => left.node.start - right.node.start),
+			returnsRows: node.into === null,
+		};
 	}
 	if (readKinds.has(node.kind)) {
 		const writes = partWrites(node);
@@ -224,8 +239,42 @@ function effectOf(statement: AnyDialectStatement): DialectEffect {
 
 /** The words of the MySQL commands for a statement with an error, which has no AST, and the effect of each statement. */
 export const summaryWords: SummaryWords = {
-	objectWords: new Set(['TABLE', 'TABLES', 'VIEW', 'INDEX', 'DATABASE', 'SCHEMA', 'TRIGGER', 'PROCEDURE', 'FUNCTION', 'EVENT', 'USER', 'ROLE', 'TABLESPACE', 'SERVER', 'LIBRARY', 'GROUP', 'SYSTEM', 'POLICY', 'INSTANCE']),
-	modifiers: new Set(['TEMPORARY', 'UNIQUE', 'FULLTEXT', 'SPATIAL', 'OR', 'REPLACE', 'UNDO', 'AGGREGATE', 'EXTERNAL', 'MATERIALIZED', 'JSON', 'RELATIONAL', 'DUALITY']),
+	objectWords: new Set([
+		'TABLE',
+		'TABLES',
+		'VIEW',
+		'INDEX',
+		'DATABASE',
+		'SCHEMA',
+		'TRIGGER',
+		'PROCEDURE',
+		'FUNCTION',
+		'EVENT',
+		'USER',
+		'ROLE',
+		'TABLESPACE',
+		'SERVER',
+		'LIBRARY',
+		'GROUP',
+		'SYSTEM',
+		'POLICY',
+		'INSTANCE',
+	]),
+	modifiers: new Set([
+		'TEMPORARY',
+		'UNIQUE',
+		'FULLTEXT',
+		'SPATIAL',
+		'OR',
+		'REPLACE',
+		'UNDO',
+		'AGGREGATE',
+		'EXTERNAL',
+		'MATERIALIZED',
+		'JSON',
+		'RELATIONAL',
+		'DUALITY',
+	]),
 	aliases: { VALUES: 'SELECT', TABLE: 'SELECT', WITH: 'SELECT', BEGIN: 'START TRANSACTION', DESC: 'DESCRIBE' },
 	effectOf,
 };
@@ -262,7 +311,9 @@ function versionCommentWrites(source: string, text: StatementText, options: Mysq
 		if (digits.length < 5 || (digits.length === 5 && Number(digits) <= 80000)) continue;
 		let end = token.end;
 		if (!value.endsWith('*/')) {
-			const close = tokens.slice(index + 1).find((item) => item.kind === 'block_comment' && source.slice(text.start + item.start, text.start + item.end) === '*/');
+			const close = tokens.slice(index + 1).find((item) =>
+				item.kind === 'block_comment' && source.slice(text.start + item.start, text.start + item.end) === '*/'
+			);
 			end = close?.end ?? text.end - text.start;
 		}
 		writes.push({ command: 'VERSION COMMENT', isLock: false, start: text.start + token.start, end: text.start + end });
@@ -275,7 +326,13 @@ export type ViewTest = (name: QualifiedName) => boolean;
 
 /** True when the view calls a function that can write, also through another view that the test knows. */
 export function viewCanWrite(query: AnyDialectNode, isWritingView: ViewTest): boolean {
-	return shared.some(childFields, query, (node) => (node.kind === 'functionCall' && canWrite(node as FunctionCall)) || (node.kind === 'relation' && isWritingView(node.name)));
+	return shared.some(
+		childFields,
+		query,
+		(node) =>
+			(node.kind === 'functionCall' && canWrite(node as FunctionCall))
+			|| (node.kind === 'relation' && isWritingView(node.name)),
+	);
 }
 
 /** The writes of the text when the server reads it with another sql_mode. */
@@ -301,7 +358,9 @@ function otherModeWrites(source: string, statement: ParsedStatement, options: My
 			writes.push(whole);
 			continue;
 		}
-		for (const write of summarize(summaryWords, text, contents[0], ast).writes ?? [whole]) writes.push({ ...write, start: write.start + statement.start, end: write.end + statement.start });
+		for (const write of summarize(summaryWords, text, contents[0], ast).writes ?? [whole]) {
+			writes.push({ ...write, start: write.start + statement.start, end: write.end + statement.start });
+		}
 	}
 	return writes;
 }
@@ -314,7 +373,14 @@ function otherModeWrites(source: string, statement: ParsedStatement, options: My
  * a parse error adds nothing, because the server then rejects the text. A query of a view for which `isWritingView` is
  * true writes, because the view calls a function that can write.
  */
-export function summarizeMysql(source: string, statement: ParsedStatement, text: StatementText, ast: Statement | undefined, options: MysqlOptions, isWritingView: ViewTest): StatementSummary {
+export function summarizeMysql(
+	source: string,
+	statement: ParsedStatement,
+	text: StatementText,
+	ast: Statement | undefined,
+	options: MysqlOptions,
+	isWritingView: ViewTest,
+): StatementSummary {
 	const summary = summarize(summaryWords, source, statement, ast);
 	if (ast === undefined && statement.cst.children.length === 0 && options.version === undefined) {
 		// An empty statement of comments only holds a version comment that a later server reads, which the splitter keeps.
@@ -324,9 +390,17 @@ export function summarizeMysql(source: string, statement: ParsedStatement, text:
 	if (ast === undefined || summary.writes === undefined) return summary;
 	const views: StatementWrite[] = [];
 	if (readKinds.has(ast.kind) || ast.kind === 'explain') {
-		for (const relation of shared.findAll(childFields, ast, 'relation')) if (isWritingView(relation.name)) views.push({ command: 'FUNCTION', isLock: false, start: relation.start, end: relation.end });
+		for (const relation of shared.findAll(childFields, ast, 'relation')) {
+			if (isWritingView(relation.name)) {
+				views.push({ command: 'FUNCTION', isLock: false, start: relation.start, end: relation.end });
+			}
+		}
 	}
-	const extra = [...views, ...(options.version === undefined ? versionCommentWrites(source, text, options) : []), ...(options.sqlMode === undefined ? otherModeWrites(source, statement, options) : [])];
+	const extra = [
+		...views,
+		...(options.version === undefined ? versionCommentWrites(source, text, options) : []),
+		...(options.sqlMode === undefined ? otherModeWrites(source, statement, options) : []),
+	];
 	const writes = [...summary.writes, ...extra].sort((left, right) => left.start - right.start);
 	return { command: commandOf(ast), writes, returnsRows: summary.returnsRows };
 }

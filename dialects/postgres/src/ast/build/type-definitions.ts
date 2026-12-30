@@ -1,8 +1,18 @@
 import { clausesOfKind, singleClause } from '../../../../../shared/ast/clauses.ts';
+import {
+	childOf,
+	createNode,
+	createNodeAt,
+	findChild,
+	findFilledChild,
+	hasToken,
+	matchProduction,
+	tokenAt,
+	unexpectedNode,
+} from '../../../../../shared/ast/cst.ts';
 import { AstBuildError } from '../../../../../shared/ast/errors.ts';
 import type { CstNodes } from '../../generated/cst.ts';
-import { childrenOfKind, valueOf, wordOf, type BuildContext } from '../cst.ts';
-import { childOf, createNode, createNodeAt, findChild, findFilledChild, hasToken, matchProduction, tokenAt, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import { type BuildContext, childrenOfKind, valueOf, wordOf } from '../cst.ts';
 import type { DefinitionElement } from '../types/options.ts';
 import type {
 	AddAttribute,
@@ -83,7 +93,10 @@ export function buildDefineStatement(ctx: BuildContext, node: CstNodes['DefineSt
 			return createNode<CreateCompositeType>(node, {
 				kind: 'createCompositeType',
 				name: name(),
-				attributes: buildFunctionColumns(ctx, findChild(childOf(matched, 'OptTableFuncElementList'), 'TableFuncElementList')),
+				attributes: buildFunctionColumns(
+					ctx,
+					findChild(childOf(matched, 'OptTableFuncElementList'), 'TableFuncElementList'),
+				),
 			});
 		case 'CREATE TYPE_P any_name AS ENUM_P ( opt_enum_val_list )': {
 			const list = findChild(childOf(matched, 'opt_enum_val_list'), 'enum_val_list');
@@ -96,13 +109,29 @@ export function buildDefineStatement(ctx: BuildContext, node: CstNodes['DefineSt
 		case 'CREATE TYPE_P any_name AS RANGE definition':
 			return createNode<CreateRangeType>(node, { kind: 'createRangeType', name: name(), options: options() });
 		case 'CREATE TEXT_P SEARCH PARSER any_name definition':
-			return createNode<CreateTextSearchParser>(node, { kind: 'createTextSearchParser', name: name(), options: options() });
+			return createNode<CreateTextSearchParser>(node, {
+				kind: 'createTextSearchParser',
+				name: name(),
+				options: options(),
+			});
 		case 'CREATE TEXT_P SEARCH DICTIONARY any_name definition':
-			return createNode<CreateTextSearchDictionary>(node, { kind: 'createTextSearchDictionary', name: name(), options: options() });
+			return createNode<CreateTextSearchDictionary>(node, {
+				kind: 'createTextSearchDictionary',
+				name: name(),
+				options: options(),
+			});
 		case 'CREATE TEXT_P SEARCH TEMPLATE any_name definition':
-			return createNode<CreateTextSearchTemplate>(node, { kind: 'createTextSearchTemplate', name: name(), options: options() });
+			return createNode<CreateTextSearchTemplate>(node, {
+				kind: 'createTextSearchTemplate',
+				name: name(),
+				options: options(),
+			});
 		case 'CREATE TEXT_P SEARCH CONFIGURATION any_name definition':
-			return createNode<CreateTextSearchConfiguration>(node, { kind: 'createTextSearchConfiguration', name: name(), options: options() });
+			return createNode<CreateTextSearchConfiguration>(node, {
+				kind: 'createTextSearchConfiguration',
+				name: name(),
+				options: options(),
+			});
 		case 'CREATE COLLATION any_name definition':
 		case 'CREATE COLLATION IF_P NOT EXISTS any_name definition':
 		case 'CREATE COLLATION any_name FROM any_name':
@@ -129,16 +158,21 @@ function buildOldAggregateDefinition(ctx: BuildContext, node: CstNodes['old_aggr
 			namespace: null,
 			name: valueOf(ctx.source, tokenAt(item, 0)),
 			value: buildDefinitionArgument(ctx, childOf(item, 'def_arg')),
-		}),
+		})
 	);
 }
 
 /** Builds an AlterCompositeTypeStmt: `ALTER TYPE name` with attribute actions. */
-export function buildAlterCompositeType(ctx: BuildContext, node: CstNodes['AlterCompositeTypeStmt']): AlterCompositeType {
+export function buildAlterCompositeType(
+	ctx: BuildContext,
+	node: CstNodes['AlterCompositeTypeStmt'],
+): AlterCompositeType {
 	return createNode<AlterCompositeType>(node, {
 		kind: 'alterCompositeType',
 		name: buildQualifiedName(ctx, childOf(node, 'any_name')),
-		actions: childrenOfKind(childOf(node, 'alter_type_cmds'), 'alter_type_cmd').map((item) => buildCompositeTypeAction(ctx, item)),
+		actions: childrenOfKind(childOf(node, 'alter_type_cmds'), 'alter_type_cmd').map((item) =>
+			buildCompositeTypeAction(ctx, item)
+		),
 	});
 }
 
@@ -147,7 +181,11 @@ function buildCompositeTypeAction(ctx: BuildContext, node: CstNodes['alter_type_
 	const { text, matched } = matchProduction(ctx, node);
 	switch (text) {
 		case 'ADD_P ATTRIBUTE TableFuncElement opt_drop_behavior':
-			return createNode<AddAttribute>(node, { kind: 'addAttribute', attribute: buildFunctionColumns(ctx, node)[0], behavior });
+			return createNode<AddAttribute>(node, {
+				kind: 'addAttribute',
+				attribute: buildFunctionColumns(ctx, node)[0],
+				behavior,
+			});
 		case 'DROP ATTRIBUTE IF_P EXISTS ColId opt_drop_behavior':
 		case 'DROP ATTRIBUTE ColId opt_drop_behavior':
 			return createNode<DropAttribute>(node, {
@@ -180,7 +218,10 @@ export function buildAlterTypeOptions(ctx: BuildContext, node: CstNodes['AlterTy
 }
 
 /** Builds an AlterEnumStmt: `ADD VALUE` or `RENAME VALUE`. */
-export function buildAlterEnum(ctx: BuildContext, node: CstNodes['AlterEnumStmt']): AlterEnumAddValue | AlterEnumRenameValue {
+export function buildAlterEnum(
+	ctx: BuildContext,
+	node: CstNodes['AlterEnumStmt'],
+): AlterEnumAddValue | AlterEnumRenameValue {
 	const name = buildQualifiedName(ctx, childOf(node, 'any_name'));
 	const labels = childrenOfKind(node, 'Sconst').map((item) => buildStringLiteral(ctx, item).value);
 	const { text: production, matched } = matchProduction(ctx, node);
@@ -197,22 +238,40 @@ export function buildAlterEnum(ctx: BuildContext, node: CstNodes['AlterEnumStmt'
 				neighbor: labels[1] ?? null,
 			});
 		case 'ALTER TYPE_P any_name RENAME VALUE_P Sconst TO Sconst':
-			return createNode<AlterEnumRenameValue>(node, { kind: 'alterEnumRenameValue', name, oldLabel: labels[0], newLabel: labels[1] });
+			return createNode<AlterEnumRenameValue>(node, {
+				kind: 'alterEnumRenameValue',
+				name,
+				oldLabel: labels[0],
+				newLabel: labels[1],
+			});
 	}
 	throw unexpectedNode(node);
 }
 
 /** Builds an AlterCollationStmt: `ALTER COLLATION name REFRESH VERSION`. */
-export function buildAlterCollation(ctx: BuildContext, node: CstNodes['AlterCollationStmt']): AlterCollationRefreshVersion {
-	return createNode<AlterCollationRefreshVersion>(node, { kind: 'alterCollationRefreshVersion', name: buildQualifiedName(ctx, childOf(node, 'any_name')) });
+export function buildAlterCollation(
+	ctx: BuildContext,
+	node: CstNodes['AlterCollationStmt'],
+): AlterCollationRefreshVersion {
+	return createNode<AlterCollationRefreshVersion>(node, {
+		kind: 'alterCollationRefreshVersion',
+		name: buildQualifiedName(ctx, childOf(node, 'any_name')),
+	});
 }
 
-const domainClauses: ReadonlySet<ColumnClause['kind']> = new Set(['columnDefault', 'columnNotNull', 'columnNull', 'columnCheck']);
+const domainClauses: ReadonlySet<ColumnClause['kind']> = new Set([
+	'columnDefault',
+	'columnNotNull',
+	'columnNull',
+	'columnCheck',
+]);
 
 /** Builds a CreateDomainStmt. `AS` before the type adds nothing. */
 export function buildCreateDomain(ctx: BuildContext, node: CstNodes['CreateDomainStmt']): CreateDomain {
 	const { clauses, collation } = buildColumnClauses(ctx, childOf(node, 'ColQualList'));
-	if (clauses.some((clause) => !domainClauses.has(clause.kind))) throw new AstBuildError('The statement gives a domain a clause that only a column can have, so it has no AST.');
+	if (clauses.some((clause) => !domainClauses.has(clause.kind))) {
+		throw new AstBuildError('The statement gives a domain a clause that only a column can have, so it has no AST.');
+	}
 	return createNode<CreateDomain>(node, {
 		kind: 'createDomain',
 		name: buildQualifiedName(ctx, childOf(node, 'any_name')),
@@ -242,8 +301,13 @@ function buildDomainAction(ctx: BuildContext, node: CstNodes['AlterDomainStmt'])
 		case 'ALTER DOMAIN_P any_name alter_column_default': {
 			const clause = childOf(matched, 'alter_column_default');
 			const value = findChild(clause, 'a_expr');
-			if (value === null) return createNodeAt<DomainDropDefault>(node, actionStart, node.end, { kind: 'domainDropDefault' });
-			return createNodeAt<DomainSetDefault>(node, actionStart, node.end, { kind: 'domainSetDefault', expression: buildExpression(ctx, value) });
+			if (value === null) {
+				return createNodeAt<DomainDropDefault>(node, actionStart, node.end, { kind: 'domainDropDefault' });
+			}
+			return createNodeAt<DomainSetDefault>(node, actionStart, node.end, {
+				kind: 'domainSetDefault',
+				expression: buildExpression(ctx, value),
+			});
 		}
 		case 'ALTER DOMAIN_P any_name DROP NOT NULL_P':
 			return createNodeAt<DomainDropNotNull>(node, actionStart, node.end, { kind: 'domainDropNotNull' });
@@ -251,7 +315,10 @@ function buildDomainAction(ctx: BuildContext, node: CstNodes['AlterDomainStmt'])
 			return createNodeAt<DomainSetNotNull>(node, actionStart, node.end, { kind: 'domainSetNotNull' });
 		case 'ALTER DOMAIN_P any_name ADD_P DomainConstraint': {
 			const constraint = childOf(matched, 'DomainConstraint');
-			return createNodeAt<DomainAddConstraint>(node, actionStart, node.end, { kind: 'domainAddConstraint', constraint: buildDomainConstraint(ctx, constraint) });
+			return createNodeAt<DomainAddConstraint>(node, actionStart, node.end, {
+				kind: 'domainAddConstraint',
+				constraint: buildDomainConstraint(ctx, constraint),
+			});
 		}
 		case 'ALTER DOMAIN_P any_name DROP CONSTRAINT name opt_drop_behavior':
 		case 'ALTER DOMAIN_P any_name DROP CONSTRAINT IF_P EXISTS name opt_drop_behavior':
@@ -262,7 +329,10 @@ function buildDomainAction(ctx: BuildContext, node: CstNodes['AlterDomainStmt'])
 				behavior: buildDropBehavior(ctx, childOf(matched, 'opt_drop_behavior')),
 			});
 		case 'ALTER DOMAIN_P any_name VALIDATE CONSTRAINT name':
-			return createNodeAt<DomainValidateConstraint>(node, actionStart, node.end, { kind: 'domainValidateConstraint', name: constraintName() });
+			return createNodeAt<DomainValidateConstraint>(node, actionStart, node.end, {
+				kind: 'domainValidateConstraint',
+				name: constraintName(),
+			});
 	}
 	throw unexpectedNode(node);
 }

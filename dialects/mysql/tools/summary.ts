@@ -7,25 +7,48 @@
 // The check starts a container of its own, because super_read_only would change the answers of the shared oracle, and
 // removes it at the end.
 
-import { execFileSync } from 'node:child_process';
 import mysql from 'mysql2/promise';
-import { createDocument } from '../src/index.ts';
+import { execFileSync } from 'node:child_process';
 import { readEntries } from '../../../tests/mysql/conformance/conformance.ts';
 import { defaultSqlMode } from '../../../tests/mysql/conformance/oracle.ts';
 import { servers } from '../../../tests/mysql/conformance/servers.ts';
+import { createDocument } from '../src/index.ts';
 
 const version = process.argv[2] ?? '9.7.4';
 const server = servers.find((item) => item.version === version);
-if (server === undefined) throw new Error(`The version ${version} is not one of ${servers.map((item) => item.version).join(', ')}.`);
+if (server === undefined) {
+	throw new Error(`The version ${version} is not one of ${servers.map((item) => item.version).join(', ')}.`);
+}
 
 // The container is reachable only from this machine and keeps its data in memory, so a fixed root password is enough.
 const name = `sql-summary-check-${version}`;
 const password = 'summary-check';
 const docker = (...args: string[]): string => execFileSync('docker', args, { encoding: 'utf8' }).trim();
-docker('run', '--detach', '--name', name, '--publish', '127.0.0.1::3306', '--tmpfs', '/var/lib/mysql', '--env', `MYSQL_ROOT_PASSWORD=${password}`, server.image);
+docker(
+	'run',
+	'--detach',
+	'--name',
+	name,
+	'--publish',
+	'127.0.0.1::3306',
+	'--tmpfs',
+	'/var/lib/mysql',
+	'--env',
+	`MYSQL_ROOT_PASSWORD=${password}`,
+	server.image,
+);
 try {
 	const port = Number(docker('port', name, '3306/tcp').split('\n')[0].split(':').pop());
-	const connect = (database?: string) => mysql.createConnection({ host: '127.0.0.1', port, user: 'root', password, database, flags: ['-LOCAL_FILES'], allowPublicKeyRetrieval: true });
+	const connect = (database?: string) =>
+		mysql.createConnection({
+			host: '127.0.0.1',
+			port,
+			user: 'root',
+			password,
+			database,
+			flags: ['-LOCAL_FILES'],
+			allowPublicKeyRetrieval: true,
+		});
 	const deadline = Date.now() + 180_000;
 	let root: mysql.Connection | undefined;
 	while (root === undefined) {
@@ -42,8 +65,32 @@ try {
 	// Tables with common names and columns, so that more reads run to their end.
 	const database = 'summary_check';
 	await root.query(`CREATE DATABASE ${database}`);
-	for (const table of ['t', 't1', 't2', 't3', 'a', 'b', 'c', 'u', 'v', 'x', 'y', 'tbl', 'items', 'users', 'orders', 'customers', 'test', 'foo', 'bar']) {
-		await root.query(`CREATE TABLE ${database}.\`${table}\` (id INT PRIMARY KEY, a INT, b INT, c INT, d INT, x INT, y INT, name VARCHAR(20), KEY i (a))`);
+	for (
+		const table of [
+			't',
+			't1',
+			't2',
+			't3',
+			'a',
+			'b',
+			'c',
+			'u',
+			'v',
+			'x',
+			'y',
+			'tbl',
+			'items',
+			'users',
+			'orders',
+			'customers',
+			'test',
+			'foo',
+			'bar',
+		]
+	) {
+		await root.query(
+			`CREATE TABLE ${database}.\`${table}\` (id INT PRIMARY KEY, a INT, b INT, c INT, d INT, x INT, y INT, name VARCHAR(20), KEY i (a))`,
+		);
 	}
 	await root.query('SET GLOBAL super_read_only = ON');
 	await root.end();

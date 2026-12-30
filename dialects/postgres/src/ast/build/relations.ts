@@ -1,7 +1,7 @@
 // The clauses that CREATE TABLE, CREATE TABLE AS, CREATE VIEW, CREATE MATERIALIZED VIEW, CREATE INDEX and CREATE SEQUENCE share.
-import type { CstNodes } from '../../generated/cst.ts';
-import { wordOf, type BuildContext } from '../cst.ts';
 import { findChild, hasToken } from '../../../../../shared/ast/cst.ts';
+import type { CstNodes } from '../../generated/cst.ts';
+import { type BuildContext, wordOf } from '../cst.ts';
 import type { DefinitionElement } from '../types/options.ts';
 import type { RelationPersistence } from '../types/tables.ts';
 import { buildNameList } from './names.ts';
@@ -14,7 +14,10 @@ export function buildPersistence(node: CstNodes['OptTemp']): RelationPersistence
 }
 
 /** The options of an opt_reloptions or OptWith. `WITHOUT OIDS` gives no options. */
-export function buildOptionalRelationOptions(ctx: BuildContext, node: CstNodes['OptWith' | 'opt_reloptions']): DefinitionElement[] {
+export function buildOptionalRelationOptions(
+	ctx: BuildContext,
+	node: CstNodes['OptWith' | 'opt_reloptions'],
+): DefinitionElement[] {
 	const options = findChild(node, 'reloptions');
 	return options === null ? [] : buildRelationOptions(ctx, options);
 }

@@ -1,11 +1,11 @@
 import type { AstNode as AnyDialectNode, Statement as AnyDialectStatement } from '../../../shared/ast/dialects.ts';
-import type { ParsedStatement } from '../../../shared/parser/types.ts';
-import { summarize, type DialectEffect, type StatementSummary, type SummaryWords } from '../../../shared/summary.ts';
 import * as shared from '../../../shared/ast/walk.ts';
+import type { ParsedStatement } from '../../../shared/parser/types.ts';
+import { type DialectEffect, type StatementSummary, summarize, type SummaryWords } from '../../../shared/summary.ts';
 import { childFields } from './ast/schema.ts';
+import type { FunctionCall } from './ast/types/expressions.ts';
 import type { AstNode } from './ast/types/nodes.ts';
 import type { Statement } from './ast/types/statement.ts';
-import type { FunctionCall } from './ast/types/expressions.ts';
 import { builtInFunctions } from './completion/data.ts';
 
 // The rules of this file come from running statements in DuckDB 2.0.1 with access_mode read_only, in a READ ONLY
@@ -22,7 +22,15 @@ export const externalReadCommand = 'EXTERNAL READ';
 const queryKinds: ReadonlySet<string> = new Set(['select', 'values', 'setOperation']);
 
 /** The parts of a query that write. The INSERT, UPDATE, DELETE, MERGE and COPY of a WITH query run also when no query reads them. */
-const partCommands: Readonly<Record<string, string | null>> = { insert: null, update: null, delete: null, merge: null, copy: 'COPY', into: 'CREATE TABLE', lockingClause: null };
+const partCommands: Readonly<Record<string, string | null>> = {
+	insert: null,
+	update: null,
+	delete: null,
+	merge: null,
+	copy: 'COPY',
+	into: 'CREATE TABLE',
+	lockingClause: null,
+};
 
 /** The built-in functions that change the database or the session when they run. */
 const writingFunctions: ReadonlySet<string> = new Set([
@@ -135,7 +143,25 @@ function callEffect(call: FunctionCall): string | null {
 }
 
 /** The last parts of a file name that make DuckDB read a name in FROM as a file, also when a dot splits the name into parts. */
-const fileExtensions: ReadonlySet<string> = new Set(['csv', 'tsv', 'tbl', 'txt', 'parquet', 'json', 'jsonl', 'ndjson', 'gz', 'zst', 'xlsx', 'arrow', 'avro', 'blob', 'duckdb', 'db', 'sqlite']);
+const fileExtensions: ReadonlySet<string> = new Set([
+	'csv',
+	'tsv',
+	'tbl',
+	'txt',
+	'parquet',
+	'json',
+	'jsonl',
+	'ndjson',
+	'gz',
+	'zst',
+	'xlsx',
+	'arrow',
+	'avro',
+	'blob',
+	'duckdb',
+	'db',
+	'sqlite',
+]);
 
 /**
  * True for a name in FROM that DuckDB can read as a file when no table has it: a part with a dot, a slash, a backslash or
@@ -143,13 +169,15 @@ const fileExtensions: ReadonlySet<string> = new Set(['csv', 'tsv', 'tbl', 'txt',
  * without quotes. The text cannot tell a table with such a name from a file, so the name counts as a file.
  */
 function isFileName(name: readonly string[]): boolean {
-	return name.some((part) => /[./\\:]/.test(part)) || (name.length > 1 && fileExtensions.has(name[name.length - 1].toLowerCase()));
+	return name.some((part) => /[./\\:]/.test(part))
+		|| (name.length > 1 && fileExtensions.has(name[name.length - 1].toLowerCase()));
 }
 
 /** True for a view of the catalog of DuckDB over a function that reads files, such as `duckdb_logs`. */
 function isExternalView(name: readonly string[]): boolean {
 	const last = name[name.length - 1].toLowerCase();
-	return (name.length === 1 || /^(main|system|pg_catalog)$/i.test(name[name.length - 2])) && externalFunctions.has(last);
+	return (name.length === 1 || /^(main|system|pg_catalog)$/i.test(name[name.length - 2]))
+		&& externalFunctions.has(last);
 }
 
 type Write = DialectEffect['writes'][number];
@@ -165,7 +193,10 @@ function partWrites(statement: AnyDialectNode, isRun: boolean): Write[] {
 			if (duckdbNode.kind === 'functionCall') {
 				const command = callEffect(duckdbNode);
 				if (command !== null && (isRun || command === externalReadCommand)) writes.push({ node, command });
-			} else if ((duckdbNode.kind === 'relation' || duckdbNode.kind === 'showSource') && duckdbNode.name !== null && (isFileName(duckdbNode.name) || isExternalView(duckdbNode.name))) {
+			} else if (
+				(duckdbNode.kind === 'relation' || duckdbNode.kind === 'showSource') && duckdbNode.name !== null
+				&& (isFileName(duckdbNode.name) || isExternalView(duckdbNode.name))
+			) {
 				writes.push({ node, command: externalReadCommand });
 			} else if (isRun && Object.hasOwn(partCommands, duckdbNode.kind)) {
 				writes.push({ node, command: partCommands[duckdbNode.kind] });
@@ -236,7 +267,10 @@ export function commandOf(statement: Statement): string {
 
 /** The writes of a statement that is no query, with the external reads of its parts. */
 function statementWrites(node: Statement): Write[] {
-	return sorted([{ node, command: commandOf(node) }, ...partWrites(node, true).filter((write) => write.command === externalReadCommand)]);
+	return sorted([
+		{ node, command: commandOf(node) },
+		...partWrites(node, true).filter((write) => write.command === externalReadCommand),
+	]);
 }
 
 /** The effect of a DuckDB statement. Every statement that is no read of the lists counts as a write. */
@@ -255,25 +289,36 @@ function effectOf(statement: AnyDialectStatement): DialectEffect {
 			const isRun = isAnalyze(node);
 			if (queryKinds.has(explained.kind)) return { writes: sorted(partWrites(explained, isRun)), returnsRows: true };
 			// A read-only database refuses EXPLAIN of a change, although EXPLAIN without ANALYZE runs nothing.
-			return { writes: sorted([{ node: explained, command: commandOf(explained) }, ...partWrites(explained, isRun)]), returnsRows: true };
+			return {
+				writes: sorted([{ node: explained, command: commandOf(explained) }, ...partWrites(explained, isRun)]),
+				returnsRows: true,
+			};
 		}
 		case 'pragma': {
 			const name = node.name.toLowerCase();
-			if (!node.isAssignment && externalPragmas.has(name)) return { writes: [{ node, command: externalReadCommand }], returnsRows: true };
+			if (!node.isAssignment && externalPragmas.has(name)) {
+				return { writes: [{ node, command: externalReadCommand }], returnsRows: true };
+			}
 			const isRead = !node.isAssignment && readingPragmas.has(name);
 			return { writes: isRead ? [] : [{ node, command: 'PRAGMA' }], returnsRows: isRead };
 		}
 		case 'call': {
 			const name = functionName(node.function);
-			const isRead = name !== null && callEffect(node.function) !== 'FUNCTION' && builtInFunctions.some(([builtIn, type]) => builtIn === name && type === 'table');
-			const parts = partWrites(node, true).filter((write) => write.node !== node.function || write.command === externalReadCommand);
+			const isRead = name !== null && callEffect(node.function) !== 'FUNCTION'
+				&& builtInFunctions.some(([builtIn, type]) => builtIn === name && type === 'table');
+			const parts = partWrites(node, true).filter((write) =>
+				write.node !== node.function || write.command === externalReadCommand
+			);
 			return { writes: sorted(isRead ? parts : [{ node, command: 'CALL' }, ...parts]), returnsRows: true };
 		}
 		case 'insert':
 		case 'update':
 		case 'delete':
 		case 'merge':
-			return { writes: sorted([{ node, command: commandOf(node) }, ...partWrites(node, true)]), returnsRows: node.returning !== null };
+			return {
+				writes: sorted([{ node, command: commandOf(node) }, ...partWrites(node, true)]),
+				returnsRows: node.returning !== null,
+			};
 		case 'execute':
 			return { writes: [{ node, command: 'EXECUTE' }], returnsRows: true };
 		default:
@@ -283,18 +328,61 @@ function effectOf(statement: AnyDialectStatement): DialectEffect {
 
 /** The command of a select that DuckDB reads from SHOW, DESCRIBE, SUMMARIZE, PIVOT or UNPIVOT, or null for another statement. */
 function queryCommand(statement: Statement): string | null {
-	if (statement.kind !== 'select' || statement.from.length !== 1 || statement.targets.length !== 1 || statement.targets[0].end !== statement.targets[0].start) return null;
+	if (
+		statement.kind !== 'select' || statement.from.length !== 1 || statement.targets.length !== 1
+		|| statement.targets[0].end !== statement.targets[0].start
+	) return null;
 	const item = statement.from[0];
 	if (item.kind === 'showSource') return item.command.toUpperCase();
-	if (item.kind === 'pivot' || item.kind === 'unpivot') return item.start === statement.start ? item.kind.toUpperCase() : null;
+	if (item.kind === 'pivot' || item.kind === 'unpivot') {
+		return item.start === statement.start
+			? item.kind.toUpperCase()
+			: null;
+	}
 	return null;
 }
 
 /** The words of the DuckDB commands for a statement with an error, which has no AST, and the effect of each statement. */
 export const summaryWords: SummaryWords = {
-	objectWords: new Set(['TABLE', 'VIEW', 'INDEX', 'SEQUENCE', 'SCHEMA', 'MACRO', 'FUNCTION', 'TYPE', 'SECRET', 'TRIGGER', 'DATABASE', 'REPOSITORY', 'RESOURCE']),
-	modifiers: new Set(['OR', 'REPLACE', 'TEMP', 'TEMPORARY', 'PERSISTENT', 'UNIQUE', 'SECURE', 'RECURSIVE', 'LOCAL', 'GLOBAL', 'UNLOGGED']),
-	aliases: { VALUES: 'SELECT', TABLE: 'SELECT', WITH: 'SELECT', FROM: 'SELECT', DESC: 'DESCRIBE', ABORT: 'ROLLBACK', END: 'COMMIT', PIVOT_WIDER: 'PIVOT', PIVOT_LONGER: 'UNPIVOT' },
+	objectWords: new Set([
+		'TABLE',
+		'VIEW',
+		'INDEX',
+		'SEQUENCE',
+		'SCHEMA',
+		'MACRO',
+		'FUNCTION',
+		'TYPE',
+		'SECRET',
+		'TRIGGER',
+		'DATABASE',
+		'REPOSITORY',
+		'RESOURCE',
+	]),
+	modifiers: new Set([
+		'OR',
+		'REPLACE',
+		'TEMP',
+		'TEMPORARY',
+		'PERSISTENT',
+		'UNIQUE',
+		'SECURE',
+		'RECURSIVE',
+		'LOCAL',
+		'GLOBAL',
+		'UNLOGGED',
+	]),
+	aliases: {
+		VALUES: 'SELECT',
+		TABLE: 'SELECT',
+		WITH: 'SELECT',
+		FROM: 'SELECT',
+		DESC: 'DESCRIBE',
+		ABORT: 'ROLLBACK',
+		END: 'COMMIT',
+		PIVOT_WIDER: 'PIVOT',
+		PIVOT_LONGER: 'UNPIVOT',
+	},
 	effectOf,
 };
 
@@ -309,7 +397,11 @@ export function writesOf(statement: AnyDialectStatement): AnyDialectNode[] {
  * The summary of a DuckDB statement. `ast` is absent for a statement with an error, which has the writes undefined. SHOW,
  * DESCRIBE, SUMMARIZE and the PIVOT statements have their own command, although DuckDB reads them as a select.
  */
-export function summarizeDuckdb(source: string, statement: ParsedStatement, ast: Statement | undefined): StatementSummary {
+export function summarizeDuckdb(
+	source: string,
+	statement: ParsedStatement,
+	ast: Statement | undefined,
+): StatementSummary {
 	const summary = summarize(summaryWords, source, statement, ast);
 	return ast === undefined ? summary : { ...summary, command: commandOf(ast) };
 }

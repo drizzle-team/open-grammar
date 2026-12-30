@@ -1,8 +1,8 @@
+import { textOf } from '../../../../shared/ast/cst-walk.ts';
+import { readProductionTexts, tokensOf } from '../../../../shared/ast/cst.ts';
 import type { CheckError, GrammarCheck } from '../../../../shared/parser/dialect.ts';
 import type { Tables } from '../../../../shared/parser/tables.ts';
 import type { CstElement, CstNode } from '../../../../shared/parser/types.ts';
-import { readProductionTexts, tokensOf } from '../../../../shared/ast/cst.ts';
-import { textOf } from '../../../../shared/ast/cst-walk.ts';
 import { tokenize } from '../lexer.ts';
 
 /**
@@ -24,8 +24,10 @@ import { tokenize } from '../lexer.ts';
  * change sets record them.
  */
 export const upstreamFiles = {
-	'duckdb-v2.0.1/src/parser/peg/grammar/statements/describe.gram': 'b48d4b300d628d694c0a7e3917f5ecb503eedc22c9ce8923aea595abc61bcbda',
-	'duckdb-v2.0.1/src/parser/peg/grammar/statements/load.gram': 'ba77e213af06e4b4f1861e5acc85456500104048c369d327575aa1696a9d2b28',
+	'duckdb-v2.0.1/src/parser/peg/grammar/statements/describe.gram':
+		'b48d4b300d628d694c0a7e3917f5ecb503eedc22c9ce8923aea595abc61bcbda',
+	'duckdb-v2.0.1/src/parser/peg/grammar/statements/load.gram':
+		'ba77e213af06e4b4f1861e5acc85456500104048c369d327575aa1696a9d2b28',
 } as const;
 
 export const helperHashes = {
@@ -62,7 +64,9 @@ function throwingFunctionError(node: CstNode, name: string): CheckError {
  */
 function scannerErrorAfter(source: string, node: CstNode, message: string): CheckError {
 	const next = tokenize(source.slice(node.end)).tokens.find((token) => !token.isTrivia);
-	if (next === undefined) return { kind: 'check', message: `${message} at end of input`, start: source.length, end: source.length };
+	if (next === undefined) {
+		return { kind: 'check', message: `${message} at end of input`, start: source.length, end: source.length };
+	}
 	const start = next.start + node.end;
 	const end = next.end + node.end;
 	return { kind: 'check', message: `${message} at or near "${source.slice(start, end)}"`, start, end };
@@ -79,12 +83,16 @@ type Check = (context: CheckedContext, node: CstNode) => CheckError | undefined;
 /** The elements of an indirection, in the order of the text. `indirection` and `opt_indirection` are left recursive. */
 function indirectionElements(list: CstElement): CstNode[] {
 	if (!isNode(list)) return [];
-	return list.children.flatMap((child) => (isNode(child) && child.kind === list.kind ? indirectionElements(child) : isNode(child) ? [child] : []));
+	return list.children.flatMap((
+		child,
+	) => (isNode(child) && child.kind === list.kind ? indirectionElements(child) : isNode(child) ? [child] : []));
 }
 
 /** check_qualified_name and check_func_name: each element of the indirection must be `.name`. */
 function hasNonNameElement(context: CheckedContext, indirection: CstElement): boolean {
-	return indirectionElements(indirection).some((element) => context.production(element) !== 'indirection_el: . attr_name');
+	return indirectionElements(indirection).some((element) =>
+		context.production(element) !== 'indirection_el: . attr_name'
+	);
 }
 
 /** The bits of ConstraintAttributeSpec, as the actions of ConstraintAttributeElem give them. */
@@ -99,37 +107,51 @@ const constraintBits: Readonly<Record<string, number>> = {
 
 function constraintBitsOf(context: CheckedContext, spec: CstElement): number {
 	if (!isNode(spec)) return 0;
-	return spec.children.reduce((bits, child) => bits | (isNode(child) ? (child.kind === spec.kind ? constraintBitsOf(context, child) : (constraintBits[context.production(child)] ?? 0)) : 0), 0);
+	return spec.children.reduce(
+		(bits, child) =>
+			bits | (isNode(child)
+				? (child.kind === spec.kind
+					? constraintBitsOf(context, child)
+					: (constraintBits[context.production(child)] ?? 0))
+				: 0),
+		0,
+	);
 }
 
 /** processCASbits: the attributes that a kind of constraint does not take. */
-function checkConstraintBits(index: number, kind: string, allowed: { readonly deferrable?: boolean; readonly notValid?: boolean; readonly noInherit?: boolean }): Check {
+function checkConstraintBits(
+	index: number,
+	kind: string,
+	allowed: { readonly deferrable?: boolean; readonly notValid?: boolean; readonly noInherit?: boolean },
+): Check {
 	return (context, node) => {
 		const spec = node.children[index];
 		const bits = constraintBitsOf(context, spec);
-		if (bits & (2 | 8) && allowed.deferrable !== true) return errorAt(node, spec, `${kind} constraints cannot be marked DEFERRABLE`);
-		if (bits & 16 && allowed.notValid !== true) return errorAt(node, spec, `${kind} constraints cannot be marked NOT VALID`);
-		if (bits & 32 && allowed.noInherit !== true) return errorAt(node, spec, `${kind} constraints cannot be marked NO INHERIT`);
+		if (bits & (2 | 8) && allowed.deferrable !== true) {
+			return errorAt(node, spec, `${kind} constraints cannot be marked DEFERRABLE`);
+		}
+		if (bits & 16 && allowed.notValid !== true) {
+			return errorAt(node, spec, `${kind} constraints cannot be marked NOT VALID`);
+		}
+		if (bits & 32 && allowed.noInherit !== true) {
+			return errorAt(node, spec, `${kind} constraints cannot be marked NO INHERIT`);
+		}
 		return undefined;
 	};
 }
 
-const globalTemporary: Check = (_context, node) => errorAt(node, node.children[0], 'GLOBAL is deprecated in temporary table creation');
+const globalTemporary: Check = (_context, node) =>
+	errorAt(node, node.children[0], 'GLOBAL is deprecated in temporary table creation');
 
-const expectAlias =
-	(index: number): Check =>
-	(context, node) => {
-		const word = textOf(context.source, node.children[index]);
-		return word.toLowerCase() === 'alias' ? undefined : errorAt(node, node.children[index], `expected SET ALIAS TO, got SET ${word} TO`);
-	};
+const expectAlias = (index: number): Check => (context, node) => {
+	const word = textOf(context.source, node.children[index]);
+	return word.toLowerCase() === 'alias'
+		? undefined
+		: errorAt(node, node.children[index], `expected SET ALIAS TO, got SET ${word} TO`);
+};
 
 function childOfKind(node: CstNode, kind: string): CstNode | undefined {
 	return node.children.find((child): child is CstNode => isNode(child) && child.kind === kind);
-}
-
-/** The value of an Iconst, as strtol reads it. */
-function integerOf(context: CheckedContext, element: CstElement): number {
-	return Number(textOf(context.source, element).replaceAll('_', ''));
 }
 
 /** The number of expressions of a `row`: `ROW(a, ...)`, `ROW()` or `(a, b, ...)`. An expression list is one flat node. */
@@ -152,8 +174,16 @@ export interface CheckedProduction {
 }
 
 export const checkedProductions: readonly CheckedProduction[] = [
-	{ production: 'AlterDatabaseStmt: ALTER DATABASE ColId SET IDENT TO ColId', hash: '088b0f6fa3f91fa23783782573537a68ba375a05fc725328f1fe413905fa5ed3', check: expectAlias(4) },
-	{ production: 'AlterDatabaseStmt: ALTER DATABASE IF_P EXISTS ColId SET IDENT TO ColId', hash: 'd4e1487c8c91e5af594ab27a6c8fabdd014affa654421384c8049052efa119d4', check: expectAlias(6) },
+	{
+		production: 'AlterDatabaseStmt: ALTER DATABASE ColId SET IDENT TO ColId',
+		hash: '088b0f6fa3f91fa23783782573537a68ba375a05fc725328f1fe413905fa5ed3',
+		check: expectAlias(4),
+	},
+	{
+		production: 'AlterDatabaseStmt: ALTER DATABASE IF_P EXISTS ColId SET IDENT TO ColId',
+		hash: 'd4e1487c8c91e5af594ab27a6c8fabdd014affa654421384c8049052efa119d4',
+		check: expectAlias(6),
+	},
 	{
 		production: 'alter_identity_column_option: SET SeqOptElem',
 		hash: '694e48acc006414e93db7c3c831e87a971e8c47471cebb905061b0b600853887',
@@ -161,16 +191,28 @@ export const checkedProductions: readonly CheckedProduction[] = [
 			const option = node.children[1];
 			if (!isNode(option)) return undefined;
 			const production = context.production(option);
-			const name = production.startsWith('SeqOptElem: AS ') ? 'as' : production.startsWith('SeqOptElem: RESTART') ? 'restart' : production.startsWith('SeqOptElem: OWNED BY') ? 'owned_by' : undefined;
+			const name = production.startsWith('SeqOptElem: AS ')
+				? 'as'
+				: production.startsWith('SeqOptElem: RESTART')
+				? 'restart'
+				: production.startsWith('SeqOptElem: OWNED BY')
+				? 'owned_by'
+				: undefined;
 			return name === undefined ? undefined : errorAt(node, option, `sequence option "${name}" not supported here`);
 		},
 	},
-	{ production: 'alter_table_cmd: ALTER CONSTRAINT name ConstraintAttributeSpec', hash: 'e45791c52ff1fa902fe144a7631d86e3b4300abc4437f2345dd79ea255c821bb', check: checkConstraintBits(3, 'ALTER CONSTRAINT statement', { deferrable: true }) },
+	{
+		production: 'alter_table_cmd: ALTER CONSTRAINT name ConstraintAttributeSpec',
+		hash: 'e45791c52ff1fa902fe144a7631d86e3b4300abc4437f2345dd79ea255c821bb',
+		check: checkConstraintBits(3, 'ALTER CONSTRAINT statement', { deferrable: true }),
+	},
 	{
 		production: 'qualified_name: ColId indirection',
 		hash: 'ee67b6e67a40729da38d465dec31abaceb94e35987dcad5a93ebf680a9cb6bd5',
 		check: (context, node) => {
-			return hasNonNameElement(context, node.children[1]) ? scannerErrorAfter(context.source, node, 'syntax error') : undefined;
+			return hasNonNameElement(context, node.children[1])
+				? scannerErrorAfter(context.source, node, 'syntax error')
+				: undefined;
 		},
 	},
 	{
@@ -178,38 +220,96 @@ export const checkedProductions: readonly CheckedProduction[] = [
 		hash: 'ff7635e3fa7bd567a5d6b16589c0c171ff8015c22ddbfb8ecbde2ca81ddc9fd8',
 		check: (context, node) => {
 			const bits = constraintBitsOf(context, node);
-			if ((bits & (1 | 8)) === (1 | 8)) return errorAt(node, node.children[1], 'constraint declared INITIALLY DEFERRED must be DEFERRABLE');
-			if ((bits & (1 | 2)) === (1 | 2) || (bits & (4 | 8)) === (4 | 8)) return errorAt(node, node.children[1], 'conflicting constraint properties');
+			if ((bits & (1 | 8)) === (1 | 8)) {
+				return errorAt(node, node.children[1], 'constraint declared INITIALLY DEFERRED must be DEFERRABLE');
+			}
+			if ((bits & (1 | 2)) === (1 | 2) || (bits & (4 | 8)) === (4 | 8)) {
+				return errorAt(node, node.children[1], 'conflicting constraint properties');
+			}
 			return undefined;
 		},
 	},
-	{ production: 'ConstraintElem: CHECK_P ( a_expr ) ConstraintAttributeSpec', hash: '40b09641736276a2474b479e74f6dc0df2796a77ed0089e9daf937f511eb8b8a', check: checkConstraintBits(4, 'CHECK', { notValid: true, noInherit: true }) },
-	{ production: 'ConstraintElem: UNIQUE ( columnList_opt_comma ) opt_definition ConstraintAttributeSpec', hash: 'd2f62ddf6c93dff7af19bc57c9ec5e1f1de8c515e6adc201d128bda82e68e303', check: checkConstraintBits(5, 'UNIQUE', { deferrable: true }) },
-	{ production: 'ConstraintElem: UNIQUE ExistingIndex ConstraintAttributeSpec', hash: '3b2a2a2159ded06147829165e94889f546561117312b7865190ecbea571cc281', check: checkConstraintBits(2, 'UNIQUE', { deferrable: true }) },
-	{ production: 'ConstraintElem: PRIMARY KEY ( columnList_opt_comma ) opt_definition ConstraintAttributeSpec', hash: '341db82f3c065cdc51b76803395942396c15fa03c2a1d47c42b5d2c7f2b6569e', check: checkConstraintBits(6, 'PRIMARY KEY', { deferrable: true }) },
-	{ production: 'ConstraintElem: PRIMARY KEY ExistingIndex ConstraintAttributeSpec', hash: 'ce101218248729537c5ac5e6e3003c0368bf89b12c6d717552de679c86564aaf', check: checkConstraintBits(3, 'PRIMARY KEY', { deferrable: true }) },
 	{
-		production: 'ConstraintElem: FOREIGN KEY ( columnList_opt_comma ) REFERENCES qualified_name opt_column_list key_match key_actions ConstraintAttributeSpec',
+		production: 'ConstraintElem: CHECK_P ( a_expr ) ConstraintAttributeSpec',
+		hash: '40b09641736276a2474b479e74f6dc0df2796a77ed0089e9daf937f511eb8b8a',
+		check: checkConstraintBits(4, 'CHECK', { notValid: true, noInherit: true }),
+	},
+	{
+		production: 'ConstraintElem: UNIQUE ( columnList_opt_comma ) opt_definition ConstraintAttributeSpec',
+		hash: 'd2f62ddf6c93dff7af19bc57c9ec5e1f1de8c515e6adc201d128bda82e68e303',
+		check: checkConstraintBits(5, 'UNIQUE', { deferrable: true }),
+	},
+	{
+		production: 'ConstraintElem: UNIQUE ExistingIndex ConstraintAttributeSpec',
+		hash: '3b2a2a2159ded06147829165e94889f546561117312b7865190ecbea571cc281',
+		check: checkConstraintBits(2, 'UNIQUE', { deferrable: true }),
+	},
+	{
+		production: 'ConstraintElem: PRIMARY KEY ( columnList_opt_comma ) opt_definition ConstraintAttributeSpec',
+		hash: '341db82f3c065cdc51b76803395942396c15fa03c2a1d47c42b5d2c7f2b6569e',
+		check: checkConstraintBits(6, 'PRIMARY KEY', { deferrable: true }),
+	},
+	{
+		production: 'ConstraintElem: PRIMARY KEY ExistingIndex ConstraintAttributeSpec',
+		hash: 'ce101218248729537c5ac5e6e3003c0368bf89b12c6d717552de679c86564aaf',
+		check: checkConstraintBits(3, 'PRIMARY KEY', { deferrable: true }),
+	},
+	{
+		production:
+			'ConstraintElem: FOREIGN KEY ( columnList_opt_comma ) REFERENCES qualified_name opt_column_list key_match key_actions ConstraintAttributeSpec',
 		hash: 'caf4ff72b7fc6085486674ecf11ef3853e598a674343ce425dbe20df806f096f',
 		check: checkConstraintBits(10, 'FOREIGN KEY', { deferrable: true, notValid: true }),
 	},
-	{ production: 'key_match: MATCH PARTIAL', hash: 'cc8b87bdf1efcd56000deb3da7f55f281575022091d10c6a8ce6edfccc7a6f15', check: (_context, node) => errorAt(node, node.children[0], 'MATCH PARTIAL not yet implemented') },
-	{ production: 'OptTemp: GLOBAL TEMPORARY', hash: '2f32dcbdad3e89067462cae25ee7a966a338454c8713056a07889df5190e916a', check: globalTemporary },
-	{ production: 'OptTemp: GLOBAL TEMP', hash: 'fb56f612f895f1eac4c8e54f7ddd5371d889391058c36d9ddaf028c9921d84cc', check: globalTemporary },
+	{
+		production: 'key_match: MATCH PARTIAL',
+		hash: 'cc8b87bdf1efcd56000deb3da7f55f281575022091d10c6a8ce6edfccc7a6f15',
+		check: (_context, node) => errorAt(node, node.children[0], 'MATCH PARTIAL not yet implemented'),
+	},
+	{
+		production: 'OptTemp: GLOBAL TEMPORARY',
+		hash: '2f32dcbdad3e89067462cae25ee7a966a338454c8713056a07889df5190e916a',
+		check: globalTemporary,
+	},
+	{
+		production: 'OptTemp: GLOBAL TEMP',
+		hash: 'fb56f612f895f1eac4c8e54f7ddd5371d889391058c36d9ddaf028c9921d84cc',
+		check: globalTemporary,
+	},
 	{
 		production: 'CreateSchemaStmt: CREATE_P SCHEMA IF_P NOT EXISTS qualified_name OptSchemaEltList',
 		hash: 'f28b68eba34feb772ff99fef4281da9d4ff2b0645272aab0ba6fd82018946542',
-		check: (_context, node) => (hasTokens(node.children[6]) ? errorAt(node, node.children[6], 'CREATE SCHEMA IF NOT EXISTS cannot include schema elements') : undefined),
+		check: (
+			_context,
+			node,
+		) => (hasTokens(node.children[6])
+			? errorAt(node, node.children[6], 'CREATE SCHEMA IF NOT EXISTS cannot include schema elements')
+			: undefined),
 	},
-	{ production: 'OptTempTableName: GLOBAL TEMPORARY opt_table qualified_name', hash: 'eb970e9b651d365d170ac253d247e228212e6cd7b374ca5e2140a27551b73115', check: globalTemporary },
-	{ production: 'OptTempTableName: GLOBAL TEMP opt_table qualified_name', hash: 'a06da08283599968862e9d8880c9b5fb8e6fd8747cac9c44cdf93153d275e442', check: globalTemporary },
-	{ production: 'limit_clause: LIMIT select_limit_value , select_offset_value', hash: '3a5dc39e74218d66b8aa12cd53bb8df5ee1d986f63b96da52291e9e0d7868cf9', check: (_context, node) => throwingFunctionError(node, 'errhint') },
+	{
+		production: 'OptTempTableName: GLOBAL TEMPORARY opt_table qualified_name',
+		hash: 'eb970e9b651d365d170ac253d247e228212e6cd7b374ca5e2140a27551b73115',
+		check: globalTemporary,
+	},
+	{
+		production: 'OptTempTableName: GLOBAL TEMP opt_table qualified_name',
+		hash: 'a06da08283599968862e9d8880c9b5fb8e6fd8747cac9c44cdf93153d275e442',
+		check: globalTemporary,
+	},
+	{
+		production: 'limit_clause: LIMIT select_limit_value , select_offset_value',
+		hash: '3a5dc39e74218d66b8aa12cd53bb8df5ee1d986f63b96da52291e9e0d7868cf9',
+		check: (_context, node) => throwingFunctionError(node, 'errhint'),
+	},
 	{
 		production: 'a_expr: row OVERLAPS row',
 		hash: '4d3e7a14920e95a4ed5ec2701537fe299c896a5b96be3ea93bb1ed1db21f4edb',
 		check: (context, node) => {
-			if (rowLength(node.children[0]) !== 2) return errorAt(node, node.children[0], 'wrong number of parameters on left side of OVERLAPS expression');
-			return rowLength(node.children[2]) !== 2 ? errorAt(node, node.children[2], 'wrong number of parameters on right side of OVERLAPS expression') : undefined;
+			if (rowLength(node.children[0]) !== 2) {
+				return errorAt(node, node.children[0], 'wrong number of parameters on left side of OVERLAPS expression');
+			}
+			return rowLength(node.children[2]) !== 2
+				? errorAt(node, node.children[2], 'wrong number of parameters on right side of OVERLAPS expression')
+				: undefined;
 		},
 	},
 	{
@@ -218,7 +318,9 @@ export const checkedProductions: readonly CheckedProduction[] = [
 		check: (context, node) => {
 			const withinGroup = node.children[1];
 			if (!hasTokens(withinGroup)) return undefined;
-			return isNode(node.children[0]) && context.production(node.children[0]).includes('VARIADIC') ? errorAt(node, withinGroup, 'cannot use VARIADIC with WITHIN GROUP') : undefined;
+			return isNode(node.children[0]) && context.production(node.children[0]).includes('VARIADIC')
+				? errorAt(node, withinGroup, 'cannot use VARIADIC with WITHIN GROUP')
+				: undefined;
 		},
 	},
 	{
@@ -228,33 +330,56 @@ export const checkedProductions: readonly CheckedProduction[] = [
 		check: (context, node) => {
 			const elements = indirectionElements(node.children[1]);
 			const last = elements[elements.length - 1];
-			return last !== undefined && context.production(last) !== 'indirection_el: . attr_name' ? scannerErrorAfter(context.source, node, 'syntax error') : undefined;
+			return last !== undefined && context.production(last) !== 'indirection_el: . attr_name'
+				? scannerErrorAfter(context.source, node, 'syntax error')
+				: undefined;
 		},
 	},
 	{
 		production: 'AexprConst: func_name ( func_arg_list opt_sort_clause opt_ignore_nulls ) Sconst',
 		hash: 'f8be1380a0c5a63ed73ab666a69fdc92bb3f9289fa9c343475365e614801fa31',
 		check: (context, node) => {
-			const named = tokensOf(node.children[2]).find((token) => token.kind === 'COLON_EQUALS' || token.kind === 'EQUALS_GREATER');
+			const named = tokensOf(node.children[2]).find((token) =>
+				token.kind === 'COLON_EQUALS' || token.kind === 'EQUALS_GREATER'
+			);
 			if (named !== undefined) return checkError(named, 'type modifier cannot have parameter name');
 			if (hasTokens(node.children[3])) return errorAt(node, node.children[3], 'type modifier cannot have ORDER BY');
-			return hasTokens(node.children[4]) ? errorAt(node, node.children[4], 'type modifier cannot have IGNORE NULLS') : undefined;
+			return hasTokens(node.children[4])
+				? errorAt(node, node.children[4], 'type modifier cannot have IGNORE NULLS')
+				: undefined;
 		},
 	},
 	{
 		production: 'UpdateExtensionsStmt: opt_with_clause UPDATE EXTENSIONS opt_column_list',
 		hash: '7df7bf04114463eb420b165038302793d2909cda2f02e42b06c347a69641e35e',
-		check: (_context, node) => (hasTokens(node.children[0]) ? errorAt(node, node.children[0], 'Providing a with clause with an UPDATE EXTENSIONS statement is not allowed') : undefined),
+		check: (
+			_context,
+			node,
+		) => (hasTokens(node.children[0])
+			? errorAt(node, node.children[0], 'Providing a with clause with an UPDATE EXTENSIONS statement is not allowed')
+			: undefined),
 	},
 	{
-		production: 'ViewStmt: CREATE_P OptTemp RECURSIVE VIEW qualified_name ( columnList ) opt_reloptions AS SelectStmt opt_check_option',
+		production:
+			'ViewStmt: CREATE_P OptTemp RECURSIVE VIEW qualified_name ( columnList ) opt_reloptions AS SelectStmt opt_check_option',
 		hash: 'e8666f06d31d4614b428a38d52253cbc2eb138929b7885e56794ff70966d7cb7',
-		check: (_context, node) => (hasTokens(node.children[11]) ? errorAt(node, node.children[11], 'WITH CHECK OPTION not supported on recursive views') : undefined),
+		check: (
+			_context,
+			node,
+		) => (hasTokens(node.children[11])
+			? errorAt(node, node.children[11], 'WITH CHECK OPTION not supported on recursive views')
+			: undefined),
 	},
 	{
-		production: 'ViewStmt: CREATE_P OR REPLACE OptTemp RECURSIVE VIEW qualified_name ( columnList ) opt_reloptions AS SelectStmt opt_check_option',
+		production:
+			'ViewStmt: CREATE_P OR REPLACE OptTemp RECURSIVE VIEW qualified_name ( columnList ) opt_reloptions AS SelectStmt opt_check_option',
 		hash: 'a9b8610aa960180e840bcbdaf1a966286fa42a57256c4c13e8e1ec364798f641',
-		check: (_context, node) => (hasTokens(node.children[13]) ? errorAt(node, node.children[13], 'WITH CHECK OPTION not supported on recursive views') : undefined),
+		check: (
+			_context,
+			node,
+		) => (hasTokens(node.children[13])
+			? errorAt(node, node.children[13], 'WITH CHECK OPTION not supported on recursive views')
+			: undefined),
 	},
 ];
 
@@ -271,7 +396,10 @@ function syntaxErrorAt(context: CheckedContext, token: CstElement): CheckError {
 function expectWord(...words: string[]): Check {
 	return (context, node) => {
 		const [token] = node.children;
-		return token?.type === 'token' && token.kind === 'IDENT' && !words.includes(textOf(context.source, token).toLowerCase()) ? syntaxErrorAt(context, token) : undefined;
+		return token?.type === 'token' && token.kind === 'IDENT'
+				&& !words.includes(textOf(context.source, token).toLowerCase())
+			? syntaxErrorAt(context, token)
+			: undefined;
 	};
 }
 
@@ -279,7 +407,9 @@ const changeSetChecks: Readonly<Record<string, Check>> = {
 	// When a dotted name has a gap or a quoted part, the PEG parser takes its first word as the name and stops after it.
 	DottedName: (context, node) => {
 		const tokens = tokensOf(node);
-		const isWrong = tokens.some((token, index) => (index > 0 && token.start !== tokens[index - 1].end) || context.source[token.start] === '"');
+		const isWrong = tokens.some((token, index) =>
+			(index > 0 && token.start !== tokens[index - 1].end) || context.source[token.start] === '"'
+		);
 		return isWrong ? syntaxErrorAt(context, tokens[1]) : undefined;
 	},
 	PrefixWord: expectWord('prefix'),
@@ -287,9 +417,13 @@ const changeSetChecks: Readonly<Record<string, Check>> = {
 	KeysWord: expectWord('keys'),
 	VariableShowStmt: (context, node) => {
 		const [verb, first, second] = node.children;
-		if (!isNode(verb) || context.production(verb) === 'show_or_describe: SHOW' || first?.type !== 'token') return undefined;
+		if (!isNode(verb) || context.production(verb) === 'show_or_describe: SHOW' || first?.type !== 'token') {
+			return undefined;
+		}
 		if (first.kind === 'EXTERNAL' && second !== undefined) return syntaxErrorAt(context, second);
-		return first.kind === 'ALL' && second?.type === 'token' && second.kind === 'EXTERNAL' ? syntaxErrorAt(context, second) : undefined;
+		return first.kind === 'ALL' && second?.type === 'token' && second.kind === 'EXTERNAL'
+			? syntaxErrorAt(context, second)
+			: undefined;
 	},
 };
 
@@ -298,7 +432,10 @@ export function createChecks(tables: Tables): Record<string, GrammarCheck> {
 	const texts = readProductionTexts(tables);
 	const byText = new Map(checkedProductions.map((item) => [item.production, item.check]));
 	const production = (node: CstNode): string => `${node.kind}: ${texts[node.production] ?? ''}`;
-	const rules = new Set([...checkedProductions.map((item) => item.production.slice(0, item.production.indexOf(':'))), ...Object.keys(changeSetChecks)]);
+	const rules = new Set([
+		...checkedProductions.map((item) => item.production.slice(0, item.production.indexOf(':'))),
+		...Object.keys(changeSetChecks),
+	]);
 	const result: Record<string, GrammarCheck> = {};
 	for (const rule of rules) {
 		result[rule] = (node, source) => {

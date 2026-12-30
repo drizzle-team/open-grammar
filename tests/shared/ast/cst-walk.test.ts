@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cstText, type CstNode } from '../../../shared/parser/index.ts';
 import { buildAst } from '../../../dialects/postgres/src/ast/index.ts';
 import { parse } from '../../../dialects/postgres/src/dialect.ts';
 import { utils } from '../../../dialects/postgres/src/index.ts';
+import { type CstNode, cstText } from '../../../shared/parser/index.ts';
 
 const { walk, find, findAll, some, nodeAt, tokensOf, commentsOf, textOf, cstOf } = utils.cst;
 
@@ -29,7 +29,16 @@ test('walk visits nodes and tokens in source order, with functions by rule name'
 			},
 		},
 	});
-	assert.deepEqual(events, ['token SELECT', 'ColId a in columnref', 'token IDENT', 'end a', 'token FROM', 'ColId t in qualified_name', 'token IDENT', 'end t']);
+	assert.deepEqual(events, [
+		'token SELECT',
+		'ColId a in columnref',
+		'token IDENT',
+		'end a',
+		'token FROM',
+		'ColId t in qualified_name',
+		'token IDENT',
+		'end t',
+	]);
 });
 
 test('skip leaves out the children, stop ends the walk, and the path finds ancestors', () => {

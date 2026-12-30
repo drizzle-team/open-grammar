@@ -11,5 +11,7 @@ import { statementChecks } from './statements.ts';
 export const checks: Record<string, GrammarCheck> = { ...mysqlChecks, ...programChecks };
 for (const [rule, check] of [...Object.entries(statementChecks), ...Object.entries(definitionChecks)]) {
 	const first = checks[rule];
-	checks[rule] = first === undefined ? check : (node, source, context) => first(node, source, context) ?? check(node, source, context);
+	checks[rule] = first === undefined
+		? check
+		: (node, source, context) => first(node, source, context) ?? check(node, source, context);
 }

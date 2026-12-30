@@ -8,7 +8,14 @@ export const name = rule(() => choice(t.IDENT, t.QUOTED_IDENT));
  * A name of up to four parts: server, database, schema and object. A part can be empty, as in `db..t`. A column can have
  * a fifth part: `server.db.schema.table.column`. A grammar check counts the parts.
  */
-export const qualified_name = rule(() => choice(name, sequence(list('.'), name), sequence(qualified_name, '.', name), sequence(qualified_name, empty_parts, name)));
+export const qualified_name = rule(() =>
+	choice(
+		name,
+		sequence(list('.'), name),
+		sequence(qualified_name, '.', name),
+		sequence(qualified_name, empty_parts, name),
+	)
+);
 /** The dots of the empty parts, `..` or `...`. */
 export const empty_parts = rule(() => sequence('.', list('.')));
 

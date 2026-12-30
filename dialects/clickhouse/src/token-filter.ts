@@ -3,22 +3,74 @@ import type { LexToken } from '../../../shared/parser/types.ts';
 import { keywords } from './generated/keywords.ts';
 
 /** The keywords that cannot be an alias without AS. Where such a keyword is a name, its kind is KEYWORD_NAME. */
-const restrictedKeywords: ReadonlySet<string> = new Set(keywords.filter((keyword) => !keyword.isBareLabel).map((keyword) => keyword.token));
+const restrictedKeywords: ReadonlySet<string> = new Set(
+	keywords.filter((keyword) => !keyword.isBareLabel).map((keyword) => keyword.token),
+);
 const keywordKinds: ReadonlySet<string> = new Set(keywords.map((keyword) => keyword.token));
 
 /** The words of an interval kind, as `parseIntervalKind` in src/Parsers/parseIntervalKind.cpp reads them. */
 export const intervalUnits: ReadonlySet<string> = new Set([
-	...['NANOSECOND', 'NANOSECONDS', 'SQL_TSI_NANOSECOND', 'NS'],
-	...['MICROSECOND', 'MICROSECONDS', 'SQL_TSI_MICROSECOND'],
-	...['MILLISECOND', 'MILLISECONDS', 'SQL_TSI_MILLISECOND', 'MS'],
-	...['SECOND', 'SECONDS', 'SQL_TSI_SECOND', 'SS', 'S'],
-	...['MINUTE', 'MINUTES', 'SQL_TSI_MINUTE', 'MI', 'N'],
-	...['HOUR', 'HOURS', 'SQL_TSI_HOUR', 'HH', 'H'],
-	...['DAY', 'DAYS', 'SQL_TSI_DAY', 'DD', 'D'],
-	...['WEEK', 'WEEKS', 'SQL_TSI_WEEK', 'WK', 'WW'],
-	...['MONTH', 'MONTHS', 'SQL_TSI_MONTH', 'MM', 'M'],
-	...['QUARTER', 'QUARTERS', 'SQL_TSI_QUARTER', 'QQ', 'Q'],
-	...['YEAR', 'YEARS', 'SQL_TSI_YEAR', 'YYYY', 'YY'],
+	'NANOSECOND',
+	'NANOSECONDS',
+	'SQL_TSI_NANOSECOND',
+	'NS',
+
+	'MICROSECOND',
+	'MICROSECONDS',
+	'SQL_TSI_MICROSECOND',
+
+	'MILLISECOND',
+	'MILLISECONDS',
+	'SQL_TSI_MILLISECOND',
+	'MS',
+
+	'SECOND',
+	'SECONDS',
+	'SQL_TSI_SECOND',
+	'SS',
+	'S',
+
+	'MINUTE',
+	'MINUTES',
+	'SQL_TSI_MINUTE',
+	'MI',
+	'N',
+
+	'HOUR',
+	'HOURS',
+	'SQL_TSI_HOUR',
+	'HH',
+	'H',
+
+	'DAY',
+	'DAYS',
+	'SQL_TSI_DAY',
+	'DD',
+	'D',
+
+	'WEEK',
+	'WEEKS',
+	'SQL_TSI_WEEK',
+	'WK',
+	'WW',
+
+	'MONTH',
+	'MONTHS',
+	'SQL_TSI_MONTH',
+	'MM',
+	'M',
+
+	'QUARTER',
+	'QUARTERS',
+	'SQL_TSI_QUARTER',
+	'QQ',
+	'Q',
+
+	'YEAR',
+	'YEARS',
+	'SQL_TSI_YEAR',
+	'YYYY',
+	'YY',
 ]);
 
 /** The names whose arguments have keywords, as `getFunctionLayer` in src/Parsers/ExpressionListParsers.cpp knows them, with their token before `(`. */
@@ -33,7 +85,20 @@ const specialFunctions: ReadonlyMap<string, string> = new Map([
 	['LTRIM', 'TRIM_FUNCTION'],
 	['RTRIM', 'TRIM_FUNCTION'],
 	['POSITION', 'POSITION_FUNCTION'],
-	...['DATEADD', 'DATE_ADD', 'TIMESTAMPADD', 'TIMESTAMP_ADD', 'DATESUB', 'DATE_SUB', 'TIMESTAMPSUB', 'TIMESTAMP_SUB', 'DATEDIFF', 'DATE_DIFF', 'TIMESTAMPDIFF', 'TIMESTAMP_DIFF'].map((name) => [name, 'DATE_FUNCTION'] as const),
+	...[
+		'DATEADD',
+		'DATE_ADD',
+		'TIMESTAMPADD',
+		'TIMESTAMP_ADD',
+		'DATESUB',
+		'DATE_SUB',
+		'TIMESTAMPSUB',
+		'TIMESTAMP_SUB',
+		'DATEDIFF',
+		'DATE_DIFF',
+		'TIMESTAMPDIFF',
+		'TIMESTAMP_DIFF',
+	].map((name) => [name, 'DATE_FUNCTION'] as const),
 ]);
 
 /** The keywords that the grammar reads only as the first word of a phrase, with the words that can follow them. Before other words, they are names. */
@@ -58,10 +123,47 @@ const mergedPairs: ReadonlyMap<string, ReadonlyMap<string, string>> = new Map([
 ]);
 
 /** The words of the kinds of EXPLAIN. */
-const explainKinds: ReadonlySet<string> = new Set(['AST', 'SYNTAX', 'QUERY', 'TREE', 'PIPELINE', 'PLAN', 'ESTIMATE', 'TABLE', 'OVERRIDE', 'CURRENT', 'TRANSACTION', 'ANALYZE', 'WHATIF']);
+const explainKinds: ReadonlySet<string> = new Set([
+	'AST',
+	'SYNTAX',
+	'QUERY',
+	'TREE',
+	'PIPELINE',
+	'PLAN',
+	'ESTIMATE',
+	'TABLE',
+	'OVERRIDE',
+	'CURRENT',
+	'TRANSACTION',
+	'ANALYZE',
+	'WHATIF',
+]);
 
-const comparisonKinds: ReadonlySet<string> = new Set(['=', 'NOT_EQUALS', 'SPACESHIP', '<', '>', 'LESS_OR_EQUALS', 'GREATER_OR_EQUALS']);
-const joinWords: ReadonlySet<string> = new Set(['NATURAL', 'ANY', 'ALL', 'ASOF', 'SEMI', 'ANTI', 'ONLY', 'INNER', 'LEFT', 'RIGHT', 'FULL', 'CROSS', 'PASTE', 'JOIN']);
+const comparisonKinds: ReadonlySet<string> = new Set([
+	'=',
+	'NOT_EQUALS',
+	'SPACESHIP',
+	'<',
+	'>',
+	'LESS_OR_EQUALS',
+	'GREATER_OR_EQUALS',
+]);
+const joinWords: ReadonlySet<string> = new Set([
+	'NATURAL',
+	'ANY',
+	'ALL',
+	'ASOF',
+	'SEMI',
+	'ANTI',
+	'ONLY',
+	'INNER',
+	'LEFT',
+	'RIGHT',
+	'FULL',
+	'CROSS',
+	'PASTE',
+	'JOIN',
+]);
 const openKinds: ReadonlySet<string> = new Set(['(', '[', 'LEFT_BRACE']);
 const closeKinds: ReadonlySet<string> = new Set([')', ']', 'RIGHT_BRACE']);
 
@@ -71,7 +173,8 @@ function nameKind(kind: string): string {
 }
 
 function isName(token: LexToken | undefined): boolean {
-	return token !== undefined && (token.kind === 'IDENT' || token.kind === 'QUOTED_IDENT' || keywordKinds.has(token.kind));
+	return token !== undefined
+		&& (token.kind === 'IDENT' || token.kind === 'QUOTED_IDENT' || keywordKinds.has(token.kind));
 }
 
 /**
@@ -95,11 +198,17 @@ function isName(token: LexToken | undefined): boolean {
  *
  * Everywhere else such a word becomes a name.
  */
-export function filterTokens(source: string, tokens: readonly LexToken[], options: { readonly implicitSelect?: boolean } = {}): FilterResult {
+export function filterTokens(
+	source: string,
+	tokens: readonly LexToken[],
+	options: { readonly implicitSelect?: boolean } = {},
+): FilterResult {
 	const result: GrammarToken[] = [];
 	/** True from EXPLAIN to the statement that it explains, where the words before `=` are the names of settings. */
 	let isInExplainSettings = false;
-	const text = (token: LexToken | undefined) => (token === undefined ? '' : source.slice(token.start, token.end).toUpperCase());
+	const text = (
+		token: LexToken | undefined,
+	) => (token === undefined ? '' : source.slice(token.start, token.end).toUpperCase());
 	for (let index = 0; index < tokens.length; index++) {
 		const token = tokens[index];
 		const next = tokens[index + 1];
@@ -107,9 +216,14 @@ export function filterTokens(source: string, tokens: readonly LexToken[], option
 		let kind = token.kind;
 		switch (kind) {
 			case 'NOT':
-				if (startsOperand(previous) && !(previous !== undefined && operandStarts.has(previous.kind) && startsOperand(tokens[index - 2]))) break;
+				if (
+					startsOperand(previous)
+					&& !(previous !== undefined && operandStarts.has(previous.kind) && startsOperand(tokens[index - 2]))
+				) break;
 				if (next?.kind === 'BETWEEN') kind = 'NOT_BETWEEN';
-				else if (next?.kind === 'IN' || next?.kind === 'LIKE' || next?.kind === 'ILIKE' || next?.kind === 'SIMILAR') kind = 'NOT_LA';
+				else if (next?.kind === 'IN' || next?.kind === 'LIKE' || next?.kind === 'ILIKE' || next?.kind === 'SIMILAR') {
+					kind = 'NOT_LA';
+				}
 				break;
 			case 'GLOBAL':
 				if (next?.kind === 'IN' || (next?.kind === 'NOT' && tokens[index + 2]?.kind === 'IN')) kind = 'GLOBAL_LA';
@@ -125,10 +239,14 @@ export function filterTokens(source: string, tokens: readonly LexToken[], option
 				if (next?.kind !== 'STRING') kind = nameKind(kind);
 				break;
 			case 'EXISTS':
-				if (next?.kind !== '(' && previous !== undefined && previous.kind !== 'IF' && previous.kind !== 'NOT') kind = nameKind(kind);
+				if (next?.kind !== '(' && previous !== undefined && previous.kind !== 'IF' && previous.kind !== 'NOT') {
+					kind = nameKind(kind);
+				}
 				break;
 			case 'CODEC':
-				if (next?.kind !== '(' && !(isName(next) && (tokens[index + 2]?.kind === '(' || tokens[index + 2]?.kind === '.'))) kind = nameKind(kind);
+				if (
+					next?.kind !== '(' && !(isName(next) && (tokens[index + 2]?.kind === '(' || tokens[index + 2]?.kind === '.'))
+				) kind = nameKind(kind);
 				// `CODEC name (codecs)` declares the codecs of a column only when each item in the brackets is a codec or the name
 				// has a dot, as `codec Nullable(String)` is a column named codec.
 				else if (next?.kind !== '(' && !isCodecList(source, tokens, index + 2)) kind = nameKind(kind);
@@ -138,16 +256,22 @@ export function filterTokens(source: string, tokens: readonly LexToken[], option
 				if (next?.kind !== '(') kind = nameKind(kind);
 				break;
 			case 'ARRAY':
-				if (next?.kind !== 'JOIN' && !(next?.kind === '[' && isArrayConstructor(tokens, index + 1))) kind = nameKind(kind);
+				if (next?.kind !== 'JOIN' && !(next?.kind === '[' && isArrayConstructor(tokens, index + 1))) {
+					kind = nameKind(kind);
+				}
 				break;
 			case 'LOCAL':
-				if (previous?.kind !== 'AT' && !(joinWords.has(next?.kind ?? '') && !startsArrayJoin(tokens, index + 1))) kind = nameKind(kind);
+				if (previous?.kind !== 'AT' && !(joinWords.has(next?.kind ?? '') && !startsArrayJoin(tokens, index + 1))) {
+					kind = nameKind(kind);
+				}
 				break;
 			case 'ANY':
 			case 'ALL':
 			case 'SOME':
 				if (comparisonKinds.has(previous?.kind ?? '')) {
-					const isSubquery = next?.kind === '(' && (tokens[index + 2]?.kind === 'SELECT' || tokens[index + 2]?.kind === 'WITH' || tokens[index + 2]?.kind === '(');
+					const isSubquery = next?.kind === '('
+						&& (tokens[index + 2]?.kind === 'SELECT' || tokens[index + 2]?.kind === 'WITH'
+							|| tokens[index + 2]?.kind === '(');
 					if (!isSubquery && !(kind !== 'ANY' && next?.kind === '(')) kind = nameKind(kind);
 				} else if (kind === 'ALL' && previous?.kind === '(' && (next?.kind === ',' || next?.kind === ')')) {
 					kind = nameKind(kind);
@@ -165,14 +289,24 @@ export function filterTokens(source: string, tokens: readonly LexToken[], option
 		}
 		if (next?.kind === '[' && kind === 'SETTINGS') kind = nameKind(kind);
 		else if ((next?.kind === ',' || next?.kind === ')') && clauseWords.has(kind)) kind = nameKind(kind);
-		else if (kind === 'SETTINGS' && (next?.kind === 'FROM' || previous?.kind === 'CHANGED' || previous?.kind === 'FULL' || previous?.kind === 'SHOW')) kind = nameKind(kind);
+		else if (
+			kind === 'SETTINGS'
+			&& (next?.kind === 'FROM' || previous?.kind === 'CHANGED' || previous?.kind === 'FULL'
+				|| previous?.kind === 'SHOW')
+		) kind = nameKind(kind);
 		else if (kind === 'ALL' && next?.kind === ',') kind = nameKind(kind);
 		else if (kind === 'FORMAT' && next?.kind === '(') kind = nameKind(kind);
 		else if (kind === 'FROM' && previous?.kind === '(' && operatorKinds.has(next?.kind ?? '')) kind = nameKind(kind);
 		else if (kind === 'FROM' && previous?.kind === ',' && next?.kind === 'FROM') kind = nameKind(kind);
-		else if (kind === 'COMMENT' && next?.kind !== 'STRING' && next?.kind !== 'HEREDOC' && next?.kind !== 'COLUMN' && previous?.kind !== 'MODIFY') kind = nameKind(kind);
+		else if (
+			kind === 'COMMENT' && next?.kind !== 'STRING' && next?.kind !== 'HEREDOC' && next?.kind !== 'COLUMN'
+			&& previous?.kind !== 'MODIFY'
+		) kind = nameKind(kind);
 		else if (kind === 'FORMAT' && next?.kind === 'IDENT' && /^schema$/i.test(text(next))) kind = nameKind(kind);
-		else if ((kind === 'AFTER' || kind === 'UNTIL') && previous?.kind === 'LIMIT' && (next === undefined || countFollowers.has(next.kind))) kind = nameKind(kind);
+		else if (
+			(kind === 'AFTER' || kind === 'UNTIL') && previous?.kind === 'LIMIT'
+			&& (next === undefined || countFollowers.has(next.kind))
+		) kind = nameKind(kind);
 		const isSettingName = kind === 'SETTINGS' && tokens[index + 2]?.kind === '=';
 		const isInfileName = kind === 'FROM' && tokens[index + 2]?.kind !== 'STRING';
 		const merged = isSettingName || isInfileName ? undefined : mergedPairs.get(kind)?.get(next?.kind ?? '');
@@ -182,7 +316,10 @@ export function filterTokens(source: string, tokens: readonly LexToken[], option
 			continue;
 		}
 		const phrases = phraseStarts.get(kind);
-		if (phrases !== undefined && !phrases.some((phrase) => phrase.every((word, offset) => tokens[index + 1 + offset]?.kind === word))) kind = nameKind(kind);
+		if (
+			phrases !== undefined
+			&& !phrases.some((phrase) => phrase.every((word, offset) => tokens[index + 1 + offset]?.kind === word))
+		) kind = nameKind(kind);
 		if (kind === 'SETTINGS' && next?.kind === '(') kind = 'SETTINGS_BRACKET';
 		if (next?.kind === '(' && isName(token) && token.kind !== 'QUOTED_IDENT') {
 			const special = specialFunctions.get(text(token));
@@ -198,7 +335,27 @@ export function filterTokens(source: string, tokens: readonly LexToken[], option
 }
 
 /** The codecs of system.codecs of the pinned server, in upper case. */
-const codecs: ReadonlySet<string> = new Set(['PCO', 'GDEFLATE', 'SZ3', 'ALP', 'GCD', 'ZXC', 'AES_128_GCM_SIV', 'FPC', 'LZ4', 'AES_256_GCM_SIV', 'DOUBLEDELTA', 'GORILLA', 'NONE', 'MULTIPLE', 'LZ4HC', 'T64', 'QUANTIZED', 'DELTA', 'ZSTD']);
+const codecs: ReadonlySet<string> = new Set([
+	'PCO',
+	'GDEFLATE',
+	'SZ3',
+	'ALP',
+	'GCD',
+	'ZXC',
+	'AES_128_GCM_SIV',
+	'FPC',
+	'LZ4',
+	'AES_256_GCM_SIV',
+	'DOUBLEDELTA',
+	'GORILLA',
+	'NONE',
+	'MULTIPLE',
+	'LZ4HC',
+	'T64',
+	'QUANTIZED',
+	'DELTA',
+	'ZSTD',
+]);
 
 /**
  * True when the brackets after the name at the index hold codecs only, or when the name is `name.sub`, which no type can
@@ -227,9 +384,45 @@ function isCodecList(source: string, tokens: readonly LexToken[], index: number)
 
 /** The first words of the statements. With implicit_select, a statement that starts with another token is an expression. */
 const statementStarts: ReadonlySet<string> = new Set([
-	'SELECT', 'WITH', 'FROM', 'INSERT', 'CREATE', 'ATTACH', 'REPLACE', 'ALTER', 'DROP', 'DETACH', 'TRUNCATE', 'UNDROP', 'RENAME', 'EXCHANGE', 'SHOW', 'DESCRIBE',
-	'DESC', 'EXISTS', 'CHECK', 'OPTIMIZE', 'KILL', 'EXPLAIN', 'SYSTEM', 'BACKUP', 'RESTORE', 'SET', 'USE', 'GRANT', 'REVOKE', 'BEGIN', 'START', 'COMMIT', 'ROLLBACK',
-	'DELETE', 'UPDATE', 'MOVE', 'EXECUTE', '(', ';',
+	'SELECT',
+	'WITH',
+	'FROM',
+	'INSERT',
+	'CREATE',
+	'ATTACH',
+	'REPLACE',
+	'ALTER',
+	'DROP',
+	'DETACH',
+	'TRUNCATE',
+	'UNDROP',
+	'RENAME',
+	'EXCHANGE',
+	'SHOW',
+	'DESCRIBE',
+	'DESC',
+	'EXISTS',
+	'CHECK',
+	'OPTIMIZE',
+	'KILL',
+	'EXPLAIN',
+	'SYSTEM',
+	'BACKUP',
+	'RESTORE',
+	'SET',
+	'USE',
+	'GRANT',
+	'REVOKE',
+	'BEGIN',
+	'START',
+	'COMMIT',
+	'ROLLBACK',
+	'DELETE',
+	'UPDATE',
+	'MOVE',
+	'EXECUTE',
+	'(',
+	';',
 ]);
 
 /**
@@ -239,7 +432,9 @@ const statementStarts: ReadonlySet<string> = new Set([
  * alias, or the end.
  */
 function intervalKind(source: string, tokens: readonly LexToken[], index: number): string {
-	const word = (token: LexToken | undefined) => (token !== undefined && isName(token) ? source.slice(token.start, token.end).toUpperCase() : '');
+	const word = (
+		token: LexToken | undefined,
+	) => (token !== undefined && isName(token) ? source.slice(token.start, token.end).toUpperCase() : '');
 	const next = tokens[index + 1];
 	if (next === undefined) return 'IDENT';
 	if (next.kind === 'STRING') {
@@ -254,29 +449,119 @@ function intervalKind(source: string, tokens: readonly LexToken[], index: number
 			if (depth === 0) return 'IDENT';
 			depth--;
 		} else if (depth === 0) {
-			if (token.kind === ',' || token.kind === ';' || token.kind === 'AS' || restrictedKeywords.has(token.kind)) return 'IDENT';
-			if (position > index + 1 && intervalUnits.has(word(token)) && tokens[position - 1].kind !== '.') return 'INTERVAL';
+			if (token.kind === ',' || token.kind === ';' || token.kind === 'AS' || restrictedKeywords.has(token.kind)) {
+				return 'IDENT';
+			}
+			if (position > index + 1 && intervalUnits.has(word(token)) && tokens[position - 1].kind !== '.') {
+				return 'INTERVAL';
+			}
 		}
 	}
 	return 'IDENT';
 }
 
 /** The words that can follow the count of LIMIT, before which AFTER and UNTIL are names, as `parseLimitRange` reads them. */
-const countFollowers: ReadonlySet<string> = new Set(['AS', 'BY', 'OFFSET', 'WITH', 'AFTER', 'UNTIL', 'FETCH', 'SETTINGS', 'FORMAT', 'INTO', 'UNION', 'EXCEPT', 'INTERSECT', 'PARALLEL', ',', ')', ';']);
+const countFollowers: ReadonlySet<string> = new Set([
+	'AS',
+	'BY',
+	'OFFSET',
+	'WITH',
+	'AFTER',
+	'UNTIL',
+	'FETCH',
+	'SETTINGS',
+	'FORMAT',
+	'INTO',
+	'UNION',
+	'EXCEPT',
+	'INTERSECT',
+	'PARALLEL',
+	',',
+	')',
+	';',
+]);
 
 /** The words that start a clause or a set operation. Before `,` or `)`, such a word is a name. */
-const clauseWords: ReadonlySet<string> = new Set(['FROM', 'WHERE', 'PREWHERE', 'HAVING', 'QUALIFY', 'WINDOW', 'LIMIT', 'OFFSET', 'FETCH', 'SETTINGS', 'FORMAT', 'UNION', 'EXCEPT', 'INTERSECT', 'INTO', 'SELECT', 'EXPLAIN']);
+const clauseWords: ReadonlySet<string> = new Set([
+	'FROM',
+	'WHERE',
+	'PREWHERE',
+	'HAVING',
+	'QUALIFY',
+	'WINDOW',
+	'LIMIT',
+	'OFFSET',
+	'FETCH',
+	'SETTINGS',
+	'FORMAT',
+	'UNION',
+	'EXCEPT',
+	'INTERSECT',
+	'INTO',
+	'SELECT',
+	'EXPLAIN',
+]);
 
 /** The operators after an operand. FROM after `(` and before one of them is a column, as `(from IS NOT NULL)`. */
-const operatorKinds: ReadonlySet<string> = new Set(['IS', '=', 'NOT_EQUALS', '<', '>', 'LESS_OR_EQUALS', 'GREATER_OR_EQUALS', '+', '-', '*', '/', '%', 'AND', 'OR', 'IN', 'LIKE', 'ILIKE', 'NOT', 'BETWEEN', 'CONCAT', '.', '[', 'DOUBLE_COLON', 'QUESTION']);
+const operatorKinds: ReadonlySet<string> = new Set([
+	'IS',
+	'=',
+	'NOT_EQUALS',
+	'<',
+	'>',
+	'LESS_OR_EQUALS',
+	'GREATER_OR_EQUALS',
+	'+',
+	'-',
+	'*',
+	'/',
+	'%',
+	'AND',
+	'OR',
+	'IN',
+	'LIKE',
+	'ILIKE',
+	'NOT',
+	'BETWEEN',
+	'CONCAT',
+	'.',
+	'[',
+	'DOUBLE_COLON',
+	'QUESTION',
+]);
 
 /** The keywords after which an operand starts. */
-const operandStarts: ReadonlySet<string> = new Set(['SELECT', 'WHERE', 'PREWHERE', 'HAVING', 'QUALIFY', 'AND', 'OR', 'NOT', 'ON', 'BY', 'WHEN', 'THEN', 'ELSE', 'CASE', 'USING', 'IS', 'BETWEEN', 'LIKE', 'ILIKE', 'IN', 'ARROW', 'QUESTION', ':']);
+const operandStarts: ReadonlySet<string> = new Set([
+	'SELECT',
+	'WHERE',
+	'PREWHERE',
+	'HAVING',
+	'QUALIFY',
+	'AND',
+	'OR',
+	'NOT',
+	'ON',
+	'BY',
+	'WHEN',
+	'THEN',
+	'ELSE',
+	'CASE',
+	'USING',
+	'IS',
+	'BETWEEN',
+	'LIKE',
+	'ILIKE',
+	'IN',
+	'ARROW',
+	'QUESTION',
+	':',
+]);
 
 /** True when an operand starts after this token, so that NOT after it is the prefix operator. */
 function startsOperand(previous: LexToken | undefined): boolean {
 	if (previous === undefined) return true;
-	return previous.kind === ',' || previous.kind === '(' || previous.kind === '[' || operandStarts.has(previous.kind) || (operatorKinds.has(previous.kind) && previous.kind !== '.' && previous.kind !== '[');
+	return previous.kind === ',' || previous.kind === '(' || previous.kind === '[' || operandStarts.has(previous.kind)
+		|| (operatorKinds.has(previous.kind) && previous.kind !== '.' && previous.kind !== '[');
 }
 
 /** The tokens that can follow EXPLAIN: a kind, a setting, or the start of a statement. */
@@ -284,7 +569,8 @@ function startsExplained(tokens: readonly LexToken[], index: number): boolean {
 	const token = tokens[index];
 	if (token === undefined) return false;
 	if (tokens[index + 1]?.kind === '=') return true;
-	return token.kind === '(' || (keywordKinds.has(token.kind) && !restrictedKeywords.has(token.kind)) || token.kind === 'WITH' || token.kind === 'FROM';
+	return token.kind === '(' || (keywordKinds.has(token.kind) && !restrictedKeywords.has(token.kind))
+		|| token.kind === 'WITH' || token.kind === 'FROM';
 }
 
 /** True when a WHEN follows at the same level of brackets before a comma, a closing bracket or the end. */
@@ -345,7 +631,10 @@ export const recoveryCosts: RecoveryCosts = {
 };
 
 /** The message of a syntax error. The code is the ClickHouse error code SYNTAX_ERROR. */
-export function describeSyntaxError(source: string, token: GrammarToken | null): { readonly message: string; readonly code: string } {
+export function describeSyntaxError(
+	source: string,
+	token: GrammarToken | null,
+): { readonly message: string; readonly code: string } {
 	if (token === null || token.kind === ';') return { message: 'syntax error at the end of the statement', code: '62' };
 	return { message: `syntax error near "${source.slice(token.start, token.end)}"`, code: '62' };
 }

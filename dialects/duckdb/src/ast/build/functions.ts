@@ -1,7 +1,33 @@
-import type { CstNodes } from '../../generated/cst.ts';
 import type { QualifiedName } from '../../../../../shared/ast/node.ts';
-import { type BuildContext, childOf, childrenOfKind, createImpliedNode, createNode, createNodeAt, findChild, findFilledChild, hasToken, isFilled, isProduction, matchProduction, nodeAt, productionOf, unexpectedNode, wordOf } from '../cst.ts';
-import type { AllColumns, Expression, FrameBound, FunctionArgument, FunctionCall, SortItem, WindowFrame, WindowSpecification } from '../types/expressions.ts';
+import type { CstNodes } from '../../generated/cst.ts';
+import {
+	type BuildContext,
+	childOf,
+	childrenOfKind,
+	createImpliedNode,
+	createNode,
+	createNodeAt,
+	findChild,
+	findFilledChild,
+	hasToken,
+	isFilled,
+	isProduction,
+	matchProduction,
+	nodeAt,
+	productionOf,
+	unexpectedNode,
+	wordOf,
+} from '../cst.ts';
+import type {
+	AllColumns,
+	Expression,
+	FrameBound,
+	FunctionArgument,
+	FunctionCall,
+	SortItem,
+	WindowFrame,
+	WindowSpecification,
+} from '../types/expressions.ts';
 import { buildExpression, buildExpressionList, buildFunctionName, buildString, methodTargetOf } from './expressions.ts';
 import { buildType } from './types.ts';
 
@@ -11,7 +37,10 @@ type CallFields = Omit<FunctionCall, 'kind' | 'start' | 'end' | 'cst'>;
 export function buildFunctionArgument(ctx: BuildContext, node: CstNodes['func_arg_expr']): FunctionArgument {
 	const name = findChild(node, 'param_name');
 	if (name === null) return buildExpression(ctx, childOf(node, 'a_expr'));
-	return createNode(node, 'namedArgument', { name: wordOf(ctx, name), value: buildExpression(ctx, childOf(node, 'a_expr')) });
+	return createNode(node, 'namedArgument', {
+		name: wordOf(ctx, name),
+		value: buildExpression(ctx, childOf(node, 'a_expr')),
+	});
 }
 
 export function buildFunctionArguments(ctx: BuildContext, list: CstNodes['func_arg_list']): FunctionArgument[] {
@@ -19,14 +48,20 @@ export function buildFunctionArguments(ctx: BuildContext, list: CstNodes['func_a
 }
 
 function isPlainStar(argument: FunctionArgument): argument is AllColumns {
-	return argument.kind === 'allColumns' && argument.qualifier.length === 0 && argument.exclude.length === 0 && argument.replace.length === 0 && argument.rename.length === 0;
+	return argument.kind === 'allColumns' && argument.qualifier.length === 0 && argument.exclude.length === 0
+		&& argument.replace.length === 0 && argument.rename.length === 0;
 }
 
 /**
  * The fields of a call from the parts in its parentheses, as `func_application` and `opt_func_arguments` have them.
  * `leading` holds the arguments before the written ones, such as the expression of a method call.
  */
-export function callOf(ctx: BuildContext, node: CstNodes['func_application' | 'opt_func_arguments'], name: QualifiedName, leading: readonly Expression[]): CallFields {
+export function callOf(
+	ctx: BuildContext,
+	node: CstNodes['func_application' | 'opt_func_arguments'],
+	name: QualifiedName,
+	leading: readonly Expression[],
+): CallFields {
 	const list = findChild(node, 'func_arg_list');
 	const written = list === null ? [] : buildFunctionArguments(ctx, list);
 	const variadic = findChild(node, 'func_arg_expr');
@@ -83,7 +118,11 @@ function buildOver(ctx: BuildContext, node: CstNodes['over_clause']): FunctionCa
 }
 
 /** A call that the SQL implies, such as `date_part` for EXTRACT, without the parts that only a written call has. */
-function impliedCall(node: CstNodes['func_expr_common_subexpr'], name: string, argumentsList: readonly FunctionArgument[]): FunctionCall {
+function impliedCall(
+	node: CstNodes['func_expr_common_subexpr'],
+	name: string,
+	argumentsList: readonly FunctionArgument[],
+): FunctionCall {
 	return createNode(node, 'functionCall', {
 		name: [name],
 		arguments: argumentsList,
@@ -121,19 +160,32 @@ export function buildFunctionCommon(ctx: BuildContext, node: CstNodes['func_expr
 			return createNode(node, 'collationFor', { expression: buildExpression(ctx, matched.children[3]) });
 		case 'CAST ( a_expr AS Typename )':
 		case 'TRY_CAST ( a_expr AS Typename )':
-			return createNode(node, 'cast', { expression: buildExpression(ctx, matched.children[2]), type: buildType(ctx, childOf(matched, 'Typename')), isTry: text.startsWith('TRY_CAST') });
+			return createNode(node, 'cast', {
+				expression: buildExpression(ctx, matched.children[2]),
+				type: buildType(ctx, childOf(matched, 'Typename')),
+				isTry: text.startsWith('TRY_CAST'),
+			});
 		case 'TREAT ( a_expr AS Typename )':
-			return createNode(node, 'treat', { expression: buildExpression(ctx, matched.children[2]), type: buildType(ctx, childOf(matched, 'Typename')) });
+			return createNode(node, 'treat', {
+				expression: buildExpression(ctx, matched.children[2]),
+				type: buildType(ctx, childOf(matched, 'Typename')),
+			});
 		case 'EXTRACT ( extract_list )': {
 			const list = childOf(matched, 'extract_list');
 			if (list.children.length === 0) return impliedCall(node, 'date_part', []);
 			const field = childOf(list, 'extract_arg');
-			const fieldValue = field.children[0].type === 'node' && field.children[0].kind === 'Sconst' ? buildString(ctx, nodeAt(field, 0)) : createNode(field, 'stringLiteral', { value: wordOf(ctx, field).toLowerCase() });
+			const fieldValue = field.children[0].type === 'node' && field.children[0].kind === 'Sconst'
+				? buildString(ctx, nodeAt(field, 0))
+				: createNode(field, 'stringLiteral', { value: wordOf(ctx, field).toLowerCase() });
 			return impliedCall(node, 'date_part', [fieldValue, buildExpression(ctx, childOf(list, 'a_expr'))]);
 		}
 		case 'OVERLAY ( overlay_list )': {
 			const list = childOf(matched, 'overlay_list');
-			const parts = [buildExpression(ctx, nodeAt(list, 0)), buildExpression(ctx, nodeAt(childOf(list, 'overlay_placing'), 1)), buildExpression(ctx, nodeAt(childOf(list, 'substr_from'), 1))];
+			const parts = [
+				buildExpression(ctx, nodeAt(list, 0)),
+				buildExpression(ctx, nodeAt(childOf(list, 'overlay_placing'), 1)),
+				buildExpression(ctx, nodeAt(childOf(list, 'substr_from'), 1)),
+			];
 			const length = findChild(list, 'substr_for');
 			if (length !== null) parts.push(buildExpression(ctx, nodeAt(length, 1)));
 			return impliedCall(node, 'overlay', parts);
@@ -142,7 +194,13 @@ export function buildFunctionCommon(ctx: BuildContext, node: CstNodes['func_expr
 			return impliedCall(node, 'overlay', buildExpressionList(ctx, childOf(matched, 'expr_list')));
 		case 'POSITION ( position_list )': {
 			const list = childOf(matched, 'position_list');
-			return impliedCall(node, 'position', list.children.length === 0 ? [] : [buildExpression(ctx, nodeAt(list, 2)), buildExpression(ctx, nodeAt(list, 0))]);
+			return impliedCall(
+				node,
+				'position',
+				list.children.length === 0
+					? []
+					: [buildExpression(ctx, nodeAt(list, 2)), buildExpression(ctx, nodeAt(list, 0))],
+			);
 		}
 		case 'SUBSTRING ( substr_list )':
 			return impliedCall(node, 'substring', substringArguments(ctx, childOf(matched, 'substr_list')));
@@ -157,9 +215,14 @@ export function buildFunctionCommon(ctx: BuildContext, node: CstNodes['func_expr
 			return impliedCall(node, name, characters === null ? values : [...values, buildExpression(ctx, characters)]);
 		}
 		case 'NULLIF ( a_expr , a_expr )':
-			return impliedCall(node, 'nullif', [buildExpression(ctx, matched.children[2]), buildExpression(ctx, matched.children[4])]);
+			return impliedCall(node, 'nullif', [
+				buildExpression(ctx, matched.children[2]),
+				buildExpression(ctx, matched.children[4]),
+			]);
 		case 'COALESCE ( expr_list_opt_comma )':
-			return createNode(node, 'coalesce', { arguments: buildExpressionList(ctx, childOf(matched, 'expr_list_opt_comma')) });
+			return createNode(node, 'coalesce', {
+				arguments: buildExpressionList(ctx, childOf(matched, 'expr_list_opt_comma')),
+			});
 		default:
 			throw unexpectedNode(node);
 	}
@@ -172,7 +235,11 @@ function buildSortItem(ctx: BuildContext, node: CstNodes['sortby']): SortItem {
 	const operator = findChild(node, 'qual_all_Op');
 	return createNode(node, 'sortItem', {
 		expression: buildExpression(ctx, nodeAt(node, 0)),
-		direction: direction === null || direction.children.length === 0 ? null : hasToken(direction, 'DESC_P') ? 'desc' : 'asc',
+		direction: direction === null || direction.children.length === 0
+			? null
+			: hasToken(direction, 'DESC_P')
+			? 'desc'
+			: 'asc',
 		nulls: nulls.children.length === 0 ? null : hasToken(nulls, 'FIRST_P') ? 'first' : 'last',
 		usingOperator: operator === null ? null : operatorName(ctx, operator),
 	});
@@ -189,7 +256,12 @@ export function buildSortClause(ctx: BuildContext, node: CstNodes['sort_clause']
 	const list = findChild(node, 'sortby_list');
 	if (list !== null) return buildSortList(ctx, list);
 	const all = node.children[2];
-	const star = createNodeAt(node, all.start, all.end, 'allColumns', { qualifier: [], exclude: [], replace: [], rename: [] });
+	const star = createNodeAt(node, all.start, all.end, 'allColumns', {
+		qualifier: [],
+		exclude: [],
+		replace: [],
+		rename: [],
+	});
 	const direction = childOf(node, 'opt_asc_desc');
 	const nulls = childOf(node, 'opt_nulls_order');
 	return [
@@ -214,8 +286,19 @@ export function buildOptionalSortClause(ctx: BuildContext, node: CstNodes['opt_s
 
 function buildFrameBound(ctx: BuildContext, node: CstNodes['frame_bound']): FrameBound {
 	const text = productionOf(ctx, node);
-	const boundType = text === 'UNBOUNDED PRECEDING' ? 'unboundedPreceding' : text === 'UNBOUNDED FOLLOWING' ? 'unboundedFollowing' : text === 'CURRENT_P ROW' ? 'currentRow' : text === 'a_expr PRECEDING' ? 'preceding' : 'following';
-	return createNode(node, 'frameBound', { boundType, offset: text.startsWith('a_expr') ? buildExpression(ctx, nodeAt(node, 0)) : null });
+	const boundType = text === 'UNBOUNDED PRECEDING'
+		? 'unboundedPreceding'
+		: text === 'UNBOUNDED FOLLOWING'
+		? 'unboundedFollowing'
+		: text === 'CURRENT_P ROW'
+		? 'currentRow'
+		: text === 'a_expr PRECEDING'
+		? 'preceding'
+		: 'following';
+	return createNode(node, 'frameBound', {
+		boundType,
+		offset: text.startsWith('a_expr') ? buildExpression(ctx, nodeAt(node, 0)) : null,
+	});
 }
 
 /** `opt_frame_clause`. A frame with one bound has the implied end `CURRENT ROW`. */
@@ -227,13 +310,24 @@ function buildFrame(ctx: BuildContext, node: CstNodes['opt_frame_clause']): Wind
 	return createNode(node, 'windowFrame', {
 		unit: hasToken(node, 'ROWS') ? 'rows' : hasToken(node, 'GROUPS') ? 'groups' : 'range',
 		startBound: buildFrameBound(ctx, bounds[0]),
-		endBound: bounds.length > 1 ? buildFrameBound(ctx, bounds[1]) : createImpliedNode(extent, 'frameBound', { boundType: 'currentRow', offset: null }),
-		exclusion: hasToken(exclusion, 'CURRENT_P') ? 'currentRow' : hasToken(exclusion, 'GROUP_P') ? 'group' : hasToken(exclusion, 'TIES') ? 'ties' : null,
+		endBound: bounds.length > 1
+			? buildFrameBound(ctx, bounds[1])
+			: createImpliedNode(extent, 'frameBound', { boundType: 'currentRow', offset: null }),
+		exclusion: hasToken(exclusion, 'CURRENT_P')
+			? 'currentRow'
+			: hasToken(exclusion, 'GROUP_P')
+			? 'group'
+			: hasToken(exclusion, 'TIES')
+			? 'ties'
+			: null,
 	});
 }
 
 /** `window_specification`. */
-export function buildWindowSpecification(ctx: BuildContext, node: CstNodes['window_specification']): WindowSpecification {
+export function buildWindowSpecification(
+	ctx: BuildContext,
+	node: CstNodes['window_specification'],
+): WindowSpecification {
 	const name = childOf(node, 'opt_existing_window_name');
 	const partition = childOf(node, 'opt_partition_clause');
 	return createNode(node, 'windowSpecification', {

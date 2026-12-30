@@ -1,6 +1,6 @@
-import type { CstNodes } from '../../generated/cst.ts';
-import { childrenOfKind, integerOf, wordOf, type BuildContext } from '../cst.ts';
 import { childOf, createNode, findChild, hasToken } from '../../../../../shared/ast/cst.ts';
+import type { CstNodes } from '../../generated/cst.ts';
+import { type BuildContext, childrenOfKind, integerOf, wordOf } from '../cst.ts';
 import type { Expression } from '../types/expressions.ts';
 import type { AlterStatistics, CreateStatistics, StatisticsElement } from '../types/tables.ts';
 import { buildExpression } from './expressions.ts';
@@ -16,19 +16,33 @@ export function buildCreateStatistics(ctx: BuildContext, node: CstNodes['CreateS
 		name: name === null ? null : buildQualifiedName(ctx, name),
 		hasIfNotExists: hasToken(node, 'IF_P'),
 		statisticsKinds: buildOptionalNameList(ctx, childOf(node, 'opt_name_list')),
-		elements: childrenOfKind(childOf(node, 'stats_params'), 'stats_param').map((item) => buildStatisticsElement(ctx, item)),
+		elements: childrenOfKind(childOf(node, 'stats_params'), 'stats_param').map((item) =>
+			buildStatisticsElement(ctx, item)
+		),
 		from: buildFromList(ctx, childOf(node, 'from_list')),
 	});
 }
 
 function buildStatisticsElement(ctx: BuildContext, node: CstNodes['stats_param']): StatisticsElement {
 	const name = findChild(node, 'ColId');
-	if (name !== null) return createNode<StatisticsElement>(node, { kind: 'statisticsElement', column: wordOf(ctx.source, name), expression: null });
+	if (name !== null) {
+		return createNode<StatisticsElement>(node, {
+			kind: 'statisticsElement',
+			column: wordOf(ctx.source, name),
+			expression: null,
+		});
+	}
 	const call = findChild(node, 'func_expr_windowless');
-	const expression: Expression = call === null ? buildExpression(ctx, childOf(node, 'a_expr')) : buildFunctionExpression(ctx, call);
+	const expression: Expression = call === null
+		? buildExpression(ctx, childOf(node, 'a_expr'))
+		: buildFunctionExpression(ctx, call);
 	// `(a)` is the same as the column `a`.
 	if (expression.kind === 'columnReference' && expression.name.length === 1) {
-		return createNode<StatisticsElement>(node, { kind: 'statisticsElement', column: expression.name[0], expression: null });
+		return createNode<StatisticsElement>(node, {
+			kind: 'statisticsElement',
+			column: expression.name[0],
+			expression: null,
+		});
 	}
 	return createNode<StatisticsElement>(node, { kind: 'statisticsElement', column: null, expression });
 }

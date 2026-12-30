@@ -10,6 +10,13 @@ import { defaultSqlMode } from './oracle.ts';
 import { servers } from './servers.ts';
 
 const path = join(import.meta.dirname, 'structure.json');
-const mysqlCases: Array<{ expression: string; sqlMode?: string }> = JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', 'mysql', 'conformance', 'structure.json'), 'utf8'));
-writeFileSync(path, JSON.stringify(mysqlCases.map(({ expression, sqlMode }) => ({ expression, ...(sqlMode === undefined ? {} : { sqlMode }) }))));
+const mysqlCases: Array<{ expression: string; sqlMode?: string }> = JSON.parse(
+	readFileSync(join(import.meta.dirname, '..', '..', 'mysql', 'conformance', 'structure.json'), 'utf8'),
+);
+writeFileSync(
+	path,
+	JSON.stringify(
+		mysqlCases.map(({ expression, sqlMode }) => ({ expression, ...(sqlMode === undefined ? {} : { sqlMode }) })),
+	),
+);
 await writeStructure(path, servers, defaultSqlMode);

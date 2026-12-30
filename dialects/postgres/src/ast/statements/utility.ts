@@ -3,7 +3,17 @@ import { buildCopy } from '../build/copy.ts';
 import { buildCloseCursor, buildDeclareCursor, buildFetch } from '../build/cursors.ts';
 import { buildDrop } from '../build/drop.ts';
 import { buildExplain } from '../build/explain.ts';
-import { buildAnalyze, buildCheckpoint, buildDiscard, buildLock, buildRefreshMaterializedView, buildReindex, buildRepack, buildTruncate, buildVacuum } from '../build/maintenance.ts';
+import {
+	buildAnalyze,
+	buildCheckpoint,
+	buildDiscard,
+	buildLock,
+	buildRefreshMaterializedView,
+	buildReindex,
+	buildRepack,
+	buildTruncate,
+	buildVacuum,
+} from '../build/maintenance.ts';
 import { buildDeallocate, buildExecuteStatement, buildPrepare } from '../build/prepared.ts';
 import { buildAlterObjectDepends, buildAlterObjectSchema, buildAlterOwner, buildRename } from '../build/rename.ts';
 import { buildTransaction } from '../build/transactions.ts';

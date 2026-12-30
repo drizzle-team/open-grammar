@@ -1,7 +1,17 @@
 import type { CheckContext, CheckError, Dialect, GrammarToken, StatementRange } from './dialect.ts';
-import { grammarOf, Parser, terminalOf, type Grammar, type NodeCallback } from './parser.ts';
+import { type Grammar, grammarOf, type NodeCallback, Parser, terminalOf } from './parser.ts';
 import type { Repair } from './recovery.ts';
-import type { CstElement, CstNode, CstToken, LexToken, ParseError, ParsedStatement, ParseResult, Trivia, TriviaKind } from './types.ts';
+import type {
+	CstElement,
+	CstNode,
+	CstToken,
+	LexToken,
+	ParsedStatement,
+	ParseError,
+	ParseResult,
+	Trivia,
+	TriviaKind,
+} from './types.ts';
 
 /**
  * The repair step of the parse after a syntax error, bound to the recovery costs of one dialect.
@@ -82,14 +92,17 @@ class StatementParser {
 				at: (index) => parser.elements[index + 1],
 			};
 			for (let symbol = tables.terminalCount; symbol < tables.symbolNames.length; symbol++) {
-				const check = Object.hasOwn(checks, tables.symbolNames[symbol]) ? checks[tables.symbolNames[symbol]] : undefined;
+				const check = Object.hasOwn(checks, tables.symbolNames[symbol])
+					? checks[tables.symbolNames[symbol]]
+					: undefined;
 				if (check === undefined) continue;
 				callbacks[symbol] = (node: CstNode): void => {
 					if (state.error !== null || state.isStopped) return;
 					const error = check(node, state.source, context);
 					if (error !== undefined) {
 						state.error = error;
-						state.errorTime = state.index + (this.parser.hasReadLookahead ? reductionAfterReadOffset : reductionBeforeReadOffset);
+						state.errorTime = state.index
+							+ (this.parser.hasReadLookahead ? reductionAfterReadOffset : reductionBeforeReadOffset);
 					}
 				};
 			}
@@ -98,7 +111,12 @@ class StatementParser {
 		this.parser = parser;
 	}
 
-	run(source: string, grammarTokens: readonly GrammarToken[], tokens: readonly CstToken[], endOffset: number): StatementRun {
+	run(
+		source: string,
+		grammarTokens: readonly GrammarToken[],
+		tokens: readonly CstToken[],
+		endOffset: number,
+	): StatementRun {
 		const parser = this.parser;
 		const tables = this.grammar.tables;
 		const state = this.checkState;
@@ -107,7 +125,9 @@ class StatementParser {
 		state.isStopped = false;
 		parser.reset();
 		const terminals = new Int32Array(grammarTokens.length);
-		for (let index = 0; index < grammarTokens.length; index++) terminals[index] = terminalOf(this.grammar, grammarTokens[index].kind);
+		for (let index = 0; index < grammarTokens.length; index++) {
+			terminals[index] = terminalOf(this.grammar, grammarTokens[index].kind);
+		}
 		const deletedNodes: CstNode[] = [];
 		/** The tokens that the parser got after the first syntax error, real and inserted. */
 		const pushedAfterError: { terminal: number; token: CstToken }[] = [];
@@ -167,7 +187,15 @@ class StatementParser {
 				pushedAfterError.push({ terminal, token });
 			}
 		}
-		return { parser, failedIndex, stoppedIndex, hasRepair: repairCount > 0, deletedNodes, checkError: state.error, checkTime: state.errorTime };
+		return {
+			parser,
+			failedIndex,
+			stoppedIndex,
+			hasRepair: repairCount > 0,
+			deletedNodes,
+			checkError: state.error,
+			checkTime: state.errorTime,
+		};
 	}
 }
 
@@ -239,7 +267,11 @@ export class ParseRunner {
 	 */
 	parse(source: string): ParseResult {
 		const lexed = this.dialect.tokenize(source);
-		const input: SplitText = { tokens: lexed.tokens, lexicalErrors: lexed.errors, ranges: this.dialect.splitStatements(lexed.tokens, source) };
+		const input: SplitText = {
+			tokens: lexed.tokens,
+			lexicalErrors: lexed.errors,
+			ranges: this.dialect.splitStatements(lexed.tokens, source),
+		};
 		const statements: ParsedStatement[] = [];
 		const errors: ParseError[] = [];
 		let cursor = 0;
@@ -260,7 +292,11 @@ export class ParseRunner {
 	 */
 	parseWhole(source: string, mode?: string): ParsedStatement {
 		const lexed = this.dialect.tokenize(source);
-		const input: SplitText = { tokens: lexed.tokens, lexicalErrors: lexed.errors, ranges: [{ start: 0, end: lexed.tokens.length }] };
+		const input: SplitText = {
+			tokens: lexed.tokens,
+			lexicalErrors: lexed.errors,
+			ranges: [{ start: 0, end: lexed.tokens.length }],
+		};
 		return this.parseStatement(source, input, 0, 0, 0, mode).statement;
 	}
 
@@ -270,7 +306,14 @@ export class ParseRunner {
 	 * The result depends only on the text from the end of the previous terminator to the end of this terminator,
 	 * or to the end of the source for a last statement without a terminator. Its offsets are absolute.
 	 */
-	parseStatement(source: string, input: SplitText, statementIndex: number, cursor: number, lexicalIndex: number, mode?: string): StatementOutcome {
+	parseStatement(
+		source: string,
+		input: SplitText,
+		statementIndex: number,
+		cursor: number,
+		lexicalIndex: number,
+		mode?: string,
+	): StatementOutcome {
 		const ranges = input.ranges;
 		const range: StatementRange = ranges[statementIndex];
 		const isLast = statementIndex === ranges.length - 1;
@@ -285,7 +328,9 @@ export class ParseRunner {
 		if (range.terminator !== undefined) sourceTokens.push(tokens[range.terminator]);
 		let grammarTokens = dialect.filterTokens(source, sourceTokens).tokens;
 		const lastToken = grammarTokens[grammarTokens.length - 1];
-		if (lastToken !== undefined && lastToken.tokenIndex >= statementTokenCount) grammarTokens = grammarTokens.slice(0, -1);
+		if (lastToken !== undefined && lastToken.tokenIndex >= statementTokenCount) {
+			grammarTokens = grammarTokens.slice(0, -1);
+		}
 
 		const cstTokens = new Array<CstToken>(grammarTokens.length);
 		for (let index = 0; index < grammarTokens.length; index++) {
@@ -312,7 +357,15 @@ export class ParseRunner {
 		if (mode !== undefined) {
 			const offset = grammarTokens.length > 0 ? grammarTokens[0].start : source.length;
 			grammarTokens = [{ kind: mode, start: offset, end: offset, tokenIndex: 0, tokenCount: 0 }, ...grammarTokens];
-			cstTokens.unshift({ type: 'token', kind: mode, tokenClass: 'keyword', start: offset, end: offset, leading: noTrivia, isMissing: false });
+			cstTokens.unshift({
+				type: 'token',
+				kind: mode,
+				tokenClass: 'keyword',
+				start: offset,
+				end: offset,
+				leading: noTrivia,
+				isMissing: false,
+			});
 		}
 
 		let terminator: CstToken | undefined;
@@ -335,7 +388,9 @@ export class ParseRunner {
 		// A statement without a terminator that is not the last one ends at the next token, which the parse sees as its end.
 		let next: LexToken | undefined;
 		if (terminator === undefined && !isLast) {
-			for (let index = range.end; index < tokens.length && next === undefined; index++) if (!tokens[index].isTrivia) next = tokens[index];
+			for (let index = range.end; index < tokens.length && next === undefined; index++) {
+				if (!tokens[index].isTrivia) next = tokens[index];
+			}
 		}
 		const endOffset = terminator !== undefined ? terminator.start : next !== undefined ? next.start : source.length;
 		const run = this.statementParser.run(source, grammarTokens, cstTokens, endOffset);
@@ -361,7 +416,10 @@ export class ParseRunner {
 		let tokenIndex = 0;
 		while (lexicalIndex < lexicalErrors.length && lexicalErrors[lexicalIndex].start < rangeEnd) {
 			const error = lexicalErrors[lexicalIndex];
-			while (tokenIndex < grammarTokens.length && (grammarTokens[tokenIndex].readEnd ?? grammarTokens[tokenIndex].end) <= error.start) tokenIndex++;
+			while (
+				tokenIndex < grammarTokens.length
+				&& (grammarTokens[tokenIndex].readEnd ?? grammarTokens[tokenIndex].end) <= error.start
+			) tokenIndex++;
 			consider(error, tokenIndex + lexicalTimeOffset);
 			lexicalIndex++;
 		}
@@ -391,20 +449,43 @@ export class ParseRunner {
 			if (run.failedIndex < grammarTokens.length) {
 				failedToken = grammarTokens[run.failedIndex];
 			} else if (terminator !== undefined) {
-				failedToken = { kind: terminator.kind, start: terminator.start, end: terminator.end, tokenIndex: statementTokenCount, tokenCount: 1 };
+				failedToken = {
+					kind: terminator.kind,
+					start: terminator.start,
+					end: terminator.end,
+					tokenIndex: statementTokenCount,
+					tokenCount: 1,
+				};
 			} else if (next !== undefined) {
-				failedToken = { kind: next.kind, start: next.start, end: next.end, tokenIndex: statementTokenCount, tokenCount: 1 };
+				failedToken = {
+					kind: next.kind,
+					start: next.start,
+					end: next.end,
+					tokenIndex: statementTokenCount,
+					tokenCount: 1,
+				};
 			}
 			const described = dialect.syntaxError(source, failedToken, grammarTokens, run.failedIndex);
 			const errorStart = described.start ?? (failedToken !== null ? failedToken.start : source.length);
 			const errorEnd = described.end ?? (failedToken !== null ? failedToken.end : source.length);
-			consider({ kind: 'syntax', message: described.message, code: described.code, start: errorStart, end: errorEnd }, run.failedIndex + syntaxErrorOffset);
+			consider(
+				{ kind: 'syntax', message: described.message, code: described.code, start: errorStart, end: errorEnd },
+				run.failedIndex + syntaxErrorOffset,
+			);
 		}
 
 		const statementErrors: ParseError[] = firstError !== undefined ? [firstError] : [];
 
 		return {
-			statement: { index: statementIndex, start, end, cst, terminator, errors: statementErrors, hasRepair: run.hasRepair },
+			statement: {
+				index: statementIndex,
+				start,
+				end,
+				cst,
+				terminator,
+				errors: statementErrors,
+				hasRepair: run.hasRepair,
+			},
 			cursor,
 			lexicalIndex,
 		};

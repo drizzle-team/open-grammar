@@ -1,4 +1,12 @@
-import { addAlternatives, fallback, optional, removeAlternatives, rule, sequence, token } from '../../../../generator/rules.ts';
+import {
+	addAlternatives,
+	fallback,
+	optional,
+	removeAlternatives,
+	rule,
+	sequence,
+	token,
+} from '../../../../generator/rules.ts';
 import {
 	ALTER,
 	AS,
@@ -74,4 +82,7 @@ export const statements = addAlternatives(
 );
 
 /** CREATE INDEX of libSQL has an index type after the name. */
-export const createIndexWithoutType = removeAlternatives(cmd, sequence(createkw, uniqueflag, INDEX, ifnotexists, nm, dbnm, ON, nm, LP, sortlist, RP, where_opt));
+export const createIndexWithoutType = removeAlternatives(
+	cmd,
+	sequence(createkw, uniqueflag, INDEX, ifnotexists, nm, dbnm, ON, nm, LP, sortlist, RP, where_opt),
+);

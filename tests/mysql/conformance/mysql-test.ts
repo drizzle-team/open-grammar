@@ -6,11 +6,11 @@
 // The default directory is ~/.cache/open-grammar-mysql-test.
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkAll, mysqlTarget, printReports, type OracleTarget } from './oracle.ts';
+import { checkAll, mysqlTarget, type OracleTarget, printReports } from './oracle.ts';
 
 /** A tag of a server repository whose mysql-test directory holds the suite. */
 export interface MysqlTestSource {
@@ -18,7 +18,10 @@ export interface MysqlTestSource {
 	readonly tag: string;
 }
 
-export const mysqlTestSource: MysqlTestSource = { repository: 'https://github.com/mysql/mysql-server.git', tag: 'mysql-9.7.4' };
+export const mysqlTestSource: MysqlTestSource = {
+	repository: 'https://github.com/mysql/mysql-server.git',
+	tag: 'mysql-9.7.4',
+};
 const repositoryRoot = resolve(import.meta.dirname, '..', '..', '..');
 
 export interface MysqlTestStatement {
@@ -37,7 +40,9 @@ export function outsideRepository(directory: string): string {
 	const absolute = resolve(directory);
 	const path = relative(repositoryRoot, absolute);
 	if (path === '' || (!path.startsWith('..') && !path.startsWith(sep))) {
-		throw new Error(`${absolute} is inside the repository. Choose a directory outside of ${repositoryRoot}, because mysql-test is GPL-2.0.`);
+		throw new Error(
+			`${absolute} is inside the repository. Choose a directory outside of ${repositoryRoot}, because mysql-test is GPL-2.0.`,
+		);
 	}
 	return absolute;
 }
@@ -59,14 +64,14 @@ export function downloadMysqlTest(directory: string, from: MysqlTestSource = mys
 // command that starts with one of these words is not SQL.
 const commands = new Set(
 	(
-		'append_file assert cat_file change_user character_set chmod connect connection copy_file copy_files_wildcard dec delimiter die ' +
-		'diff_files dirty_close disconnect echo end end_timer error eval exec exec_in_background execw exit expr file_exists force-cpdir ' +
-		'force-rmdir horizontal_results if inc let list_files list_files_append_file list_files_write_file lowercase_result mkdir ' +
-		'move_file output partially_sorted_result perl ping query query_attributes query_get_value query_horizontal query_vertical ' +
-		'real_sleep reap remove_file remove_files_wildcard replace_column replace_numeric_round replace_regex replace_result ' +
-		'reset_connection result_format rmdir save_master_pos send send_eval send_quit send_shutdown shutdown_server skip ' +
-		'skip_if_hypergraph sleep sorted_result source start_timer sync_slave_with_master sync_with_master system vertical_results ' +
-		'wait_for_slave_to_stop while write_file'
+		'append_file assert cat_file change_user character_set chmod connect connection copy_file copy_files_wildcard dec delimiter die '
+		+ 'diff_files dirty_close disconnect echo end end_timer error eval exec exec_in_background execw exit expr file_exists force-cpdir '
+		+ 'force-rmdir horizontal_results if inc let list_files list_files_append_file list_files_write_file lowercase_result mkdir '
+		+ 'move_file output partially_sorted_result perl ping query query_attributes query_get_value query_horizontal query_vertical '
+		+ 'real_sleep reap remove_file remove_files_wildcard replace_column replace_numeric_round replace_regex replace_result '
+		+ 'reset_connection result_format rmdir save_master_pos send send_eval send_quit send_shutdown shutdown_server skip '
+		+ 'skip_if_hypergraph sleep sorted_result source start_timer sync_slave_with_master sync_with_master system vertical_results '
+		+ 'wait_for_slave_to_stop while write_file'
 	).split(' '),
 );
 // The commands that send their argument to the server as SQL.
@@ -214,7 +219,9 @@ function findDelimiter(text: string, delimiter: string): number {
 function findFiles(directory: string, extensions: readonly string[]): string[] {
 	const files: string[] = [];
 	for (const entry of readdirSync(directory, { withFileTypes: true, recursive: true })) {
-		if (entry.isFile() && extensions.some((extension) => entry.name.endsWith(extension))) files.push(join(entry.parentPath, entry.name));
+		if (entry.isFile() && extensions.some((extension) => entry.name.endsWith(extension))) {
+			files.push(join(entry.parentPath, entry.name));
+		}
 	}
 	return files.sort();
 }
@@ -232,7 +239,10 @@ function readText(path: string): string {
 
 // The .test files are the tests. The .inc files are parts that the tests
 // include, and they count only when a ported statement is compared.
-export function readMysqlTestStatements(mysqlTestDirectory: string, extensions: readonly string[] = ['.test']): MysqlTestStatement[] {
+export function readMysqlTestStatements(
+	mysqlTestDirectory: string,
+	extensions: readonly string[] = ['.test'],
+): MysqlTestStatement[] {
 	const statements: MysqlTestStatement[] = [];
 	for (const path of findFiles(mysqlTestDirectory, extensions)) {
 		statements.push(...extractStatements(relative(mysqlTestDirectory, path), readText(path)));
@@ -251,18 +261,32 @@ export async function runMysqlTest(from: MysqlTestSource, target: OracleTarget, 
 	const mysqlTestDirectory = downloadMysqlTest(outsideRepository(directory), from);
 	const statements = readMysqlTestStatements(mysqlTestDirectory);
 	const skipped = new Map<string, number>();
-	for (const statement of statements) if (statement.skip) skipped.set(statement.skip, (skipped.get(statement.skip) ?? 0) + 1);
+	for (const statement of statements) {
+		if (statement.skip) skipped.set(statement.skip, (skipped.get(statement.skip) ?? 0) + 1);
+	}
 	const unique = new Map<string, MysqlTestStatement>();
-	for (const statement of statements) if (!statement.skip && !unique.has(statement.sql)) unique.set(statement.sql, statement);
+	for (const statement of statements) {
+		if (!statement.skip && !unique.has(statement.sql)) unique.set(statement.sql, statement);
+	}
 	console.log(`Statements: ${statements.length}`);
 	for (const [reason, count] of skipped) console.log(`  skipped for ${reason}: ${count}`);
 	console.log(`Distinct statements that the oracle checks: ${unique.size}`);
 	const checked = [...unique.values()];
 	const { answers, reports } = await checkAll(checked, target);
 	const outputPath = join(directory, `${from.tag}-answers.json`);
-	writeFileSync(outputPath, '[\n' + checked.map((statement, index) => JSON.stringify({ ...statement, answers: answers[index] })).join(',\n') + '\n]\n');
+	writeFileSync(
+		outputPath,
+		'[\n' + checked.map((statement, index) => JSON.stringify({ ...statement, answers: answers[index] })).join(',\n')
+			+ '\n]\n',
+	);
 	printReports(answers, reports, target.title);
 	console.log(`The answers are in ${outputPath}.`);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await runMysqlTest(mysqlTestSource, mysqlTarget, process.argv[2] ?? join(homedir(), '.cache', 'open-grammar-mysql-test'));
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+	await runMysqlTest(
+		mysqlTestSource,
+		mysqlTarget,
+		process.argv[2] ?? join(homedir(), '.cache', 'open-grammar-mysql-test'),
+	);
+}

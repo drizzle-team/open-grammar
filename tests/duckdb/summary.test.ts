@@ -54,8 +54,8 @@ test('the parts of a query that write: WITH queries, nextval, functions that Duc
 	assert.deepEqual(summaryOf('SELECT 1 INTO t')[1], ['CREATE TABLE']);
 	const lock = createDocument('SELECT * FROM t FOR UPDATE').summary(0).writes ?? [];
 	assert.deepEqual(lock.map((write) => [write.command, write.isLock]), [['FOR UPDATE', true]]);
-	assert.deepEqual(summaryOf('EXPLAIN ANALYZE SELECT nextval(\'s\')')[1], ['FUNCTION']);
-	assert.deepEqual(summaryOf('EXPLAIN SELECT nextval(\'s\')')[1], []);
+	assert.deepEqual(summaryOf("EXPLAIN ANALYZE SELECT nextval('s')")[1], ['FUNCTION']);
+	assert.deepEqual(summaryOf("EXPLAIN SELECT nextval('s')")[1], []);
 });
 
 test('every other statement writes, with its command', () => {
@@ -90,22 +90,22 @@ test('every other statement writes, with its command', () => {
 		'CALL checkpoint()': 'CALL',
 		'SET threads = 4': 'SET',
 		'RESET ALL': 'RESET',
-		'CHECKPOINT': 'CHECKPOINT',
+		CHECKPOINT: 'CHECKPOINT',
 		'FORCE CHECKPOINT': 'CHECKPOINT',
-		'VACUUM': 'VACUUM',
+		VACUUM: 'VACUUM',
 		'ANALYZE t': 'ANALYZE',
-		'BEGIN': 'BEGIN',
+		BEGIN: 'BEGIN',
 		'START TRANSACTION': 'BEGIN',
-		'COMMIT': 'COMMIT',
-		'END': 'COMMIT',
-		'ABORT': 'ROLLBACK',
+		COMMIT: 'COMMIT',
+		END: 'COMMIT',
+		ABORT: 'ROLLBACK',
 		'PREPARE p AS SELECT 1': 'PREPARE',
 		'EXECUTE p': 'EXECUTE',
 		'DEALLOCATE p': 'DEALLOCATE',
 		"COMMENT ON TABLE t IS 'x'": 'COMMENT',
 		'CREATE EXTERNAL RESOURCE quack': 'CREATE EXTERNAL RESOURCE',
-		'CONNECT': 'CONNECT',
-		'DISCONNECT': 'DISCONNECT',
+		CONNECT: 'CONNECT',
+		DISCONNECT: 'DISCONNECT',
 		'EXPLAIN INSERT INTO t VALUES (1)': 'EXPLAIN',
 	};
 	for (const [sql, command] of Object.entries(writes)) {
@@ -124,7 +124,11 @@ test('a statement with an error has no writes, so it never looks like a read', (
 
 test('DuckDB refuses none of the statements that the summary calls a read in a READ ONLY transaction without external access', () => {
 	// tools/summary.ts runs the corpus and its own statements in DuckDB 2.0.1 and stores the answers.
-	const report = JSON.parse(readFileSync(new URL('conformance/summary.json', import.meta.url), 'utf8')) as { counts: Record<string, number>; misses: unknown[]; ownMisses: unknown[] };
+	const report = JSON.parse(readFileSync(new URL('conformance/summary.json', import.meta.url), 'utf8')) as {
+		counts: Record<string, number>;
+		misses: unknown[];
+		ownMisses: unknown[];
+	};
 	assert.deepEqual([report.misses, report.ownMisses], [[], []]);
 	assert.ok(report.counts.ran > 10_000);
 });

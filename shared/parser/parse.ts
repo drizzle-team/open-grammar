@@ -1,10 +1,10 @@
 import { ParseRunner } from './dialect-parser.ts';
 import type { Dialect } from './dialect.ts';
-import { grammarOf, type Grammar } from './parser.ts';
+import { type Grammar, grammarOf } from './parser.ts';
 import { createRepairs } from './recovery.ts';
 import type { ParseResult } from './types.ts';
 
-export { trailingTrivia, type SplitText, type StatementOutcome } from './dialect-parser.ts';
+export { type SplitText, type StatementOutcome, trailingTrivia } from './dialect-parser.ts';
 
 /** A parser for one dialect that repairs a statement after a syntax error when the dialect has recovery costs. */
 export class DialectParser extends ParseRunner {

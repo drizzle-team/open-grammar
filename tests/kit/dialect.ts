@@ -1,8 +1,8 @@
 import type { SqlDocument } from '../../shared/document/sql-document.ts';
-import type { NodeTable } from './node-schema.ts';
 import type { FormatOptions } from '../../shared/format/format.ts';
 import type { Tables } from '../../shared/parser/tables.ts';
 import type { CstNode, CstToken, LexResult, ParsedStatement, ParseResult } from '../../shared/parser/types.ts';
+import type { NodeTable } from './node-schema.ts';
 
 /** A text of the corpus of a dialect, with the options that the dialect reads it with, such as the sql_mode of MySQL. */
 export interface KitText<Options> {
@@ -37,7 +37,9 @@ export interface Normalization {
 }
 
 /** The keywords that add nothing to the AST, by the rule that holds them. Each row gives the reason why the statement without the keyword has the same AST. */
-export type KeywordsWithoutEffect = Readonly<Record<string, { readonly keywords: readonly string[]; readonly reason: string }>>;
+export type KeywordsWithoutEffect = Readonly<
+	Record<string, { readonly keywords: readonly string[]; readonly reason: string }>
+>;
 
 /** What the AST audit and the coverage of the productions need to know about the grammar and the builders of a dialect. */
 export interface AstAuditRules {
@@ -102,6 +104,8 @@ export interface DialectKit<Options extends object = Record<never, never>> exten
 }
 
 /** The texts of the corpus that the database accepts and the parser accepts too. */
-export function acceptedTexts<Options extends object>(kit: Pick<DialectKit<Options>, 'corpus' | 'parse'>): KitText<Options>[] {
+export function acceptedTexts<Options extends object>(
+	kit: Pick<DialectKit<Options>, 'corpus' | 'parse'>,
+): KitText<Options>[] {
 	return kit.corpus().filter((text) => text.isAccepted && kit.parse(text.sql, text.options).errors.length === 0);
 }

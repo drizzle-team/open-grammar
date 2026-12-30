@@ -156,7 +156,7 @@ The files of a new dialect are in `dialects/<name>/` and `tests/<name>/`. Outsid
 4. Add the AST nodes: `src/ast/schema.ts` has the fields of each node (see "The schema" in [the AST design](ast-design.md#the-schema)), and the files of `src/ast/types/` have the named types. `src/ast/types/nodes.ts` exports the map of the node types of the dialect (`<Name>Nodes`), and `shared/ast/dialects.ts` imports it and adds it to `AllDialectNodes`. The schema file also exports `childFields`, which the walk reads.
 5. Add the entry point to the exports of `package.json`, with the paths in `dist/` of the entry file of the list.
 6. Write `tests/<name>/kit.ts`, as [The test kit](#the-test-kit) describes: the corpus with the answers of the database, the functions of the dialect and the rules of the AST audit. Then write the test files of the roles in `tests/<name>/`, each a few lines that call the checks of the kit, and copy their pattern from the closest dialect. A difference from the database goes into a file of known differences with its reason.
-7. Run `npm run typecheck` and `npm test`. The package tests check the list, the exports, the union, the layers, the names of the files and the bundles. `tests/shared/constructs.test.ts` runs each shared construct that the dialect parses, and the demo shows the dialect with its example query.
+7. Run `npm run format`, `npm run lint`, `npm run typecheck` and `npm test`. CI runs `npm run format:check` and `npm run lint:check`. The package tests check the list, the exports, the union, the layers, the names of the files and the bundles. `tests/shared/constructs.test.ts` runs each shared construct that the dialect parses, and the demo shows the dialect with its example query.
 
 ## Where the rules live
 

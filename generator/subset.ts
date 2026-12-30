@@ -32,22 +32,41 @@ export interface SubsetReport {
  * A statement rule keeps its empty alternative and its alternatives that are another statement rule.
  * The productions keep their order and their alternative indexes. All terminals stay declared, because the keyword lists name them.
  */
-export function restrictGrammar(grammar: Grammar, rules: SubsetRules, options: SubsetOptions): { grammar: Grammar; report: SubsetReport } {
-	if (rules.statementRules.length === 0) throw new Error('The grammar names no statement rules, so it cannot keep only some statements.');
+export function restrictGrammar(
+	grammar: Grammar,
+	rules: SubsetRules,
+	options: SubsetOptions,
+): { grammar: Grammar; report: SubsetReport } {
+	if (rules.statementRules.length === 0) {
+		throw new Error('The grammar names no statement rules, so it cannot keep only some statements.');
+	}
 	const statementRules = new Set(rules.statementRules);
-	const isKind = (production: Production): boolean => statementRules.has(production.ruleName) && production.symbols.length === 1 && !statementRules.has(production.symbols[0]);
+	const isKind = (production: Production): boolean =>
+		statementRules.has(production.ruleName) && production.symbols.length === 1
+		&& !statementRules.has(production.symbols[0]);
 	const statementKinds = new Set(grammar.productions.filter(isKind).map((production) => production.symbols[0]));
 	const unknownKinds = options.statements.filter((kind) => !statementKinds.has(kind));
-	if (unknownKinds.length > 0) throw new Error(`The statement kinds ${unknownKinds.join(', ')} are not alternatives of ${rules.statementRules.join(' or ')}.`);
+	if (unknownKinds.length > 0) {
+		throw new Error(
+			`The statement kinds ${unknownKinds.join(', ')} are not alternatives of ${rules.statementRules.join(' or ')}.`,
+		);
+	}
 	const modes = new Set(rules.modes);
 	const unknownModes = options.modes.filter((mode) => !modes.has(mode));
-	if (unknownModes.length > 0) throw new Error(`The modes ${unknownModes.join(', ')} are not modes of the grammar${modes.size === 0 ? ', which has none' : `: ${rules.modes.join(', ')}`}.`);
+	if (unknownModes.length > 0) {
+		throw new Error(
+			`The modes ${unknownModes.join(', ')} are not modes of the grammar${
+				modes.size === 0 ? ', which has none' : `: ${rules.modes.join(', ')}`
+			}.`,
+		);
+	}
 
 	const isKept = (production: Production): boolean => {
 		const [first] = production.symbols;
 		if (production.ruleName === grammar.startSymbol && modes.has(first)) return options.modes.includes(first);
 		if (!statementRules.has(production.ruleName)) return true;
-		return production.symbols.length === 0 || (production.symbols.length === 1 && (statementRules.has(first) || options.statements.includes(first)));
+		return production.symbols.length === 0
+			|| (production.symbols.length === 1 && (statementRules.has(first) || options.statements.includes(first)));
 	};
 	const kept = grammar.productions.filter(isKept);
 	const productionsOf = new Map<string, Production[]>();

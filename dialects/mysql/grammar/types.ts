@@ -14,12 +14,33 @@ import * as t from './tokens.ts';
 export const data_type = rule(() =>
 	choice(
 		sequence(
-			choice(k.TINYINT, k.SMALLINT, k.MEDIUMINT, k.MIDDLEINT, k.INT, k.INTEGER, k.BIGINT, k.INT1, k.INT2, k.INT3, k.INT4, k.INT8),
+			choice(
+				k.TINYINT,
+				k.SMALLINT,
+				k.MEDIUMINT,
+				k.MIDDLEINT,
+				k.INT,
+				k.INTEGER,
+				k.BIGINT,
+				k.INT1,
+				k.INT2,
+				k.INT3,
+				k.INT4,
+				k.INT8,
+			),
 			optional(type_size),
 			optional(number_attribute_list),
 		),
-		sequence(choice(k.FLOAT, k.FLOAT4, k.DECIMAL, k.DEC, k.NUMERIC, k.FIXED), optional(number_size), optional(number_attribute_list)),
-		sequence(choice(k.REAL, sequence(k.DOUBLE, optional(k.PRECISION)), k.FLOAT8), optional(decimal_pair), optional(number_attribute_list)),
+		sequence(
+			choice(k.FLOAT, k.FLOAT4, k.DECIMAL, k.DEC, k.NUMERIC, k.FIXED),
+			optional(number_size),
+			optional(number_attribute_list),
+		),
+		sequence(
+			choice(k.REAL, sequence(k.DOUBLE, optional(k.PRECISION)), k.FLOAT8),
+			optional(decimal_pair),
+			optional(number_attribute_list),
+		),
 		sequence(k.BIT, optional(type_size)),
 		k.BOOL,
 		k.BOOLEAN,
@@ -29,7 +50,11 @@ export const data_type = rule(() =>
 		sequence(k.YEAR, optional(type_size), optional(number_attribute_list)),
 		sequence(choice(k.CHAR, k.CHARACTER), optional(type_size), optional(charset_option)),
 		sequence(varchar_keyword, type_size, optional(charset_option)),
-		sequence(choice(k.NCHAR, sequence(k.NATIONAL, choice(k.CHAR, k.CHARACTER))), optional(type_size), optional(k.BINARY)),
+		sequence(
+			choice(k.NCHAR, sequence(k.NATIONAL, choice(k.CHAR, k.CHARACTER))),
+			optional(type_size),
+			optional(k.BINARY),
+		),
 		sequence(national_varchar_keyword, type_size, optional(k.BINARY)),
 		sequence(k.BINARY, optional(type_size)),
 		sequence(k.VARBINARY, type_size),
@@ -38,14 +63,34 @@ export const data_type = rule(() =>
 		k.MEDIUMBLOB,
 		k.LONGBLOB,
 		sequence(k.LONG, k.VARBINARY),
-		sequence(k.LONG, choice(k.VARCHAR, k.VARCHARACTER, sequence(choice(k.CHAR, k.CHARACTER), k.VARYING)), optional(charset_option)),
+		sequence(
+			k.LONG,
+			choice(k.VARCHAR, k.VARCHARACTER, sequence(choice(k.CHAR, k.CHARACTER), k.VARYING)),
+			optional(charset_option),
+		),
 		sequence(k.TEXT, optional(type_size), optional(charset_option)),
 		sequence(choice(k.TINYTEXT, k.MEDIUMTEXT, k.LONGTEXT, k.LONG), optional(charset_option)),
-		sequence(choice(k.ENUM, k.SET), '(', list(choice(t.STRING_LITERAL, t.HEX_NUMBER, t.BIN_NUMBER), { separator: ',' }), ')', optional(charset_option)),
+		sequence(
+			choice(k.ENUM, k.SET),
+			'(',
+			list(choice(t.STRING_LITERAL, t.HEX_NUMBER, t.BIN_NUMBER), { separator: ',' }),
+			')',
+			optional(charset_option),
+		),
 		k.JSON,
-		choice(k.GEOMETRY, k.POINT, k.LINESTRING, k.POLYGON, k.MULTIPOINT, k.MULTILINESTRING, k.MULTIPOLYGON, k.GEOMETRYCOLLECTION, k.GEOMCOLLECTION),
+		choice(
+			k.GEOMETRY,
+			k.POINT,
+			k.LINESTRING,
+			k.POLYGON,
+			k.MULTIPOINT,
+			k.MULTILINESTRING,
+			k.MULTIPOLYGON,
+			k.GEOMETRYCOLLECTION,
+			k.GEOMCOLLECTION,
+		),
 		sequence(k.VECTOR, optional(type_size)),
-	),
+	)
 );
 
 /** A length or a precision. The servers take a number with a decimal point too. */
@@ -55,7 +100,9 @@ export const decimal_pair = rule(() => sequence('(', t.NUM, ',', t.NUM, ')'));
 export const number_size = rule(() => choice(type_size, decimal_pair));
 
 /** VARCHAR and its synonyms, which need a length. */
-export const varchar_keyword = rule(() => choice(k.VARCHAR, k.VARCHARACTER, sequence(choice(k.CHAR, k.CHARACTER), k.VARYING)));
+export const varchar_keyword = rule(() =>
+	choice(k.VARCHAR, k.VARCHARACTER, sequence(choice(k.CHAR, k.CHARACTER), k.VARYING))
+);
 
 /** The national VARCHAR, which has its fixed character set and takes only BINARY after it. */
 export const national_varchar_keyword = rule(() =>
@@ -63,7 +110,7 @@ export const national_varchar_keyword = rule(() =>
 		k.NVARCHAR,
 		sequence(k.NATIONAL, choice(k.VARCHAR, k.VARCHARACTER, sequence(choice(k.CHAR, k.CHARACTER), k.VARYING))),
 		sequence(k.NCHAR, choice(k.VARCHAR, k.VARCHARACTER, k.VARYING)),
-	),
+	)
 );
 
 export const number_attribute_list = rule(() => list(choice(k.SIGNED, k.UNSIGNED, k.ZEROFILL)));

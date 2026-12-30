@@ -9,7 +9,14 @@ function classOf(source: string, word: string, from = 0): string | undefined {
 }
 
 test('clickhouse highlight: the entries cover the text in order, with the comments of ClickHouse and inline data', () => {
-	for (const source of ['select 1; -- a\nselect 2 # b\n#! c\n', 'insert into t format CSV\n1,2\n\nselect 1', 'select a, from t', '']) {
+	for (
+		const source of [
+			'select 1; -- a\nselect 2 # b\n#! c\n',
+			'insert into t format CSV\n1,2\n\nselect 1',
+			'select a, from t',
+			'',
+		]
+	) {
 		assertHighlightCovers(source, createDocument(source).highlight());
 	}
 });

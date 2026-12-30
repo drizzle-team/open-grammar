@@ -1,17 +1,19 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
 import { CompletionContext } from '@codemirror/autocomplete';
 import { history } from '@codemirror/commands';
 import { EditorState, StateEffect } from '@codemirror/state';
-import { cardOf, completionSource, sqlEditor, sqlDocumentOf, type SqlEditorOptions } from '../../codemirror/index.ts';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { cardOf, completionSource, sqlDocumentOf, sqlEditor, type SqlEditorOptions } from '../../codemirror/index.ts';
 import { postgresEditorDialect, type SchemaDescription, type Suggestion } from '../../dialects/postgres/src/index.ts';
-import { editor, schema, type Editor } from './simulator.ts';
+import { type Editor, editor, schema } from './simulator.ts';
 
 const withSchema = (initial: string, options: SqlEditorOptions = {}) => editor(initial, { schema, ...options });
 
 function includes(sql: Editor, ...labels: string[]): void {
 	const options = sql.options();
-	for (const label of labels) assert.ok(options.includes(label), `${label} is missing at ${sql.text()}: ${options.slice(0, 20).join(', ')}`);
+	for (const label of labels) {
+		assert.ok(options.includes(label), `${label} is missing at ${sql.text()}: ${options.slice(0, 20).join(', ')}`);
+	}
 }
 
 test('popup: typing a word opens the popup with the entries of that word', () => {
@@ -39,7 +41,12 @@ const keyed: SchemaDescription = {
 			name: 'public',
 			relations: [
 				{ name: 'users', kind: 'table', columns: [{ name: 'id', isPrimaryKey: true }] },
-				{ name: 'orders', kind: 'table', columns: [{ name: 'user_id', type: 'integer', isNotNull: false }], foreignKeys: [{ columns: ['user_id'], references: { name: 'users', columns: ['id'] } }] },
+				{
+					name: 'orders',
+					kind: 'table',
+					columns: [{ name: 'user_id', type: 'integer', isNotNull: false }],
+					foreignKeys: [{ columns: ['user_id'], references: { name: 'users', columns: ['id'] } }],
+				},
 			],
 		},
 	],
@@ -56,25 +63,54 @@ test('popup: a space after ON opens the popup with the condition of the foreign 
 /** The card of an entry of the popup at the cursor, as `label: value` lines after the title. */
 function cardAt(text: string, label: string, description: SchemaDescription = keyed): string[] | null {
 	const offset = text.indexOf('▏');
-	const state = EditorState.create({ doc: text.replace('▏', ''), selection: { anchor: offset }, extensions: sqlEditor(postgresEditorDialect, { schema: description }).extension });
+	const state = EditorState.create({
+		doc: text.replace('▏', ''),
+		selection: { anchor: offset },
+		extensions: sqlEditor(postgresEditorDialect, { schema: description }).extension,
+	});
 	const suggestion = sqlDocumentOf(state).suggest(offset).suggestions.find((item) => item.label === label)!;
 	const card = cardOf(state, suggestion, offset);
 	return card && [card.title, ...card.rows.map((row) => `${row.label}: ${row.value}`)];
 }
 
 test('card: a join condition, a column, a table, an alias and a result alias', () => {
-	assert.deepEqual(cardAt('select * from users u join orders on ▏', 'orders.user_id = u.id'), ['Join on a foreign key', 'From: orders: user_id', 'References: users (u): id']);
-	assert.deepEqual(cardAt('select ▏ from orders', 'user_id'), ['user_id', 'Table: orders', 'Type: integer', 'References: users.id', 'Nullable: yes']);
+	assert.deepEqual(cardAt('select * from users u join orders on ▏', 'orders.user_id = u.id'), [
+		'Join on a foreign key',
+		'From: orders: user_id',
+		'References: users (u): id',
+	]);
+	assert.deepEqual(cardAt('select ▏ from orders', 'user_id'), [
+		'user_id',
+		'Table: orders',
+		'Type: integer',
+		'References: users.id',
+		'Nullable: yes',
+	]);
 	assert.deepEqual(cardAt('select ▏ from users', 'id'), ['id', 'Table: users', 'Primary key: yes']);
-	assert.deepEqual(cardAt('select * from users u join ▏', 'orders'), ['orders', 'Kind: table', 'Schema: public', 'Columns: 1', 'Related to: users (u)']);
-	assert.deepEqual(cardAt('select ▏ from users u', 'u'), ['u', 'Alias of: users', 'Kind: table', 'Schema: public', 'Columns: 1']);
+	assert.deepEqual(cardAt('select * from users u join ▏', 'orders'), [
+		'orders',
+		'Kind: table',
+		'Schema: public',
+		'Columns: 1',
+		'Related to: users (u)',
+	]);
+	assert.deepEqual(cardAt('select ▏ from users u', 'u'), [
+		'u',
+		'Alias of: users',
+		'Kind: table',
+		'Schema: public',
+		'Columns: 1',
+	]);
 	assert.deepEqual(cardAt('select id  *  2 as twice from users order by ▏', 'twice'), ['twice', 'Expression: id * 2']);
 	assert.equal(cardAt('select ▏', 'DISTINCT'), null);
 });
 
 test('popup: opensAfterSpace opens it where a new word goes, except for the number of LIMIT', () => {
 	const isOpen = (text: string, opensAfterSpace: boolean): boolean => {
-		const state = EditorState.create({ doc: text, extensions: sqlEditor(postgresEditorDialect, { schema: keyed, opensAfterSpace }).extension });
+		const state = EditorState.create({
+			doc: text,
+			extensions: sqlEditor(postgresEditorDialect, { schema: keyed, opensAfterSpace }).extension,
+		});
 		return completionSource(new CompletionContext(state, text.length, false)) !== null;
 	};
 	for (const text of ['select ', 'select id, ', 'select count(', 'select * from ']) {
@@ -89,7 +125,6 @@ test('popup: a call gets its parentheses, with the cursor between them', () => {
 	assert.equal(withSchema('select coal▏(1) from users').tab().text(), 'select COALESCE▏(1) from users');
 	assert.equal(withSchema('select coalesce▏ from users').inline(), '');
 });
-
 
 test('popup: Tab and Escape', () => {
 	const sql = withSchema('select * from users where ').type('na');
@@ -107,9 +142,19 @@ test('popup: the replace range is the whole word at the cursor', () => {
 });
 
 test('popup: the first entry agrees with the inline suggestion', () => {
-	for (const initial of ['sel', 'select * from users where na', 'select * from o', 'select u.e from users u', 'insert into users (na']) {
+	for (
+		const initial of [
+			'sel',
+			'select * from users where na',
+			'select * from o',
+			'select u.e from users u',
+			'insert into users (na',
+		]
+	) {
 		const end = initial.indexOf(' from users u');
-		const sql = end < 0 ? withSchema('').type(initial) : withSchema(`▏${initial.slice(end)}`).type(initial.slice(0, end));
+		const sql = end < 0
+			? withSchema('').type(initial)
+			: withSchema(`▏${initial.slice(end)}`).type(initial.slice(0, end));
 		const first = sql.options()[0];
 		assert.ok(first !== undefined && sql.inline() !== '', initial);
 		const typed = end < 0 ? initial : initial.slice(0, end);
@@ -124,29 +169,38 @@ test('popup: undo after a popup accept', () => {
 
 const columns = ['id', 'name', 'email', 'created_at'];
 
-for (const [initial, expected] of [
-	['insert into users (▏', columns],
-	['insert into users (id, ▏', columns],
-	['update users set ▏', columns],
-	['update users set name = 1, ▏', columns],
-	['select * from users order by ▏', columns],
-	['select * from users group by ▏', columns],
-	['select * from users where ▏', columns],
-	['select ▏ from users where id = 1', columns],
-	['select o.▏ from orders o', ['id', 'user_id', 'status', 'total']],
-	['select ▏ from users u join orders o on o.user_id = u.id', [...columns, 'id', 'user_id', 'status', 'total', 'u', 'o']],
-	['select * from users u join orders o on ▏', [...columns, 'id', 'user_id', 'status', 'total', 'u', 'o']],
-	['with recent as (select id, name from users) select ▏ from recent', ['id', 'name']],
-	['select * from users; select ▏ from orders', ['id', 'user_id', 'status', 'total']],
-	['select from where;\nselect ▏ from users', columns],
-	['select * from users where;\nupdate orders set ▏', ['id', 'user_id', 'status', 'total']],
-] as const) {
+for (
+	const [initial, expected] of [
+		['insert into users (▏', columns],
+		['insert into users (id, ▏', columns],
+		['update users set ▏', columns],
+		['update users set name = 1, ▏', columns],
+		['select * from users order by ▏', columns],
+		['select * from users group by ▏', columns],
+		['select * from users where ▏', columns],
+		['select ▏ from users where id = 1', columns],
+		['select o.▏ from orders o', ['id', 'user_id', 'status', 'total']],
+		['select ▏ from users u join orders o on o.user_id = u.id', [
+			...columns,
+			'id',
+			'user_id',
+			'status',
+			'total',
+			'u',
+			'o',
+		]],
+		['select * from users u join orders o on ▏', [...columns, 'id', 'user_id', 'status', 'total', 'u', 'o']],
+		['with recent as (select id, name from users) select ▏ from recent', ['id', 'name']],
+		['select * from users; select ▏ from orders', ['id', 'user_id', 'status', 'total']],
+		['select from where;\nselect ▏ from users', columns],
+		['select * from users where;\nupdate orders set ▏', ['id', 'user_id', 'status', 'total']],
+	] as const
+) {
 	test(`popup: the columns come first at ${JSON.stringify(initial)}`, () => {
 		const options = withSchema(initial).open().options().filter((label) => label !== '*');
 		assert.deepEqual(options.slice(0, expected.length), expected);
 	});
 }
-
 
 test('popup: relations after FROM and JOIN, and a CTE first', () => {
 	assert.deepEqual(withSchema('select * from ▏').open().options().slice(0, 3), ['users', 'orders', 'Order Items']);
@@ -165,16 +219,21 @@ test('popup: a quoted name is inserted with quotes', () => {
 	assert.equal(unit.tab().text(), 'select * from "Order Items" where "Unit Price"▏');
 });
 
-for (const [keywordCase, typed, expected] of [
-	['upper', 'sel', 'SELECT'],
-	['lower', 'SEL', 'select'],
-	['typed', 'sel', 'select'],
-	['typed', 'SEL', 'SELECT'],
-] as const) {
+for (
+	const [keywordCase, typed, expected] of [
+		['upper', 'sel', 'SELECT'],
+		['lower', 'SEL', 'select'],
+		['typed', 'sel', 'select'],
+		['typed', 'SEL', 'SELECT'],
+	] as const
+) {
 	test(`popup: keyword case ${keywordCase} with "${typed}"`, () => {
 		const sql = withSchema('', { keywordCase }).type(typed);
 		assert.equal(sql.options()[0], expected);
-		assert.equal(sql.tab().text(), `${expected}${keywordCase === 'upper' || expected === 'SELECT' ? ' * FROM ' : ' * from '}▏`);
+		assert.equal(
+			sql.tab().text(),
+			`${expected}${keywordCase === 'upper' || expected === 'SELECT' ? ' * FROM ' : ' * from '}▏`,
+		);
 	});
 }
 
@@ -238,10 +297,14 @@ test('popup: typing a whole query key by key with a schema', () => {
 		['select name, email from u'.length]: (sql) => assert.equal(sql.inline(), 'sers'),
 		['select name, email from users u join '.length]: (sql) => assert.equal(sql.inline(), 'users'),
 		['select name, email from users u join o'.length]: (sql) => assert.equal(sql.inline(), 'rders'),
-		['select name, email from users u join orders o on o.'.length]: (sql) => assert.deepEqual(sql.options(), ['id', 'user_id', 'status', 'total']),
-		['select name, email from users u join orders o on o.user_id = u.'.length]: (sql) => assert.deepEqual(sql.options(), columns),
-		['select name, email from users u join orders o on o.user_id = u.id where o.st'.length]: (sql) => assert.equal(sql.inline(), 'atus'),
-		['select name, email from users u join orders o on o.user_id = u.id where o.status = 1 order by n'.length]: (sql) => includes(sql, 'name'),
+		['select name, email from users u join orders o on o.'.length]: (sql) =>
+			assert.deepEqual(sql.options(), ['id', 'user_id', 'status', 'total']),
+		['select name, email from users u join orders o on o.user_id = u.'.length]: (sql) =>
+			assert.deepEqual(sql.options(), columns),
+		['select name, email from users u join orders o on o.user_id = u.id where o.st'.length]: (sql) =>
+			assert.equal(sql.inline(), 'atus'),
+		['select name, email from users u join orders o on o.user_id = u.id where o.status = 1 order by n'.length]: (sql) =>
+			includes(sql, 'name'),
 	};
 	const sql = withSchema('');
 	for (let index = 0; index < query.length; index++) {
@@ -271,9 +334,11 @@ test('popup: typing a whole query key by key without a schema', () => {
 });
 
 test('popup: arrangeSuggestions changes the popup', () => {
-	const onlyColumns = (suggestions: readonly Suggestion[]) => suggestions.filter((suggestion) => suggestion.kind === 'column');
+	const onlyColumns = (suggestions: readonly Suggestion[]) =>
+		suggestions.filter((suggestion) => suggestion.kind === 'column');
 	assert.deepEqual(withSchema('select ▏ from users', { arrangeSuggestions: onlyColumns }).open().options(), columns);
-	const renamed = (suggestions: readonly Suggestion[]) => suggestions.map((suggestion) => ({ ...suggestion, label: `${suggestion.label}!` }));
+	const renamed = (suggestions: readonly Suggestion[]) =>
+		suggestions.map((suggestion) => ({ ...suggestion, label: `${suggestion.label}!` }));
 	assert.equal(withSchema('select * from ▏', { arrangeSuggestions: renamed }).open().options()[0], 'users!');
 });
 
@@ -296,7 +361,12 @@ test('errors: they follow the text', () => {
 test('editor: a full reconfigure keeps the document and takes the new options', () => {
 	const sql = editor('select * from ▏');
 	const before = sqlDocumentOf(sql.state);
-	sql.setOptions({ effects: StateEffect.reconfigure.of([sqlEditor(postgresEditorDialect, { schema, keywordCase: 'lower' }).extension, history()]) });
+	sql.setOptions({
+		effects: StateEffect.reconfigure.of([
+			sqlEditor(postgresEditorDialect, { schema, keywordCase: 'lower' }).extension,
+			history(),
+		]),
+	});
 	assert.equal(sqlDocumentOf(sql.state), before);
 	assert.equal(sql.inline(), 'users');
 	assert.equal(before.keywordCase, 'lower');

@@ -11,22 +11,22 @@
 // The input is a JSON list of objects with a "sql" field. The defaults are
 // tests/postgres/conformance/corpus.json and tests/postgres/conformance/oracle.json.
 
-import { readFileSync, writeFileSync, statSync } from 'node:fs';
-import { join, dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
+import assert from 'node:assert/strict';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export type OracleResult =
 	| { accepted: true }
 	| {
-			accepted: false;
-			message: string;
-			code: string | null;
-			position: number | null;
-			detail?: string;
-			hint?: string;
-	  };
+		accepted: false;
+		message: string;
+		code: string | null;
+		position: number | null;
+		detail?: string;
+		hint?: string;
+	};
 
 const prefix = 'SELECT 1/0; ';
 const prefixLength = [...prefix].length;
@@ -90,7 +90,7 @@ export class Oracle {
 	}
 
 	async check(sql: string): Promise<OracleResult> {
-		for (let attempt = 0; ; attempt++) {
+		for (let attempt = 0;; attempt++) {
 			let error: unknown;
 			try {
 				await this.db!.exec(prefix + sql);

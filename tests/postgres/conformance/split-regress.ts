@@ -4,8 +4,8 @@
 //
 // Usage: node tests/postgres/conformance/split-regress.ts
 
-import { readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { join, dirname, basename } from 'node:path';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export type CorpusEntry = { file: string; line: number; sql: string };
@@ -35,17 +35,53 @@ const wholeLineCommands = new Set(['copy', '!', 'h', 'help', 'sf', 'sf+', 'sv', 
 // Variables that psql defines itself, plus the two that pg_regress passes
 // with -v.
 const builtinVariables = [
-	'AUTOCOMMIT', 'COMP_KEYWORD_CASE', 'DBNAME', 'ECHO', 'ECHO_HIDDEN', 'ENCODING', 'ERROR',
-	'FETCH_COUNT', 'HIDE_TABLEAM', 'HIDE_TOAST_COMPRESSION', 'HISTCONTROL', 'HISTFILE', 'HISTSIZE',
-	'HOST', 'IGNOREEOF', 'LAST_ERROR_MESSAGE', 'LAST_ERROR_SQLSTATE', 'ON_ERROR_ROLLBACK',
-	'ON_ERROR_STOP', 'PIPELINE_COMMAND_COUNT', 'PIPELINE_RESULT_COUNT', 'PIPELINE_SYNC_COUNT', 'PORT',
-	'PROMPT1', 'PROMPT2', 'PROMPT3', 'QUIET', 'ROW_COUNT', 'SERVER_VERSION_NAME', 'SERVER_VERSION_NUM',
-	'SERVICE', 'SHELL_ERROR', 'SHELL_EXIT_CODE', 'SHOW_ALL_RESULTS', 'SHOW_CONTEXT', 'SINGLELINE',
-	'SINGLESTEP', 'SQLSTATE', 'USER', 'VERBOSITY', 'VERSION', 'VERSION_NAME', 'VERSION_NUM',
+	'AUTOCOMMIT',
+	'COMP_KEYWORD_CASE',
+	'DBNAME',
+	'ECHO',
+	'ECHO_HIDDEN',
+	'ENCODING',
+	'ERROR',
+	'FETCH_COUNT',
+	'HIDE_TABLEAM',
+	'HIDE_TOAST_COMPRESSION',
+	'HISTCONTROL',
+	'HISTFILE',
+	'HISTSIZE',
+	'HOST',
+	'IGNOREEOF',
+	'LAST_ERROR_MESSAGE',
+	'LAST_ERROR_SQLSTATE',
+	'ON_ERROR_ROLLBACK',
+	'ON_ERROR_STOP',
+	'PIPELINE_COMMAND_COUNT',
+	'PIPELINE_RESULT_COUNT',
+	'PIPELINE_SYNC_COUNT',
+	'PORT',
+	'PROMPT1',
+	'PROMPT2',
+	'PROMPT3',
+	'QUIET',
+	'ROW_COUNT',
+	'SERVER_VERSION_NAME',
+	'SERVER_VERSION_NUM',
+	'SERVICE',
+	'SHELL_ERROR',
+	'SHELL_EXIT_CODE',
+	'SHOW_ALL_RESULTS',
+	'SHOW_CONTEXT',
+	'SINGLELINE',
+	'SINGLESTEP',
+	'SQLSTATE',
+	'USER',
+	'VERBOSITY',
+	'VERSION',
+	'VERSION_NAME',
+	'VERSION_NUM',
 	'WATCH_INTERVAL',
 ];
 
-const identifierStart =/[A-Za-z\u0080-￿_]/;
+const identifierStart = /[A-Za-z\u0080-￿_]/;
 const identifierRest = /[A-Za-z\u0080-￿_0-9$]*/y;
 const variableName = /[A-Za-z\u0080-￿_0-9]+/y;
 const dollarDelimiter = /\$([A-Za-z\u0080-￿_][A-Za-z\u0080-￿_0-9]*)?\$/y;
@@ -127,7 +163,8 @@ export function splitScript(text: string): SplitStatement[] {
 
 	const isCreateRoutine = () => {
 		const [first, second, third, fourth] = initialKeywords;
-		return first === 'c' && (second === 'f' || second === 'p' || (second === 'o' && third === 'r' && (fourth === 'f' || fourth === 'p')));
+		return first === 'c'
+			&& (second === 'f' || second === 'p' || (second === 'o' && third === 'r' && (fourth === 'f' || fourth === 'p')));
 	};
 
 	const isCopyFromStdin = () => {
@@ -306,7 +343,9 @@ export function splitScript(text: string): SplitStatement[] {
 
 		let identifierQuoteStart = -1;
 		if (character === '"') identifierQuoteStart = idx;
-		else if ((character === 'u' || character === 'U') && next === '&' && text[idx + 2] === '"') identifierQuoteStart = idx + 2;
+		else if ((character === 'u' || character === 'U') && next === '&' && text[idx + 2] === '"') {
+			identifierQuoteStart = idx + 2;
+		}
 		if (identifierQuoteStart >= 0) {
 			let end = identifierQuoteStart + 1;
 			while (end < text.length) {
@@ -412,7 +451,10 @@ function parseBoolean(value: string): boolean | null {
 	const lower = value.toLowerCase();
 	if (lower.length === 0) return null;
 	if ('true'.startsWith(lower) || 'yes'.startsWith(lower) || lower === 'on' || lower === '1') return true;
-	if ('false'.startsWith(lower) || 'no'.startsWith(lower) || (lower.length >= 2 && 'off'.startsWith(lower)) || lower === '0') return false;
+	if (
+		'false'.startsWith(lower) || 'no'.startsWith(lower) || (lower.length >= 2 && 'off'.startsWith(lower))
+		|| lower === '0'
+	) return false;
 	return null;
 }
 
@@ -460,7 +502,9 @@ function main() {
 	console.log(perFile.join('\n'));
 	console.log(`\nStatements in the corpus: ${corpus.length}`);
 	console.log(`Excluded because they contain a psql variable reference: ${excludedCount}`);
-	const variableList = [...excludedVariables].sort((left, right) => right[1] - left[1]).slice(0, 20).map(([name, count]) => `${name} (${count})`);
+	const variableList = [...excludedVariables].sort((left, right) => right[1] - left[1]).slice(0, 20).map((
+		[name, count],
+	) => `${name} (${count})`);
 	console.log(`Most common variable names: ${variableList.join(', ')}`);
 }
 

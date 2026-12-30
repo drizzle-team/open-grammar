@@ -2,7 +2,19 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { compileGrammar } from '../../generator/compile.ts';
 import { buildTables } from '../../generator/main.ts';
-import { baseGrammar, bindsLike, choice, continueRule, left, nothing, rule, sequence, token, type BaseGrammar, type GrammarModule } from '../../generator/rules.ts';
+import {
+	type BaseGrammar,
+	baseGrammar,
+	bindsLike,
+	choice,
+	continueRule,
+	type GrammarModule,
+	left,
+	nothing,
+	rule,
+	sequence,
+	token,
+} from '../../generator/rules.ts';
 import { parseKinds } from '../kit/parse-kinds.ts';
 
 const NUM = token('NUM');
@@ -17,8 +29,20 @@ const a = rule(() => bindsLike(HIGH, T));
 const b = rule(() => bindsLike(LOW, T));
 const reduceStart = rule(() => choice(sequence(a, X), sequence(b, X)));
 
-function grammarOfRules(module: GrammarModule, start: BaseGrammar['start'], conflictRules: BaseGrammar['conflictRules'], extra: Partial<BaseGrammar> = {}): BaseGrammar {
-	return baseGrammar({ modules: [module], start, precedence: [left(LOW), left(PLUS), left(STAR), left(HIGH)], expectedConflicts: 0, conflictRules, ...extra });
+function grammarOfRules(
+	module: GrammarModule,
+	start: BaseGrammar['start'],
+	conflictRules: BaseGrammar['conflictRules'],
+	extra: Partial<BaseGrammar> = {},
+): BaseGrammar {
+	return baseGrammar({
+		modules: [module],
+		start,
+		precedence: [left(LOW), left(PLUS), left(STAR), left(HIGH)],
+		expectedConflicts: 0,
+		conflictRules,
+		...extra,
+	});
 }
 
 test('with the Lemon rules, a rule takes the precedence of its left-most terminal that has one', () => {
@@ -35,7 +59,10 @@ test('with the Lemon rules, a reduce/reduce conflict goes to the rule with the h
 	const module = { reduceStart, a, b, T, X, LOW, HIGH, PLUS, STAR };
 	const tables = buildTables(compileGrammar(grammarOfRules(module, reduceStart, 'lemon')).grammar).tables;
 	assert.equal(parseKinds(tables, ['T', 'X']), 'reduceStart(a(T) X)');
-	assert.throws(() => buildTables(compileGrammar(grammarOfRules(module, reduceStart, 'bison')).grammar), /reduce\/reduce/);
+	assert.throws(
+		() => buildTables(compileGrammar(grammarOfRules(module, reduceStart, 'bison')).grammar),
+		/reduce\/reduce/,
+	);
 });
 
 const CALL = token('CALL');
@@ -50,7 +77,10 @@ test('the wildcard matches a token that has no action, but not the end of the in
 	const module = { call, args, CALL, LP, RP, ANY, Y, LOW, HIGH, PLUS, STAR };
 	const tables = buildTables(compileGrammar(grammarOfRules(module, call, 'lemon', { wildcard: ANY })).grammar).tables;
 	assert.equal(tables.symbolNames[tables.wildcard!], 'ANY');
-	assert.equal(parseKinds(tables, ['CALL', 'LP', 'Y', 'LP', 'CALL', 'RP', 'RP']), 'call(CALL LP args(args(args() Y) LP args(args() CALL) RP) RP)');
+	assert.equal(
+		parseKinds(tables, ['CALL', 'LP', 'Y', 'LP', 'CALL', 'RP', 'RP']),
+		'call(CALL LP args(args(args() Y) LP args(args() CALL) RP) RP)',
+	);
 	assert.equal(parseKinds(tables, ['CALL', 'Y']), null);
 	assert.equal(parseKinds(tables, ['CALL', 'LP', 'Y']), null);
 });

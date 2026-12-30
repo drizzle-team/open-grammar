@@ -1,10 +1,10 @@
-import type { CstElement, CstNode, CstToken, ParsedStatement } from '../../../../shared/parser/types.ts';
-import { createNode, createNodeAt, unexpectedNode, type SourceContext } from '../../../../shared/ast/cst.ts';
+import { createNode, createNodeAt, type SourceContext, unexpectedNode } from '../../../../shared/ast/cst.ts';
 import type { ElementOfKind, PartKind, PartNodeOf, PartOf, PartTokenKind } from '../../../../shared/ast/typed-cst.ts';
+import type { CstElement, CstNode, CstToken, ParsedStatement } from '../../../../shared/parser/types.ts';
+import type { ClickhouseOptions } from '../dialect.ts';
 import type { CstNodes } from '../generated/cst.ts';
 import type { AstNode } from './types/nodes.ts';
 import type { Statement } from './types/statement.ts';
-import type { ClickhouseOptions } from '../dialect.ts';
 
 /** The nodes by their kind. A lookup in this map costs the compiler much less than a search of the union at each call. */
 type NodesByKind = { [N in AstNode as N['kind']]: N };
@@ -19,7 +19,12 @@ export function createNodeOf<K extends AstNode['kind']>(cst: CstElement, fields:
 }
 
 /** Creates the ClickHouse node of the kind of the fields, with explicit offsets. */
-export function createNodeOfAt<K extends AstNode['kind']>(cst: CstElement, start: number, end: number, fields: FieldsOf<K>): NodeOfKind<K> {
+export function createNodeOfAt<K extends AstNode['kind']>(
+	cst: CstElement,
+	start: number,
+	end: number,
+	fields: FieldsOf<K>,
+): NodeOfKind<K> {
 	return createNodeAt<NodeOfKind<K>>(cst, start, end, fields);
 }
 
@@ -27,7 +32,9 @@ export function createNodeOfAt<K extends AstNode['kind']>(cst: CstElement, start
 export type StatementBuilder = (ctx: BuildContext, node: CstNode) => Statement;
 
 /** The builders of the statement kinds, keyed by the rule name of the statement, such as `select_statement`. */
-export type BuildersByKind = { readonly [Kind in keyof CstNodes]?: (ctx: BuildContext, node: CstNodes[Kind]) => Statement };
+export type BuildersByKind = {
+	readonly [Kind in keyof CstNodes]?: (ctx: BuildContext, node: CstNodes[Kind]) => Statement;
+};
 
 /** The data that every ClickHouse builder needs. */
 export interface BuildContext extends SourceContext {
@@ -72,7 +79,10 @@ export function partsOf<N extends CstNode>(node: N): PartOf<N>[] {
 
 /** The parts of the node that are nodes of the kind. */
 export function nodePartsOf<N extends CstNode, Kind extends PartKind<N>>(node: N, kind: Kind): PartNodeOf<N, Kind>[] {
-	return partsOf(node).filter((part) => part.type === 'node' && part.kind === kind) as CstElement[] as PartNodeOf<N, Kind>[];
+	return partsOf(node).filter((part) => part.type === 'node' && part.kind === kind) as CstElement[] as PartNodeOf<
+		N,
+		Kind
+	>[];
 }
 
 /** The first part of the node that is a node of the kind, or null. */
@@ -117,9 +127,15 @@ export function partAfter<N extends CstNode>(node: N, kind: PartTokenKind<N>): P
 }
 
 /** The part after the first token of the kind when it is a node, of the node kind if one is given, or null. */
-export function nodeAfter<N extends CstNode, Kind extends PartKind<N> = PartKind<N>>(node: N, kind: PartTokenKind<N>, nodeKind?: Kind): PartNodeOf<N, Kind> | null {
+export function nodeAfter<N extends CstNode, Kind extends PartKind<N> = PartKind<N>>(
+	node: N,
+	kind: PartTokenKind<N>,
+	nodeKind?: Kind,
+): PartNodeOf<N, Kind> | null {
 	const part = partAfter(node, kind);
-	return part !== undefined && part.type === 'node' && (nodeKind === undefined || part.kind === nodeKind) ? (part as CstElement as PartNodeOf<N, Kind>) : null;
+	return part !== undefined && part.type === 'node' && (nodeKind === undefined || part.kind === nodeKind)
+		? (part as CstElement as PartNodeOf<N, Kind>)
+		: null;
 }
 
 /** The single token of a rule of one token, such as `name`, through the nodes of one child. */
@@ -133,12 +149,18 @@ export function onlyToken(element: CstElement): CstToken {
 }
 
 /** True for a part that is a node of the kind. */
-export function isNodePart<E extends CstElement, K extends E['kind']>(part: E | undefined, kind?: K): part is ElementOfKind<E, 'node', K> {
+export function isNodePart<E extends CstElement, K extends E['kind']>(
+	part: E | undefined,
+	kind?: K,
+): part is ElementOfKind<E, 'node', K> {
 	return part !== undefined && part.type === 'node' && (kind === undefined || part.kind === kind);
 }
 
 /** True for a part that is a token of one of the kinds. */
-export function isTokenPart<E extends CstElement, K extends E['kind']>(part: E | undefined, ...kinds: K[]): part is ElementOfKind<E, 'token', K> {
+export function isTokenPart<E extends CstElement, K extends E['kind']>(
+	part: E | undefined,
+	...kinds: K[]
+): part is ElementOfKind<E, 'token', K> {
 	return part !== undefined && part.type === 'token' && (kinds as readonly string[]).includes(part.kind);
 }
 
@@ -148,7 +170,10 @@ export function wordsOf(node: CstNode): string[] {
 }
 
 /** The items of a list rule, without the separators: the nodes of the kind among the parts. */
-export function itemsOf<N extends CstNode, Kind extends PartKind<N> | N['kind']>(node: N | null, kind: Kind): (PartNodeOf<N, Kind> | Extract<N, { readonly kind: Kind }>)[] {
+export function itemsOf<N extends CstNode, Kind extends PartKind<N> | N['kind']>(
+	node: N | null,
+	kind: Kind,
+): (PartNodeOf<N, Kind> | Extract<N, { readonly kind: Kind }>)[] {
 	if (node === null) return [];
 	if (node.kind === kind) return [node as Extract<N, { readonly kind: Kind }>];
 	return nodePartsOf<N, PartKind<N>>(node, kind) as PartNodeOf<N, Kind>[];
@@ -168,7 +193,9 @@ export function chainOf<N extends CstNode>(node: N): N['children'][number][] {
 		current = first;
 	}
 	const result: CstElement[] = [];
-	for (let index = levels.length - 1; index >= 0; index--) result.push(...levels[index].children.slice(index === levels.length - 1 ? 0 : 1));
+	for (let index = levels.length - 1; index >= 0; index--) {
+		result.push(...levels[index].children.slice(index === levels.length - 1 ? 0 : 1));
+	}
 	return result;
 }
 

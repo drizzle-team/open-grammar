@@ -1,16 +1,15 @@
-import type { CheckContext, CheckError, GrammarCheck } from '../../../../shared/parser/dialect.ts';
-import type { CstElement, CstNode, CstToken } from '../../../../shared/parser/types.ts';
-import { checkError, findNodes, isNode, isToken, nameOf, syntaxError, stringValue } from './helpers.ts';
-import { firstToken, tokensOf } from '../../../../shared/ast/cst.ts';
-import { mysqlChecks } from './queries.ts';
-import { lastToken } from '../../../../shared/highlight.ts';
-import { nodePartsOf, partsOf } from '../ast/cst.ts';
 import { textOf } from '../../../../shared/ast/cst-walk.ts';
-import { isComplete } from './definitions.ts';
-import { fractionalTypes } from './tables.ts';
+import { firstToken, tokensOf } from '../../../../shared/ast/cst.ts';
+import { lastToken } from '../../../../shared/highlight.ts';
+import type { CheckContext, CheckError, GrammarCheck } from '../../../../shared/parser/dialect.ts';
+import type { CstElement, CstNode } from '../../../../shared/parser/types.ts';
+import { nodePartsOf, partsOf } from '../ast/cst.ts';
 import { programKinds } from '../split.ts';
+import { isComplete } from './definitions.ts';
+import { checkError, findNodes, isNode, isToken, nameOf, stringValue, syntaxError } from './helpers.ts';
+import { mysqlChecks } from './queries.ts';
 import { asNode, syntaxErrorAfter } from './statements.ts';
-
+import { fractionalTypes } from './tables.ts';
 
 /** The program that the stack of a check belongs to: its kind, and the event of a trigger. */
 interface Program {
@@ -33,7 +32,9 @@ function programOf(context: CheckContext): Program | null {
 		if (element.kind === 'TRIGGER') {
 			for (let next = index + 1; next < Math.min(context.length, index + 6); next++) {
 				const part = context.at(next);
-				if (part.type === 'token' && (part.kind === 'INSERT' || part.kind === 'UPDATE' || part.kind === 'DELETE')) triggerEvent = part.kind;
+				if (part.type === 'token' && (part.kind === 'INSERT' || part.kind === 'UPDATE' || part.kind === 'DELETE')) {
+					triggerEvent = part.kind;
+				}
 			}
 		}
 		return { kind: element.kind, triggerEvent };
@@ -70,7 +71,13 @@ function lowerName(element: CstElement, source: string): string {
 }
 
 function emptyBlock(): Block {
-	return { variables: new Set(), conditions: new Set(), cursors: new Set(), lastOrder: 0, handlerConditions: new Set() };
+	return {
+		variables: new Set(),
+		conditions: new Set(),
+		cursors: new Set(),
+		lastOrder: 0,
+		handlerConditions: new Set(),
+	};
 }
 
 /** The scope on the stack of a check. It reads the elements of the stack and the lists of declarations on it. */
@@ -82,15 +89,30 @@ function scopeOf(context: CheckContext, source: string): Scope {
 		if (element.type === 'token') {
 			if (element.kind === 'BEGIN' && !isToken(previous, 'XA')) scope.blocks.push(emptyBlock());
 			// The statement of a handler has labels of its own: the labels around the handler are not in its scope.
-			if (element.kind === 'HANDLER' && isToken(previous, 'CONTINUE') || element.kind === 'HANDLER' && isToken(previous, 'EXIT')) scope.labels.length = 0;
+			if (
+				element.kind === 'HANDLER' && isToken(previous, 'CONTINUE')
+				|| element.kind === 'HANDLER' && isToken(previous, 'EXIT')
+			) scope.labels.length = 0;
 		} else if (element.kind === 'declaration_list') {
 			const block = scope.blocks[scope.blocks.length - 1];
-			if (block !== undefined) for (const item of element.children) if (isNode(item)) addDeclaration(block, item.children[0] as CstNode, source);
+			if (block !== undefined) {
+				for (const item of element.children) {
+					if (isNode(item)) addDeclaration(block, item.children[0] as CstNode, source);
+				}
+			}
 		} else if (element.kind === 'begin_label') {
 			const next = index + 1 < context.length ? context.at(index + 1) : undefined;
-			scope.labels.push({ name: lowerName(element.children[0], source), statement: next?.type === 'token' ? next.kind : '' });
+			scope.labels.push({
+				name: lowerName(element.children[0], source),
+				statement: next?.type === 'token' ? next.kind : '',
+			});
 		} else if (element.kind.endsWith('parameter_list') || element.kind === 'function_parameters') {
-			for (const parameter of [...findNodes(element, 'procedure_parameter', () => false), ...findNodes(element, 'function_parameter', () => false)]) {
+			for (
+				const parameter of [
+					...findNodes(element, 'procedure_parameter', () => false),
+					...findNodes(element, 'function_parameter', () => false),
+				]
+			) {
 				scope.parameters.add(lowerName(nodePartsOf(parameter, 'identifier')[0], source));
 			}
 		}
@@ -107,7 +129,7 @@ function declarationKind(declaration: CstNode): 'variable' | 'condition' | 'curs
 	return 'variable';
 }
 
-function declaredNames(declaration: CstNode, source: string): CstNode[] {
+function declaredNames(declaration: CstNode): CstNode[] {
 	const kind = declarationKind(declaration);
 	if (kind === 'handler') return [];
 	if (kind === 'variable') return nodePartsOf(declaration.children[1] as CstNode, 'identifier');
@@ -116,11 +138,13 @@ function declaredNames(declaration: CstNode, source: string): CstNode[] {
 
 function addDeclaration(block: Block, declaration: CstNode, source: string): void {
 	const kind = declarationKind(declaration);
-	const names = declaredNames(declaration, source).map((name) => lowerName(name, source));
-	if (kind === 'variable') for (const name of names) block.variables.add(name);
-	else if (kind === 'condition') for (const name of names) block.conditions.add(name);
-	else if (kind === 'cursor') for (const name of names) block.cursors.add(name);
-	else for (const condition of handlerConditions(declaration)) block.handlerConditions.add(conditionKey(condition, source));
+	const names = declaredNames(declaration).map((name) => lowerName(name, source));
+	if (kind === 'variable') { for (const name of names) block.variables.add(name); }
+	else if (kind === 'condition') { for (const name of names) block.conditions.add(name); }
+	else if (kind === 'cursor') { for (const name of names) block.cursors.add(name); }
+	else {for (const condition of handlerConditions(declaration)) {
+			block.handlerConditions.add(conditionKey(condition, source));
+		}}
 	block.lastOrder = Math.max(block.lastOrder, kind === 'cursor' ? 1 : kind === 'handler' ? 2 : 0);
 }
 
@@ -133,10 +157,14 @@ function conditionKey(condition: CstNode, source: string): string {
 	const value = nodePartsOf(condition, 'condition_value')[0];
 	if (value !== undefined) {
 		const last = lastToken(value) ?? value;
-		return isToken(value.children[0], 'NUM') ? `error ${source.slice(last.start, last.end)}` : `state ${stringValue(last, source)}`;
+		return isToken(value.children[0], 'NUM')
+			? `error ${source.slice(last.start, last.end)}`
+			: `state ${stringValue(last, source)}`;
 	}
 	const name = nodePartsOf(condition, 'identifier')[0];
-	return name !== undefined ? `name ${lowerName(name, source)}` : source.slice(condition.start, condition.end).toUpperCase().replace(/\s+/g, ' ');
+	return name !== undefined
+		? `name ${lowerName(name, source)}`
+		: source.slice(condition.start, condition.end).toUpperCase().replace(/\s+/g, ' ');
 }
 
 function isDeclaredVariable(scope: Scope, name: string): boolean {
@@ -150,7 +178,9 @@ function isDeclaredCondition(scope: Scope, name: string): boolean {
 /** A name in a program body that must be a parameter or a local variable. Outside a program every such name is undeclared. */
 function checkVariable(identifier: CstNode | undefined, source: string, context: CheckContext): CheckError | undefined {
 	if (identifier === undefined) return undefined;
-	if (programOf(context) !== null && isDeclaredVariable(scopeOf(context, source), lowerName(identifier, source))) return undefined;
+	if (programOf(context) !== null && isDeclaredVariable(scopeOf(context, source), lowerName(identifier, source))) {
+		return undefined;
+	}
 	return checkError(1327, `Undeclared variable: ${nameOf(identifier, source)}`, identifier);
 }
 
@@ -165,7 +195,9 @@ function checkSqlState(value: CstNode, source: string): CheckError | undefined {
 
 function checkBeginLabel(node: CstNode, source: string, context: CheckContext): CheckError | undefined {
 	const name = lowerName(node.children[0], source);
-	if (scopeOf(context, source).labels.some((label) => label.name === name)) return checkError(1309, `Redefining label ${nameOf(node.children[0], source)}`, node);
+	if (scopeOf(context, source).labels.some((label) => label.name === name)) {
+		return checkError(1309, `Redefining label ${nameOf(node.children[0], source)}`, node);
+	}
 	return undefined;
 }
 
@@ -174,7 +206,8 @@ function checkEndLabel(node: CstNode, source: string): CheckError | undefined {
 	const begin = asNode(node.children[0], 'begin_label');
 	const end = node.children[node.children.length - 1];
 	if (begin === undefined) return undefined;
-	const endLabel = asNode(end, 'identifier') ?? (isNode(end) && end.children.length === 1 ? asNode(end.children[0], 'identifier') : undefined);
+	const endLabel = asNode(end, 'identifier')
+		?? (isNode(end) && end.children.length === 1 ? asNode(end.children[0], 'identifier') : undefined);
 	if (endLabel === undefined || lowerName(endLabel, source) === lowerName(begin.children[0], source)) return undefined;
 	return checkError(1310, `End-label ${nameOf(endLabel, source)} without match`, endLabel);
 }
@@ -188,7 +221,9 @@ function forbiddenWord(statement: CstNode, isInBlock: () => boolean): string | u
 	if (asNode(first, 'maintenance_statement') !== undefined && firstWord === 'CHECK') return 'CHECK';
 	if (asNode(first, 'handler_statement') !== undefined && isInBlock()) return 'HANDLER';
 	const lock = asNode(first, 'lock_statement') ?? asNode(first, 'unlock_statement');
-	if (lock !== undefined && !partsOf(lock).some((part) => isToken(part, 'INSTANCE'))) return lock.kind === 'lock_statement' ? 'LOCK' : 'UNLOCK';
+	if (lock !== undefined && !partsOf(lock).some((part) => isToken(part, 'INSTANCE'))) {
+		return lock.kind === 'lock_statement' ? 'LOCK' : 'UNLOCK';
+	}
 	const load = asNode(first, 'load_statement');
 	if (load !== undefined) return isToken(load.children[1], 'XML') ? 'LOAD XML' : 'LOAD DATA';
 	if (firstWord === 'USE' || firstWord === 'HELP') return firstWord;
@@ -207,22 +242,59 @@ function returnsResultSet(statement: CstNode): boolean {
 	return (words[0] === 'CACHE' && words[1] === 'INDEX') || (words[0] === 'LOAD' && words[1] === 'INDEX');
 }
 
-const committingStatements = new Set(['create_user', 'alter_user', 'grant_statement', 'revoke_statement', 'alter_event', 'start_transaction', 'change_replication', 'start_replica', 'alter_instance', 'create_resource_group_statement', 'alter_resource_group_statement']);
-const committingWords = new Set(['DROP USER', 'RENAME USER', 'CREATE ROLE', 'DROP ROLE', 'INSTALL PLUGIN', 'UNINSTALL PLUGIN', 'STOP REPLICA', 'STOP SLAVE']);
+const committingStatements = new Set([
+	'create_user',
+	'alter_user',
+	'grant_statement',
+	'revoke_statement',
+	'alter_event',
+	'start_transaction',
+	'change_replication',
+	'start_replica',
+	'alter_instance',
+	'create_resource_group_statement',
+	'alter_resource_group_statement',
+]);
+const committingWords = new Set([
+	'DROP USER',
+	'RENAME USER',
+	'CREATE ROLE',
+	'DROP ROLE',
+	'INSTALL PLUGIN',
+	'UNINSTALL PLUGIN',
+	'STOP REPLICA',
+	'STOP SLAVE',
+]);
 
 /** The statements of data definition, which commit unless they create or drop a temporary table. */
 const committingDefinitions = new Set([
-	'create_table_statement', 'alter_table_statement', 'drop_object_statement', 'rename_table_statement', 'truncate_statement', 'create_index_statement',
-	'drop_index_statement', 'create_view_statement', 'create_database_statement', 'alter_database_statement', 'create_tablespace_statement',
-	'alter_tablespace_statement', 'logfile_group_statement', 'create_server_statement', 'alter_server_statement', 'drop_server_statement',
-	'create_spatial_reference_system_statement', 'drop_spatial_reference_system_statement',
+	'create_table_statement',
+	'alter_table_statement',
+	'drop_object_statement',
+	'rename_table_statement',
+	'truncate_statement',
+	'create_index_statement',
+	'drop_index_statement',
+	'create_view_statement',
+	'create_database_statement',
+	'alter_database_statement',
+	'create_tablespace_statement',
+	'alter_tablespace_statement',
+	'logfile_group_statement',
+	'create_server_statement',
+	'alter_server_statement',
+	'drop_server_statement',
+	'create_spatial_reference_system_statement',
+	'drop_spatial_reference_system_statement',
 ]);
 
 /** A statement that commits the transaction, which a function or a trigger cannot hold. */
 function commits(statement: CstNode): boolean {
 	const first = statement.children[0];
 	if (isNode(first) && committingStatements.has(first.kind)) return true;
-	if (isNode(first) && committingDefinitions.has(first.kind)) return !tokensOf(first).slice(0, 3).some((token) => token.kind === 'TEMPORARY');
+	if (isNode(first) && committingDefinitions.has(first.kind)) {
+		return !tokensOf(first).slice(0, 3).some((token) => token.kind === 'TEMPORARY');
+	}
 	if (asNode(first, 'commit_statement') !== undefined) return true;
 	const rollback = asNode(first, 'rollback_statement');
 	if (rollback !== undefined) return !partsOf(rollback).some((part) => isToken(part, 'TO'));
@@ -237,28 +309,59 @@ function commits(statement: CstNode): boolean {
  * rank: the servers report these errors after the whole program parses, dynamic SQL first, then a result set, a commit,
  * FLUSH and RESET, and SET autocommit, whatever their order in the body.
  */
-function functionError(statement: CstNode, program: Program, source: string): { readonly rank: number; readonly error: CheckError } | undefined {
+function functionError(
+	statement: CstNode,
+	program: Program,
+	source: string,
+): { readonly rank: number; readonly error: CheckError } | undefined {
 	const error = functionErrorOf(statement, program, source);
 	if (error === undefined) return undefined;
-	const rank = error.message.startsWith('Dynamic') ? 0 : error.message.startsWith('Not allowed to return') ? 1 : error.message.startsWith('Explicit') ? 2 : error.message.includes('is not allowed') ? 3 : 4;
+	const rank = error.message.startsWith('Dynamic')
+		? 0
+		: error.message.startsWith('Not allowed to return')
+		? 1
+		: error.message.startsWith('Explicit')
+		? 2
+		: error.message.includes('is not allowed')
+		? 3
+		: 4;
 	return { rank, error };
 }
 
 function functionErrorOf(statement: CstNode, program: Program, source: string): CheckError | undefined {
 	const first = statement.children[0];
 	const firstWord = firstToken(statement)?.kind ?? '';
-	if (returnsResultSet(statement)) return checkError(1415, `Not allowed to return a result set from a ${program.kind === 'TRIGGER' ? 'trigger' : 'function'}`, statement);
-	if (commits(statement)) return checkError(1422, 'Explicit or implicit commit is not allowed in stored function or trigger.', statement);
-	if (asNode(first, 'prepare_statement') !== undefined || asNode(first, 'execute_statement') !== undefined || ((firstWord === 'DEALLOCATE' || firstWord === 'DROP') && isToken(statement.children[1], 'PREPARE'))) {
+	if (returnsResultSet(statement)) {
+		return checkError(
+			1415,
+			`Not allowed to return a result set from a ${program.kind === 'TRIGGER' ? 'trigger' : 'function'}`,
+			statement,
+		);
+	}
+	if (commits(statement)) {
+		return checkError(1422, 'Explicit or implicit commit is not allowed in stored function or trigger.', statement);
+	}
+	if (
+		asNode(first, 'prepare_statement') !== undefined || asNode(first, 'execute_statement') !== undefined
+		|| ((firstWord === 'DEALLOCATE' || firstWord === 'DROP') && isToken(statement.children[1], 'PREPARE'))
+	) {
 		return checkError(1336, 'Dynamic SQL is not allowed in stored function or trigger', statement);
 	}
-	if (asNode(first, 'flush_statement') !== undefined) return checkError(1336, 'FLUSH is not allowed in stored function or trigger', statement);
-	if (asNode(first, 'reset_statement') !== undefined) return checkError(1336, 'RESET is not allowed in stored function or trigger', statement);
+	if (asNode(first, 'flush_statement') !== undefined) {
+		return checkError(1336, 'FLUSH is not allowed in stored function or trigger', statement);
+	}
+	if (asNode(first, 'reset_statement') !== undefined) {
+		return checkError(1336, 'RESET is not allowed in stored function or trigger', statement);
+	}
 	const set = asNode(first, 'set_statement');
 	if (set !== undefined) {
 		const setsPassword = isToken(set.children[1], 'PASSWORD');
-		const setsAutocommit = findNodes(set, 'variable_name', () => false).some((name) => source.slice(name.start, name.end).toLowerCase() === 'autocommit');
-		if (setsPassword || setsAutocommit) return checkError(1445, 'Not allowed to set autocommit from a stored function or trigger', statement);
+		const setsAutocommit = findNodes(set, 'variable_name', () => false).some((name) =>
+			source.slice(name.start, name.end).toLowerCase() === 'autocommit'
+		);
+		if (setsPassword || setsAutocommit) {
+			return checkError(1445, 'Not allowed to set autocommit from a stored function or trigger', statement);
+		}
 	}
 	return undefined;
 }
@@ -274,7 +377,11 @@ function checkProgramStatement(node: CstNode, source: string, context: CheckCont
 		const changed = asNode(inner, 'alter_routine') ?? asNode(inner, 'drop_program');
 		const routineWord = changed?.children[1];
 		if (routineWord !== undefined && (isToken(routineWord, 'PROCEDURE') || isToken(routineWord, 'FUNCTION'))) {
-			return checkError(1357, `Can't drop or alter a ${routineWord.kind} from within another stored routine`, statement);
+			return checkError(
+				1357,
+				`Can't drop or alter a ${routineWord.kind} from within another stored routine`,
+				statement,
+			);
 		}
 		const word = forbiddenWord(statement, () => scopeOf(context, source).blocks.length > 0);
 		if (word !== undefined) return checkError(1314, `${word} is not allowed in stored procedures`, statement);
@@ -283,8 +390,12 @@ function checkProgramStatement(node: CstNode, source: string, context: CheckCont
 	if (isToken(first, 'LEAVE') || isToken(first, 'ITERATE')) {
 		const name = lowerName(node.children[1], source);
 		const isLoop = isToken(first, 'ITERATE');
-		const found = scopeOf(context, source).labels.some((label) => label.name === name && (!isLoop || label.statement !== 'BEGIN'));
-		return found ? undefined : checkError(1308, `${first.kind} with no matching label: ${nameOf(node.children[1], source)}`, node);
+		const found = scopeOf(context, source).labels.some((label) =>
+			label.name === name && (!isLoop || label.statement !== 'BEGIN')
+		);
+		return found
+			? undefined
+			: checkError(1308, `${first.kind} with no matching label: ${nameOf(node.children[1], source)}`, node);
 	}
 	if (isToken(first, 'OPEN') || isToken(first, 'CLOSE')) return checkCursor(node.children[1], source, context);
 	return undefined;
@@ -298,7 +409,9 @@ function checkCursor(name: CstElement, source: string, context: CheckContext): C
 
 function checkReturn(node: CstNode, _source: string, context: CheckContext): CheckError | undefined {
 	const program = programOf(context);
-	return program !== null && program.kind !== 'FUNCTION' ? checkError(1313, 'RETURN is only allowed in a FUNCTION', node) : undefined;
+	return program !== null && program.kind !== 'FUNCTION'
+		? checkError(1313, 'RETURN is only allowed in a FUNCTION', node)
+		: undefined;
 }
 
 function checkFetch(node: CstNode, source: string, context: CheckContext): CheckError | undefined {
@@ -321,7 +434,9 @@ function currentBlock(context: CheckContext, source: string): Block {
 		const element = context.at(index);
 		const declarations = asNode(element, 'declaration_list');
 		if (declarations !== undefined) {
-			for (const item of declarations.children) if (isNode(item)) addDeclaration(block, item.children[0] as CstNode, source);
+			for (const item of declarations.children) {
+				if (isNode(item)) addDeclaration(block, item.children[0] as CstNode, source);
+			}
 			return block;
 		}
 		if (isToken(element, 'BEGIN')) return block;
@@ -333,13 +448,19 @@ function checkDeclaration(node: CstNode, source: string, context: CheckContext):
 	const kind = declarationKind(node);
 	const block = currentBlock(context, source);
 	const order = kind === 'cursor' ? 1 : kind === 'handler' ? 2 : 0;
-	if (order === 0 && block.lastOrder > 0) return checkError(1337, 'Variable or condition declaration after cursor or handler declaration', node);
+	if (order === 0 && block.lastOrder > 0) {
+		return checkError(1337, 'Variable or condition declaration after cursor or handler declaration', node);
+	}
 	if (order === 1 && block.lastOrder > 1) return checkError(1338, 'Cursor declaration after handler declaration', node);
 	if (kind === 'handler') return checkHandler(node, block, source, context);
 	const seen = kind === 'variable' ? block.variables : kind === 'condition' ? block.conditions : block.cursors;
-	const message = kind === 'variable' ? 'Duplicate variable' : kind === 'condition' ? 'Duplicate condition' : 'Duplicate cursor';
+	const message = kind === 'variable'
+		? 'Duplicate variable'
+		: kind === 'condition'
+		? 'Duplicate condition'
+		: 'Duplicate cursor';
 	const code = kind === 'variable' ? 1331 : kind === 'condition' ? 1332 : 1333;
-	for (const name of declaredNames(node, source)) {
+	for (const name of declaredNames(node)) {
 		const key = lowerName(name, source);
 		if (seen.has(key)) return checkError(code, `${message}: ${nameOf(name, source)}`, name);
 		seen.add(key);
@@ -363,7 +484,10 @@ function checkHandler(node: CstNode, block: Block, source: string, context: Chec
 		const error = value !== undefined ? checkConditionValue(value, source) : undefined;
 		if (error !== undefined) return error;
 		const name = nodePartsOf(condition, 'identifier')[0];
-		if (name !== undefined && !isDeclaredCondition(scopeOf(context, source), lowerName(name, source)) && !block.conditions.has(lowerName(name, source))) {
+		if (
+			name !== undefined && !isDeclaredCondition(scopeOf(context, source), lowerName(name, source))
+			&& !block.conditions.has(lowerName(name, source))
+		) {
 			return checkError(1319, `Undefined CONDITION: ${nameOf(name, source)}`, name);
 		}
 		const key = conditionKey(condition, source);
@@ -399,7 +523,11 @@ function checkProgramBody(kind: string, body: CstNode, source: string): CheckErr
 		if (element.type !== 'node') continue;
 		if (element.kind === 'statement') {
 			const found = functionError(element, { kind, triggerEvent: null }, source);
-			if (found !== undefined && (first === undefined || found.rank < first.rank || (found.rank === first.rank && found.error.start < first.error.start))) first = found;
+			if (
+				found !== undefined
+				&& (first === undefined || found.rank < first.rank
+					|| (found.rank === first.rank && found.error.start < first.error.start))
+			) first = found;
 		}
 		for (const child of element.children) pending.push(child);
 	}
@@ -413,11 +541,15 @@ function checkTrigger(node: CstNode, source: string): CheckError | undefined {
 /** A stored function in SQL needs a RETURN statement. A walk without recursion finds it, also in deep bodies. */
 function checkFunction(node: CstNode, source: string): CheckError | undefined {
 	const rest = nodePartsOf(node, 'function_rest')[0];
-	if (rest === undefined || !isNode(rest.children[0], 'function_parameters') || !isComplete(node, source)) return undefined;
+	if (rest === undefined || !isNode(rest.children[0], 'function_parameters') || !isComplete(node, source)) {
+		return undefined;
+	}
 	const bodyError = checkProgramBody('FUNCTION', rest, source);
 	if (bodyError !== undefined) return bodyError;
 	const tail = nodePartsOf(rest, 'routine_tail')[0];
-	const body = tail === undefined ? undefined : findNodes(tail, 'routine_body', (child) => child.kind === 'routine_body')[0];
+	const body = tail === undefined
+		? undefined
+		: findNodes(tail, 'routine_body', (child) => child.kind === 'routine_body')[0];
 	if (body === undefined || isToken(body.children[0], 'AS')) return undefined;
 	const pending: CstElement[] = [body];
 	while (pending.length > 0) {
@@ -434,7 +566,9 @@ function checkFunction(node: CstNode, source: string): CheckError | undefined {
 function checkRoutineLanguage(node: CstNode, source: string): CheckError | undefined {
 	const body = nodePartsOf(node, 'routine_body')[0];
 	if (body === undefined || !isToken(body.children[0], 'AS')) return undefined;
-	const languages = findNodes(node, 'routine_characteristic', (child) => child.kind === 'routine_body').filter((characteristic) => isToken(characteristic.children[0], 'LANGUAGE'));
+	const languages = findNodes(node, 'routine_characteristic', (child) => child.kind === 'routine_body').filter((
+		characteristic,
+	) => isToken(characteristic.children[0], 'LANGUAGE'));
 	const language = languages[languages.length - 1];
 	if (language !== undefined && firstToken(language.children[1])?.kind !== 'SQL') return undefined;
 	return syntaxError(body.children[1], source);
@@ -445,7 +579,8 @@ function checkRoutineLanguage(node: CstNode, source: string): CheckError | undef
 function checkSignalCondition(node: CstNode, source: string, context: CheckContext): CheckError | undefined {
 	if (isToken(node.children[0], 'SQLSTATE')) return checkSqlState(node, source);
 	const name = node.children[0] as CstNode;
-	const isDeclared = programOf(context) !== null && isDeclaredCondition(scopeOf(context, source), lowerName(name, source));
+	const isDeclared = programOf(context) !== null
+		&& isDeclaredCondition(scopeOf(context, source), lowerName(name, source));
 	return isDeclared ? undefined : checkError(1319, `Undefined CONDITION: ${nameOf(name, source)}`, name);
 }
 
@@ -473,8 +608,12 @@ function checkTriggerRow(node: CstNode, source: string, context: CheckContext): 
 	if (row !== 'NEW' && row !== 'OLD') return undefined;
 	const program = programOf(context);
 	if (program === null || program.triggerEvent === null) return undefined;
-	if (row === 'NEW' && program.triggerEvent === 'DELETE') return checkError(1363, 'There is no NEW row in on DELETE trigger', node);
-	if (row === 'OLD' && program.triggerEvent === 'INSERT') return checkError(1363, 'There is no OLD row in on INSERT trigger', node);
+	if (row === 'NEW' && program.triggerEvent === 'DELETE') {
+		return checkError(1363, 'There is no NEW row in on DELETE trigger', node);
+	}
+	if (row === 'OLD' && program.triggerEvent === 'INSERT') {
+		return checkError(1363, 'There is no OLD row in on INSERT trigger', node);
+	}
 	return undefined;
 }
 
@@ -495,19 +634,46 @@ function scoped(check: GrammarCheck, namesOf: (node: CstNode) => CstNode[]): Gra
 /** The count of NTILE or the offset of LEAD and LAG when it is a name. The other errors of these calls come from `queries.ts`. */
 function windowCountCheck(node: CstNode, source: string, context: CheckContext): CheckError | undefined {
 	const error = mysqlChecks.window_function_call(node, source, context);
-	if (error === undefined || programOf(context) === null || !error.message.startsWith('Undeclared variable: ')) return error;
+	if (error === undefined || programOf(context) === null || !error.message.startsWith('Undeclared variable: ')) {
+		return error;
+	}
 	const name = findNodes(node, 'identifier', () => false).find((identifier) => identifier.start === error.start);
-	return name !== undefined && isDeclaredVariable(scopeOf(context, source), lowerName(name, source)) ? undefined : error;
+	return name !== undefined && isDeclaredVariable(scopeOf(context, source), lowerName(name, source))
+		? undefined
+		: error;
 }
 
 // The data types of parameters, return values and local variables.
 
 /** The groups of the type names, by the words of the name. */
-const integerTypes = new Set(['TINYINT', 'SMALLINT', 'MEDIUMINT', 'INT', 'INTEGER', 'BIGINT', 'INT1', 'INT2', 'INT3', 'INT4', 'INT8', 'MIDDLEINT']);
+const integerTypes = new Set([
+	'TINYINT',
+	'SMALLINT',
+	'MEDIUMINT',
+	'INT',
+	'INTEGER',
+	'BIGINT',
+	'INT1',
+	'INT2',
+	'INT3',
+	'INT4',
+	'INT8',
+	'MIDDLEINT',
+]);
 const decimalTypes = new Set(['DECIMAL', 'DEC', 'NUMERIC', 'FIXED']);
 const doubleTypes = new Set(['DOUBLE', 'DOUBLE PRECISION', 'REAL', 'FLOAT8']);
 const charTypes = new Set(['CHAR', 'CHARACTER', 'NCHAR', 'NATIONAL CHAR', 'NATIONAL CHARACTER']);
-const varcharTypes = new Set(['VARCHAR', 'NVARCHAR', 'NATIONAL VARCHAR', 'NCHAR VARCHAR', 'CHAR VARYING', 'CHARACTER VARYING', 'NCHAR VARYING', 'NATIONAL CHAR VARYING', 'NATIONAL CHARACTER VARYING']);
+const varcharTypes = new Set([
+	'VARCHAR',
+	'NVARCHAR',
+	'NATIONAL VARCHAR',
+	'NCHAR VARCHAR',
+	'CHAR VARYING',
+	'CHARACTER VARYING',
+	'NCHAR VARYING',
+	'NATIONAL CHAR VARYING',
+	'NATIONAL CHARACTER VARYING',
+]);
 const textTypes = new Set(['TINYTEXT', 'TEXT', 'MEDIUMTEXT', 'LONGTEXT', 'LONG', 'LONG VARCHAR']);
 const numericAttributes = new Set(['SIGNED', 'UNSIGNED', 'ZEROFILL']);
 const stringAttributes = new Set(['CHARACTER', 'CHAR', 'CHARSET', 'COLLATE', 'BINARY', 'ASCII', 'UNICODE', 'BYTE']);
@@ -521,9 +687,14 @@ interface TypeShape {
 
 function shapeOf(name: string): TypeShape {
 	if (integerTypes.has(name)) return { least: 0, most: 1, attributes: numericAttributes };
-	if (decimalTypes.has(name) || name === 'FLOAT' || name === 'FLOAT4') return { least: 0, most: 2, attributes: numericAttributes };
+	if (decimalTypes.has(name) || name === 'FLOAT' || name === 'FLOAT4') {
+		return { least: 0, most: 2, attributes: numericAttributes };
+	}
 	if (doubleTypes.has(name)) return { least: 0, most: 2, attributes: numericAttributes };
-	if (name === 'BIT' || fractionalTypes.has(name) || name === 'YEAR' || name === 'BINARY' || name === 'BLOB' || name === 'VECTOR') return { least: 0, most: 1, attributes: new Set() };
+	if (
+		name === 'BIT' || fractionalTypes.has(name) || name === 'YEAR' || name === 'BINARY' || name === 'BLOB'
+		|| name === 'VECTOR'
+	) return { least: 0, most: 1, attributes: new Set() };
 	if (charTypes.has(name) || name === 'TEXT') return { least: 0, most: 1, attributes: stringAttributes };
 	if (varcharTypes.has(name)) return { least: 1, most: 1, attributes: stringAttributes };
 	if (name === 'VARBINARY') return { least: 1, most: 1, attributes: new Set() };
@@ -538,20 +709,27 @@ function shapeOf(name: string): TypeShape {
  */
 function checkParameterType(node: CstNode, source: string): CheckError | undefined {
 	const typeName = nodePartsOf(node, 'type_name')[0];
-	const name = typeName.children.map((word) => (word.type === 'token' ? word.kind : textOf(source, word).toUpperCase())).join(' ');
+	const name = typeName.children.map((word) => (word.type === 'token' ? word.kind : textOf(source, word).toUpperCase()))
+		.join(' ');
 	const shape = shapeOf(name);
 	const typeArguments = nodePartsOf(node, 'type_arguments')[0];
-	const values = typeArguments === undefined ? [] : partsOf(typeArguments).filter((part) => !isToken(part, ',') && !isToken(part, '(') && !isToken(part, ')'));
+	const values = typeArguments === undefined
+		? []
+		: partsOf(typeArguments).filter((part) => !isToken(part, ',') && !isToken(part, '(') && !isToken(part, ')'));
 	if (typeArguments === undefined && shape.least > 0) return syntaxErrorAfter(typeName, source);
 	if (typeArguments !== undefined) {
 		if (shape.most === 0) return syntaxError(typeArguments, source);
 		const separators = tokensOf(typeArguments).filter((token) => token.kind === ',');
 		if (values.length > shape.most) return syntaxError(separators[shape.most - 1], source);
-		if (doubleTypes.has(name) && values.length === 1) return syntaxError(lastToken(typeArguments) ?? typeArguments, source);
+		if (doubleTypes.has(name) && values.length === 1) {
+			return syntaxError(lastToken(typeArguments) ?? typeArguments, source);
+		}
 		const isList = name === 'ENUM' || name === 'SET';
 		const wrong = values.find((value) => (isList ? !isNode(value, 'string_constant') : !isToken(value, 'NUM')));
 		if (wrong !== undefined) return syntaxError(wrong, source);
-		const error = isList ? checkTypeValues(name, values, source) : checkTypeNumbers(name, values.map((value) => Number(textOf(source, value))), node, hasCharset(node));
+		const error = isList
+			? checkTypeValues(name, values, source)
+			: checkTypeNumbers(name, values.map((value) => Number(textOf(source, value))), node, hasCharset(node));
 		if (error !== undefined) return error;
 	}
 	for (const attribute of nodePartsOf(nodePartsOf(node, 'type_attribute_list')[0] ?? node, 'type_attribute')) {
@@ -561,41 +739,66 @@ function checkParameterType(node: CstNode, source: string): CheckError | undefin
 }
 
 function hasCharset(node: CstNode): boolean {
-	return findNodes(node, 'type_attribute', () => false).some((attribute) => firstToken(attribute)!.kind !== 'COLLATE' && attribute.children.length > 1);
+	return findNodes(node, 'type_attribute', () => false).some((attribute) =>
+		firstToken(attribute)!.kind !== 'COLLATE' && attribute.children.length > 1
+	);
 }
 
 function checkTypeValues(name: string, values: readonly CstElement[], source: string): CheckError | undefined {
 	const seen = new Set<string>();
 	for (const value of values) {
 		const text = stringValue(lastToken(value) ?? value, source);
-		if (seen.has(text.toLowerCase())) return checkError(1291, `Column '' has duplicated value '${text}' in ${name}`, value);
+		if (seen.has(text.toLowerCase())) {
+			return checkError(1291, `Column '' has duplicated value '${text}' in ${name}`, value);
+		}
 		seen.add(text.toLowerCase());
 	}
 	return undefined;
 }
 
-function checkTypeNumbers(name: string, numbers: readonly number[], node: CstNode, isCharsetGiven: boolean): CheckError | undefined {
+function checkTypeNumbers(
+	name: string,
+	numbers: readonly number[],
+	node: CstNode,
+	isCharsetGiven: boolean,
+): CheckError | undefined {
 	const [first, second] = numbers;
 	const tooBig = (max: number) => checkError(1439, `Display width out of range for column '' (max = ${max})`, node);
-	const tooLong = (max: number) => checkError(1074, `Column length too big for column '' (max = ${max}); use BLOB or TEXT instead`, node);
+	const tooLong = (max: number) =>
+		checkError(1074, `Column length too big for column '' (max = ${max}); use BLOB or TEXT instead`, node);
 	if (integerTypes.has(name)) return first > 255 ? tooBig(255) : undefined;
 	if (name === 'BIT') return first > 64 ? tooBig(64) : undefined;
-	if (fractionalTypes.has(name)) return first > 6 ? checkError(1426, `Too-big precision ${first} specified for ''. Maximum is 6.`, node) : undefined;
-	if (name === 'YEAR') return first !== 4 ? checkError(1818, 'Invalid display width. Use YEAR instead.', node) : undefined;
+	if (fractionalTypes.has(name)) {
+		return first > 6
+			? checkError(1426, `Too-big precision ${first} specified for ''. Maximum is 6.`, node)
+			: undefined;
+	}
+	if (name === 'YEAR') {
+		return first !== 4
+			? checkError(1818, 'Invalid display width. Use YEAR instead.', node)
+			: undefined;
+	}
 	if (charTypes.has(name) || name === 'BINARY') return first > 255 ? tooLong(255) : undefined;
 	if (varcharTypes.has(name)) return first > 16383 && !isCharsetGiven ? tooLong(16383) : undefined;
 	if (name === 'VARBINARY') return first > 65535 ? tooLong(65535) : undefined;
 	if (name === 'BLOB' || name === 'TEXT') return first > 4294967295 ? tooBig(4294967295) : undefined;
-	if ((name === 'FLOAT' || name === 'FLOAT4') && second === undefined) return first > 53 ? checkError(1063, "Incorrect column specifier for column ''", node) : undefined;
-	if (decimalTypes.has(name) && first > 65) return checkError(1426, `Too-big precision ${first} specified for ''. Maximum is 65.`, node);
+	if ((name === 'FLOAT' || name === 'FLOAT4') && second === undefined) {
+		return first > 53
+			? checkError(1063, "Incorrect column specifier for column ''", node)
+			: undefined;
+	}
+	if (decimalTypes.has(name) && first > 65) {
+		return checkError(1426, `Too-big precision ${first} specified for ''. Maximum is 65.`, node);
+	}
 	if (!decimalTypes.has(name) && first > 255) return tooBig(255);
-	if (second !== undefined && second > 30) return checkError(1425, `Too big scale ${second} specified for column ''. Maximum is 30.`, node);
-	if (second !== undefined && first < second) return checkError(1427, "For float(M,D), double(M,D) or decimal(M,D), M must be >= D (column '').", node);
+	if (second !== undefined && second > 30) {
+		return checkError(1425, `Too big scale ${second} specified for column ''. Maximum is 30.`, node);
+	}
+	if (second !== undefined && first < second) {
+		return checkError(1427, "For float(M,D), double(M,D) or decimal(M,D), M must be >= D (column '').", node);
+	}
 	return undefined;
 }
-
-
-
 
 /**
  * CREATE of a program inside a program body. The servers stop at its name, before its body, and at the parameters of a
@@ -604,10 +807,17 @@ function checkTypeNumbers(name: string, numbers: readonly number[], node: CstNod
 function nestedProgramError(kind: string, index: number, node: CstNode, context: CheckContext): CheckError | undefined {
 	if (index < 4 || programOf(context) === null) return undefined;
 	const before = context.at(index - 1);
-	const createIndex = isToken(before, 'CREATE') ? index - 1 : isNode(before) && before.kind.endsWith('definer_clause') ? index - 2 : -1;
-	const isCreate = createIndex > 0 && isToken(context.at(createIndex), 'CREATE') && !isToken(context.at(createIndex - 1), 'SHOW');
+	const createIndex = isToken(before, 'CREATE')
+		? index - 1
+		: isNode(before) && before.kind.endsWith('definer_clause')
+		? index - 2
+		: -1;
+	const isCreate = createIndex > 0 && isToken(context.at(createIndex), 'CREATE')
+		&& !isToken(context.at(createIndex - 1), 'SHOW');
 	if (!isCreate) return undefined;
-	if (kind === 'EVENT') return checkError(1576, 'Recursion of EVENT DDL statements is forbidden when body is present', node);
+	if (kind === 'EVENT') {
+		return checkError(1576, 'Recursion of EVENT DDL statements is forbidden when body is present', node);
+	}
 	return checkError(1303, `Can't create a ${kind} from within another stored routine`, node);
 }
 

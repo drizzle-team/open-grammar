@@ -10,4 +10,7 @@ import * as tables from './changes/tables.ts';
 import * as writes from './changes/writes.ts';
 
 /** The grammar of the MariaDB dialect: the grammar of the MySQL dialect with the change sets of MariaDB. */
-export const grammar = defineGrammar({ base: mysql, changes: [administration, definitions, keywords, programs, queries, security, tables, writes] });
+export const grammar = defineGrammar({
+	base: mysql,
+	changes: [administration, definitions, keywords, programs, queries, security, tables, writes],
+});

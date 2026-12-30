@@ -1,21 +1,60 @@
-import type { CstNodes } from '../../generated/cst.ts';
 import { AstBuildError } from '../../../../../shared/ast/errors.ts';
-import { type BuildContext, childOf, childrenOfKind, createNode, findChild, findFilledChild, hasToken, matchProduction, nodeAt, wordOf } from '../cst.ts';
+import type { CstNodes } from '../../generated/cst.ts';
+import {
+	type BuildContext,
+	childOf,
+	childrenOfKind,
+	createNode,
+	findChild,
+	findFilledChild,
+	hasToken,
+	matchProduction,
+	nodeAt,
+	wordOf,
+} from '../cst.ts';
 import type { Expression } from '../types/expressions.ts';
-import type { AssignmentTarget, Delete, IndexElement, Insert, Merge, MergeAction, MergeWhenClause, OnConflict, ReturningClause, SetItem, Truncate, Update } from '../types/queries.ts';
+import type {
+	AssignmentTarget,
+	Delete,
+	IndexElement,
+	Insert,
+	Merge,
+	MergeAction,
+	MergeWhenClause,
+	OnConflict,
+	ReturningClause,
+	SetItem,
+	Truncate,
+	Update,
+} from '../types/queries.ts';
 import { buildExpression, buildExpressionList, buildOptionalExpression } from './expressions.ts';
 import { buildFunctionCall } from './functions.ts';
 import { attributeNames, buildNames, buildQualifiedName } from './names.ts';
-import { buildFromList, buildOptionalWith, buildRelationWithAlias, buildSelectStatement, buildTableReference, buildTargetList } from './queries.ts';
+import {
+	buildFromList,
+	buildOptionalWith,
+	buildRelationWithAlias,
+	buildSelectStatement,
+	buildTableReference,
+	buildTargetList,
+} from './queries.ts';
 
 /** `insert_column_item` and `set_target`: a column with the fields of `a.b.c`. A subscript cannot be a target. */
-function buildAssignmentTarget(ctx: BuildContext, node: CstNodes['insert_column_item' | 'set_target']): AssignmentTarget {
+function buildAssignmentTarget(
+	ctx: BuildContext,
+	node: CstNodes['insert_column_item' | 'set_target'],
+): AssignmentTarget {
 	const indirection = childOf(node, 'opt_indirection');
-	return createNode(node, 'assignmentTarget', { name: wordOf(ctx, childOf(node, 'ColId')), fields: attributeNames(ctx, indirection) });
+	return createNode(node, 'assignmentTarget', {
+		name: wordOf(ctx, childOf(node, 'ColId')),
+		fields: attributeNames(ctx, indirection),
+	});
 }
 
 export function buildInsertColumns(ctx: BuildContext, node: CstNodes['insert_column_list'] | null): AssignmentTarget[] {
-	return node === null ? [] : childrenOfKind(node, 'insert_column_item').map((item) => buildAssignmentTarget(ctx, item));
+	return node === null
+		? []
+		: childrenOfKind(node, 'insert_column_item').map((item) => buildAssignmentTarget(ctx, item));
 }
 
 /** `set_clause_list_opt_comma`. */
@@ -23,8 +62,16 @@ export function buildSetClauses(ctx: BuildContext, node: CstNodes['set_clause_li
 	return childrenOfKind(childOf(node, 'set_clause_list'), 'set_clause').map((clause) => {
 		const value = buildExpression(ctx, childOf(clause, 'a_expr'));
 		const list = findChild(clause, 'set_target_list');
-		if (list === null) return createNode(clause, 'assignment', { target: buildAssignmentTarget(ctx, childOf(clause, 'set_target')), value });
-		return createNode(clause, 'multipleAssignment', { targets: childrenOfKind(list, 'set_target').map((item) => buildAssignmentTarget(ctx, item)), value });
+		if (list === null) {
+			return createNode(clause, 'assignment', {
+				target: buildAssignmentTarget(ctx, childOf(clause, 'set_target')),
+				value,
+			});
+		}
+		return createNode(clause, 'multipleAssignment', {
+			targets: childrenOfKind(list, 'set_target').map((item) => buildAssignmentTarget(ctx, item)),
+			value,
+		});
 	});
 }
 
@@ -57,7 +104,9 @@ export function buildIndexElement(ctx: BuildContext, node: CstNodes['index_elem'
 		expression,
 		direction: direction.children.length === 0 ? null : hasToken(direction, 'DESC_P') ? 'desc' : 'asc',
 		collation: collation.children.length === 0 ? null : buildQualifiedName(ctx, childOf(collation, 'any_name')),
-		operatorClass: operatorClass.children.length === 0 ? null : buildQualifiedName(ctx, childOf(operatorClass, 'any_name')),
+		operatorClass: operatorClass.children.length === 0
+			? null
+			: buildQualifiedName(ctx, childOf(operatorClass, 'any_name')),
 		nulls: nulls.children.length === 0 ? null : hasToken(nulls, 'FIRST_P') ? 'first' : 'last',
 	});
 }
@@ -69,7 +118,12 @@ function buildOnConflict(ctx: BuildContext, node: CstNodes['opt_on_conflict']): 
 	const constraint = findChild(target, 'name');
 	const isUpdate = hasToken(node, 'UPDATE');
 	return createNode(node, 'onConflict', {
-		target: params === null ? null : createNode(target, 'conflictTarget', { elements: childrenOfKind(params, 'index_elem').map((item) => buildIndexElement(ctx, item)), where: buildOptionalExpression(ctx, childOf(target, 'where_clause')) }),
+		target: params === null
+			? null
+			: createNode(target, 'conflictTarget', {
+				elements: childrenOfKind(params, 'index_elem').map((item) => buildIndexElement(ctx, item)),
+				where: buildOptionalExpression(ctx, childOf(target, 'where_clause')),
+			}),
 		constraint: constraint === null ? null : wordOf(ctx, constraint),
 		action: isUpdate ? 'update' : 'nothing',
 		assignments: isUpdate ? buildSetClauses(ctx, childOf(node, 'set_clause_list_opt_comma')) : [],
@@ -127,7 +181,12 @@ export function buildDelete(ctx: BuildContext, node: CstNodes['DeleteStmt']): De
 
 /** `TRUNCATE [TABLE] name`. An alias adds nothing. */
 export function buildTruncate(ctx: BuildContext, node: CstNodes['DeleteStmt']): Truncate {
-	return createNode(node, 'truncate', { table: buildQualifiedName(ctx, childOf(childOf(childOf(node, 'relation_expr_opt_alias'), 'relation_expr'), 'qualified_name')) });
+	return createNode(node, 'truncate', {
+		table: buildQualifiedName(
+			ctx,
+			childOf(childOf(childOf(node, 'relation_expr_opt_alias'), 'relation_expr'), 'qualified_name'),
+		),
+	});
 }
 
 function buildMergeAction(ctx: BuildContext, node: CstNodes['matched_clause_action']): MergeAction {
@@ -136,13 +195,22 @@ function buildMergeAction(ctx: BuildContext, node: CstNodes['matched_clause_acti
 	const isByName = byName !== null && hasToken(byName, 'NAME_P');
 	switch (text) {
 		case 'UPDATE SET set_clause_list_opt_comma':
-			return createNode(node, 'mergeUpdate', { assignments: buildSetClauses(ctx, childOf(matched, 'set_clause_list_opt_comma')), isAllColumns: false, isByName: false });
+			return createNode(node, 'mergeUpdate', {
+				assignments: buildSetClauses(ctx, childOf(matched, 'set_clause_list_opt_comma')),
+				isAllColumns: false,
+				isByName: false,
+			});
 		case 'UPDATE SET *':
 		case 'UPDATE opt_by_name_or_position':
 			return createNode(node, 'mergeUpdate', { assignments: [], isAllColumns: true, isByName });
 		case 'INSERT opt_insert_column_list VALUES ( expr_list_opt_comma )': {
 			const columns = findFilledChild(matched, 'opt_insert_column_list');
-			return createNode(node, 'mergeInsert', { columns: buildInsertColumns(ctx, columns === null ? null : childOf(columns, 'insert_column_list')), values: buildExpressionList(ctx, childOf(matched, 'expr_list_opt_comma')), isDefaultValues: false, isByName: false });
+			return createNode(node, 'mergeInsert', {
+				columns: buildInsertColumns(ctx, columns === null ? null : childOf(columns, 'insert_column_list')),
+				values: buildExpressionList(ctx, childOf(matched, 'expr_list_opt_comma')),
+				isDefaultValues: false,
+				isByName: false,
+			});
 		}
 		case 'INSERT opt_by_name_or_position opt_star_expr':
 			return createNode(node, 'mergeInsert', { columns: [], values: null, isDefaultValues: false, isByName });
@@ -153,15 +221,26 @@ function buildMergeAction(ctx: BuildContext, node: CstNodes['matched_clause_acti
 		case 'DO NOTHING':
 			return createNode(node, 'mergeOtherAction', { action: 'doNothing', message: null });
 		default:
-			return createNode(node, 'mergeOtherAction', { action: 'error', message: buildOptionalExpression(ctx, childOf(matched, 'opt_error_message')) });
+			return createNode(node, 'mergeOtherAction', {
+				action: 'error',
+				message: buildOptionalExpression(ctx, childOf(matched, 'opt_error_message')),
+			});
 	}
 }
 
 function buildMergeWhen(ctx: BuildContext, node: CstNodes['matched_or_not_matched_clause']): MergeWhenClause {
 	const clause = nodeAt(node, 0);
 	const source = findChild(clause, 'opt_source_or_target');
-	const match = clause.kind === 'matched_clause' ? 'matched' : source !== null && hasToken(source, 'SOURCE_P') ? 'notMatchedBySource' : 'notMatchedByTarget';
-	return createNode(clause, 'mergeWhenClause', { match, condition: buildOptionalExpression(ctx, childOf(clause, 'opt_and_clause')), action: buildMergeAction(ctx, childOf(clause, 'matched_clause_action')) });
+	const match = clause.kind === 'matched_clause'
+		? 'matched'
+		: source !== null && hasToken(source, 'SOURCE_P')
+		? 'notMatchedBySource'
+		: 'notMatchedByTarget';
+	return createNode(clause, 'mergeWhenClause', {
+		match,
+		condition: buildOptionalExpression(ctx, childOf(clause, 'opt_and_clause')),
+		action: buildMergeAction(ctx, childOf(clause, 'matched_clause_action')),
+	});
 }
 
 /** `MergeIntoStmt`. */
@@ -174,8 +253,9 @@ export function buildMerge(ctx: BuildContext, node: CstNodes['MergeIntoStmt']): 
 		source: buildTableReference(ctx, childOf(node, 'table_ref')),
 		on: names === null ? buildExpression(ctx, childOf(qualifier, 'a_expr')) : null,
 		using: names === null ? [] : buildNames(ctx, names),
-		whenClauses: childrenOfKind(childOf(node, 'merge_match_list'), 'matched_or_not_matched_clause').map((item) => buildMergeWhen(ctx, item)),
+		whenClauses: childrenOfKind(childOf(node, 'merge_match_list'), 'matched_or_not_matched_clause').map((item) =>
+			buildMergeWhen(ctx, item)
+		),
 		returning: buildReturning(ctx, childOf(node, 'returning_clause')),
 	});
 }
-

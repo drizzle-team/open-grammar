@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { format, type FormatOptions, parse } from '../../dialects/clickhouse/src/index.ts';
 import { format as formatPostgres } from '../../dialects/postgres/src/index.ts';
-import { format, parse, type FormatOptions } from '../../dialects/clickhouse/src/index.ts';
 import { acceptedTexts } from '../kit/dialect.ts';
-import { assertCommentsKept, assertFormatKeepsCorpus, assertLongStatementsFormat, longFormatCases, standardComments } from '../kit/format.ts';
+import {
+	assertCommentsKept,
+	assertFormatKeepsCorpus,
+	assertLongStatementsFormat,
+	longFormatCases,
+	standardComments,
+} from '../kit/format.ts';
 import { isSameClickhouseAst, kit, treeOf } from './kit.ts';
 
 /** Checks the result, and that a second run changes nothing. */
@@ -15,7 +21,7 @@ function formatsTo(source: string, expected: string, options?: FormatOptions): v
 
 test('clickhouse format: the clauses of a query start lines in the order of ClickHouse', () => {
 	formatsTo(
-		'with 10 as n select a, count() as c from t final array join arr as e prewhere a > 0 where b = 1 group by a with totals having c > n window w as (order by a) qualify c > 1 order by a with fill from 1 to 10 limit 1 by a limit 5 settings max_threads = 1 union all select 1, 2 into outfile \'x.csv\' format CSV',
+		"with 10 as n select a, count() as c from t final array join arr as e prewhere a > 0 where b = 1 group by a with totals having c > n window w as (order by a) qualify c > 1 order by a with fill from 1 to 10 limit 1 by a limit 5 settings max_threads = 1 union all select 1, 2 into outfile 'x.csv' format CSV",
 		`
 		with 10 as n
 		select a, count() as c
@@ -52,7 +58,10 @@ test('clickhouse format: the clauses of a query start lines in the order of Clic
 		  max_execution_time = 10
 		`,
 	);
-	formatsTo('from t |> where a > 1 |> select a, b |> order by a', 'from t\n|> where a > 1\n|> select a, b\n|> order by a');
+	formatsTo(
+		'from t |> where a > 1 |> select a, b |> order by a',
+		'from t\n|> where a > 1\n|> select a, b\n|> order by a',
+	);
 });
 
 test('clickhouse format: CREATE TABLE has one column per line, and the engine and each clause of the storage get a line', () => {
@@ -79,7 +88,9 @@ test('clickhouse format: CREATE TABLE has one column per line, and the engine an
 });
 
 test('clickhouse format: views, materialized views and dictionaries', () => {
-	formatsTo('create materialized view mv to totals (day Date, n UInt64) as select toDate(ts) as day, count() as n from events group by day', `
+	formatsTo(
+		'create materialized view mv to totals (day Date, n UInt64) as select toDate(ts) as day, count() as n from events group by day',
+		`
 		create materialized view mv to totals (
 		  day Date,
 		  n UInt64
@@ -87,8 +98,11 @@ test('clickhouse format: views, materialized views and dictionaries', () => {
 		select toDate(ts) as day, count() as n
 		from events
 		group by day
-		`);
-	formatsTo('create materialized view mv engine = SummingMergeTree order by day populate as select toDate(ts) as day from events', `
+		`,
+	);
+	formatsTo(
+		'create materialized view mv engine = SummingMergeTree order by day populate as select toDate(ts) as day from events',
+		`
 		create materialized view mv
 		engine = SummingMergeTree
 		order by day
@@ -96,8 +110,12 @@ test('clickhouse format: views, materialized views and dictionaries', () => {
 		as
 		select toDate(ts) as day
 		from events
-		`);
-	formatsTo('create materialized view mv refresh every 1 hour append to t as select now()', 'create materialized view mv\nrefresh every 1 hour append\nto t as\nselect now()');
+		`,
+	);
+	formatsTo(
+		'create materialized view mv refresh every 1 hour append to t as select now()',
+		'create materialized view mv\nrefresh every 1 hour append\nto t as\nselect now()',
+	);
 	formatsTo(
 		"create dictionary d (id UInt64, name String default '' injective) primary key id source(clickhouse(host 'localhost' port 9000 table 'names')) lifetime(min 0 max 300) layout(hashed())",
 		`
@@ -114,14 +132,20 @@ test('clickhouse format: views, materialized views and dictionaries', () => {
 });
 
 test('clickhouse format: ALTER has one command per line when it has more than one', () => {
-	formatsTo('alter table t on cluster c add column x UInt8 default 0 after a, drop column y, modify ttl d + interval 1 day', `
+	formatsTo(
+		'alter table t on cluster c add column x UInt8 default 0 after a, drop column y, modify ttl d + interval 1 day',
+		`
 		alter table t on cluster c
 		  add column x UInt8 default 0 after a,
 		  drop column y,
 		  modify ttl d + interval 1 day
-		`);
+		`,
+	);
 	formatsTo('alter table t update x = 1 in partition 1 where 1', 'alter table t update x = 1 in partition 1 where 1');
-	formatsTo('alter table t delete where a = 1 settings mutations_sync = 2', 'alter table t delete where a = 1 settings mutations_sync = 2');
+	formatsTo(
+		'alter table t delete where a = 1 settings mutations_sync = 2',
+		'alter table t delete where a = 1 settings mutations_sync = 2',
+	);
 });
 
 test('clickhouse format: lambdas, long calls, CASE and the ternary break when they do not fit', () => {
@@ -163,9 +187,15 @@ test('clickhouse format: the inline data of INSERT keeps its bytes and the line 
 	assert.equal(format('insert into t format CSV\n1,"a b"  ,2\n3,4\n'), 'insert into t\nformat CSV\n1,"a b"  ,2\n3,4\n');
 	formatsTo('insert into t format TSV  1\t2  \n\nselect 1', 'insert into t\nformat TSV  1\t2  \n\nselect 1');
 	formatsTo('insert into t values -- rows\n(1)', 'insert into t\nvalues -- rows\n(1)');
-	formatsTo("insert into t settings async_insert = 1 format JSONEachRow {\"a\": 1}", 'insert into t\nsettings async_insert = 1\nformat JSONEachRow {"a": 1}');
+	formatsTo(
+		'insert into t settings async_insert = 1 format JSONEachRow {"a": 1}',
+		'insert into t\nsettings async_insert = 1\nformat JSONEachRow {"a": 1}',
+	);
 	formatsTo('insert into t (a) select b from u format Native', 'insert into t (a)\nselect b\nfrom u\nformat Native');
-	assert.equal(format('insert into t values (1)  ;  insert into t values (2)'), 'insert into t\nvalues (1);\n\ninsert into t\nvalues (2)');
+	assert.equal(
+		format('insert into t values (1)  ;  insert into t values (2)'),
+		'insert into t\nvalues (1);\n\ninsert into t\nvalues (2)',
+	);
 });
 
 test('clickhouse format: the keyword case changes only keywords, and names, functions and types keep their case', () => {
@@ -174,8 +204,14 @@ test('clickhouse format: the keyword case changes only keywords, and names, func
 		"SELECT toDate(x), CAST(y AS Nullable(UInt8)), any(z), count(), key, INTERVAL 1 day, DATE '2020-01-01', TRUE, NULL\nFROM t\nWHERE select = 1 AND a IS NOT NULL",
 		{ keywordCase: 'upper', lineWidth: 120 },
 	);
-	formatsTo('alter table t delete in   partition 1 where 1', 'ALTER TABLE t DELETE IN   PARTITION 1 WHERE 1', { keywordCase: 'upper' });
-	formatsTo('CREATE TABLE t (a UInt8, b DOUBLE PRECISION) ENGINE = MergeTree ORDER BY a', 'create table t (\n  a UInt8,\n  b DOUBLE PRECISION\n)\nengine = MergeTree\norder by a', { keywordCase: 'lower' });
+	formatsTo('alter table t delete in   partition 1 where 1', 'ALTER TABLE t DELETE IN   PARTITION 1 WHERE 1', {
+		keywordCase: 'upper',
+	});
+	formatsTo(
+		'CREATE TABLE t (a UInt8, b DOUBLE PRECISION) ENGINE = MergeTree ORDER BY a',
+		'create table t (\n  a UInt8,\n  b DOUBLE PRECISION\n)\nengine = MergeTree\norder by a',
+		{ keywordCase: 'lower' },
+	);
 });
 
 test('clickhouse format: heredocs, parameters, settings, comments, tuple access, casts and numbers keep their meaning', () => {
@@ -250,7 +286,8 @@ test('clickhouse format: a construct that ClickHouse shares with Postgres gets t
 });
 
 test('clickhouse format: very deep statements and very long lists keep their text or are formatted, without an error', () => {
-	const lines = (count: number, item: (index: number) => string, separator: string) => Array.from({ length: count }, (_, index) => item(index)).join(separator);
+	const lines = (count: number, item: (index: number) => string, separator: string) =>
+		Array.from({ length: count }, (_, index) => item(index)).join(separator);
 	assertLongStatementsFormat(kit, {}, [
 		// The rows of VALUES are inline data on the line of VALUES, and a lightweight UPDATE needs WHERE.
 		...longFormatCases.filter((item) => !item.sql.startsWith('insert') && !item.sql.startsWith('update')),
@@ -266,5 +303,8 @@ test('clickhouse format: every accepted corpus statement keeps its tokens and it
 });
 
 test('clickhouse format: comments between the tokens of corpus statements are never lost', () => {
-	assertCommentsKept(kit, acceptedTexts(kit), { comments: [...standardComments, '# g\n', '#! h\n'], minimumChecked: 500 });
+	assertCommentsKept(kit, acceptedTexts(kit), {
+		comments: [...standardComments, '# g\n', '#! h\n'],
+		minimumChecked: 500,
+	});
 });

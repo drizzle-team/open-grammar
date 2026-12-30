@@ -1,10 +1,10 @@
+import { firstToken, tokensOf } from '../../../../shared/ast/cst.ts';
 import type { CheckError, GrammarCheck } from '../../../../shared/parser/dialect.ts';
 import type { CstElement, CstNode, CstToken } from '../../../../shared/parser/types.ts';
-import { keywordFunctionArguments, nativeFunctionArguments, rejectedFunctions } from './functions.ts';
-import { isValidDate, isValidDateTime, isValidTime } from './temporal.ts';
 import { hasPart, nodePartsOf, partsOf } from '../ast/cst.ts';
-import { firstToken, tokensOf } from '../../../../shared/ast/cst.ts';
+import { keywordFunctionArguments, nativeFunctionArguments, rejectedFunctions } from './functions.ts';
 import { checkError, findNodes, isNode, isToken, nameOf, stringValue, syntaxError } from './helpers.ts';
+import { isValidDate, isValidDateTime, isValidTime } from './temporal.ts';
 
 function keywordOf(element: CstElement): string {
 	return (firstToken(element)?.kind ?? '').toUpperCase();
@@ -26,7 +26,13 @@ function listItems(parts: readonly CstElement[], separator = ','): { items: CstE
 }
 
 /** A count outside [least, most] is a syntax error at `)`, or at the separator before the first argument too many. */
-function checkCount(name: string, items: readonly CstElement[][], separators: readonly CstToken[], close: CstElement, source: string): CheckError | undefined {
+function checkCount(
+	name: string,
+	items: readonly CstElement[][],
+	separators: readonly CstToken[],
+	close: CstElement,
+	source: string,
+): CheckError | undefined {
 	const counts = keywordFunctionArguments.get(name);
 	if (counts === undefined) return undefined;
 	const [least, most] = counts;
@@ -37,7 +43,17 @@ function checkCount(name: string, items: readonly CstElement[][], separators: re
 
 const intervalFunctions = new Set(['DATE_ADD', 'DATE_SUB', 'ADDDATE', 'SUBDATE']);
 /** The functions of the current time take the precision of the fractional seconds, which is a number. */
-const precisionFunctions = new Set(['CURRENT_TIME', 'CURRENT_TIMESTAMP', 'LOCALTIME', 'LOCALTIMESTAMP', 'UTC_TIME', 'UTC_TIMESTAMP', 'CURTIME', 'NOW', 'SYSDATE']);
+const precisionFunctions = new Set([
+	'CURRENT_TIME',
+	'CURRENT_TIMESTAMP',
+	'LOCALTIME',
+	'LOCALTIMESTAMP',
+	'UTC_TIME',
+	'UTC_TIMESTAMP',
+	'CURTIME',
+	'NOW',
+	'SYSDATE',
+]);
 
 /** An argument that must be one token of the given kinds. The servers stop at the first token after such a token. */
 function singleTokenError(element: CstElement, kinds: readonly string[], source: string): CheckError | undefined {
@@ -49,16 +65,33 @@ function singleTokenError(element: CstElement, kinds: readonly string[], source:
 /** The column of an expression that is only a column, or undefined. */
 function bareColumn(element: CstElement): CstNode | undefined {
 	let current = element;
-	while (isNode(current) && current.kind !== 'column_ref' && current.children.length === 1) current = current.children[0];
+	while (isNode(current) && current.kind !== 'column_ref' && current.children.length === 1) {
+		current = current.children[0];
+	}
 	return isNode(current, 'column_ref') ? current : undefined;
 }
 
-const compoundUnits = new Set(['SECOND_MICROSECOND', 'MINUTE_MICROSECOND', 'MINUTE_SECOND', 'HOUR_MICROSECOND', 'HOUR_SECOND', 'HOUR_MINUTE', 'DAY_MICROSECOND', 'DAY_SECOND', 'DAY_MINUTE', 'DAY_HOUR', 'YEAR_MONTH']);
+const compoundUnits = new Set([
+	'SECOND_MICROSECOND',
+	'MINUTE_MICROSECOND',
+	'MINUTE_SECOND',
+	'HOUR_MICROSECOND',
+	'HOUR_SECOND',
+	'HOUR_MINUTE',
+	'DAY_MICROSECOND',
+	'DAY_SECOND',
+	'DAY_MINUTE',
+	'DAY_HOUR',
+	'YEAR_MONTH',
+]);
 
 /** TIMESTAMPADD and TIMESTAMPDIFF take a unit of one part. */
 function checkSpecialFunction(node: CstNode, source: string): CheckError | undefined {
 	const [name, , unit] = node.children;
-	if ((isToken(name, 'TIMESTAMPADD') || isToken(name, 'TIMESTAMPDIFF')) && isNode(unit) && compoundUnits.has(keywordOf(unit))) return syntaxError(unit, source);
+	if (
+		(isToken(name, 'TIMESTAMPADD') || isToken(name, 'TIMESTAMPDIFF')) && isNode(unit)
+		&& compoundUnits.has(keywordOf(unit))
+	) return syntaxError(unit, source);
 	return undefined;
 }
 const fromForms: Readonly<Record<string, ReadonlySet<string>>> = {
@@ -82,19 +115,27 @@ function checkFunctionCall(node: CstNode, source: string): CheckError | undefine
 	const listed = listItems(list === undefined ? [] : list.children);
 	const items = listed.items.map((item) => (isNode(item[0], 'function_argument') ? partsOf(item[0]) : item));
 	const separators = listed.separators;
-	if (!isKeyword && rejectedFunctions.has(name)) return checkError(3566, `Access to native function '${written}' is rejected.`, nameNode);
+	if (!isKeyword && rejectedFunctions.has(name)) {
+		return checkError(3566, `Access to native function '${written}' is rejected.`, nameNode);
+	}
 	// The forms with keywords: FROM and FOR, BOTH, LEADING and TRAILING, and USING.
 	for (const part of argumentParts) {
 		if (part.type !== 'token') continue;
-		const allowed = part.kind === 'USING' ? name === 'CHAR' || name === 'CHARACTER' : fromForms[name]?.has(part.kind) === true;
+		const allowed = part.kind === 'USING'
+			? name === 'CHAR' || name === 'CHARACTER'
+			: fromForms[name]?.has(part.kind) === true;
 		if (!allowed) return syntaxError(part, source);
 	}
 	for (const [index, item] of items.entries()) {
 		const [first, ...rest] = item;
-		if (isNode(first, 'interval_value') && !(intervalFunctions.has(name) && index === 1)) return syntaxError(first, source);
+		if (isNode(first, 'interval_value') && !(intervalFunctions.has(name) && index === 1)) {
+			return syntaxError(first, source);
+		}
 		const isWeightForm = isToken(rest[0], 'AS') && (isToken(rest[1], 'CHAR') || isToken(rest[1], 'BINARY'));
 		if (isWeightForm && !(name === 'WEIGHT_STRING' && index === 0)) return syntaxError(rest[0], source);
-		if ((name === 'DATE_ADD' || name === 'DATE_SUB') && index === 1 && !isNode(first, 'interval_value')) return syntaxError(first, source);
+		if ((name === 'DATE_ADD' || name === 'DATE_SUB') && index === 1 && !isNode(first, 'interval_value')) {
+			return syntaxError(first, source);
+		}
 		if (precisionFunctions.has(name)) {
 			const error = singleTokenError(first, ['NUM', 'PARAM_MARKER'], source);
 			if (error !== undefined) return error;
@@ -111,8 +152,12 @@ function checkFunctionCall(node: CstNode, source: string): CheckError | undefine
 	if (counts === undefined) return undefined;
 	const [least, most, step = 1] = counts;
 	const count = items.length;
-	if (count < least || count > most || (count - least) % step !== 0) return checkError(1582, `Incorrect parameter count in the call to native function '${written}'`, node);
-	if (items.some((item) => item.length > 1)) return checkError(1583, `Incorrect parameters in the call to native function '${written}'`, node);
+	if (count < least || count > most || (count - least) % step !== 0) {
+		return checkError(1582, `Incorrect parameter count in the call to native function '${written}'`, node);
+	}
+	if (items.some((item) => item.length > 1)) {
+		return checkError(1583, `Incorrect parameters in the call to native function '${written}'`, node);
+	}
 	return undefined;
 }
 
@@ -136,11 +181,23 @@ function checkAggregateCall(node: CstNode, source: string): CheckError | undefin
 		if (name !== 'JSON_ARRAYAGG') return syntaxError(nullClause, source);
 		// A JSON duality view takes ABSENT ON NULL around a duality object.
 		const isDuality = arguments_.some((argument) => findNodes(argument, 'duality_object', () => false).length > 0);
-		if (hasPart(nullClause, 'ABSENT') && !isDuality) return checkError(1235, "This version of MySQL doesn't yet support 'JSON constructor null clause ABSENT ON NULL in JSON_ARRAYAGG'", nullClause);
+		if (hasPart(nullClause, 'ABSENT') && !isDuality) {
+			return checkError(
+				1235,
+				"This version of MySQL doesn't yet support 'JSON constructor null clause ABSENT ON NULL in JSON_ARRAYAGG'",
+				nullClause,
+			);
+		}
 	}
 	if (distinct !== undefined && name === 'COUNT') return undefined;
 	const separators = parts.filter((part): part is CstToken => isToken(part, ','));
-	return checkCount(name, arguments_.map((argument) => [argument]), separators, parts.find((part) => isToken(part, ')'))!, source);
+	return checkCount(
+		name,
+		arguments_.map((argument) => [argument]),
+		separators,
+		parts.find((part) => isToken(part, ')'))!,
+		source,
+	);
 }
 
 /** The count of NTILE and the offset of LEAD and LAG: a number, a parameter, a variable or a local variable. */
@@ -156,12 +213,16 @@ function checkWindowFunctionCall(node: CstNode, source: string): CheckError | un
 	const count = items[countIndex]?.[0];
 	if (count !== undefined) {
 		const identifier = bareColumn(count);
-		if (identifier !== undefined && identifier.children.length === 1) return checkError(1327, `Undeclared variable: ${nameOf(identifier, source)}`, identifier);
+		if (identifier !== undefined && identifier.children.length === 1) {
+			return checkError(1327, `Undeclared variable: ${nameOf(identifier, source)}`, identifier);
+		}
 		const error = singleTokenError(count, ['NUM', 'PARAM_MARKER', 'USER_VARIABLE'], source);
 		if (error !== undefined) return error;
 	}
 	const treatment = parts.find((part): part is CstNode => isNode(part, 'null_treatment'));
-	if (treatment !== undefined && ['ROW_NUMBER', 'RANK', 'DENSE_RANK', 'CUME_DIST', 'PERCENT_RANK', 'NTILE'].includes(name)) return syntaxError(treatment, source);
+	if (
+		treatment !== undefined && ['ROW_NUMBER', 'RANK', 'DENSE_RANK', 'CUME_DIST', 'PERCENT_RANK', 'NTILE'].includes(name)
+	) return syntaxError(treatment, source);
 	return undefined;
 }
 
@@ -178,7 +239,18 @@ function checkFrameClause(node: CstNode, source: string): CheckError | undefined
 
 /** The words that each statement takes after its keyword, as places in their order. A place can hold several words. */
 export const modifierPlaces: Readonly<Record<string, readonly (readonly string[])[]>> = {
-	SELECT: [['ALL', 'DISTINCT', 'DISTINCTROW', 'HIGH_PRIORITY', 'STRAIGHT_JOIN', 'SQL_SMALL_RESULT', 'SQL_BIG_RESULT', 'SQL_BUFFER_RESULT', 'SQL_NO_CACHE', 'SQL_CALC_FOUND_ROWS']],
+	SELECT: [[
+		'ALL',
+		'DISTINCT',
+		'DISTINCTROW',
+		'HIGH_PRIORITY',
+		'STRAIGHT_JOIN',
+		'SQL_SMALL_RESULT',
+		'SQL_BIG_RESULT',
+		'SQL_BUFFER_RESULT',
+		'SQL_NO_CACHE',
+		'SQL_CALC_FOUND_ROWS',
+	]],
 	INSERT: [['LOW_PRIORITY', 'DELAYED', 'HIGH_PRIORITY'], ['IGNORE']],
 	REPLACE: [['LOW_PRIORITY', 'DELAYED']],
 	UPDATE: [['LOW_PRIORITY'], ['IGNORE']],
@@ -201,13 +273,26 @@ function checkModifiers(statement: string, words: readonly CstToken[], source: s
 	return undefined;
 }
 
-const statementParts = new Set(['insert_rest', 'select_with_parens', 'from_list', 'delete_rest', 'set_clause_list', 'where_clause', 'with_clause']);
+const statementParts = new Set([
+	'insert_rest',
+	'select_with_parens',
+	'from_list',
+	'delete_rest',
+	'set_clause_list',
+	'where_clause',
+	'with_clause',
+]);
 
 /** The words after the keyword of a write statement, QUICK of DELETE included, in their order. */
 function modifierWords(node: CstNode): CstToken[] {
 	const lists = findNodes(node, 'modifier_list', (child) => statementParts.has(child.kind));
-	const quick = findNodes(node, 'delete_quick', (child) => statementParts.has(child.kind)).flatMap((part) => part.children.filter((child): child is CstToken => isToken(child, 'QUICK')));
-	return [...lists.flatMap((list) => list.children.filter((child): child is CstToken => child.type === 'token')), ...quick].sort((left, right) => left.start - right.start);
+	const quick = findNodes(node, 'delete_quick', (child) => statementParts.has(child.kind)).flatMap((part) =>
+		part.children.filter((child): child is CstToken => isToken(child, 'QUICK'))
+	);
+	return [
+		...lists.flatMap((list) => list.children.filter((child): child is CstToken => child.type === 'token')),
+		...quick,
+	].sort((left, right) => left.start - right.start);
 }
 
 function checkSimpleSelect(node: CstNode, source: string): CheckError | undefined {
@@ -229,7 +314,9 @@ function checkWriteStatement(statement: string, node: CstNode, source: string): 
 /** UPDATE and DELETE take only a count after LIMIT, as their syntax in the manual and the servers show. */
 function checkWriteLimit(node: CstNode, source: string): CheckError | undefined {
 	const limit = nodePartsOf(node, 'select_limit')[0];
-	const offset = limit === undefined ? undefined : partsOf(limit).find((part) => isToken(part, ',') || isToken(part, 'OFFSET'));
+	const offset = limit === undefined
+		? undefined
+		: partsOf(limit).find((part) => isToken(part, ',') || isToken(part, 'OFFSET'));
 	return offset === undefined ? undefined : syntaxError(offset, source);
 }
 
@@ -247,7 +334,9 @@ const isQueryBoundary = (node: CstNode): boolean => node.kind === 'select_with_p
 
 /** The query blocks of a query, without the blocks of the queries in parentheses inside it. */
 function queryBlocks(query: CstNode): CstNode[] {
-	const blocks = findNodes(query, 'simple_select', isQueryBoundary).filter((block) => isToken(block.children[0], 'SELECT'));
+	const blocks = findNodes(query, 'simple_select', isQueryBoundary).filter((block) =>
+		isToken(block.children[0], 'SELECT')
+	);
 	if (query.kind === 'simple_select' && isToken(query.children[0], 'SELECT')) blocks.unshift(query);
 	return blocks;
 }
@@ -273,7 +362,8 @@ function tailParts(query: CstNode): CstNode[] {
 	return nodePartsOf(query, 'select_tail_part');
 }
 
-const misplacedInto = 'Misplaced INTO clause, INTO is not allowed inside subqueries, and must be placed at end of UNION clauses.';
+const misplacedInto =
+	'Misplaced INTO clause, INTO is not allowed inside subqueries, and must be placed at end of UNION clauses.';
 
 /** A query in parentheses inside a statement: an INTO after it is a syntax error, and INTO or SQL_CALC_FOUND_ROWS in it is an error. */
 function checkSubquery(node: CstNode, source: string): CheckError | undefined {
@@ -284,7 +374,9 @@ function checkSubquery(node: CstNode, source: string): CheckError | undefined {
 	for (const block of queryBlocks(query)) {
 		const blockIntoClause = blockInto(block);
 		if (blockIntoClause !== undefined) return checkError(3954, misplacedInto, blockIntoClause);
-		if (hasModifier(block, 'SQL_CALC_FOUND_ROWS')) return checkError(1234, "Incorrect usage/placement of 'SQL_CALC_FOUND_ROWS'", block);
+		if (hasModifier(block, 'SQL_CALC_FOUND_ROWS')) {
+			return checkError(1234, "Incorrect usage/placement of 'SQL_CALC_FOUND_ROWS'", block);
+		}
 	}
 	return undefined;
 }
@@ -302,8 +394,12 @@ function checkSubqueryChildren(node: CstNode, source: string): CheckError | unde
 function checkSetOperation(node: CstNode, source: string): CheckError | undefined {
 	const [leftOperand, , , rightOperand] = node.children;
 	for (const operand of [leftOperand, rightOperand]) {
-		const query = isNode(operand, 'select_clause') && isNode(operand.children[0], 'select_with_parens') ? innerQuery(operand.children[0]) : undefined;
-		const into = query === undefined ? undefined : tailParts(query).find((part) => isNode(part.children[0], 'select_into'));
+		const query = isNode(operand, 'select_clause') && isNode(operand.children[0], 'select_with_parens')
+			? innerQuery(operand.children[0])
+			: undefined;
+		const into = query === undefined
+			? undefined
+			: tailParts(query).find((part) => isNode(part.children[0], 'select_into'));
 		if (into !== undefined) return syntaxError(into, source);
 	}
 	if (isNode(leftOperand)) {
@@ -318,7 +414,9 @@ function checkSetOperation(node: CstNode, source: string): CheckError | undefine
 	}
 	if (isNode(rightOperand)) {
 		for (const block of queryBlocks(rightOperand)) {
-			if (hasModifier(block, 'SQL_CALC_FOUND_ROWS')) return checkError(1234, "Incorrect usage/placement of 'SQL_CALC_FOUND_ROWS'", block);
+			if (hasModifier(block, 'SQL_CALC_FOUND_ROWS')) {
+				return checkError(1234, "Incorrect usage/placement of 'SQL_CALC_FOUND_ROWS'", block);
+			}
 		}
 	}
 	return undefined;
@@ -328,7 +426,8 @@ function checkSetOperation(node: CstNode, source: string): CheckError | undefine
 function checkSelectNoParens(node: CstNode, source: string): CheckError | undefined {
 	const parts = tailParts(node);
 	if (parts.length === 0) return undefined;
-	const rank = (part: CstNode): number => ['sort_clause', 'select_limit', 'select_into', 'for_locking_item'].indexOf((part.children[0] as CstNode).kind);
+	const rank = (part: CstNode): number =>
+		['sort_clause', 'select_limit', 'select_into', 'for_locking_item'].indexOf((part.children[0] as CstNode).kind);
 	let previous = -1;
 	let intoCount = 0;
 	for (const part of parts) {
@@ -348,7 +447,9 @@ function checkSelectNoParens(node: CstNode, source: string): CheckError | undefi
 		if (body.kind === 'select_with_parens') return undefined;
 		body = body.children[body.children.length - 1];
 	}
-	return isNode(body) && blockInto(body) !== undefined ? checkError(3953, 'Multiple INTO clauses in one query block.', into) : undefined;
+	return isNode(body) && blockInto(body) !== undefined
+		? checkError(3953, 'Multiple INTO clauses in one query block.', into)
+		: undefined;
 }
 
 /** The subquery of IN, ALL, ANY or SOME cannot use LIMIT. */
@@ -375,7 +476,8 @@ function bareQuery(element: CstElement): CstNode | undefined {
 		if (!isNode(current)) return undefined;
 		if (current.kind === 'select_with_parens') return innerQuery(current);
 		const nodes = current.children.filter((child) => child.type === 'node');
-		const isParenthesized = current.kind === 'operand' && isToken(current.children[0], '(') && current.children.length === 3;
+		const isParenthesized = current.kind === 'operand' && isToken(current.children[0], '(')
+			&& current.children.length === 3;
 		if (nodes.length !== 1 || (current.children.length !== 1 && !isParenthesized)) return undefined;
 		current = nodes[0];
 	}
@@ -386,7 +488,9 @@ function checkTableRef(node: CstNode, source: string): CheckError | undefined {
 	const parts = partsOf(node);
 	const query = parts.find((part) => isNode(part, 'select_with_parens'));
 	if (query === undefined) return undefined;
-	if (!parts.some((part) => isNode(part, 'alias_clause'))) return checkError(1248, 'Every derived table must have its own alias', node);
+	if (!parts.some((part) => isNode(part, 'alias_clause'))) {
+		return checkError(1248, 'Every derived table must have its own alias', node);
+	}
 	return checkSubquery(query as CstNode, source);
 }
 
@@ -401,7 +505,8 @@ interface TableName {
 /** The names of the tables of a FROM list in the written order. A chain of joins nests once per join, so the walk uses its own stack. */
 function tableNamesOf(list: CstNode, source: string): TableName[] {
 	const names: TableName[] = [];
-	const isBoundary = (node: CstNode): boolean => node.kind === 'table_ref' || node.kind === 'join_qual' || node.kind === 'select_with_parens';
+	const isBoundary = (node: CstNode): boolean =>
+		node.kind === 'table_ref' || node.kind === 'join_qual' || node.kind === 'select_with_parens';
 	const pending = findNodes(list, 'table_ref', isBoundary).reverse();
 	while (pending.length > 0) {
 		const table = pending.pop() as CstNode;
@@ -413,9 +518,15 @@ function tableNamesOf(list: CstNode, source: string): TableName[] {
 			names.push({ schema: null, name: nameOf(aliasName, source), isAlias: true, element: aliasName });
 		} else if (qualified !== undefined) {
 			const nameParts = qualified.children.filter((child) => child.type === 'node');
-			names.push({ schema: nameParts.length > 1 ? nameOf(nameParts[0], source) : null, name: nameOf(nameParts[nameParts.length - 1], source), isAlias: false, element: qualified });
+			names.push({
+				schema: nameParts.length > 1 ? nameOf(nameParts[0], source) : null,
+				name: nameOf(nameParts[nameParts.length - 1], source),
+				isAlias: false,
+				element: qualified,
+			});
 		}
-		const nested = parts.filter((part): part is CstNode => isNode(part, 'from_list') || isNode(part, 'join_expression')).flatMap((part) => findNodes(part, 'table_ref', isBoundary));
+		const nested = parts.filter((part): part is CstNode => isNode(part, 'from_list') || isNode(part, 'join_expression'))
+			.flatMap((part) => findNodes(part, 'table_ref', isBoundary));
 		for (let index = nested.length - 1; index >= 0; index--) pending.push(nested[index]);
 	}
 	return names;
@@ -449,39 +560,62 @@ function checkDeleteRest(node: CstNode, source: string): CheckError | undefined 
 	const tables = tableNamesOf(list, source);
 	for (const target of nodePartsOf(node, 'delete_target')) {
 		const parts = target.children.filter((child) => child.type === 'node');
-		const nameParts = parts.length === 1 && isNode(parts[0], 'qualified_name') ? parts[0].children.filter((child) => child.type === 'node') : parts;
+		const nameParts = parts.length === 1 && isNode(parts[0], 'qualified_name')
+			? parts[0].children.filter((child) => child.type === 'node')
+			: parts;
 		const schema = nameParts.length > 1 ? nameOf(nameParts[0], source) : null;
 		const name = nameOf(nameParts[nameParts.length - 1], source);
-		if (!tables.some((table) => table.name === name && table.schema === schema)) return checkError(1109, `Unknown table '${name}' in MULTI DELETE`, target);
+		if (!tables.some((table) => table.name === name && table.schema === schema)) {
+			return checkError(1109, `Unknown table '${name}' in MULTI DELETE`, target);
+		}
 	}
 	return undefined;
 }
 
 function undeclaredVariable(identifier: CstNode | undefined, source: string): CheckError | undefined {
-	return identifier === undefined ? undefined : checkError(1327, `Undeclared variable: ${nameOf(identifier, source)}`, identifier);
+	return identifier === undefined
+		? undefined
+		: checkError(1327, `Undeclared variable: ${nameOf(identifier, source)}`, identifier);
 }
 
 // Values.
 
 function numbersIn(node: CstNode, source: string): number[] {
-	return node.children.flatMap((child) => (child.type === 'token' ? (child.kind === 'NUM' ? [Number(source.slice(child.start, child.end))] : []) : numbersIn(child, source)));
+	return node.children.flatMap((
+		child,
+	) => (child.type === 'token'
+		? (child.kind === 'NUM' ? [Number(source.slice(child.start, child.end))] : [])
+		: numbersIn(child, source))
+	);
 }
 
 function checkCastTarget(node: CstNode, source: string): CheckError | undefined {
 	const type = keywordOf(node);
 	const numbers = numbersIn(node, source);
-	if ((type === 'DATETIME' || type === 'TIME') && numbers.length === 1 && numbers[0] > 6) return checkError(1426, `Too-big precision ${numbers[0]} specified for 'CAST'. Maximum is 6.`, node);
-	if (type === 'FLOAT' && numbers.length === 1 && numbers[0] > 53) return checkError(1426, `Too-big precision ${numbers[0]} specified for 'CAST'. Maximum is 53.`, node);
+	if ((type === 'DATETIME' || type === 'TIME') && numbers.length === 1 && numbers[0] > 6) {
+		return checkError(1426, `Too-big precision ${numbers[0]} specified for 'CAST'. Maximum is 6.`, node);
+	}
+	if (type === 'FLOAT' && numbers.length === 1 && numbers[0] > 53) {
+		return checkError(1426, `Too-big precision ${numbers[0]} specified for 'CAST'. Maximum is 53.`, node);
+	}
 	if ((type === 'DECIMAL' || type === 'DEC') && numbers.length > 0) {
 		const [precision, scale] = numbers;
-		if (precision > 65) return checkError(1426, `Too-big precision ${precision} specified for 'CAST'. Maximum is 65.`, node);
-		if (scale !== undefined && scale > 30) return checkError(1425, `Too big scale ${scale} specified for 'CAST'. Maximum is 30.`, node);
-		if (scale !== undefined && precision < scale) return checkError(1427, "For float(M,D), double(M,D) or decimal(M,D), M must be >= D (column '').", node);
+		if (precision > 65) {
+			return checkError(1426, `Too-big precision ${precision} specified for 'CAST'. Maximum is 65.`, node);
+		}
+		if (scale !== undefined && scale > 30) {
+			return checkError(1425, `Too big scale ${scale} specified for 'CAST'. Maximum is 30.`, node);
+		}
+		if (scale !== undefined && precision < scale) {
+			return checkError(1427, "For float(M,D), double(M,D) or decimal(M,D), M must be >= D (column '').", node);
+		}
 	}
 	return undefined;
 }
 
-const temporalChecks: Readonly<Record<string, { readonly name: string; readonly isValid: (value: string) => boolean }>> = {
+const temporalChecks: Readonly<
+	Record<string, { readonly name: string; readonly isValid: (value: string) => boolean }>
+> = {
 	DATE: { name: 'DATE', isValid: isValidDate },
 	TIME: { name: 'TIME', isValid: isValidTime },
 	TIMESTAMP: { name: 'DATETIME', isValid: isValidDateTime },
@@ -493,12 +627,17 @@ const utf8Lengths: Readonly<Record<string, number>> = { _utf8: 3, _utf8mb3: 3, _
 function checkConstant(node: CstNode, source: string): CheckError | undefined {
 	const parts = partsOf(node);
 	const [first, value] = parts;
-	if (first?.type === 'token' && value?.type === 'token' && value.kind === 'STRING_LITERAL' && temporalChecks[first.kind] !== undefined) {
+	if (
+		first?.type === 'token' && value?.type === 'token' && value.kind === 'STRING_LITERAL'
+		&& temporalChecks[first.kind] !== undefined
+	) {
 		const temporal = temporalChecks[first.kind];
 		const text = stringValue(value, source);
 		return temporal.isValid(text) ? undefined : checkError(1525, `Incorrect ${temporal.name} value: '${text}'`, node);
 	}
-	if (isToken(first, 'CHARSET_INTRODUCER') && isToken(value, 'HEX_NUMBER')) return checkUtf8(first, value, node, source);
+	if (isToken(first, 'CHARSET_INTRODUCER') && isToken(value, 'HEX_NUMBER')) {
+		return checkUtf8(first, value, node, source);
+	}
 	return undefined;
 }
 
@@ -510,14 +649,30 @@ function checkUtf8(introducer: CstToken, value: CstToken, node: CstNode, source:
 	const text = source.slice(value.start, value.end);
 	const hex = text.startsWith('0') ? text.slice(2) : text.slice(2, -1);
 	const even = hex.length % 2 === 0 ? hex : `0${hex}`;
-	const bytes = Array.from({ length: even.length / 2 }, (_, index) => Number.parseInt(even.slice(index * 2, index * 2 + 2), 16));
-	for (let index = 0; index < bytes.length; ) {
+	const bytes = Array.from(
+		{ length: even.length / 2 },
+		(_, index) => Number.parseInt(even.slice(index * 2, index * 2 + 2), 16),
+	);
+	for (let index = 0; index < bytes.length;) {
 		const byte = bytes[index];
-		const length = byte < 0x80 ? 1 : byte >= 0xc2 && byte < 0xe0 ? 2 : byte >= 0xe0 && byte < 0xf0 ? 3 : byte >= 0xf0 && byte < 0xf5 ? 4 : 0;
-		const isComplete = length > 0 && length <= longest && index + length <= bytes.length && bytes.slice(index + 1, index + length).every((next) => next >= 0x80 && next < 0xc0);
+		const length = byte < 0x80
+			? 1
+			: byte >= 0xc2 && byte < 0xe0
+			? 2
+			: byte >= 0xe0 && byte < 0xf0
+			? 3
+			: byte >= 0xf0 && byte < 0xf5
+			? 4
+			: 0;
+		const isComplete = length > 0 && length <= longest && index + length <= bytes.length
+			&& bytes.slice(index + 1, index + length).every((next) => next >= 0x80 && next < 0xc0);
 		if (!isComplete) {
 			const name = charset === '_utf8' ? 'utf8mb3' : charset.slice(1);
-			return checkError(1300, `Invalid ${name} character string: '${hex.slice(index * 2, index * 2 + 6).toUpperCase()}'`, node);
+			return checkError(
+				1300,
+				`Invalid ${name} character string: '${hex.slice(index * 2, index * 2 + 6).toUpperCase()}'`,
+				node,
+			);
 		}
 		index += length;
 	}
@@ -531,7 +686,12 @@ function checkTargetElement(node: CstNode, source: string): CheckError | undefin
 	for (const character of source.slice(alias.start, alias.end)) {
 		const codePoint = character.codePointAt(0)!;
 		if (codePoint > 0xffff) {
-			const utf8 = [0xf0 | (codePoint >> 18), 0x80 | ((codePoint >> 12) & 63), 0x80 | ((codePoint >> 6) & 63), 0x80 | (codePoint & 63)];
+			const utf8 = [
+				0xf0 | (codePoint >> 18),
+				0x80 | ((codePoint >> 12) & 63),
+				0x80 | ((codePoint >> 6) & 63),
+				0x80 | (codePoint & 63),
+			];
 			const bytes = utf8.map((byte) => `\\\\x${byte.toString(16).toUpperCase()}`).join('');
 			return checkError(3854, `Cannot convert string '${bytes}' from utf8mb4 to utf8mb3`, alias);
 		}
@@ -542,8 +702,18 @@ function checkTargetElement(node: CstNode, source: string): CheckError | undefin
 /** A column of JSON_TABLE takes only a string as its default. */
 function checkJsonTableColumn(node: CstNode): CheckError | undefined {
 	const conditions = findNodes(node, 'json_on_conditions', () => false)[0];
-	const value = conditions === undefined ? undefined : findNodes(conditions, 'constant', () => false).find((constant) => !isNode(constant.children[0], 'string_constant'));
-	return value === undefined ? undefined : checkError(1235, "This version of MySQL doesn't yet support 'non-string DEFAULT value for a column in a JSON_TABLE expression'", value);
+	const value = conditions === undefined
+		? undefined
+		: findNodes(conditions, 'constant', () => false).find((constant) =>
+			!isNode(constant.children[0], 'string_constant')
+		);
+	return value === undefined
+		? undefined
+		: checkError(
+			1235,
+			"This version of MySQL doesn't yet support 'non-string DEFAULT value for a column in a JSON_TABLE expression'",
+			value,
+		);
 }
 
 /** ROLLUP after WITH would be WITH ROLLUP, so it cannot name a common table expression. The servers stop at WITH. */
@@ -571,7 +741,8 @@ export const mysqlChecks: Readonly<Record<string, GrammarCheck>> = {
 	select_no_parens: checkSelectNoParens,
 	insert_statement: (node, source) => checkWriteStatement('INSERT', node, source),
 	replace_statement: checkReplace,
-	update_statement: (node, source) => checkWriteStatement('UPDATE', node, source) ?? checkFromList(node, source) ?? checkWriteLimit(node, source),
+	update_statement: (node, source) =>
+		checkWriteStatement('UPDATE', node, source) ?? checkFromList(node, source) ?? checkWriteLimit(node, source),
 	delete_statement: (node, source) => checkWriteStatement('DELETE', node, source),
 	delete_rest: (node, source) => checkDeleteRest(node, source) ?? checkWriteLimit(node, source),
 	from_clause: checkFromList,
@@ -579,7 +750,11 @@ export const mysqlChecks: Readonly<Record<string, GrammarCheck>> = {
 	expression: checkExpression,
 	operand: checkSubqueryChildren,
 	with_clause: checkWithClause,
-	select_limit: (node, source) => undeclaredVariable(findNodes(node, 'identifier', () => false).sort((left, right) => left.start - right.start)[0], source),
+	select_limit: (node, source) =>
+		undeclaredVariable(
+			findNodes(node, 'identifier', () => false).sort((left, right) => left.start - right.start)[0],
+			source,
+		),
 	select_into: (node, source) => undeclaredVariable(nodePartsOf(node, 'identifier')[0], source),
 	cast_target: checkCastTarget,
 	constant: checkConstant,

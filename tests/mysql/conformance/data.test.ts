@@ -1,21 +1,33 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { test } from 'node:test';
 import { servers } from './servers.ts';
 
 const directory = import.meta.dirname;
 const readJson = <T>(name: string): T => JSON.parse(readFileSync(join(directory, name), 'utf8'));
 
 type Answer = { accepted: true } | { accepted: false; code: number; message: string; position: number | null };
-type Source = { suite: string; repository: string; commit: string; path: string; sha256: string; license: string; copyright: string };
+type Source = {
+	suite: string;
+	repository: string;
+	commit: string;
+	path: string;
+	sha256: string;
+	license: string;
+	copyright: string;
+};
 
 const versions = servers.map((server) => server.version);
 
 function checkAnswers(entries: Array<{ sql: string }>, answers: Array<Record<string, Answer>>) {
 	assert.equal(answers.length, entries.length, 'Each statement has one answer object.');
 	answers.forEach((byVersion, index) => {
-		assert.deepEqual(Object.keys(byVersion).sort(), [...versions].sort(), `Statement ${index} has an answer for each version.`);
+		assert.deepEqual(
+			Object.keys(byVersion).sort(),
+			[...versions].sort(),
+			`Statement ${index} has an answer for each version.`,
+		);
 		for (const answer of Object.values(byVersion)) {
 			if (answer.accepted) {
 				assert.deepEqual(answer, { accepted: true });
@@ -24,7 +36,10 @@ function checkAnswers(entries: Array<{ sql: string }>, answers: Array<Record<str
 			assert.equal(typeof answer.code, 'number');
 			assert.equal(typeof answer.message, 'string');
 			const sql = entries[index].sql;
-			assert.ok(answer.position === null || (Number.isInteger(answer.position) && answer.position >= 0 && answer.position <= sql.length));
+			assert.ok(
+				answer.position === null
+					|| (Number.isInteger(answer.position) && answer.position >= 0 && answer.position <= sql.length),
+			);
 		}
 	});
 }
@@ -73,7 +88,9 @@ test('the keyword list has a reserved flag for each version that knows the word'
 });
 
 test('each structure case has the grouping that each server version printed', () => {
-	const cases = readJson<Array<{ expression: string; sqlMode?: string; printed: Record<string, string> }>>('structure.json');
+	const cases = readJson<Array<{ expression: string; sqlMode?: string; printed: Record<string, string> }>>(
+		'structure.json',
+	);
 	assert.ok(cases.length > 0);
 	for (const structureCase of cases) assert.deepEqual(Object.keys(structureCase.printed).sort(), [...versions].sort());
 });

@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cstText, parseWith, type CstElement, type CstNode, type CstToken, type Dialect, type ParseResult } from '../../shared/parser/index.ts';
-import { postgresDialect, parse, tokenize } from '../../dialects/postgres/src/dialect.ts';
+import { parse, postgresDialect, tokenize } from '../../dialects/postgres/src/dialect.ts';
+import {
+	type CstElement,
+	type CstNode,
+	cstText,
+	type CstToken,
+	type Dialect,
+	type ParseResult,
+	parseWith,
+} from '../../shared/parser/index.ts';
 
 function rebuild(result: ParseResult): string {
 	let text = '';
@@ -129,7 +137,14 @@ test('without recovery, a syntax error gives an error root with the stack and th
 		broken.cst.children.slice(-2).map((child) => child.kind),
 		['FROM', 'IDENT'],
 	);
-	assert.deepEqual(broken.errors, [{ kind: 'syntax', message: 'syntax error at or near "FROM"', code: '42601', start: 11, end: 15, statement: 0 }]);
+	assert.deepEqual(broken.errors, [{
+		kind: 'syntax',
+		message: 'syntax error at or near "FROM"',
+		code: '42601',
+		start: 11,
+		end: 15,
+		statement: 0,
+	}]);
 	assert.deepEqual(next.errors, []);
 	assert.deepEqual(result.errors, broken.errors);
 });
@@ -139,35 +154,64 @@ test('syntax errors have the message and the position of Postgres', () => {
 	assert.deepEqual(firstError('SELECT 1 +; SELECT 2'), { message: 'syntax error at or near ";"', position: 10 });
 	assert.deepEqual(firstError('SELECT 1 + -- c\n'), { message: 'syntax error at end of input', position: 16 });
 	assert.deepEqual(firstError('SELECT 1 + /* x */  '), { message: 'syntax error at end of input', position: 20 });
-	assert.deepEqual(firstError('SELECT 1 1 \'abc'), { message: 'syntax error at or near "1"', position: 9 });
+	assert.deepEqual(firstError("SELECT 1 1 'abc"), { message: 'syntax error at or near "1"', position: 9 });
 	assert.deepEqual(firstError('SELECT 1 x NOT'), { message: 'syntax error at or near "NOT"', position: 11 });
 	assert.deepEqual(firstError('SELECT 1 x NOT y'), { message: 'syntax error at or near "NOT"', position: 11 });
 	assert.deepEqual(firstError('SELECT WITH TIME'), { message: 'syntax error at or near "WITH"', position: 7 });
-	assert.deepEqual(firstError('SELECT \'a\'\n\'b\' 1'), { message: 'syntax error at or near "1"', position: 15 });
+	assert.deepEqual(firstError("SELECT 'a'\n'b' 1"), { message: 'syntax error at or near "1"', position: 15 });
 	assert.deepEqual(firstError('SELECT 1 x U&"a" y'), { message: 'syntax error at or near "U&"a""', position: 11 });
-	assert.deepEqual(firstError('SELECT 1 x U&"a"  UESCAPE  \'!\' , 2'), { message: 'syntax error at or near "U&"a"  UESCAPE  \'!\'"', position: 11 });
-	assert.deepEqual(firstError('SELECT 1 FROM U&"a" UESCAPE \'!\'  x y'), { message: 'syntax error at or near "y"', position: 35 });
+	assert.deepEqual(firstError('SELECT 1 x U&"a"  UESCAPE  \'!\' , 2'), {
+		message: 'syntax error at or near "U&"a"  UESCAPE  \'!\'"',
+		position: 11,
+	});
+	assert.deepEqual(firstError('SELECT 1 FROM U&"a" UESCAPE \'!\'  x y'), {
+		message: 'syntax error at or near "y"',
+		position: 35,
+	});
 });
 
 test('a lexical error comes first when Postgres reads it before the syntax error', () => {
-	assert.deepEqual(firstError('SELECT \'abc 1 1'), { message: 'unterminated quoted string at or near "\'abc 1 1"', position: 7 });
+	assert.deepEqual(firstError("SELECT 'abc 1 1"), {
+		message: 'unterminated quoted string at or near "\'abc 1 1"',
+		position: 7,
+	});
 	// The token filter reads the token after NOT before the parser sees NOT.
-	assert.deepEqual(firstError('SELECT 1 NOT \'abc'), { message: 'unterminated quoted string at or near "\'abc"', position: 13 });
-	assert.deepEqual(firstError('SELECT 1 1e'), { message: 'trailing junk after numeric literal at or near "1e"', position: 9 });
+	assert.deepEqual(firstError("SELECT 1 NOT 'abc"), {
+		message: 'unterminated quoted string at or near "\'abc"',
+		position: 13,
+	});
+	assert.deepEqual(firstError('SELECT 1 1e'), {
+		message: 'trailing junk after numeric literal at or near "1e"',
+		position: 9,
+	});
 });
 
 test('an error of the token filter comes when the parser reads its token', () => {
-	assert.deepEqual(firstError('SELECT U&\'x\' UESCAPE ;'), { message: 'UESCAPE must be followed by a simple string literal at or near ";"', position: 21 });
-	assert.deepEqual(firstError('SELECT 1 x U&"a" UESCAPE 1'), { message: 'UESCAPE must be followed by a simple string literal at or near "1"', position: 25 });
-	assert.deepEqual(firstError('SELECT 1 x U&"a" UESCAPE'), { message: 'UESCAPE must be followed by a simple string literal at end of input', position: 24 });
-	assert.deepEqual(firstError('SELECT U&\'\\zzzz\' x y'), { message: 'invalid Unicode escape', position: 10 });
-	assert.deepEqual(firstError('SELECT 1 x U&\'\\zzzz\''), { message: 'invalid Unicode escape', position: 14 });
+	assert.deepEqual(firstError("SELECT U&'x' UESCAPE ;"), {
+		message: 'UESCAPE must be followed by a simple string literal at or near ";"',
+		position: 21,
+	});
+	assert.deepEqual(firstError('SELECT 1 x U&"a" UESCAPE 1'), {
+		message: 'UESCAPE must be followed by a simple string literal at or near "1"',
+		position: 25,
+	});
+	assert.deepEqual(firstError('SELECT 1 x U&"a" UESCAPE'), {
+		message: 'UESCAPE must be followed by a simple string literal at end of input',
+		position: 24,
+	});
+	assert.deepEqual(firstError("SELECT U&'\\zzzz' x y"), { message: 'invalid Unicode escape', position: 10 });
+	assert.deepEqual(firstError("SELECT 1 x U&'\\zzzz'"), { message: 'invalid Unicode escape', position: 14 });
 	assert.deepEqual(firstError('SELECT 1 NOT ;'), undefined);
 });
 
 test('a check in a default reduction comes before a lexical error in the next token', () => {
-	const failing = (node: CstNode) => ({ kind: 'check' as const, message: `${node.kind} fails`, start: node.start, end: node.end });
-	const source = 'SELECT 1 \'abc';
+	const failing = (node: CstNode) => ({
+		kind: 'check' as const,
+		message: `${node.kind} fails`,
+		start: node.start,
+		end: node.end,
+	});
+	const source = "SELECT 1 'abc";
 	// Bison reduces ICONST to Iconst before it reads the next token, up to a_expr. It needs the next token to reduce target_el.
 	const early = parseWith({ ...postgresDialect, checks: { Iconst: failing } }, source);
 	assert.equal(rebuild(early), source);
@@ -177,19 +221,21 @@ test('a check in a default reduction comes before a lexical error in the next to
 });
 
 test('the CST gives back the source text of broken input', () => {
-	for (const source of [
-		'SELECT (1 +',
-		'SELECT \'abc',
-		'SELECT "abc',
-		'/* open comment',
-		')))',
-		'SELECT 1 FROM;;; SELECT',
-		'CREATE TABLE t (a int,, b int); -- end',
-		'SELECT U&"a" UESCAPE \'!\' x y',
-		'SELECT U&"a" UESCAPE 1',
-		'SELECT $1, $$body$$ FROM \t\r\n t WHERE $$open',
-		'SELECT 1 x NOT \'abc',
-	]) {
+	for (
+		const source of [
+			'SELECT (1 +',
+			"SELECT 'abc",
+			'SELECT "abc',
+			'/* open comment',
+			')))',
+			'SELECT 1 FROM;;; SELECT',
+			'CREATE TABLE t (a int,, b int); -- end',
+			'SELECT U&"a" UESCAPE \'!\' x y',
+			'SELECT U&"a" UESCAPE 1',
+			'SELECT $1, $$body$$ FROM \t\r\n t WHERE $$open',
+			"SELECT 1 x NOT 'abc",
+		]
+	) {
 		const result = parseChecked(source);
 		assert.ok(result.errors.length > 0, `Expected an error for ${JSON.stringify(source)}`);
 	}
@@ -205,7 +251,9 @@ test('a grammar check runs when its node is built, and its error comes before a 
 			opt_sort_clause: () => undefined,
 			target_el(node, source) {
 				seen.push(cstText(source, node).trim());
-				if (cstText(source, node).trim() === 'b') return { kind: 'check', message: 'b is not allowed', code: '42601', start: node.start, end: node.end };
+				if (cstText(source, node).trim() === 'b') {
+					return { kind: 'check', message: 'b is not allowed', code: '42601', start: node.start, end: node.end };
+				}
 				return undefined;
 			},
 		},
@@ -214,7 +262,14 @@ test('a grammar check runs when its node is built, and its error comes before a 
 	assert.equal(rebuild(result), 'SELECT a, b, c FROM )');
 	assert.deepEqual(seen, ['a', 'b']);
 	assert.equal(result.statements[0].cst.kind, 'error');
-	assert.deepEqual(result.errors, [{ kind: 'check', message: 'b is not allowed', code: '42601', start: 10, end: 11, statement: 0 }]);
+	assert.deepEqual(result.errors, [{
+		kind: 'check',
+		message: 'b is not allowed',
+		code: '42601',
+		start: 10,
+		end: 11,
+		statement: 0,
+	}]);
 });
 
 test('tokenize returns every token, including trivia', () => {

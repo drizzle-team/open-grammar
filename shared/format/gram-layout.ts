@@ -1,6 +1,6 @@
 import type { CstElement, CstNode } from '../parser/types.ts';
 import { childrenOf, innermost, isOfKind, LayoutBuilder } from './format.ts';
-import { concat, group, indent, join, line, type Layout } from './layout.ts';
+import { concat, group, indent, join, type Layout, line } from './layout.ts';
 
 /** The rule names of a grammar of the gram.y family of Postgres that the layout of its queries and writes reads. */
 export interface GramRuleNames {
@@ -47,7 +47,10 @@ export abstract class GramLayout extends LayoutBuilder {
 	separator(left: CstElement, right: CstElement, parent: CstNode): string {
 		// The lexer reads N'text' as the keyword NCHAR, which is the letter N, and the string. A space between them would make N a name.
 		const previous = this.tokensByEnd.get(left.end);
-		if (previous !== undefined && previous.kind === 'NCHAR' && previous.end - previous.start === 1 && previous.end === right.start) return '';
+		if (
+			previous !== undefined && previous.kind === 'NCHAR' && previous.end - previous.start === 1
+			&& previous.end === right.start
+		) return '';
 		return super.separator(left, right, parent);
 	}
 
@@ -136,13 +139,21 @@ export abstract class GramLayout extends LayoutBuilder {
 		}
 		if (names.fromClauses.has(node.kind)) return this.from(node);
 		if (names.clauses.has(node.kind)) return [this.clause(children, node)];
-		if (node.kind === names.whereOrCurrent) return [children.length === 2 ? this.clause(children, node) : this.sequence(children, node)];
+		if (node.kind === names.whereOrCurrent) {
+			return [children.length === 2 ? this.clause(children, node) : this.sequence(children, node)];
+		}
 		if (node.kind === names.onConflict) {
 			const list = children.findIndex((child) => isOfKind(child, names.setList));
 			if (list < 0) return [this.sequence(children, node)];
-			return [this.clause(children.slice(0, list + 1), node), ...children.slice(list + 1).flatMap((child) => this.clausePart(child))];
+			return [
+				this.clause(children.slice(0, list + 1), node),
+				...children.slice(list + 1).flatMap((child) => this.clausePart(child)),
+			];
 		}
-		if (node.kind === names.selectClause || node.kind === names.query || node.kind === names.select || node.kind === names.values) return this.clauses(node);
+		if (
+			node.kind === names.selectClause || node.kind === names.query || node.kind === names.select
+			|| node.kind === names.values
+		) return this.clauses(node);
 		if (names.clauseParts.has(node.kind)) return this.ownClausePart(node);
 		return [this.build(node)];
 	}
@@ -175,7 +186,14 @@ export abstract class GramLayout extends LayoutBuilder {
 			const isCondition = isOfKind(qualifier, names.joinQualifier) && this.isToken(childrenOf(qualifier)[0], 'ON');
 			const parts = isCondition ? children.slice(1, -1) : children.slice(1);
 			const table = this.sequence(parts, inner);
-			joins.push(isCondition ? group(table, indent(line, this.build(childrenOf(qualifier)[0]), ' ', this.content(childrenOf(qualifier)[1]))) : table);
+			joins.push(
+				isCondition
+					? group(
+						table,
+						indent(line, this.build(childrenOf(qualifier)[0]), ' ', this.content(childrenOf(qualifier)[1])),
+					)
+					: table,
+			);
 			current = children[0];
 		}
 		return [this.build(current), ...joins.reverse()];
@@ -184,12 +202,19 @@ export abstract class GramLayout extends LayoutBuilder {
 	caseExpression(node: CstNode, children: readonly CstElement[]): Layout {
 		const list = children.findIndex((child) => isOfKind(child, this.names.whenList));
 		const lines = [...this.partsOf(children[list] as CstNode), ...children.slice(list + 1, -1)];
-		return group(this.sequence(children.slice(0, list), node), indent(...lines.flatMap((child): Layout[] => [line, this.build(child)])), line, this.build(children[children.length - 1]));
+		return group(
+			this.sequence(children.slice(0, list), node),
+			indent(...lines.flatMap((child): Layout[] => [line, this.build(child)])),
+			line,
+			this.build(children[children.length - 1]),
+		);
 	}
 
 	layoutOf(node: CstNode, children: readonly CstElement[]): Layout | undefined {
 		if (node.kind === this.names.caseExpression) return this.caseExpression(node, children);
-		if (node.kind === this.names.joinedTable && children[0].type === 'node') return group(indent(join(this.joins(node), line)));
+		if (node.kind === this.names.joinedTable && children[0].type === 'node') {
+			return group(indent(join(this.joins(node), line)));
+		}
 		return undefined;
 	}
 }

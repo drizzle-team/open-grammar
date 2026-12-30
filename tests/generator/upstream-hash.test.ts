@@ -1,27 +1,33 @@
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import { test } from 'node:test';
-import { normalizeSource, readUpstreamFile, upstreamHash } from '../../generator/upstream-hash.ts';
-import { upstreamDir as libsqlUpstreamDir, upstreamFiles as libsqlGrammarFiles } from '../../dialects/libsql/grammar/changes/libsql.ts';
+import { upstreamFiles as duckdbPegFiles } from '../../dialects/duckdb/grammar/index.ts';
+import {
+	upstreamFiles as duckdbImportFiles,
+	upstreamRoot as duckdbUpstreamRoot,
+} from '../../dialects/duckdb/import/import.ts';
+import { upstreamFiles as duckdbCheckFiles } from '../../dialects/duckdb/src/checks/index.ts';
+import { upstreamFiles as duckdbLexerFiles } from '../../dialects/duckdb/src/lexer.ts';
+import { upstreamFiles as duckdbSplitFiles } from '../../dialects/duckdb/src/split.ts';
+import { upstreamFiles as duckdbFilterFiles } from '../../dialects/duckdb/src/token-filter.ts';
+import {
+	upstreamDir as libsqlUpstreamDir,
+	upstreamFiles as libsqlGrammarFiles,
+} from '../../dialects/libsql/grammar/changes/libsql.ts';
+import { libsqlKeywordTokens, upstreamFiles as libsqlKeywordFiles } from '../../dialects/libsql/src/keywords.ts';
 import { upstreamDir } from '../../dialects/postgres/import/import.ts';
 import { readKeywords } from '../../dialects/postgres/import/keywords.ts';
-import { sqliteUpstreamDir, sqliteVersion } from '../../dialects/sqlite/import/import.ts';
-import { openDatabase } from '../sqlite/conformance/database.ts';
+import { keywords } from '../../dialects/postgres/src/generated/keywords.ts';
 import { upstreamFiles as lexerFiles } from '../../dialects/postgres/src/lexer.ts';
 import { upstreamFiles as splitFiles } from '../../dialects/postgres/src/split.ts';
 import { upstreamFiles as filterFiles } from '../../dialects/postgres/src/token-filter.ts';
-import { keywords } from '../../dialects/postgres/src/generated/keywords.ts';
+import { sqliteUpstreamDir, sqliteVersion } from '../../dialects/sqlite/import/import.ts';
 import { upstreamFiles as sqliteCheckFiles } from '../../dialects/sqlite/src/checks/index.ts';
 import { keywordTokens, upstreamFiles as sqliteKeywordFiles } from '../../dialects/sqlite/src/keywords.ts';
 import { upstreamFiles as sqliteLexerFiles } from '../../dialects/sqlite/src/lexer.ts';
 import { upstreamFiles as sqliteSplitFiles } from '../../dialects/sqlite/src/split.ts';
-import { libsqlKeywordTokens, upstreamFiles as libsqlKeywordFiles } from '../../dialects/libsql/src/keywords.ts';
-import { upstreamFiles as duckdbImportFiles, upstreamRoot as duckdbUpstreamRoot } from '../../dialects/duckdb/import/import.ts';
-import { upstreamFiles as duckdbLexerFiles } from '../../dialects/duckdb/src/lexer.ts';
-import { upstreamFiles as duckdbFilterFiles } from '../../dialects/duckdb/src/token-filter.ts';
-import { upstreamFiles as duckdbSplitFiles } from '../../dialects/duckdb/src/split.ts';
-import { upstreamFiles as duckdbCheckFiles } from '../../dialects/duckdb/src/checks/index.ts';
-import { upstreamFiles as duckdbPegFiles } from '../../dialects/duckdb/grammar/index.ts';
+import { normalizeSource, readUpstreamFile, upstreamHash } from '../../generator/upstream-hash.ts';
+import { openDatabase } from '../sqlite/conformance/database.ts';
 
 const ports: [string, Record<string, string>, URL][] = [
 	['dialects/postgres/src/lexer.ts', lexerFiles, upstreamDir],
@@ -49,14 +55,20 @@ for (const name of readdirSync(duckdbChangesDir).filter((file) => file.endsWith(
 
 test('the list of the PEG grammar of DuckDB names each file of its snapshot', () => {
 	const grammarDir = new URL('duckdb-v2.0.1/src/parser/peg/grammar/', duckdbUpstreamRoot);
-	const files = ['keywords', 'statements'].flatMap((dir) => readdirSync(new URL(`${dir}/`, grammarDir)).map((file) => `duckdb-v2.0.1/src/parser/peg/grammar/${dir}/${file}`));
+	const files = ['keywords', 'statements'].flatMap((dir) =>
+		readdirSync(new URL(`${dir}/`, grammarDir)).map((file) => `duckdb-v2.0.1/src/parser/peg/grammar/${dir}/${file}`)
+	);
 	assert.deepEqual(Object.keys(duckdbPegFiles).sort(), files.sort());
 });
 
 for (const [port, files, dir] of ports) {
 	for (const [name, recorded] of Object.entries(files)) {
 		test(`${port} was ported from the current ${name}`, () => {
-			assert.equal(recorded, upstreamHash(readUpstreamFile(name, dir)), `${name} changed. Review ${port} against it, then record the new hash.`);
+			assert.equal(
+				recorded,
+				upstreamHash(readUpstreamFile(name, dir)),
+				`${name} changed. Review ${port} against it, then record the new hash.`,
+			);
 		});
 	}
 }

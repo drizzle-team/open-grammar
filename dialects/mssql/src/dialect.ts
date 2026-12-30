@@ -5,7 +5,7 @@ import type { LexResult, ParseResult } from '../../../shared/parser/types.ts';
 import { withBatchErrors } from './checks/batches.ts';
 import { checks } from './checks/index.ts';
 import { tables } from './generated/tables.ts';
-import { tokenize as tokenizeMssql, type LexicalMode } from './lexer.ts';
+import { type LexicalMode, tokenize as tokenizeMssql } from './lexer.ts';
 import { mssqlGrammar as grammar, splitStatements } from './split.ts';
 import { describeSyntaxError, filterTokens, recoveryCosts } from './token-filter.ts';
 
@@ -49,7 +49,9 @@ export function parse(source: string, options: MssqlOptions = {}): ParseResult {
 	const dialect = options.quotedIdentifier === false ? quotedIdentifierOffDialect : mssqlDialect;
 	const result = new DialectParser(dialect, mssqlGrammar).parse(source);
 	const statements = withBatchErrors(source, result.statements);
-	return statements === result.statements ? result : { ...result, statements, errors: statements.flatMap((statement) => statement.errors) };
+	return statements === result.statements
+		? result
+		: { ...result, statements, errors: statements.flatMap((statement) => statement.errors) };
 }
 
 /** Splits SQL Server text into tokens, including white space and comments. */

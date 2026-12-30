@@ -2,8 +2,23 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { splitFunctions } from '../../../generator/c-text.ts';
 import { readGrammar } from '../../../generator/grammar-reader.ts';
-import { compareText, readOperatorTexts, renderBisonGrammarFile, renderChecks, renderHashes, repositoryDir, writeAtomically } from '../../../generator/writer.ts';
-import { keywordCategories, keywordListFiles, readKeywords, readList, sortLists, type KeywordLists } from './keywords.ts';
+import {
+	compareText,
+	readOperatorTexts,
+	renderBisonGrammarFile,
+	renderChecks,
+	renderHashes,
+	repositoryDir,
+	writeAtomically,
+} from '../../../generator/writer.ts';
+import {
+	keywordCategories,
+	keywordListFiles,
+	type KeywordLists,
+	readKeywords,
+	readList,
+	sortLists,
+} from './keywords.ts';
 
 /**
  * The import assembles the grammar of the legacy parser of DuckDB as scripts/generate_grammar.py of DuckDB 1.5.6 does, and
@@ -89,18 +104,31 @@ export function assembleGrammar(files: GrammarFiles): AssembledGrammar {
 	const listsText = (rules: readonly [string, readonly string[], string][]): Piece[] =>
 		rules.map(([rule, list, origin]) => ({ text: `${rule}: ${list.join(' | ')}\n`, origin, line: undefined }));
 	const unique = (...parts: (readonly string[])[]): string[] => [...new Set(parts.flat())].sort(compareText);
-	const listNames = (...names: (keyof KeywordLists)[]): string => names.map((name) => `keywords/${keywordListFiles[name]}`).join(', ');
+	const listNames = (...names: (keyof KeywordLists)[]): string =>
+		names.map((name) => `keywords/${keywordListFiles[name]}`).join(', ');
 	const replacements: Readonly<Record<string, readonly Piece[]>> = {
 		'{{{ GRAMMAR_HEADER }}}': withLineNumbers('grammar.hpp'),
 		'{{{ GRAMMAR_SOURCE }}}': withLineNumbers('grammar.cpp'),
-		'{{{ KEYWORDS }}}': [{ text: `%token <keyword> ${keywords.map((keyword) => keyword.token).join(' ')}`, origin: listNames('unreserved', 'columnName', 'functionName', 'typeName', 'reserved'), line: undefined }],
-		'{{{ STATEMENTS }}}': [{ text: `stmt: ${statements.join('\n\t| ')}\n\t| /*EMPTY*/\n\t{ $$ = NULL; }\n`, origin: 'statements.list', line: undefined }],
+		'{{{ KEYWORDS }}}': [{
+			text: `%token <keyword> ${keywords.map((keyword) => keyword.token).join(' ')}`,
+			origin: listNames('unreserved', 'columnName', 'functionName', 'typeName', 'reserved'),
+			line: undefined,
+		}],
+		'{{{ STATEMENTS }}}': [{
+			text: `stmt: ${statements.join('\n\t| ')}\n\t| /*EMPTY*/\n\t{ $$ = NULL; }\n`,
+			origin: 'statements.list',
+			line: undefined,
+		}],
 		'{{{ KEYWORD_DEFINITIONS }}}': listsText([
 			['unreserved_keyword', lists.unreserved, listNames('unreserved')],
 			['col_name_keyword', lists.columnName, listNames('columnName')],
 			['func_name_keyword', lists.functionName, listNames('functionName')],
 			['type_name_keyword', lists.typeName, listNames('typeName')],
-			['other_keyword', unique(lists.columnName, lists.typeName, lists.functionName), listNames('columnName', 'functionName', 'typeName')],
+			[
+				'other_keyword',
+				unique(lists.columnName, lists.typeName, lists.functionName),
+				listNames('columnName', 'functionName', 'typeName'),
+			],
 			['type_func_name_keyword', unique(lists.typeName, lists.functionName), listNames('functionName', 'typeName')],
 			['reserved_keyword', lists.reserved, listNames('reserved')],
 		]),
@@ -117,11 +145,17 @@ export function assembleGrammar(files: GrammarFiles): AssembledGrammar {
 	for (const match of placeholders) {
 		const replacement = replacements[match[0]];
 		if (replacement === undefined) throw new Error(`The template grammar.y has the unknown placeholder ${match[0]}.`);
-		pieces.push({ text: template.slice(offset, match.index), origin: 'grammar.y', line: lineCount(template.slice(0, offset)) + 1 }, ...replacement);
+		pieces.push({
+			text: template.slice(offset, match.index),
+			origin: 'grammar.y',
+			line: lineCount(template.slice(0, offset)) + 1,
+		}, ...replacement);
 		offset = match.index + match[0].length;
 	}
 	pieces.push({ text: template.slice(offset), origin: 'grammar.y', line: lineCount(template.slice(0, offset)) + 1 });
-	if (placeholders.length !== Object.keys(replacements).length) throw new Error('The template grammar.y does not have each placeholder one time.');
+	if (placeholders.length !== Object.keys(replacements).length) {
+		throw new Error('The template grammar.y does not have each placeholder one time.');
+	}
 
 	const starts: number[] = [];
 	let line = 1;
@@ -145,7 +179,9 @@ export function readGrammarFiles(dir: URL = upstreamDir): Map<string, string> {
 	const grammarDir = new URL(`${parserDir}/grammar/`, dir);
 	const files = new Map<string, string>();
 	for (const name of readdirSync(grammarDir, { recursive: true, encoding: 'utf8' }).sort(compareText)) {
-		if (/\.(y|yh|list|hpp|cpp)$/.test(name)) files.set(name.split('\\').join('/'), readFileSync(new URL(name, grammarDir), 'utf8'));
+		if (/\.(y|yh|list|hpp|cpp)$/.test(name)) {
+			files.set(name.split('\\').join('/'), readFileSync(new URL(name, grammarDir), 'utf8'));
+		}
 	}
 	return files;
 }
@@ -154,8 +190,13 @@ export function readGrammarFiles(dir: URL = upstreamDir): Map<string, string> {
 export function importGrammar(files: GrammarFiles, scanText: string): Map<string, string> {
 	const assembled = assembleGrammar(files);
 	const grammar = readGrammar(assembled.text);
-	if (grammar.expectedReduceConflicts !== undefined || !grammar.usesDefaultPrecedence || grammar.fallbacks.size > 0 || grammar.keywords.length > 0) {
-		throw new Error('The grammar uses %expect-rr, %no-default-prec, %fallback or %keyword, which the rule file cannot express yet.');
+	if (
+		grammar.expectedReduceConflicts !== undefined || !grammar.usesDefaultPrecedence || grammar.fallbacks.size > 0
+		|| grammar.keywords.length > 0
+	) {
+		throw new Error(
+			'The grammar uses %expect-rr, %no-default-prec, %fallback or %keyword, which the rule file cannot express yet.',
+		);
 	}
 	// The epilogue is C++, so a function can have overloads. Each overload after the first gets its number.
 	const helpers = splitFunctions(grammar.epilogue).map((helper, index, all) => {
@@ -163,7 +204,8 @@ export function importGrammar(files: GrammarFiles, scanText: string): Map<string
 		return overload === 0 ? helper : { ...helper, name: `${helper.name} ${overload + 1}` };
 	});
 	const sourceName = `${upstreamName}/${parserDir}/grammar`;
-	const writtenBy = `This file is written by \`${command}\` from ${sourceName}, assembled as scripts/generate_grammar.py of DuckDB 1.5.6 does. Do not edit it.`;
+	const writtenBy =
+		`This file is written by \`${command}\` from ${sourceName}, assembled as scripts/generate_grammar.py of DuckDB 1.5.6 does. Do not edit it.`;
 	const result = new Map<string, string>();
 	result.set(
 		importedFile,
@@ -177,9 +219,14 @@ export function importGrammar(files: GrammarFiles, scanText: string): Map<string
 			header: `// ${writtenBy}`,
 			moduleName: 'duckdb',
 			grammarName: 'duckdbGrammar',
-			grammarComment: 'The grammar of the legacy parser of DuckDB. The places of the declarations in this file give the numbers of the tokens and the rules.',
+			grammarComment:
+				'The grammar of the legacy parser of DuckDB. The places of the declarations in this file give the numbers of the tokens and the rules.',
 			ruleLocation: (line) => assembled.where(line),
-			keywordCategories: keywordCategories.map(({ category, rules }) => ({ category, bareLabel: rules, asLabel: rules })),
+			keywordCategories: keywordCategories.map(({ category, rules }) => ({
+				category,
+				bareLabel: rules,
+				asLabel: rules,
+			})),
 			statementRules: ['stmt'],
 		}),
 	);

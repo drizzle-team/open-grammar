@@ -1,15 +1,8 @@
-import type { CstNodes } from '../../generated/cst.ts';
-import { integerOf, wordOf, type BuildContext } from '../cst.ts';
 import { setOnce } from '../../../../../shared/ast/clauses.ts';
 import { childOf, createNode, findChild, hasToken, tokenAt, unexpectedNode } from '../../../../../shared/ast/cst.ts';
-import type {
-	AlterRole,
-	AlterRoleSetting,
-	CreateRole,
-	DropOwned,
-	DropRole,
-	ReassignOwned,
-} from '../types/access.ts';
+import type { CstNodes } from '../../generated/cst.ts';
+import { type BuildContext, integerOf, wordOf } from '../cst.ts';
+import type { AlterRole, AlterRoleSetting, CreateRole, DropOwned, DropRole, ReassignOwned } from '../types/access.ts';
 import type { NullLiteral } from '../types/expressions.ts';
 import type { NodeBase } from '../types/node.ts';
 import { buildStringLiteral } from './expressions.ts';
@@ -18,7 +11,16 @@ import { buildRoleList, buildRoleName, buildRoleSpecification } from './roles.ts
 import { buildSetResetClause } from './settings.ts';
 
 /** The fields of the role options that Postgres reads from an identifier. The word can have `no` before it. */
-const identifierFields: Record<string, 'isSuperuser' | 'canCreateDatabase' | 'canCreateRole' | 'canInherit' | 'canLogin' | 'canReplicate' | 'canBypassRowLevelSecurity'> = {
+const identifierFields: Record<
+	string,
+	| 'isSuperuser'
+	| 'canCreateDatabase'
+	| 'canCreateRole'
+	| 'canInherit'
+	| 'canLogin'
+	| 'canReplicate'
+	| 'canBypassRowLevelSecurity'
+> = {
 	superuser: 'isSuperuser',
 	createdb: 'canCreateDatabase',
 	createrole: 'canCreateRole',
@@ -56,7 +58,14 @@ function buildRoleOptions(ctx: BuildContext, node: CstNodes['OptRoleList' | 'Alt
 			case 'PASSWORD':
 			case 'ENCRYPTED': {
 				const password = findChild(item, 'Sconst');
-				setOnce(fields, 'password', password === null ? createNode<NullLiteral>(tokenAt(item, 1), { kind: 'nullLiteral' }) : buildStringLiteral(ctx, password), 'PASSWORD');
+				setOnce(
+					fields,
+					'password',
+					password === null
+						? createNode<NullLiteral>(tokenAt(item, 1), { kind: 'nullLiteral' })
+						: buildStringLiteral(ctx, password),
+					'PASSWORD',
+				);
 				break;
 			}
 			case 'INHERIT':
@@ -96,11 +105,19 @@ function buildRoleOptions(ctx: BuildContext, node: CstNodes['OptRoleList' | 'Alt
 				throw unexpectedNode(item);
 		}
 	}
-	return { ...fields, members: fields.members ?? [], adminMembers: fields.adminMembers ?? [], memberOf: fields.memberOf ?? [] };
+	return {
+		...fields,
+		members: fields.members ?? [],
+		adminMembers: fields.adminMembers ?? [],
+		memberOf: fields.memberOf ?? [],
+	};
 }
 
 /** Builds a CreateRoleStmt, CreateUserStmt or CreateGroupStmt. */
-export function buildCreateRole(ctx: BuildContext, node: CstNodes['CreateUserStmt' | 'CreateRoleStmt' | 'CreateGroupStmt']): CreateRole {
+export function buildCreateRole(
+	ctx: BuildContext,
+	node: CstNodes['CreateUserStmt' | 'CreateRoleStmt' | 'CreateGroupStmt'],
+): CreateRole {
 	const options = buildRoleOptions(ctx, childOf(node, 'OptRoleList'));
 	return createNode<CreateRole>(node, {
 		kind: 'createRole',
@@ -137,7 +154,11 @@ export function buildAlterRoleSetting(ctx: BuildContext, node: CstNodes['AlterRo
 
 /** Builds a DropRoleStmt: DROP ROLE, DROP USER or DROP GROUP. */
 export function buildDropRole(ctx: BuildContext, node: CstNodes['DropRoleStmt']): DropRole {
-	return createNode<DropRole>(node, { kind: 'dropRole', hasIfExists: hasToken(node, 'IF_P'), roles: buildRoleList(ctx, childOf(node, 'role_list')) });
+	return createNode<DropRole>(node, {
+		kind: 'dropRole',
+		hasIfExists: hasToken(node, 'IF_P'),
+		roles: buildRoleList(ctx, childOf(node, 'role_list')),
+	});
 }
 
 export function buildDropOwned(ctx: BuildContext, node: CstNodes['DropOwnedStmt']): DropOwned {

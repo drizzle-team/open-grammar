@@ -1,6 +1,6 @@
+import { firstToken } from '../../../../shared/ast/cst.ts';
 import type { CheckError } from '../../../../shared/parser/dialect.ts';
 import type { CstNode } from '../../../../shared/parser/types.ts';
-import { firstToken } from '../../../../shared/ast/cst.ts';
 import { partsOf } from '../../../mysql/src/ast/cst.ts';
 import { findNodes, isNode, isToken, syntaxError } from '../../../mysql/src/checks/helpers.ts';
 import { syntaxErrorAfter } from '../../../mysql/src/checks/statements.ts';

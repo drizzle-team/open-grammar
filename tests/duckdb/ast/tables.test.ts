@@ -29,7 +29,16 @@ test('each clause of a column has its field, and the items of a table are split 
 	const table = statementData(
 		'create table t (a int not null constraint u unique check (a > 0) check (a < 9) references p references q (b) on delete cascade using compression zstd default 1, constraint c check (a > 1), like u including all, b int primary key, c int as (1) stored collate x)',
 	) as Record<string, unknown>;
-	const reference = { kind: 'columnForeignKey', name: null, table: ['p'], columns: [], match: 'simple', onUpdate: 'noAction', onDelete: 'noAction', attributes: [] };
+	const reference = {
+		kind: 'columnForeignKey',
+		name: null,
+		table: ['p'],
+		columns: [],
+		match: 'simple',
+		onUpdate: 'noAction',
+		onDelete: 'noAction',
+		attributes: [],
+	};
 	assert.deepEqual(table.columns, [
 		columnDefinition('a', {
 			notNull: { kind: 'columnNotNull', name: null },
@@ -43,10 +52,22 @@ test('each clause of a column has its field, and the items of a table are split 
 			default: { kind: 'columnDefault', name: null, expression: integer(1) },
 		}),
 		columnDefinition('b', { primaryKey: { kind: 'columnPrimaryKey', name: null, options: [], attributes: [] } }),
-		columnDefinition('c', { generated: { kind: 'columnGenerated', name: null, expression: integer(1), storage: 'stored' }, collation: ['x'] }),
+		columnDefinition('c', {
+			generated: { kind: 'columnGenerated', name: null, expression: integer(1), storage: 'stored' },
+			collation: ['x'],
+		}),
 	]);
-	assert.deepEqual(table.constraints, [{ kind: 'checkConstraint', name: 'c', expression: comparison('>', 1), attributes: [] }]);
-	assert.deepEqual(table.likes, [{ kind: 'tableLike', table: ['u'], options: [{ kind: 'tableLikeOption', isIncluded: true, option: 'all' }] }]);
+	assert.deepEqual(table.constraints, [{
+		kind: 'checkConstraint',
+		name: 'c',
+		expression: comparison('>', 1),
+		attributes: [],
+	}]);
+	assert.deepEqual(table.likes, [{
+		kind: 'tableLike',
+		table: ['u'],
+		options: [{ kind: 'tableLikeOption', isIncluded: true, option: 'all' }],
+	}]);
 });
 
 test('the last USING COMPRESSION of a column counts, as in DuckDB', () => {
@@ -55,7 +76,10 @@ test('the last USING COMPRESSION of a column counts, as in DuckDB', () => {
 });
 
 test('a repeated clause of a column', () => {
-	assertSameAst(['create table t (a int not null null unique)', 'create table t (a int not null null not null null unique unique)']);
+	assertSameAst([
+		'create table t (a int not null null unique)',
+		'create table t (a int not null null not null null unique unique)',
+	]);
 	for (const clauses of ['int default 1 default 2', 'int primary key primary key', 'text collate x collate y']) {
 		assert.throws(() => ast(`create table t (a ${clauses})`), AstBuildError, clauses);
 	}

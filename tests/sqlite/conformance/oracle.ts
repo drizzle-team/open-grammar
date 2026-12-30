@@ -78,7 +78,8 @@ export function findDifferences(entries: readonly SqliteCorpusEntry[]): KnownDif
 			isSame = ours === '';
 		} else if (isParserMessage(sqlite, entry.sql)) {
 			const near = /^near "(.*)": syntax error$/s.exec(sqlite);
-			isSame = ours === sqlite && (near === null || error === undefined || entry.sql.slice(error.start, error.end) === near[1]);
+			isSame = ours === sqlite
+				&& (near === null || error === undefined || entry.sql.slice(error.start, error.end) === near[1]);
 		} else {
 			isSame = ours === '';
 		}
@@ -93,7 +94,9 @@ export function findDifferences(entries: readonly SqliteCorpusEntry[]): KnownDif
  */
 export function readCorpus(path = sqliteCorpusPath): SqliteCorpusEntry[] {
 	const files = JSON.parse(readFileSync(path, 'utf8')) as Record<string, [number, string, true | string][]>;
-	return Object.entries(files).flatMap(([file, statements]) => statements.map(([line, sql, answer]) => ({ file, line, sql, answer })));
+	return Object.entries(files).flatMap(([file, statements]) =>
+		statements.map(([line, sql, answer]) => ({ file, line, sql, answer }))
+	);
 }
 
 /** The literal bodies of the SQL commands of a Tcl test script, by the brace rules of Tcl, with the line of each body. */
@@ -110,7 +113,9 @@ export function extractBodies(script: string): { body: string; line: number }[] 
 			else if (character === '}') depth--;
 			index++;
 		}
-		if (depth === 0) bodies.push({ body: script.slice(start, index - 1), line: script.slice(0, start).split('\n').length });
+		if (depth === 0) {
+			bodies.push({ body: script.slice(start, index - 1), line: script.slice(0, start).split('\n').length });
+		}
 	}
 	return bodies;
 }
@@ -120,12 +125,15 @@ export function splitBody(body: string): { sql: string; offset: number }[] {
 	const { tokens } = tokenize(body);
 	return splitStatements(tokens)
 		.filter((range) => range.end > range.start)
-		.map((range) => ({ sql: body.slice(tokens[range.start].start, tokens[range.end - 1].end), offset: tokens[range.start].start }));
+		.map((range) => ({
+			sql: body.slice(tokens[range.start].start, tokens[range.end - 1].end),
+			offset: tokens[range.start].start,
+		}));
 }
 
-
 /** The messages of the package for a module of FTS3, FTS4 or Geopoly, or for one of their functions, which its build lacks. */
-export const missingModuleMessage = /^no such (module|function|table): (fts3|fts4|fts4aux|fts3tokenize|geopoly|fts3_tokenizer|matchinfo|offsets|optimize|geopoly_[a-z_]+)$/i;
+export const missingModuleMessage =
+	/^no such (module|function|table): (fts3|fts4|fts4aux|fts3tokenize|geopoly|fts3_tokenizer|matchinfo|offsets|optimize|geopoly_[a-z_]+)$/i;
 
 async function build(directory: string): Promise<void> {
 	const { openDatabase } = await import('./database.ts');
@@ -140,10 +148,14 @@ async function build(directory: string): Promise<void> {
 	};
 	const { DatabaseSync } = await import('node:sqlite').catch(() => ({ DatabaseSync: undefined }));
 	// Node turns on foreign keys and the defensive mode, and the package and the default build of SQLite do not.
-	const openModuleDatabase = DatabaseSync && (() => new DatabaseSync(':memory:', { enableForeignKeyConstraints: false, defensive: false }));
-	const modules = openModuleDatabase?.().prepare('select name from pragma_module_list').all().map((row) => row.name) ?? [];
+	const openModuleDatabase = DatabaseSync
+		&& (() => new DatabaseSync(':memory:', { enableForeignKeyConstraints: false, defensive: false }));
+	const modules = openModuleDatabase?.().prepare('select name from pragma_module_list').all().map((row) => row.name)
+		?? [];
 	if (!openModuleDatabase || !['fts3', 'fts4', 'geopoly'].every((name) => modules.includes(name))) {
-		throw new Error('The corpus needs node:sqlite with the modules FTS3, FTS4 and Geopoly, which this Node does not have. Run the tool with a Node that has them, such as Node 24.19.0.');
+		throw new Error(
+			'The corpus needs node:sqlite with the modules FTS3, FTS4 and Geopoly, which this Node does not have. Run the tool with a Node that has them, such as Node 24.19.0.',
+		);
 	}
 	type ModuleDatabase = ReturnType<typeof openModuleDatabase>;
 	const prepareWithModules = (database: ModuleDatabase, sql: string): true | string => {
@@ -155,7 +167,12 @@ async function build(directory: string): Promise<void> {
 		}
 	};
 	/** The answer in the database, or in an empty database when the statement creates an object that the database already has. */
-	const answerOf = <Opened extends { close(): void }>(database: Opened, open: () => Opened, prepareIn: (database: Opened, sql: string) => true | string, sql: string): true | string => {
+	const answerOf = <Opened extends { close(): void }>(
+		database: Opened,
+		open: () => Opened,
+		prepareIn: (database: Opened, sql: string) => true | string,
+		sql: string,
+	): true | string => {
 		const answer = prepareIn(database, sql);
 		if (answer === true || !/already exists/.test(answer)) return answer;
 		const empty = open();
@@ -177,7 +194,9 @@ async function build(directory: string): Promise<void> {
 				if (!seen.has(sql)) {
 					seen.add(sql);
 					let answer = answerOf(database, openDatabase, prepare, sql);
-					if (isMissingModule || (answer !== true && missingModuleMessage.test(answer))) answer = answerOf(moduleDatabase, openModuleDatabase, prepareWithModules, sql);
+					if (isMissingModule || (answer !== true && missingModuleMessage.test(answer))) {
+						answer = answerOf(moduleDatabase, openModuleDatabase, prepareWithModules, sql);
+					}
 					(corpus[file] ??= []).push([line + body.slice(0, offset).split('\n').length - 1, sql, answer]);
 					count++;
 				}
@@ -199,7 +218,9 @@ async function build(directory: string): Promise<void> {
 		database.close();
 		moduleDatabase.close();
 	}
-	const text = Object.entries(corpus).map(([file, statements]) => `${JSON.stringify(file)}: [\n${statements.map((statement) => JSON.stringify(statement)).join(',\n')}\n]`);
+	const text = Object.entries(corpus).map(([file, statements]) =>
+		`${JSON.stringify(file)}: [\n${statements.map((statement) => JSON.stringify(statement)).join(',\n')}\n]`
+	);
 	writeFileSync(sqliteCorpusPath, `{\n${text.join(',\n')}\n}\n`);
 	console.log(`${files.length} test files, ${count} distinct statements.`);
 }

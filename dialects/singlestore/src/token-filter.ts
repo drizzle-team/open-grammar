@@ -24,11 +24,16 @@ export function filterTokens(source: string, tokens: readonly LexToken[]): Filte
 		const kind = kinds[index];
 		const next = kinds[index + 1] ?? '';
 		if (kind === 'MINUS' && queryStarts.has(next)) kinds[index] = 'EXCEPT';
-		else if (kind === 'DO' && (next === 'DECLARE' || next === 'BEGIN') && startsStatement(kinds, index)) kinds[index] = 'DO_BLOCK';
-		else if (kind === 'REVERSE' && kinds[index - 1] === 'IN' && kinds[index - 3] === 'FOR') kinds[index] = 'REVERSE_RANGE';
-		else if ((kind === 'COLLECT' || kind === 'SCALAR') && next === '(') markQueryFieldsComma(kinds, index + 1);
+		else if (kind === 'DO' && (next === 'DECLARE' || next === 'BEGIN') && startsStatement(kinds, index)) {
+			kinds[index] = 'DO_BLOCK';
+		} else if (kind === 'REVERSE' && kinds[index - 1] === 'IN' && kinds[index - 3] === 'FOR') {
+			kinds[index] = 'REVERSE_RANGE';
+		} else if ((kind === 'COLLECT' || kind === 'SCALAR') && next === '(') markQueryFieldsComma(kinds, index + 1);
 	}
-	const tokensOut: GrammarToken[] = filtered.map((token, index) => (kinds[index] === token.kind ? token : { ...token, kind: kinds[index] }));
+	const tokensOut: GrammarToken[] = filtered.map((
+		token,
+		index,
+	) => (kinds[index] === token.kind ? token : { ...token, kind: kinds[index] }));
 	return { ...result, tokens: tokensOut };
 }
 

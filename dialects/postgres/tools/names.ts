@@ -36,20 +36,36 @@ const setup = byFile.get('test_setup') ?? [];
 byFile.delete('test_setup');
 
 // Statements that wait, end the session, or need files and libraries that PGlite does not have.
-const skipped = /pg_sleep|pg_terminate_backend|pg_cancel_backend|lo_import|lo_export|\bcopy\b[\s\S]*\bfrom\s+stdin|\\\\/i;
+const skipped =
+	/pg_sleep|pg_terminate_backend|pg_cancel_backend|lo_import|lo_export|\bcopy\b[\s\S]*\bfrom\s+stdin|\\\\/i;
 
-const relationKinds: Record<string, SchemaRelation['kind']> = { r: 'table', p: 'table', v: 'view', m: 'materialized view', f: 'foreign table', S: 'sequence' };
+const relationKinds: Record<string, SchemaRelation['kind']> = {
+	r: 'table',
+	p: 'table',
+	v: 'view',
+	m: 'materialized view',
+	f: 'foreign table',
+	S: 'sequence',
+};
 
 async function describe(db: PGlite): Promise<SchemaDescription> {
 	const filter = `n.nspname not like 'pg\\_toast%'`;
-	const relations = await db.query<{ schema: string; name: string; kind: string }>(`select n.nspname as schema, c.relname as name, c.relkind as kind from pg_class c join pg_namespace n on n.oid = c.relnamespace where ${filter} and c.relkind in ('r', 'p', 'v', 'm', 'f', 'S')`);
+	const relations = await db.query<{ schema: string; name: string; kind: string }>(
+		`select n.nspname as schema, c.relname as name, c.relkind as kind from pg_class c join pg_namespace n on n.oid = c.relnamespace where ${filter} and c.relkind in ('r', 'p', 'v', 'm', 'f', 'S')`,
+	);
 	const columns = await db.query<{ schema: string; relation: string; name: string }>(
 		`select n.nspname as schema, c.relname as relation, a.attname as name from pg_attribute a join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace where ${filter} and c.relkind in ('r', 'p', 'v', 'm', 'f') and a.attnum > 0 and not a.attisdropped order by 1, 2, a.attnum`,
 	);
-	const functions = await db.query<{ schema: string; name: string }>(`select distinct n.nspname as schema, p.proname as name from pg_proc p join pg_namespace n on n.oid = p.pronamespace`);
+	const functions = await db.query<{ schema: string; name: string }>(
+		`select distinct n.nspname as schema, p.proname as name from pg_proc p join pg_namespace n on n.oid = p.pronamespace`,
+	);
 	const namespaces = await db.query<{ name: string }>(`select n.nspname as name from pg_namespace n where ${filter}`);
 	const searchPath = await db.query<{ schemas: string[] }>('select current_schemas(true) as schemas');
-	const schemas = new Map(namespaces.rows.map((row) => [row.name, { name: row.name, relations: [] as SchemaRelation[], functions: [] as { name: string }[] }]));
+	const schemas = new Map(
+		namespaces.rows.map((
+			row,
+		) => [row.name, { name: row.name, relations: [] as SchemaRelation[], functions: [] as { name: string }[] }]),
+	);
 	const byKey = new Map<string, { name: string; kind: SchemaRelation['kind']; columns: { name: string }[] }>();
 	for (const row of relations.rows) {
 		const relation = { name: row.name, kind: relationKinds[row.kind], columns: [] as { name: string }[] };
@@ -99,18 +115,25 @@ if (filter === '--measure') {
 			void warm.knowledge;
 			results.warm.push(timed(() => warm.nameProblems()));
 			// A space after the first word of a query in the middle.
-			const middle = document.statements.slice(count / 2).find((statement) => /^select\b/i.test(text.slice(statement.start, statement.end))) ?? document.statements[count / 2];
+			const middle = document.statements.slice(count / 2).find((statement) =>
+				/^select\b/i.test(text.slice(statement.start, statement.end))
+			) ?? document.statements[count / 2];
 			const point = middle.start + 6;
 			document.update(`${text.slice(0, point)}${' '.repeat(run + 1)}${text.slice(point)}`);
-			results.query.push(timed(() => document.nameProblems()));
+			results.query.push(timed(() =>
+				document.nameProblems()
+			));
 			const end = document.statements[count / 2].terminator?.end ?? document.source.length;
-			document.update(`${document.source.slice(0, end)}\ncreate table measure_${run} (a int);${document.source.slice(end)}`);
+			document.update(
+				`${document.source.slice(0, end)}\ncreate table measure_${run} (a int);${document.source.slice(end)}`,
+			);
 			results.definition.push(timed(() => document.nameProblems()));
 			document.setSchema({ ...schema });
 			results.schema.push(timed(() => document.nameProblems()));
 		}
 		const problems = createDocument(text, { schema }).nameProblems().length;
-		const line = (name: string, values: number[]) => console.log(`${count} statements, ${name}: ${median(values).toFixed(1)} ms`);
+		const line = (name: string, values: number[]) =>
+			console.log(`${count} statements, ${name}: ${median(values).toFixed(1)} ms`);
 		console.log(`${count} statements: ${problems} problems`);
 		line('first call, with the ASTs still to build', results.cold);
 		line('first call, after the ASTs of the knowledge', results.warm);
@@ -136,7 +159,20 @@ interface Totals {
 	textStatementsChecked: number;
 }
 
-const totals: Totals = { files: 0, statements: 0, accepted: 0, rejectedByName: 0, liveMisses: 0, liveProblems: 0, liveFalseAlarms: [], liveMatched: 0, liveDifferent: [], textProblems: 0, textFalseAlarms: [], textStatementsChecked: 0 };
+const totals: Totals = {
+	files: 0,
+	statements: 0,
+	accepted: 0,
+	rejectedByName: 0,
+	liveMisses: 0,
+	liveProblems: 0,
+	liveFalseAlarms: [],
+	liveMatched: 0,
+	liveDifferent: [],
+	textProblems: 0,
+	textFalseAlarms: [],
+	textStatementsChecked: 0,
+};
 
 function describeProblem(problem: NameProblem): string {
 	return `${problem.code} ${problem.message}`;
@@ -152,7 +188,10 @@ if (childFile === undefined) {
 		while (next < files.length) {
 			const file = files[next++];
 			const output = await new Promise<string | null>((resolve) => {
-				execFile(process.execPath, [fileURLToPath(import.meta.url), '--file', file], { maxBuffer: 1 << 28, timeout: 300_000 }, (error, stdout) => resolve(error === null ? stdout : null));
+				execFile(process.execPath, [fileURLToPath(import.meta.url), '--file', file], {
+					maxBuffer: 1 << 28,
+					timeout: 300_000,
+				}, (error, stdout) => resolve(error === null ? stdout : null));
 			});
 			if (output === null) {
 				crashed.push(file);
@@ -164,14 +203,29 @@ if (childFile === undefined) {
 				if (Array.isArray(value)) (totals[key] as string[]).push(...value);
 				else (totals[key] as number) += value as number;
 			}
-			process.stderr.write(`${file}: live false alarms ${totals.liveFalseAlarms.length}, text false alarms ${totals.textFalseAlarms.length}\n`);
+			process.stderr.write(
+				`${file}: live false alarms ${totals.liveFalseAlarms.length}, text false alarms ${totals.textFalseAlarms.length}\n`,
+			);
 		}
 	};
 	await Promise.all(Array.from({ length: 6 }, worker));
-	const rate = (count: number, total: number): string => `${count} of ${total} (${total === 0 ? 0 : ((100 * count) / total).toFixed(3)}%)`;
-	console.log(`Files: ${totals.files}. Crashed or stopped after 5 minutes: ${crashed.length} (${crashed.join(', ')}). Statements run: ${totals.statements}. Accepted: ${totals.accepted}. Rejected for a name: ${totals.rejectedByName}, with no problem: ${totals.liveMisses}.`);
-	console.log(`Live: ${totals.liveProblems} problems. False alarms: ${rate(totals.liveFalseAlarms.length, totals.accepted)} accepted statements. Same message as Postgres: ${totals.liveMatched}. Different message: ${totals.liveDifferent.length}.`);
-	console.log(`Text: ${totals.textProblems} problems. False alarms: ${rate(totals.textFalseAlarms.length, totals.textStatementsChecked)} accepted statements.`);
+	const rate = (count: number, total: number): string =>
+		`${count} of ${total} (${total === 0 ? 0 : ((100 * count) / total).toFixed(3)}%)`;
+	console.log(
+		`Files: ${totals.files}. Crashed or stopped after 5 minutes: ${crashed.length} (${
+			crashed.join(', ')
+		}). Statements run: ${totals.statements}. Accepted: ${totals.accepted}. Rejected for a name: ${totals.rejectedByName}, with no problem: ${totals.liveMisses}.`,
+	);
+	console.log(
+		`Live: ${totals.liveProblems} problems. False alarms: ${
+			rate(totals.liveFalseAlarms.length, totals.accepted)
+		} accepted statements. Same message as Postgres: ${totals.liveMatched}. Different message: ${totals.liveDifferent.length}.`,
+	);
+	console.log(
+		`Text: ${totals.textProblems} problems. False alarms: ${
+			rate(totals.textFalseAlarms.length, totals.textStatementsChecked)
+		} accepted statements.`,
+	);
 	for (const line of totals.liveFalseAlarms) console.log(`live false alarm: ${line}`);
 	for (const line of totals.liveDifferent) console.log(`live different: ${line}`);
 	for (const line of totals.textFalseAlarms) console.log(`text false alarm: ${line}`);
@@ -215,7 +269,9 @@ for (const [file, list] of byFile) {
 		if (error === null) {
 			totals.accepted++;
 			outcomes.push('accepted');
-			for (const problem of problems) totals.liveFalseAlarms.push(`${file}:${entry.line}: ${describeProblem(problem)}: ${entry.sql.slice(0, 160)}`);
+			for (const problem of problems) {
+				totals.liveFalseAlarms.push(`${file}:${entry.line}: ${describeProblem(problem)}: ${entry.sql.slice(0, 160)}`);
+			}
 			continue;
 		}
 		outcomes.push('rejected');
@@ -223,7 +279,9 @@ for (const [file, list] of byFile) {
 			totals.rejectedByName++;
 			if (problems.length === 0) totals.liveMisses++;
 			const position = error.position === undefined ? null : Number(error.position) - 1;
-			const same = problems.find((problem) => (position === null ? problem.message === error.message : problem.start === position));
+			const same = problems.find((
+				problem,
+			) => (position === null ? problem.message === error.message : problem.start === position));
 			if (same !== undefined) {
 				if (same.message === error.message) totals.liveMatched++;
 				else totals.liveDifferent.push(`${file}:${entry.line}: Postgres ${error.message}, we ${same.message}`);
@@ -248,7 +306,11 @@ for (const [file, list] of byFile) {
 	for (const problem of problems) {
 		let index = starts.length - 1;
 		while (index > 0 && starts[index] > problem.start) index--;
-		if (outcomes[index] === 'accepted') totals.textFalseAlarms.push(`${file}:${list[index].line}: ${describeProblem(problem)}: ${list[index].sql.slice(0, 160)}`);
+		if (outcomes[index] === 'accepted') {
+			totals.textFalseAlarms.push(
+				`${file}:${list[index].line}: ${describeProblem(problem)}: ${list[index].sql.slice(0, 160)}`,
+			);
+		}
 	}
 	totals.textStatementsChecked += outcomes.filter((outcome) => outcome === 'accepted').length;
 }

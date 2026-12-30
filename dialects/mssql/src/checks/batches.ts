@@ -2,18 +2,36 @@
 // is required, and which statements must stand alone at the start of a batch. A grammar check applies them to the
 // statement list of a block or a module, and `withBatchErrors` to the statements of the text, for `parse` and for a document,
 // which parses statements one by one.
+import { firstToken, tokensOf } from '../../../../shared/ast/cst.ts';
 import type { CheckError } from '../../../../shared/parser/dialect.ts';
 import type { CstElement, CstNode, CstToken, ParsedStatement, ParseError } from '../../../../shared/parser/types.ts';
-import { firstToken, tokensOf } from '../../../../shared/ast/cst.ts';
 
 /** The statements that start with a word that is no reserved word. The server needs `;` before them after another statement. */
-const identifierStatementWords: ReadonlySet<string> = new Set(['THROW', 'SEND', 'RECEIVE', 'GET', 'MOVE', 'ENABLE', 'DISABLE', 'COPY', 'RENAME']);
+const identifierStatementWords: ReadonlySet<string> = new Set([
+	'THROW',
+	'SEND',
+	'RECEIVE',
+	'GET',
+	'MOVE',
+	'ENABLE',
+	'DISABLE',
+	'COPY',
+	'RENAME',
+]);
 
 /** The statements after which a statement needs no `;`, even before CTEs or THROW. */
 const freeKinds: ReadonlySet<string> = new Set(['declare_statement', 'label_statement']);
 
 /** The modules that must be the first statement of their batch, with the words of the message of the server. */
-const moduleKinds: ReadonlySet<string> = new Set(['create_procedure', 'create_function', 'create_trigger', 'create_view', 'create_schema', 'create_rule', 'create_default']);
+const moduleKinds: ReadonlySet<string> = new Set([
+	'create_procedure',
+	'create_function',
+	'create_trigger',
+	'create_view',
+	'create_schema',
+	'create_rule',
+	'create_default',
+]);
 
 /** One statement of a sequence: its node, and whether a `;` stands between it and the statement before it. */
 interface Item {
@@ -32,7 +50,11 @@ function endsWithSemicolon(node: CstNode): boolean {
 /** The kind of a statement: the rule below `statement`, `batch_statement` or `module_statement`. */
 export function statementKind(node: CstNode): string {
 	let current: CstElement = node;
-	while (current.type === 'node' && (current.kind === 'statement' || current.kind === 'batch_statement' || current.kind === 'module_statement' || current.kind === 'statement_or_empty')) {
+	while (
+		current.type === 'node'
+		&& (current.kind === 'statement' || current.kind === 'batch_statement' || current.kind === 'module_statement'
+			|| current.kind === 'statement_or_empty')
+	) {
 		const child: CstElement | undefined = current.children[0];
 		if (child === undefined) return '';
 		current = child;
@@ -49,23 +71,45 @@ function syntaxError(message: string, code: string, token: CstToken): CheckError
 }
 
 /** The statements that the server ends only at a `;`, with the number and the message of its error. */
-function terminatorRule(source: string, node: CstNode): { readonly code: string; readonly message: string } | undefined {
+function terminatorRule(
+	source: string,
+	node: CstNode,
+): { readonly code: string; readonly message: string } | undefined {
 	const kind = statementKind(node);
 	const tokens = tokensOf(node);
 	const words = tokens.slice(0, 5).map((token) => upperText(source, token));
-	if (kind === 'merge_statement' || (kind === 'cte_statement' && tokens.some((token) => token.kind === 'MERGE'))) return { code: '10713', message: 'A MERGE statement must be terminated by a semi-colon (;).' };
-	const object = words.slice(1, 4).join(' ');
-	if ((kind === 'drop_statement' || kind === 'create_object' || kind === 'alter_object') && object.startsWith('FULLTEXT STOPLIST')) {
-		return { code: '10736', message: `A ${words[0]} FULLTEXT STOPLIST statement must be terminated by a semi-colon (;).` };
+	if (kind === 'merge_statement' || (kind === 'cte_statement' && tokens.some((token) => token.kind === 'MERGE'))) {
+		return { code: '10713', message: 'A MERGE statement must be terminated by a semi-colon (;).' };
 	}
-	if ((kind === 'drop_statement' || kind === 'create_object' || kind === 'alter_object') && object === 'SEARCH PROPERTY LIST') {
-		return { code: '10740', message: `A ${words[0]} SEARCH PROPERTY LIST statement must be terminated by a semi-colon (;).` };
+	const object = words.slice(1, 4).join(' ');
+	if (
+		(kind === 'drop_statement' || kind === 'create_object' || kind === 'alter_object')
+		&& object.startsWith('FULLTEXT STOPLIST')
+	) {
+		return {
+			code: '10736',
+			message: `A ${words[0]} FULLTEXT STOPLIST statement must be terminated by a semi-colon (;).`,
+		};
+	}
+	if (
+		(kind === 'drop_statement' || kind === 'create_object' || kind === 'alter_object')
+		&& object === 'SEARCH PROPERTY LIST'
+	) {
+		return {
+			code: '10740',
+			message: `A ${words[0]} SEARCH PROPERTY LIST statement must be terminated by a semi-colon (;).`,
+		};
 	}
 	return undefined;
 }
 
 /** The first error of the rules of a sequence of statements, and the index of its statement. */
-function sequenceError(source: string, items: readonly Item[], hasSemicolonAfter: (index: number) => boolean, isBatch: boolean): { readonly index: number; readonly error: CheckError } | undefined {
+function sequenceError(
+	source: string,
+	items: readonly Item[],
+	hasSemicolonAfter: (index: number) => boolean,
+	isBatch: boolean,
+): { readonly index: number; readonly error: CheckError } | undefined {
 	for (let index = 0; index < items.length; index++) {
 		const item = items[index];
 		const kind = statementKind(item.node);
@@ -82,9 +126,21 @@ function sequenceError(source: string, items: readonly Item[], hasSemicolonAfter
 			const name = `${words[0]} ${words[1] === 'PROC' ? 'PROCEDURE' : words[1]}`;
 			return { index, error: syntaxError(`'${name}' must be the first statement in a query batch.`, '111', first) };
 		}
-		if (isBatch && index > 0 && kind === 'procedure_call') return { index, error: syntaxError(`Incorrect syntax near '${source.slice(first.start, first.end)}'.`, '102', first) };
+		if (isBatch && index > 0 && kind === 'procedure_call') {
+			return {
+				index,
+				error: syntaxError(`Incorrect syntax near '${source.slice(first.start, first.end)}'.`, '102', first),
+			};
+		}
 		if (isBatch && previous !== undefined && moduleKinds.has(previousKind)) {
-			return { index, error: syntaxError(`Incorrect syntax near the keyword '${source.slice(first.start, first.end)}'.`, '156', first) };
+			return {
+				index,
+				error: syntaxError(
+					`Incorrect syntax near the keyword '${source.slice(first.start, first.end)}'.`,
+					'156',
+					first,
+				),
+			};
 		}
 		if (needsSemicolon && first.kind === 'WITH_CTE') {
 			return {
@@ -97,7 +153,10 @@ function sequenceError(source: string, items: readonly Item[], hasSemicolonAfter
 			};
 		}
 		if (needsSemicolon && identifierStatementWords.has(upperText(source, first))) {
-			return { index, error: syntaxError(`Incorrect syntax near '${source.slice(first.start, first.end)}'.`, '102', first) };
+			return {
+				index,
+				error: syntaxError(`Incorrect syntax near '${source.slice(first.start, first.end)}'.`, '102', first),
+			};
 		}
 		const rule = terminatorRule(source, item.node);
 		if (rule !== undefined && !hasSemicolonAfter(index)) {
@@ -147,8 +206,15 @@ function batchErrors(source: string, statements: readonly ParsedStatement[]): Ma
 	let hasSemicolon = false;
 	const flush = (): void => {
 		const items = batch.map((entry) => entry.item);
-		const found = sequenceError(source, items, (index) => batch[index].statement.terminator !== undefined || nextIsEmpty(batch[index].statement), true);
-		if (found !== undefined) errors.set(batch[found.index].statement.index, { ...found.error, statement: batch[found.index].statement.index });
+		const found = sequenceError(
+			source,
+			items,
+			(index) => batch[index].statement.terminator !== undefined || nextIsEmpty(batch[index].statement),
+			true,
+		);
+		if (found !== undefined) {
+			errors.set(batch[found.index].statement.index, { ...found.error, statement: batch[found.index].statement.index });
+		}
 		batch = [];
 		hasSemicolon = false;
 	};
@@ -170,7 +236,10 @@ function batchErrors(source: string, statements: readonly ParsedStatement[]): Ma
 			}
 			continue;
 		}
-		batch.push({ statement, item: { node: statement.cst, hasSemicolonBefore: hasSemicolon, isChecked: !statement.hasRepair } });
+		batch.push({
+			statement,
+			item: { node: statement.cst, hasSemicolonBefore: hasSemicolon, isChecked: !statement.hasRepair },
+		});
 		hasSemicolon = statement.terminator !== undefined || endsWithSemicolon(statement.cst);
 	}
 	flush();
@@ -187,6 +256,8 @@ export function withBatchErrors(source: string, statements: readonly ParsedState
 	return statements.map((statement) => {
 		const error = errors.get(statement.index);
 		const own = statement.errors[0];
-		return error === undefined || (own !== undefined && own.start <= error.start) ? statement : { ...statement, errors: [error] };
+		return error === undefined || (own !== undefined && own.start <= error.start)
+			? statement
+			: { ...statement, errors: [error] };
 	});
 }

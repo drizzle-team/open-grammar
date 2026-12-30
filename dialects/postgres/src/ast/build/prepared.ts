@@ -1,11 +1,18 @@
-import type { CstNodes } from '../../generated/cst.ts';
-import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
 import { childOf, createNode, createNodeAt, findChild, hasToken } from '../../../../../shared/ast/cst.ts';
+import type { CstNodes } from '../../generated/cst.ts';
+import { type BuildContext, childrenOfKind, wordOf } from '../cst.ts';
 import type { CreateTableAsExecute, Deallocate, Execute, Prepare } from '../types/utility.ts';
 import { buildExpressionList } from './expressions.ts';
 import { buildQualifiedName } from './names.ts';
 import { buildPreparableStatement } from './queries.ts';
-import { buildHasData, buildOptionalColumns, buildOptionalRelationOptions, buildPersistence, buildTableAccessMethod, buildTablespace } from './relations.ts';
+import {
+	buildHasData,
+	buildOptionalColumns,
+	buildOptionalRelationOptions,
+	buildPersistence,
+	buildTableAccessMethod,
+	buildTablespace,
+} from './relations.ts';
 import { buildOnCommit } from './tables.ts';
 import { buildTypeName } from './type-names.ts';
 
@@ -21,7 +28,10 @@ export function buildPrepare(ctx: BuildContext, node: CstNodes['PrepareStmt']): 
 }
 
 /** Builds an ExecuteStmt: `EXECUTE name (parameters)`, also inside `CREATE TABLE ... AS EXECUTE`. */
-export function buildExecuteStatement(ctx: BuildContext, node: CstNodes['ExecuteStmt']): Execute | CreateTableAsExecute {
+export function buildExecuteStatement(
+	ctx: BuildContext,
+	node: CstNodes['ExecuteStmt'],
+): Execute | CreateTableAsExecute {
 	const execute = buildExecute(ctx, node);
 	if (!hasToken(node, 'CREATE')) return execute;
 	const target = childOf(node, 'create_as_target');

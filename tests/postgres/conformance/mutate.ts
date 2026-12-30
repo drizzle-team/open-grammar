@@ -12,13 +12,13 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { keywords } from '../../../dialects/postgres/src/generated/keywords.ts';
 import { parse, tokenize } from '../../../dialects/postgres/src/dialect.ts';
-import { Oracle, writeJsonList, type OracleResult } from './oracle.ts';
-import { corpusPath, oraclePath, readJson, type CorpusEntry, type OracleEntry } from './report.ts';
+import { keywords } from '../../../dialects/postgres/src/generated/keywords.ts';
 import { printAuditReport, runAstAudit } from '../../kit/ast-audit.ts';
 import { createRandom } from '../../kit/random.ts';
 import { kit } from '../kit.ts';
+import { Oracle, type OracleResult, writeJsonList } from './oracle.ts';
+import { type CorpusEntry, corpusPath, type OracleEntry, oraclePath, readJson } from './report.ts';
 
 const maxStatementLength = 2000;
 const healthCheckInterval = 500;
@@ -66,7 +66,8 @@ export function mutate(sql: string, edit: EditKind, random: () => number): strin
 			const first = tokens[Math.min(at, tokens.length - 2)];
 			const second = tokens[Math.min(at, tokens.length - 2) + 1];
 			const between = sql.slice(first.end, second.start);
-			return sql.slice(0, first.start) + sql.slice(second.start, second.end) + (between === '' ? ' ' : between) + sql.slice(first.start, first.end) + sql.slice(second.end);
+			return sql.slice(0, first.start) + sql.slice(second.start, second.end) + (between === '' ? ' ' : between)
+				+ sql.slice(first.start, first.end) + sql.slice(second.end);
 		}
 		case 'replace':
 			return sql.slice(0, token.start) + ' ' + replacements[pick(replacements.length)] + ' ' + sql.slice(token.end);
@@ -97,7 +98,12 @@ export function buildMutants(count: number, seed: number): Mutant[] {
 function ourResult(sql: string): OracleResult {
 	const error = parse(sql).errors[0];
 	if (error === undefined) return { accepted: true };
-	const result: OracleResult = { accepted: false, message: error.message, code: error.code ?? null, position: error.start };
+	const result: OracleResult = {
+		accepted: false,
+		message: error.message,
+		code: error.code ?? null,
+		position: error.start,
+	};
 	if (error.detail !== undefined) result.detail = error.detail;
 	if (error.hint !== undefined) result.hint = error.hint;
 	return result;
@@ -111,8 +117,12 @@ function normalized(message: string): string {
 function categoryOf(postgres: OracleResult, ours: OracleResult): string | undefined {
 	if (postgres.accepted) return ours.accepted ? undefined : `we reject, Postgres accepts: ${normalized(ours.message)}`;
 	if (ours.accepted) return `we accept, Postgres rejects: ${normalized(postgres.message)}`;
-	if (postgres.message !== ours.message || postgres.code !== ours.code) return `different message: ${normalized(postgres.message)} / ${normalized(ours.message)}`;
-	if (postgres.position !== null && postgres.position !== ours.position) return `different position: ${normalized(postgres.message)}`;
+	if (postgres.message !== ours.message || postgres.code !== ours.code) {
+		return `different message: ${normalized(postgres.message)} / ${normalized(ours.message)}`;
+	}
+	if (postgres.position !== null && postgres.position !== ours.position) {
+		return `different position: ${normalized(postgres.message)}`;
+	}
 	return undefined;
 }
 
@@ -155,7 +165,11 @@ function describe(result: OracleResult): string {
 export function formatMutationReport(result: MutationResult): string {
 	const lines: string[] = [];
 	const percent = result.total === 0 ? 0 : (result.agree / result.total) * 100;
-	lines.push(`mutants: ${result.agree} of ${result.total} agree (${percent.toFixed(2)}%), ${result.total - result.agree} disagree`);
+	lines.push(
+		`mutants: ${result.agree} of ${result.total} agree (${percent.toFixed(2)}%), ${
+			result.total - result.agree
+		} disagree`,
+	);
 	const byCategory = new Map<string, Disagreement[]>();
 	for (const disagreement of result.disagreements) {
 		const list = byCategory.get(disagreement.category) ?? [];

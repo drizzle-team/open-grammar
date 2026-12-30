@@ -5,7 +5,7 @@
 //
 // The statements come from the sqllogictest files `test/sql/**/*.test` and `*.test_slow` of the tag v2.0.1, as README.md describes.
 
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { type ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -45,7 +45,8 @@ interface Loop {
 
 /** The column names of the table of all types, as `<all_types_columns>` of sqllogic_command.cpp lists them. */
 const allTypesColumns =
-	'bool tinyint smallint int bigint hugeint uhugeint utinyint usmallint uint ubigint date time timestamp timestamp_s timestamp_ms timestamp_ns time_tz timestamp_tz float double dec_4_1 dec_9_4 dec_18_6 dec38_10 uuid interval varchar blob bit small_enum medium_enum large_enum int_array double_array date_array timestamp_array timestamptz_array varchar_array nested_int_array struct struct_of_arrays array_of_structs map union fixed_int_array fixed_varchar_array fixed_nested_int_array fixed_nested_varchar_array fixed_struct_array struct_of_fixed_array fixed_array_of_int_list list_of_fixed_int_array'.split(' ');
+	'bool tinyint smallint int bigint hugeint uhugeint utinyint usmallint uint ubigint date time timestamp timestamp_s timestamp_ms timestamp_ns time_tz timestamp_tz float double dec_4_1 dec_9_4 dec_18_6 dec38_10 uuid interval varchar blob bit small_enum medium_enum large_enum int_array double_array date_array timestamp_array timestamptz_array varchar_array nested_int_array struct struct_of_arrays array_of_structs map union fixed_int_array fixed_varchar_array fixed_nested_int_array fixed_nested_varchar_array fixed_struct_array struct_of_fixed_array fixed_array_of_int_list list_of_fixed_int_array'
+		.split(' ');
 
 /**
  * The values of a `foreach` line, as `ForEachTokenReplace` of sqllogic_command.cpp expands its tokens in order: a group
@@ -70,7 +71,9 @@ function foreachValues(tokens: readonly string[]): string[] {
 			...(isIntegral || name === '<unsigned>' ? unsigned : []),
 			...(isNumeric ? ['float', 'double'] : []),
 			...(isAll ? ['bool', 'interval', 'varchar'] : []),
-			...(name === '<compression>' ? ['none', 'uncompressed', 'rle', 'bitpacking', 'dictionary', 'fsst', 'dict_fsst', 'alp', 'alprd'] : []),
+			...(name === '<compression>'
+				? ['none', 'uncompressed', 'rle', 'bitpacking', 'dictionary', 'fsst', 'dict_fsst', 'alp', 'alprd']
+				: []),
 			...(name === '<all_types_columns>' ? allTypesColumns : []),
 		];
 		values.push(...(group.length > 0 ? group : [token]));
@@ -125,11 +128,13 @@ export function readTestFile(text: string): Statement[] {
 			while (!isEnd(lines[end]) && lines[end] !== '----') end++;
 			if (end > start) {
 				const sql = lines.slice(start, end).join('\n');
-				for (const indexes of combinations(loops)) statements.push({ line: start + 1, sql: replaceLoopNames(sql, loops, indexes) });
+				for (const indexes of combinations(loops)) {
+					statements.push({ line: start + 1, sql: replaceLoopNames(sql, loops, indexes) });
+				}
 			}
 			// The expected result or error after `----` runs to the end of the record.
 			index = end;
-			if (lines[end] === '----') while (!isEnd(lines[index + 1])) index++;
+			if (lines[end] === '----') { while (!isEnd(lines[index + 1])) index++; }
 		}
 	}
 	return statements;
@@ -152,12 +157,24 @@ export interface Judge {
 
 /** Reads the result of `json_serialize_sql`, which parses the text with the parser of the database and runs nothing. */
 export function readAnswer(json: string): Answer {
-	const result = JSON.parse(json) as { error: boolean; error_type?: string; error_message?: string; error_subtype?: string; position?: string };
+	const result = JSON.parse(json) as {
+		error: boolean;
+		error_type?: string;
+		error_message?: string;
+		error_subtype?: string;
+		position?: string;
+	};
 	if (!result.error) return true;
 	const message = result.error_message ?? '';
 	// A statement that is not a query parses, and only the serialization rejects it.
-	if (result.error_type === 'not implemented' && message === 'Only SELECT statements can be serialized to json!') return true;
-	if (result.error_subtype === 'SYNTAX_ERROR') return result.position === undefined ? { syntax: message } : { syntax: message, at: Number(result.position) };
+	if (result.error_type === 'not implemented' && message === 'Only SELECT statements can be serialized to json!') {
+		return true;
+	}
+	if (result.error_subtype === 'SYNTAX_ERROR') {
+		return result.position === undefined
+			? { syntax: message }
+			: { syntax: message, at: Number(result.position) };
+	}
 	return { other: message };
 }
 
@@ -168,18 +185,32 @@ export function readAnswer(json: string): Answer {
  */
 export async function openJudge(parser: 'legacy' | 'peg', extensionDir: string): Promise<Judge> {
 	const { DuckDBInstance } = await import('@duckdb/node-api');
-	const instance = await DuckDBInstance.create(':memory:', { extension_directory: extensionDir, autoinstall_known_extensions: 'false', autoload_known_extensions: 'false' });
+	const instance = await DuckDBInstance.create(':memory:', {
+		extension_directory: extensionDir,
+		autoinstall_known_extensions: 'false',
+		autoload_known_extensions: 'false',
+	});
 	const connection = await instance.connect();
 	const value = async (sql: string): Promise<string> => String((await connection.runAndReadAll(sql)).getRows()[0]?.[0]);
 	const version = await value('select version()');
-	if (version !== duckdbVersion) throw new Error(`The package @duckdb/node-api has DuckDB ${version}, and the corpus needs ${duckdbVersion}.`);
+	if (version !== duckdbVersion) {
+		throw new Error(`The package @duckdb/node-api has DuckDB ${version}, and the corpus needs ${duckdbVersion}.`);
+	}
 	if (parser === 'legacy') {
 		await connection.run('INSTALL legacy_parser');
 		await connection.run('LOAD legacy_parser');
-		const extension = await value("select extension_version from duckdb_extensions() where extension_name = 'legacy_parser'");
-		if (extension !== legacyParserVersion) throw new Error(`The extension legacy_parser has the version ${extension}, and the corpus needs ${legacyParserVersion}.`);
+		const extension = await value(
+			"select extension_version from duckdb_extensions() where extension_name = 'legacy_parser'",
+		);
+		if (extension !== legacyParserVersion) {
+			throw new Error(
+				`The extension legacy_parser has the version ${extension}, and the corpus needs ${legacyParserVersion}.`,
+			);
+		}
 		await connection.run('SET enable_legacy_parser = true');
-		if ((await value("select current_setting('allow_parser_override_extension')")) !== 'strict') throw new Error('The legacy parser is not in strict mode.');
+		if ((await value("select current_setting('allow_parser_override_extension')")) !== 'strict') {
+			throw new Error('The legacy parser is not in strict mode.');
+		}
 	}
 	const prepared = await connection.prepare('select json_serialize_sql($1)');
 	const serialize = async (sql: string): Promise<string> => {
@@ -221,7 +252,11 @@ class JudgeProcess {
 	/** The result of `json_serialize_sql`, or undefined when DuckDB stopped the process. */
 	async serialize(sql: string): Promise<string | undefined> {
 		if (this.child === undefined || this.lines === undefined) {
-			this.child = spawn(process.execPath, [fileURLToPath(import.meta.url), '--serve', this.parser, this.extensionDir], { stdio: 'pipe' });
+			this.child = spawn(
+				process.execPath,
+				[fileURLToPath(import.meta.url), '--serve', this.parser, this.extensionDir],
+				{ stdio: 'pipe' },
+			);
 			this.child.stderr.pipe(process.stderr);
 			this.lines = createInterface({ input: this.child.stdout })[Symbol.asyncIterator]();
 		}
@@ -253,7 +288,10 @@ export interface FullEntry {
  * Reads each test file, keeps the first copy of each statement text, and asks both parsers about it. A statement on
  * which a parser of DuckDB stops the process has no answer, so it is left out and listed in `crashes`.
  */
-export async function buildFullSet(checkoutDir: string, extensionDir: string): Promise<{ entries: FullEntry[]; crashes: (Statement & { readonly file: string })[] }> {
+export async function buildFullSet(
+	checkoutDir: string,
+	extensionDir: string,
+): Promise<{ entries: FullEntry[]; crashes: (Statement & { readonly file: string })[] }> {
 	const legacy = new JudgeProcess('legacy', extensionDir);
 	const peg = new JudgeProcess('peg', extensionDir);
 	const seen = new Set<string>();
@@ -326,7 +364,8 @@ export function isParsed(answer: Answer): boolean {
 
 /** True when our error has the message and the position of the syntax error of a parser of DuckDB, which may give no position. */
 function isSameError(ours: { readonly message: string; readonly at: number } | undefined, answer: Answer): boolean {
-	return ours !== undefined && answer !== true && 'syntax' in answer && ours.message === answer.syntax && (answer.at === undefined || answer.at === ours.at);
+	return ours !== undefined && answer !== true && 'syntax' in answer && ours.message === answer.syntax
+		&& (answer.at === undefined || answer.at === ours.at);
 }
 
 /**
@@ -335,14 +374,18 @@ function isSameError(ours: { readonly message: string; readonly at: number } | u
  * - both have a syntax error, and we accept, or give another message or position than both. The legacy parser stops at the
  *   start of a syntax that only the PEG parser has, and we stop where the PEG parser stops.
  */
-export function findDifferences(entries: readonly { readonly sql: string; readonly legacy: Answer; readonly peg: Answer }[]): KnownDifference[] {
+export function findDifferences(
+	entries: readonly { readonly sql: string; readonly legacy: Answer; readonly peg: Answer }[],
+): KnownDifference[] {
 	const differences: KnownDifference[] = [];
 	for (const { sql, legacy, peg } of entries) {
 		const ours = ourError(sql);
 		const isAccepted = isParsed(legacy) || isParsed(peg);
 		const duckdb = !isAccepted && legacy !== true && 'syntax' in legacy ? legacy.syntax : '';
 		const isSame = isAccepted ? ours === undefined : isSameError(ours, legacy) || isSameError(ours, peg);
-		if (!isSame) differences.push({ sql, duckdb, ours: ours === undefined ? '' : `${ours.message} (at ${ours.at})`, reason: '' });
+		if (!isSame) {
+			differences.push({ sql, duckdb, ours: ours === undefined ? '' : `${ours.message} (at ${ours.at})`, reason: '' });
+		}
 	}
 	return differences;
 }
@@ -360,7 +403,9 @@ function answerText(answer: Answer): string {
 export function selectCorpus(entries: readonly FullEntry[]): FullEntry[] {
 	const seen = new Set<string>();
 	return entries.filter((entry) => {
-		const kinds = filterTokens(entry.sql, tokenize(entry.sql).tokens.filter((token) => !token.isTrivia)).tokens.map((token) => token.kind);
+		const kinds = filterTokens(entry.sql, tokenize(entry.sql).tokens.filter((token) => !token.isTrivia)).tokens.map((
+			token,
+		) => token.kind);
 		const key = `${kinds.join(' ')}\n${answerText(entry.legacy)}\n${answerText(entry.peg)}`;
 		if (seen.has(key)) return false;
 		seen.add(key);
@@ -378,16 +423,26 @@ interface CorpusFile {
 function renderCorpus(entries: readonly FullEntry[]): string {
 	const files = new Map<string, FullEntry[]>();
 	for (const entry of entries) files.set(entry.file, [...(files.get(entry.file) ?? []), entry]);
-	const lines = [...files].map(([file, list]) => `\t${JSON.stringify(file)}: ${JSON.stringify(list.map((entry) => [entry.line, entry.sql, entry.legacy, entry.peg]))}`);
-	return `{"duckdb": ${JSON.stringify(duckdbVersion)}, "legacyParser": ${JSON.stringify(legacyParserVersion)}, "files": {\n${lines.join(',\n')}\n}}\n`;
+	const lines = [...files].map(([file, list]) =>
+		`\t${JSON.stringify(file)}: ${
+			JSON.stringify(list.map((entry) => [entry.line, entry.sql, entry.legacy, entry.peg]))
+		}`
+	);
+	return `{"duckdb": ${JSON.stringify(duckdbVersion)}, "legacyParser": ${
+		JSON.stringify(legacyParserVersion)
+	}, "files": {\n${lines.join(',\n')}\n}}\n`;
 }
 
 export function readCorpus(): FullEntry[] {
 	const corpus = JSON.parse(readFileSync(corpusPath, 'utf8')) as CorpusFile;
 	if (corpus.duckdb !== duckdbVersion || corpus.legacyParser !== legacyParserVersion) {
-		throw new Error(`The corpus has the answers of DuckDB ${corpus.duckdb} with legacy_parser ${corpus.legacyParser}. Build it again for ${duckdbVersion} and ${legacyParserVersion}.`);
+		throw new Error(
+			`The corpus has the answers of DuckDB ${corpus.duckdb} with legacy_parser ${corpus.legacyParser}. Build it again for ${duckdbVersion} and ${legacyParserVersion}.`,
+		);
 	}
-	return Object.entries(corpus.files).flatMap(([file, list]) => list.map(([line, sql, legacy, peg]) => ({ file, line, sql, legacy, peg })));
+	return Object.entries(corpus.files).flatMap(([file, list]) =>
+		list.map(([line, sql, legacy, peg]) => ({ file, line, sql, legacy, peg }))
+	);
 }
 
 /**
@@ -398,33 +453,60 @@ const pegOnlyKinds: readonly (readonly [string, RegExp])[] = [
 	['CREATE TRIGGER', /^\s*create\s+(or\s+replace\s+)?(temp\w*\s+)?trigger\b/im],
 	['joins with JOIN BY (TYPE ...)', /\bjoin\s+by\s*\(/i],
 	['NEAREST joins', /\bnearest\b/i],
-	['external resources: CREATE, REGISTER, DESTROY, SHOW, ATTACH TO, CONNECT and DISCONNECT', /\bexternal\s+resources?\b|^\s*(connect|disconnect)\b/im],
+	[
+		'external resources: CREATE, REGISTER, DESTROY, SHOW, ATTACH TO, CONNECT and DISCONNECT',
+		/\bexternal\s+resources?\b|^\s*(connect|disconnect)\b/im,
+	],
 	['extension repositories', /\bextension\s+repositor/i],
 	['CREATE SECURE', /^\s*create\s+(or\s+replace\s+)?(temp\w*\s+)?secure\b/im],
-	['names with more than three parts, and schemas in schemas', /(NameListToString NOT IMPLEMENTED|CREATE SCHEMA too many dots)/],
+	[
+		'names with more than three parts, and schemas in schemas',
+		/(NameListToString NOT IMPLEMENTED|CREATE SCHEMA too many dots)/,
+	],
 	['temporary schemas and indexes', /^\s*create\s+(or\s+replace\s+)?temp(orary)?\s+(schema|index)\b/im],
-	['options of schemas: CREATE SCHEMA WITH, ALTER SCHEMA SET and RESET', /^\s*(create\s+(or\s+replace\s+)?schema\b.*\bwith\s*\(|alter\s+schema\b)/im],
+	[
+		'options of schemas: CREATE SCHEMA WITH, ALTER SCHEMA SET and RESET',
+		/^\s*(create\s+(or\s+replace\s+)?schema\b.*\bwith\s*\(|alter\s+schema\b)/im,
+	],
 	['EXPLAIN with options in parentheses', /^\s*explain\s+(analyze\s+)?\(/im],
 	['backtick identifiers', /`/],
 	['keywords as column aliases without AS', /^test\/sql\/parser\/bare_column_alias/m],
-	['COPY options: ORDER_BY, PARTITION BY with modifiers, and file names with dots', /^\s*(explain\s+)?(with\b[\s\S]*?\(\s*)?copy\b/im],
+	[
+		'COPY options: ORDER_BY, PARTITION BY with modifiers, and file names with dots',
+		/^\s*(explain\s+)?(with\b[\s\S]*?\(\s*)?copy\b/im,
+	],
 	['LOAD with AS or FROM, and INSTALL FROM a host name', /^\s*(force\s+)?(load|install)\b/im],
 	['EXCEPT after *', /\*\s*except\b/i],
 	['method calls on an expression with DISTINCT, ORDER BY or IGNORE NULLS', /\)\.\w+\s*\(/],
-	['chains of comparisons, such as 1 < 2 < 3', /^test\/sql\/(function\/operator\/test_comparison|peg_parser\/transformer\/is_predicate_operators)/m],
-	['qualified type names in casts', /(::|\bas\s+)(\w+\.)+(text|char|boolean|varchar|smallint|integer|bigint|float|double|decimal|time|timestamp)\b/i],
+	[
+		'chains of comparisons, such as 1 < 2 < 3',
+		/^test\/sql\/(function\/operator\/test_comparison|peg_parser\/transformer\/is_predicate_operators)/m,
+	],
+	[
+		'qualified type names in casts',
+		/(::|\bas\s+)(\w+\.)+(text|char|boolean|varchar|smallint|integer|bigint|float|double|decimal|time|timestamp)\b/i,
+	],
 	['enum types with array suffixes, and enums with NULL or numbers', /^\s*create\s+type\b.*\benum\b/im],
 	['empty lists and calls: COUNT(DISTINCT), GROUPING(), CUBE (), IN (), (), {}, (42,)', /at or near "[)}]"$/m],
-	['types: STRUCT without fields, ARRAY suffixes, type literals, subscripts after a cast, array sizes', /^test\/sql\/(types|peg_parser\/parser\/type|parser\/deeply_nested_types|function\/string\/test_(string_slice|subscript))/m],
+	[
+		'types: STRUCT without fields, ARRAY suffixes, type literals, subscripts after a cast, array sizes',
+		/^test\/sql\/(types|peg_parser\/parser\/type|parser\/deeply_nested_types|function\/string\/test_(string_slice|subscript))/m,
+	],
 	['ALTER TABLE ALTER COLUMN of a nested field', /\balter\s+(column\s+)?\w+\.\w+/i],
 	['DML and DDL in a CTE', /\bas\s*\(\s*(create|drop|alter)\b/i],
 	['ATTACH with an expression, or OR REPLACE with IF NOT EXISTS', /^\s*attach\b/im],
 	['secrets: IN or FROM a storage, TEMP, OR REPLACE with IF NOT EXISTS, CASCADE', /\bsecret\b/i],
-	['window frames that the old grammar checks reject, and frame keywords as window names', /^frame |^test\/sql\/window\//m],
+	[
+		'window frames that the old grammar checks reject, and frame keywords as window names',
+		/^frame |^test\/sql\/window\//m,
+	],
 	['CREATE SEQUENCE with NULL or a string', /^\s*create\s+sequence\b/im],
 	['DEFAULT VALUES with a column list or OVERRIDING', /\bdefault\s+values\b/i],
 	['NOT GLOB, which the token filter of the old parser does not join', /\bnot\s+glob\b/i],
-	['grammar checks of the old parser that the PEG parser leaves to the transformer', /^(for a generated column|precision for type float|multiple COLLATE|cannot use (multiple ORDER BY|DISTINCT) .*WITHIN GROUP|unrecognized VACUUM option|exprLocation NOT IMPLEMENTED|pg_verifymbstr NOT IMPLEMENTED)/m],
+	[
+		'grammar checks of the old parser that the PEG parser leaves to the transformer',
+		/^(for a generated column|precision for type float|multiple COLLATE|cannot use (multiple ORDER BY|DISTINCT) .*WITHIN GROUP|unrecognized VACUUM option|exprLocation NOT IMPLEMENTED|pg_verifymbstr NOT IMPLEMENTED)/m,
+	],
 ];
 
 /** The kind of a statement that only the PEG parser parses. */
@@ -445,11 +527,19 @@ export function formatPegOnly(entries: readonly FullEntry[]): string {
 		groups.set(kind, [...(groups.get(kind) ?? []), entry]);
 	}
 	const total = [...groups.values()].reduce((count, list) => count + list.length, 0);
-	const lines = [`${total} statements of ${entries.length} parse only with the PEG parser. The second count is the part that its transformer rejects.`];
+	const lines = [
+		`${total} statements of ${entries.length} parse only with the PEG parser. The second count is the part that its transformer rejects.`,
+	];
 	for (const [kind, list] of [...groups].sort((left, right) => right[1].length - left[1].length)) {
 		lines.push(`${list.length} (${list.filter((entry) => entry.peg !== true).length}) ${kind}`);
 		const examples = kind === 'other' ? list : list.slice(0, 2);
-		for (const entry of examples) lines.push(`    ${entry.file}:${entry.line} ${JSON.stringify(entry.sql.length > 140 ? `${entry.sql.slice(0, 140)}...` : entry.sql)} | ${answerText(entry.legacy)}`);
+		for (const entry of examples) {
+			lines.push(
+				`    ${entry.file}:${entry.line} ${
+					JSON.stringify(entry.sql.length > 140 ? `${entry.sql.slice(0, 140)}...` : entry.sql)
+				} | ${answerText(entry.legacy)}`,
+			);
+		}
 	}
 	return lines.join('\n');
 }
@@ -464,7 +554,9 @@ async function buildExtra(extensionDir: string): Promise<FullEntry[]> {
 		for (const [index, sql] of statements.entries()) {
 			const legacyAnswer = await legacy.answer(sql);
 			const pegAnswer = await peg.answer(sql);
-			if (legacyAnswer === undefined || pegAnswer === undefined) throw new Error(`DuckDB stopped on the extra statement ${JSON.stringify(sql)}.`);
+			if (legacyAnswer === undefined || pegAnswer === undefined) {
+				throw new Error(`DuckDB stopped on the extra statement ${JSON.stringify(sql)}.`);
+			}
 			entries.push({ file: extraFile, line: index + 1, sql, legacy: legacyAnswer, peg: pegAnswer });
 		}
 	} finally {
@@ -476,13 +568,18 @@ async function buildExtra(extensionDir: string): Promise<FullEntry[]> {
 
 /** The tree of a result of `json_serialize_sql` without the positions, or undefined for an error. */
 function treeOf(json: string): string | undefined {
-	const result = JSON.parse(json, (key, value: unknown) => (key === 'query_location' || key === 'query_location_length' ? undefined : value)) as { readonly error: boolean };
+	const result = JSON.parse(
+		json,
+		(key, value: unknown) => (key === 'query_location' || key === 'query_location_length' ? undefined : value),
+	) as { readonly error: boolean };
 	return result.error ? undefined : JSON.stringify(result);
 }
 
 /** An answer without the position of its syntax error and in lower case, because a format moves the tokens and can change the case of the keyword that the message quotes. */
 function withoutPosition(answer: Answer | undefined): Answer | undefined {
-	return answer === undefined || answer === true || !('syntax' in answer) ? answer : { syntax: answer.syntax.toLowerCase() };
+	return answer === undefined || answer === true || !('syntax' in answer)
+		? answer
+		: { syntax: answer.syntax.toLowerCase() };
 }
 
 /** The option sets of the corpus check of the format, and lower case keywords, because the corpus is mostly in upper case. */
@@ -494,7 +591,12 @@ const formatCheckOptions = [...corpusFormatOptions, { keywordCase: 'lower' } as 
  * parser gives the format another answer than the source. A format on which DuckDB stops the process has no answer and is
  * only counted.
  */
-async function findFormatDifferences(entries: readonly FullEntry[], extensionDir: string): Promise<{ readonly formats: number; readonly trees: number; readonly stopped: number; readonly differences: string[] }> {
+async function findFormatDifferences(
+	entries: readonly FullEntry[],
+	extensionDir: string,
+): Promise<
+	{ readonly formats: number; readonly trees: number; readonly stopped: number; readonly differences: string[] }
+> {
 	const legacy = new JudgeProcess('legacy', extensionDir);
 	const peg = new JudgeProcess('peg', extensionDir);
 	const differences: string[] = [];
@@ -514,13 +616,20 @@ async function findFormatDifferences(entries: readonly FullEntry[], extensionDir
 				if (sourceTree !== undefined) {
 					trees++;
 					if (json === undefined) stopped++;
-					else if (treeOf(json) !== sourceTree) differences.push(`tree: ${JSON.stringify(entry.sql)} => ${JSON.stringify(text)}`);
+					else if (treeOf(json) !== sourceTree) {
+						differences.push(`tree: ${JSON.stringify(entry.sql)} => ${JSON.stringify(text)}`);
+					}
 					continue;
 				}
 				const answers = [await legacy.answer(text), json === undefined ? undefined : readAnswer(json)];
 				if (answers.includes(undefined)) stopped++;
-				else if (JSON.stringify(answers.map(withoutPosition)) !== JSON.stringify([entry.legacy, entry.peg].map(withoutPosition))) {
-					differences.push(`answer: ${JSON.stringify(entry.sql)} => ${JSON.stringify(text)}: ${JSON.stringify(answers)}`);
+				else if (
+					JSON.stringify(answers.map(withoutPosition))
+						!== JSON.stringify([entry.legacy, entry.peg].map(withoutPosition))
+				) {
+					differences.push(
+						`answer: ${JSON.stringify(entry.sql)} => ${JSON.stringify(text)}: ${JSON.stringify(answers)}`,
+					);
 				}
 			}
 		}
@@ -544,19 +653,25 @@ if (import.meta.main) {
 		const entries = rest[1] === undefined ? readCorpus() : (JSON.parse(readFileSync(rest[1], 'utf8')) as FullEntry[]);
 		const { formats, trees, stopped, differences } = await findFormatDifferences(entries, rest[0]);
 		for (const line of differences) console.log(line);
-		console.log(`${differences.length} differences in ${formats} formats that change the text, ${trees} of them compared by their tree. DuckDB stopped on ${stopped} formats.`);
+		console.log(
+			`${differences.length} differences in ${formats} formats that change the text, ${trees} of them compared by their tree. DuckDB stopped on ${stopped} formats.`,
+		);
 	} else if (first === '--peg-only') {
 		const entries = rest[0] === undefined ? readCorpus() : (JSON.parse(readFileSync(rest[0], 'utf8')) as FullEntry[]);
 		console.log(formatPegOnly(entries));
 	} else {
 		const fullPath = rest[0];
-		if (first === undefined || fullPath === undefined) throw new Error('Give the directory of a DuckDB checkout and the path of the full set.');
+		if (first === undefined || fullPath === undefined) {
+			throw new Error('Give the directory of a DuckDB checkout and the path of the full set.');
+		}
 		const extensionDir = join(dirname(fullPath), 'duckdb-extensions');
 		const { entries, crashes } = await buildFullSet(first, extensionDir);
 		writeFileSync(fullPath, `${JSON.stringify(entries)}\n`);
 		const stored = [...selectCorpus(entries), ...(await buildExtra(extensionDir))];
 		writeFileSync(corpusPath, renderCorpus(stored));
-		console.log(`Wrote ${entries.length} statements to ${fullPath}, and ${stored.length} of them and the extra statements to ${corpusPath}.`);
+		console.log(
+			`Wrote ${entries.length} statements to ${fullPath}, and ${stored.length} of them and the extra statements to ${corpusPath}.`,
+		);
 		console.log(`DuckDB stopped on ${crashes.length} statements, which have no answer:`);
 		for (const crash of crashes) console.log(`  ${crash.file}:${crash.line}`);
 	}

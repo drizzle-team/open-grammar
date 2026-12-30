@@ -2,7 +2,7 @@ import type { QualifiedName } from '../../../../shared/ast/node.ts';
 import type { SchemaDescription } from '../../../../shared/names/index.ts';
 import * as shared from '../../../../shared/names/index.ts';
 import type { AstNode } from '../ast/types/nodes.ts';
-import { nameRulesOf, schemaForRules, type LowerCaseTableNames } from '../names.ts';
+import { type LowerCaseTableNames, nameRulesOf, schemaForRules } from '../names.ts';
 
 export type { RelationAccess, VisibleRelationKind, VisibleRelationRole } from '../../../../shared/names/index.ts';
 export type { LowerCaseTableNames };
@@ -33,7 +33,11 @@ export interface AnalyzeOptions extends shared.AnalyzeOptions {
  * Looks up a table name in the schema description, as MySQL does: an unqualified name in the current database, which is the
  * first schema of `searchPath`. The result is `missing` only when the description holds that database and it is complete.
  */
-export function findRelation(name: QualifiedName, schema: SchemaDescription | undefined, lowerCaseTableNames: LowerCaseTableNames = 1): RelationResolution & { readonly kind: 'relation' } {
+export function findRelation(
+	name: QualifiedName,
+	schema: SchemaDescription | undefined,
+	lowerCaseTableNames: LowerCaseTableNames = 1,
+): RelationResolution & { readonly kind: 'relation' } {
 	return shared.findRelation(nameRulesOf(lowerCaseTableNames), name, schemaForRules(schema, lowerCaseTableNames));
 }
 
@@ -44,5 +48,8 @@ export function findRelation(name: QualifiedName, schema: SchemaDescription | un
 export function analyze(statement: AstNode, options: AnalyzeOptions = {}): NameAnalysis {
 	// The analysis gives only nodes of the statement that it reads, so they are MySQL nodes.
 	const lowerCaseTableNames = options.lowerCaseTableNames ?? 1;
-	return shared.analyze(nameRulesOf(lowerCaseTableNames), statement, { ...options, schema: schemaForRules(options.schema, lowerCaseTableNames) }) as NameAnalysis;
+	return shared.analyze(nameRulesOf(lowerCaseTableNames), statement, {
+		...options,
+		schema: schemaForRules(options.schema, lowerCaseTableNames),
+	}) as NameAnalysis;
 }

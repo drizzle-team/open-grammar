@@ -3,7 +3,12 @@ import { test } from 'node:test';
 import { formatText } from '../../dialects/libsql/src/format.ts';
 import { format, parse } from '../../dialects/libsql/src/index.ts';
 import { acceptedTexts } from '../kit/dialect.ts';
-import { assertCommentsKept, assertFormatKeepsCorpus, assertLongStatementsFormat, standardComments } from '../kit/format.ts';
+import {
+	assertCommentsKept,
+	assertFormatKeepsCorpus,
+	assertLongStatementsFormat,
+	standardComments,
+} from '../kit/format.ts';
 import { isSameSqliteAst } from '../sqlite/kit.ts';
 import { libsqlStatements } from './ast/helpers.ts';
 import { kit } from './kit.ts';
@@ -16,9 +21,18 @@ test('the format keeps the tokens of each new statement, a second run changes no
 			assert.deepEqual(parse(once).errors, [], once);
 		}
 	}
-	assert.equal(format('create unique index if not exists main.i using a, b on t (b) where b > 0', { lineWidth: 30 }), 'create unique index if not exists main.i\n  using a, b\n  on t (b)\n  where b > 0');
-	assert.equal(format("create function f language wasm as x'00'", { keywordCase: 'upper' }), "CREATE FUNCTION f LANGUAGE wasm AS x'00'");
-	assert.equal(format('select random() from function where readonly', { keywordCase: 'upper' }), 'SELECT random()\nFROM function\nWHERE readonly');
+	assert.equal(
+		format('create unique index if not exists main.i using a, b on t (b) where b > 0', { lineWidth: 30 }),
+		'create unique index if not exists main.i\n  using a, b\n  on t (b)\n  where b > 0',
+	);
+	assert.equal(
+		format("create function f language wasm as x'00'", { keywordCase: 'upper' }),
+		"CREATE FUNCTION f LANGUAGE wasm AS x'00'",
+	);
+	assert.equal(
+		format('select random() from function where readonly', { keywordCase: 'upper' }),
+		'SELECT random()\nFROM function\nWHERE readonly',
+	);
 });
 
 test('the format keeps the tokens and the AST of each accepted statement of the stored answers, also with comments', () => {

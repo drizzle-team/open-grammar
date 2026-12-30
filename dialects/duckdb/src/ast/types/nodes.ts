@@ -1,3 +1,4 @@
+import type { KindsOf, NodeKind } from '../schema.ts';
 import type {
 	AllColumns,
 	AndExpression,
@@ -16,8 +17,8 @@ import type {
 	CollateExpression,
 	CollationFor,
 	ColumnReference,
-	ColumnTypeReference,
 	ColumnsExpression,
+	ColumnTypeReference,
 	DefaultValue,
 	DistinctFrom,
 	EnumType,
@@ -131,6 +132,7 @@ import type {
 	Values,
 	WithClause,
 } from './queries.ts';
+import type { Statement } from './statement.ts';
 import type {
 	AddColumn,
 	AddConstraint,
@@ -235,10 +237,6 @@ import type {
 	UtilityStatement,
 	Vacuum,
 } from './utility.ts';
-import type {
-	Statement,
-} from './statement.ts';
-import type { KindsOf, NodeKind } from '../schema.ts';
 
 /** Every node type of the AST. */
 export type AstNode = DuckdbNodes[NodeKind];

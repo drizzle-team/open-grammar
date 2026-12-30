@@ -15,8 +15,12 @@ test('the name problems agree with the server on the queries of the test files, 
 		goneText: 'These known false problems are gone',
 	});
 	assertFewFalseProblems(result.falseProblems.length, result.resolved);
-	context.diagnostic(`${result.resolved} statements that the server resolves, ${result.falseProblems.length} false problems.`);
-	context.diagnostic(`${result.rejectedForName} statements that the server rejects for a name, ${result.misses.length} misses.`);
+	context.diagnostic(
+		`${result.resolved} statements that the server resolves, ${result.falseProblems.length} false problems.`,
+	);
+	context.diagnostic(
+		`${result.rejectedForName} statements that the server rejects for a name, ${result.misses.length} misses.`,
+	);
 });
 
 test('each error of a name that the problems find has the code of the server', () => {

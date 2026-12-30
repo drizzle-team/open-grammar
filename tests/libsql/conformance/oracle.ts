@@ -24,7 +24,9 @@ export function readAnswers(): LibsqlAnswer[] {
 }
 
 /** The answers where the first error of the dialect, or its absence, differs from libSQL. */
-export function findDifferences(answers: readonly LibsqlAnswer[]): { readonly sql: string; readonly libsql: true | string; readonly ours: true | string }[] {
+export function findDifferences(
+	answers: readonly LibsqlAnswer[],
+): { readonly sql: string; readonly libsql: true | string; readonly ours: true | string }[] {
 	return answers
 		.map(([sql, libsql]) => ({ sql, libsql, ours: parse(sql).errors[0]?.message ?? (true as const) }))
 		.filter((item) => item.ours !== item.libsql);
@@ -37,7 +39,7 @@ interface PreparingDatabase {
 if (import.meta.main) {
 	const dir = process.argv[2];
 	if (dir === undefined) throw new Error('Give the directory in which `npm install libsql` ran.');
-	const Database = createRequire(join(dir, 'package.json'))('libsql') as new (path: string) => PreparingDatabase;
+	const Database = createRequire(join(dir, 'package.json'))('libsql') as new(path: string) => PreparingDatabase;
 	const answers = readAnswers().map(([sql]): LibsqlAnswer => {
 		try {
 			new Database(':memory:').prepare(sql);

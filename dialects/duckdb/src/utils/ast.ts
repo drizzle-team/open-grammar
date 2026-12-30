@@ -37,16 +37,22 @@ export const childrenOf: (node: NodeLike) => AstNode[] = (node) => shared.childr
  * Visits the node and its descendants depth-first in source order. A skipped node still gets its exit calls.
  * The walk uses its own stack, so a deep tree, such as a chain of 10,000 `UNION` items, does not overflow.
  */
-export const walk: (node: NodeLike, visitor: Visitor) => void = (node, visitor) => shared.walk<AstNode>(childFields, node, visitor);
+export const walk: (node: NodeLike, visitor: Visitor) => void = (node, visitor) =>
+	shared.walk<AstNode>(childFields, node, visitor);
 
 /**
  * Returns a copy of the tree. The children are rewritten first. Then the rule of the node's kind gets the node with its new children,
  * and the result takes the place of the node. The input does not change.
  */
-export const rewrite: (node: NodeLike, rules: RewriteRules) => AstNode = (node, rules) => sharedRewrite.rewrite<AstNode>(childFields, node, rules);
+export const rewrite: (node: NodeLike, rules: RewriteRules) => AstNode = (node, rules) =>
+	sharedRewrite.rewrite<AstNode>(childFields, node, rules);
 
 /** Creates a node of the kind at the place of `source`: it takes `start`, `end` and the `cst` link of `source`. */
-export const nodeFrom: <K extends AstNodeKind>(source: NodeBase, kind: K, fields: sharedRewrite.NewNodeFields<NodeOfKind<K>>) => NodeOfKind<K> = (source, kind, fields) => sharedRewrite.nodeFrom<AstNode, typeof kind>(source, kind, fields);
+export const nodeFrom: <K extends AstNodeKind>(
+	source: NodeBase,
+	kind: K,
+	fields: sharedRewrite.NewNodeFields<NodeOfKind<K>>,
+) => NodeOfKind<K> = (source, kind, fields) => sharedRewrite.nodeFrom<AstNode, typeof kind>(source, kind, fields);
 
 /** The node itself and its descendants of the kind, in source order. */
 export function findAll<K extends AstNodeKind>(node: NodeLike, kind: K): NodeOfKind<K>[];
@@ -63,13 +69,17 @@ export function find(node: NodeLike, kind: string): NodeLike | null {
 }
 
 /** True when the test is true for the node or one of its descendants. */
-export const some: (node: NodeLike, test: (node: AstNode, path: NodePath) => boolean) => boolean = (node, test) => shared.some<AstNode>(childFields, node, test);
+export const some: (node: NodeLike, test: (node: AstNode, path: NodePath) => boolean) => boolean = (node, test) =>
+	shared.some<AstNode>(childFields, node, test);
 
 /**
  * The deepest node that holds the offset, with its path, or null when the node does not hold it.
  * A node holds the offsets from its start to its end. When two children touch at the offset, the one that starts there wins.
  */
-export const nodeAt: (node: NodeLike, offset: number) => { readonly node: AstNode; readonly path: NodePath } | null = (node, offset) => shared.nodeAt<AstNode>(childFields, node, offset);
+export const nodeAt: (node: NodeLike, offset: number) => { readonly node: AstNode; readonly path: NodePath } | null = (
+	node,
+	offset,
+) => shared.nodeAt<AstNode>(childFields, node, offset);
 
 /**
  * The nodes that make a statement more than a read or that leave the database, by the rules of the summary. An empty list

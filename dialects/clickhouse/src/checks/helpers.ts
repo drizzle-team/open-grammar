@@ -1,6 +1,6 @@
+import { firstToken, tokensOf } from '../../../../shared/ast/cst.ts';
 import type { CheckError } from '../../../../shared/parser/dialect.ts';
 import type { CstElement, CstNode, CstToken } from '../../../../shared/parser/types.ts';
-import { firstToken, tokensOf } from '../../../../shared/ast/cst.ts';
 
 /** The code of the ClickHouse error SYNTAX_ERROR. */
 export const syntaxErrorCode = '62';
@@ -8,7 +8,13 @@ export const syntaxErrorCode = '62';
 /** A syntax error at the offset, which is where the upstream parser stops. */
 export function syntaxErrorAt(source: string, start: number, end = start): CheckError {
 	const text = source.slice(start, end);
-	return { kind: 'syntax', message: text === '' ? 'syntax error at the end of the statement' : `syntax error near "${text}"`, code: syntaxErrorCode, start, end };
+	return {
+		kind: 'syntax',
+		message: text === '' ? 'syntax error at the end of the statement' : `syntax error near "${text}"`,
+		code: syntaxErrorCode,
+		start,
+		end,
+	};
 }
 
 /** A syntax error at the first token of the element. */
@@ -38,7 +44,11 @@ export function unwrap(element: CstElement): CstElement {
 }
 
 /** The nodes of a kind below the node, without the parts below the nodes for which `isBoundary` is true. */
-export function findNodes(node: CstNode, kind: string, isBoundary: (node: CstNode) => boolean = () => false): CstNode[] {
+export function findNodes(
+	node: CstNode,
+	kind: string,
+	isBoundary: (node: CstNode) => boolean = () => false,
+): CstNode[] {
 	const found: CstNode[] = [];
 	const pending: CstNode[] = [node];
 	while (pending.length > 0) {

@@ -27,11 +27,17 @@ export function filterTokens(source: string, tokens: readonly LexToken[]): Filte
 	}
 	const filtered = joined.map((token, index, all) => {
 		const next = all[index + 1]?.kind;
-		if (token.kind === 'WITH' && next === 'SYSTEM' && all[index + 2]?.kind === 'VERSIONING') return { ...token, kind: 'WITH_BEFORE_SYSTEM' };
+		if (token.kind === 'WITH' && next === 'SYSTEM' && all[index + 2]?.kind === 'VERSIONING') {
+			return { ...token, kind: 'WITH_BEFORE_SYSTEM' };
+		}
 		if (token.kind === 'PERIOD' && (next === 'FOR' || next === 'IF')) return { ...token, kind: 'PERIOD_FOR' };
 		if (token.kind === 'FOR' && next === 'SYSTEM_TIME') return { ...token, kind: 'FOR_BEFORE_SYSTEM_TIME' };
-		if (token.kind === 'OFFSET' && (all[index + 2]?.kind === 'ROW' || all[index + 2]?.kind === 'ROWS')) return { ...token, kind: 'OFFSET_ROWS' };
-		if (token.kind === 'VALUES' && next === '(' && all[index - 1]?.kind === '(') return { ...token, kind: 'VALUES_QUERY' };
+		if (token.kind === 'OFFSET' && (all[index + 2]?.kind === 'ROW' || all[index + 2]?.kind === 'ROWS')) {
+			return { ...token, kind: 'OFFSET_ROWS' };
+		}
+		if (token.kind === 'VALUES' && next === '(' && all[index - 1]?.kind === '(') {
+			return { ...token, kind: 'VALUES_QUERY' };
+		}
 		return token;
 	});
 	return { ...result, tokens: filtered };

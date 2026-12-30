@@ -1,5 +1,5 @@
-import type { CheckContext, CheckError, GrammarCheck } from '../../../../shared/parser/dialect.ts';
 import { tokensOf } from '../../../../shared/ast/cst.ts';
+import type { CheckContext, CheckError, GrammarCheck } from '../../../../shared/parser/dialect.ts';
 import type { CstNode } from '../../../../shared/parser/types.ts';
 import { syntaxError } from '../../../mysql/src/checks/helpers.ts';
 import { checks as mysqlChecks } from '../../../mysql/src/checks/index.ts';
@@ -28,7 +28,16 @@ const singlestoreTokens: ReadonlySet<string> = new Set([
 ]);
 
 /** The rules of SingleStore whose text can hold only tokens of MySQL. */
-const singlestoreKinds: ReadonlySet<string> = new Set(['extended_filter', 'group_or_role', 'hint_settings', 'index_settings', 'query_options', 'procedural_block', 'wasm_body', 'external_service']);
+const singlestoreKinds: ReadonlySet<string> = new Set([
+	'extended_filter',
+	'group_or_role',
+	'hint_settings',
+	'index_settings',
+	'query_options',
+	'procedural_block',
+	'wasm_body',
+	'external_service',
+]);
 
 /** The rules of MySQL whose token is a keyword that names something, such as a table `test`. */
 const nameKinds: ReadonlySet<string> = new Set(['alias_keyword', 'non_reserved_keyword', 'new_keyword']);
@@ -50,9 +59,10 @@ const holdsSinglestoreSyntax = (() => {
 		const cached = known.get(node);
 		if (cached !== undefined) return cached;
 		const isName = nameKinds.has(node.kind);
-		const result =
-			singlestoreKinds.has(node.kind) ||
-			node.children.some((child) => (child.type === 'token' ? !isName && singlestoreTokens.has(child.kind) : holdsOutsideValues(child)));
+		const result = singlestoreKinds.has(node.kind)
+			|| node.children.some((
+				child,
+			) => (child.type === 'token' ? !isName && singlestoreTokens.has(child.kind) : holdsOutsideValues(child)));
 		known.set(node, result);
 		return result;
 	};
@@ -66,7 +76,11 @@ function isInProceduralBody(context: CheckContext): boolean {
 		if (element.type === 'token' && element.kind === 'DO_BLOCK') return true;
 		if (element.type !== 'token' || element.kind !== 'AS' || index + 1 >= context.length) continue;
 		const next = context.at(index + 1);
-		if ((next.type === 'token' && next.kind === 'BEGIN') || (next.type === 'node' && (next.kind === 'declare_section_list' || next.kind === 'procedural_block' || next.kind === 'block_core'))) return true;
+		if (
+			(next.type === 'token' && next.kind === 'BEGIN')
+			|| (next.type === 'node'
+				&& (next.kind === 'declare_section_list' || next.kind === 'procedural_block' || next.kind === 'block_core'))
+		) return true;
 	}
 	return false;
 }
@@ -84,10 +98,16 @@ function isSinglestoreForm(rule: string, node: CstNode): boolean {
 		const kind = kinds[1] === 'TEMPORARY' ? kinds[2] : kinds[1];
 		return ['TABLE', 'TABLES', 'DATABASE', 'SCHEMA'].includes(kind) && kinds.indexOf('FORCE') === kinds.length - 1;
 	}
-	if (rule === 'maintenance_statement' && kinds[0] === 'OPTIMIZE') return kinds.some((kind) => kind === 'FULL' || kind === 'FLUSH' || kind === 'INDEX');
-	if (rule === 'maintenance_statement' && kinds[0] === 'ANALYZE') return kinds.some((kind) => kind === 'DROP' || kind === 'COLUMNS');
+	if (rule === 'maintenance_statement' && kinds[0] === 'OPTIMIZE') {
+		return kinds.some((kind) => kind === 'FULL' || kind === 'FLUSH' || kind === 'INDEX');
+	}
+	if (rule === 'maintenance_statement' && kinds[0] === 'ANALYZE') {
+		return kinds.some((kind) => kind === 'DROP' || kind === 'COLUMNS');
+	}
 	// `COMPRESSION = NONE` of ALTER TABLE (page ALTER TABLE). MySQL takes a string there.
-	if (rule === 'alter_table_statement') return kinds.some((kind, index) => kind === 'COMPRESSION' && kinds[index + 2] === 'NONE');
+	if (rule === 'alter_table_statement') {
+		return kinds.some((kind, index) => kind === 'COMPRESSION' && kinds[index + 2] === 'NONE');
+	}
 	return false;
 }
 
@@ -98,22 +118,37 @@ function isSinglestoreForm(rule: string, node: CstNode): boolean {
  */
 function checkEmptyKeyParts(node: CstNode, source: string): CheckError | undefined {
 	const parts = node.children
-		.flatMap((child) => (child.type === 'node' && child.kind.startsWith(`${node.kind}_optional_`) ? child.children : [child]))
+		.flatMap((
+			child,
+		) => (child.type === 'node' && child.kind.startsWith(`${node.kind}_optional_`) ? child.children : [child]))
 		.find((child) => child.type === 'node' && child.kind === 'key_part_list');
 	if (parts === undefined || parts.type !== 'node' || parts.children.length !== 2) return undefined;
 	const kinds = tokensOf(node).map((token) => token.kind);
-	if (node.kind === 'table_constraint' && (kinds.includes('SHARD') || kinds[0] === 'SORT' || kinds.includes('CLUSTERED'))) return undefined;
+	if (
+		node.kind === 'table_constraint' && (kinds.includes('SHARD') || kinds[0] === 'SORT' || kinds.includes('CLUSTERED'))
+	) return undefined;
 	return syntaxError(parts.children[1], source);
 }
 
 /** The options of OPTIMIZE TABLE and of ANALYZE TABLE that SingleStore adds, which the other maintenance statements do not take. */
-const optimizeWords: ReadonlySet<string> = new Set(['FULL', 'FLUSH', 'FIX_ALTER', 'INDEX', 'VECTOR_INDEX', 'FIX_FULLTEXT', 'WARM']);
+const optimizeWords: ReadonlySet<string> = new Set([
+	'FULL',
+	'FLUSH',
+	'FIX_ALTER',
+	'INDEX',
+	'VECTOR_INDEX',
+	'FIX_FULLTEXT',
+	'WARM',
+]);
 const analyzeWords: ReadonlySet<string> = new Set(['COLUMNS', 'DROP', 'CORRELATE']);
 
 function checkMaintenanceOptions(node: CstNode, source: string): CheckError | undefined {
 	const tokens = tokensOf(node);
 	const verb = tokens[0].kind;
-	const misplaced = tokens.find((token) => (verb !== 'OPTIMIZE' && optimizeWords.has(token.kind)) || (verb !== 'ANALYZE' && analyzeWords.has(token.kind) && token !== tokens[0]));
+	const misplaced = tokens.find((token) =>
+		(verb !== 'OPTIMIZE' && optimizeWords.has(token.kind))
+		|| (verb !== 'ANALYZE' && analyzeWords.has(token.kind) && token !== tokens[0])
+	);
 	return misplaced === undefined ? undefined : syntaxError(misplaced, source);
 }
 

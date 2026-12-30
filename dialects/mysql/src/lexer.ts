@@ -58,7 +58,9 @@ export function lexicalModeOf(sqlMode: string, version: string, lexicon: Lexicon
 		for (const implied of combinationModes[flag] ?? []) flags.add(implied);
 	}
 	const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
-	if (match === null) throw new Error(`The version "${version}" is not in the form major.minor.release, such as 8.4.13.`);
+	if (match === null) {
+		throw new Error(`The version "${version}" is not in the form major.minor.release, such as 8.4.13.`);
+	}
 	return {
 		hasAnsiQuotes: flags.has('ANSI_QUOTES'),
 		hasBackslashEscapes: !flags.has('NO_BACKSLASH_ESCAPES'),
@@ -83,12 +85,14 @@ function mysqlVersionComment(source: string, position: number, version: number):
 	let digits = 0;
 	while (isDigit(source.charCodeAt(position + 3 + digits))) digits++;
 	let length = 0;
-	if (digits >= 6 && version >= sixDigitVersionCommentsSince && (isWhiteSpace(source.charCodeAt(position + 9)) || source.startsWith('*/', position + 9))) length = 6;
+	if (
+		digits >= 6 && version >= sixDigitVersionCommentsSince
+		&& (isWhiteSpace(source.charCodeAt(position + 9)) || source.startsWith('*/', position + 9))
+	) length = 6;
 	else if (digits >= 5) length = 5;
 	const commentVersion = length === 0 ? 0 : Number(source.slice(position + 3, position + 3 + length));
 	return { length: 3 + length, isRead: commentVersion <= version };
 }
-
 
 /** The keywords after which `/*+` starts an optimizer hint. */
 const hintKeywords = new Set(['SELECT', 'INSERT', 'REPLACE', 'UPDATE', 'DELETE']);
@@ -103,7 +107,8 @@ function isHexDigit(code: number): boolean {
 
 /** A character of an unquoted identifier: a letter, a digit, `$`, `_`, or a character from U+0080 to U+FFFF. */
 function isIdentifierCharacter(code: number): boolean {
-	return (code >= 97 && code <= 122) || (code >= 65 && code <= 90) || isDigit(code) || code === 36 || code === 95 || code >= 128;
+	return (code >= 97 && code <= 122) || (code >= 65 && code <= 90) || isDigit(code) || code === 36 || code === 95
+		|| code >= 128;
 }
 
 function isWhiteSpace(code: number): boolean {
@@ -201,7 +206,13 @@ class Scanner {
 	}
 
 	pushTrivia(kind: 'whitespace' | 'line_comment' | 'block_comment', end: number): void {
-		this.tokens.push({ kind, start: this.position, end, tokenClass: kind === 'whitespace' ? 'whitespace' : 'comment', isTrivia: true });
+		this.tokens.push({
+			kind,
+			start: this.position,
+			end,
+			tokenClass: kind === 'whitespace' ? 'whitespace' : 'comment',
+			isTrivia: true,
+		});
 		this.position = end;
 	}
 
@@ -211,7 +222,9 @@ class Scanner {
 
 	run(): LexResult {
 		while (this.position < this.source.length) this.scan();
-		if (this.isInVersionComment) this.error('The version comment has no closing */.', this.source.length, this.source.length);
+		if (this.isInVersionComment) {
+			this.error('The version comment has no closing */.', this.source.length, this.source.length);
+		}
 		return { tokens: this.tokens, errors: this.errors };
 	}
 
@@ -223,7 +236,9 @@ class Scanner {
 			this.nextDelimiter = next < 0 ? source.length : next;
 		}
 		const code = this.code(position);
-		if (this.previous === null && !this.isInVersionComment && this.isAtLineStart() && this.scanDelimiterCommand()) return;
+		if (this.previous === null && !this.isInVersionComment && this.isAtLineStart() && this.scanDelimiterCommand()) {
+			return;
+		}
 		if (this.delimiter !== ';' && !this.isInVersionComment && source.startsWith(this.delimiter, position)) {
 			this.push('CLIENT_DELIMITER', position + this.delimiter.length, 'punctuation');
 			return;
@@ -261,7 +276,10 @@ class Scanner {
 			this.scanQuoted(position, position, 'IDENT', 'quoted_identifier');
 			return;
 		}
-		if (isIdentifierCharacter(code) && this.previous !== null && (this.previous.kind === '.' || this.previous.kind === 'AT_AT') && this.previous.end === position) {
+		if (
+			isIdentifierCharacter(code) && this.previous !== null
+			&& (this.previous.kind === '.' || this.previous.kind === 'AT_AT') && this.previous.end === position
+		) {
 			let end = position + 1;
 			while (isIdentifierCharacter(this.code(end))) end++;
 			this.push('IDENT', end, 'identifier');
@@ -311,7 +329,9 @@ class Scanner {
 	 */
 	scanDelimiterCommand(): boolean {
 		const { source, position } = this;
-		if (source.slice(position, position + 9).toUpperCase() !== 'DELIMITER' || !isWhiteSpace(this.code(position + 9))) return false;
+		if (source.slice(position, position + 9).toUpperCase() !== 'DELIMITER' || !isWhiteSpace(this.code(position + 9))) {
+			return false;
+		}
 		const newline = source.indexOf('\n', position);
 		const end = newline < 0 ? source.length : newline;
 		const argument = /^\S+/.exec(source.slice(position + 9, end).trimStart());
@@ -346,7 +366,9 @@ class Scanner {
 
 	scanComment(): void {
 		const { source, position } = this;
-		const versionComment = this.isInVersionComment ? null : this.mode.lexicon.versionComment(source, position, this.mode.version);
+		const versionComment = this.isInVersionComment
+			? null
+			: this.mode.lexicon.versionComment(source, position, this.mode.version);
 		if (versionComment !== null) {
 			if (versionComment.isRead) {
 				this.isInVersionComment = true;
@@ -406,7 +428,11 @@ class Scanner {
 		for (;;) {
 			if (index >= source.length) {
 				this.position = start;
-				this.error(tokenClass === 'string' ? 'The string has no closing quote.' : 'The quoted identifier has no closing quote.', start, source.length);
+				this.error(
+					tokenClass === 'string' ? 'The string has no closing quote.' : 'The quoted identifier has no closing quote.',
+					start,
+					source.length,
+				);
 				this.push('invalid', source.length, 'invalid');
 				return;
 			}
@@ -532,7 +558,10 @@ class Scanner {
 			this.push(upper, end, 'keyword');
 			return;
 		}
-		if ((functionKeywords.has(upper) && (next === 40 || this.mode.hasIgnoreSpace)) || (spacedFunctionKeywords.has(upper) && this.nextCode(end) === 40)) {
+		if (
+			(functionKeywords.has(upper) && (next === 40 || this.mode.hasIgnoreSpace))
+			|| (spacedFunctionKeywords.has(upper) && this.nextCode(end) === 40)
+		) {
 			this.push(upper, end, 'keyword');
 			return;
 		}
@@ -556,7 +585,13 @@ class Scanner {
 		const digits = source.slice(position + 2, close);
 		const isValid = isHex ? /^[0-9a-fA-F]*$/.test(digits) && digits.length % 2 === 0 : /^[01]*$/.test(digits);
 		if (!isValid) {
-			this.error(isHex ? 'A hexadecimal string needs an even number of hexadecimal digits.' : 'A bit string can hold only 0 and 1.', position, close + 1);
+			this.error(
+				isHex
+					? 'A hexadecimal string needs an even number of hexadecimal digits.'
+					: 'A bit string can hold only 0 and 1.',
+				position,
+				close + 1,
+			);
 			this.push('invalid', close + 1, 'invalid');
 			return;
 		}

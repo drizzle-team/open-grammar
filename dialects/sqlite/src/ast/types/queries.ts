@@ -1,5 +1,5 @@
 export type { InsertTarget } from '../../../../../shared/ast/queries.ts';
-import type { KindsOf, NodeOf, conflictAction } from '../schema.ts';
+import type { conflictAction, KindsOf, NodeOf } from '../schema.ts';
 import type { SqliteNodes } from './nodes.ts';
 
 /** `SELECT ...`. In a compound select, ORDER BY and LIMIT belong to the `setOperation`. */

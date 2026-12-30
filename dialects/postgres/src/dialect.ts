@@ -1,11 +1,11 @@
 import type { Dialect, GrammarCheck } from '../../../shared/parser/dialect.ts';
 import { DialectParser } from '../../../shared/parser/parse.ts';
-import { grammarOf, type Grammar } from '../../../shared/parser/parser.ts';
+import { type Grammar, grammarOf } from '../../../shared/parser/parser.ts';
 import type { Tables } from '../../../shared/parser/tables.ts';
 import type { LexResult, ParseResult } from '../../../shared/parser/types.ts';
-import { checkedProductions } from './checks/index.ts';
 import { createChecks } from './checks/helpers.ts';
-import { keywords, type Keyword } from './generated/keywords.ts';
+import { checkedProductions } from './checks/index.ts';
+import { type Keyword, keywords } from './generated/keywords.ts';
 import { tables } from './generated/tables.ts';
 import { createTokenizer, tokenize as tokenizePostgres } from './lexer.ts';
 import { splitStatements } from './split.ts';

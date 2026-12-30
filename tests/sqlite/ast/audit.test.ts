@@ -25,10 +25,16 @@ const extraStatements = [
 
 test('the corpus and a few statements reach every production of the statement kinds with a builder', () => {
 	// Grammar checks reject COLLATE in a list of column names and an index clause in a trigger step, so no valid statement reaches these.
-	assert.deepEqual(unreachedProductions(kit, [...kit.corpus(), ...extraStatements.map((sql) => ({ sql, options: {}, isAccepted: true }))]), [
-		'collate ::= COLLATE ID',
-		'collate ::= COLLATE STRING',
-		'tridxby ::= INDEXED BY nm',
-		'tridxby ::= NOT INDEXED',
-	]);
+	assert.deepEqual(
+		unreachedProductions(kit, [
+			...kit.corpus(),
+			...extraStatements.map((sql) => ({ sql, options: {}, isAccepted: true })),
+		]),
+		[
+			'collate ::= COLLATE ID',
+			'collate ::= COLLATE STRING',
+			'tridxby ::= INDEXED BY nm',
+			'tridxby ::= NOT INDEXED',
+		],
+	);
 });

@@ -9,7 +9,9 @@ test('a script splits at each semicolon outside parentheses, and each statement 
 });
 
 test('a syntax error names the token as DuckDB does, and a missing end is the end of the input', () => {
-	assert.deepEqual(parse('create table t(a int').errors.map((error) => error.message), ['syntax error at end of input']);
+	assert.deepEqual(parse('create table t(a int').errors.map((error) => error.message), [
+		'syntax error at end of input',
+	]);
 	const sql = 'select a from t where b like like c';
 	const [error] = parse(sql).errors;
 	assert.equal(error.message, 'syntax error at or near "c"');
@@ -28,6 +30,21 @@ test('the syntax of DuckDB 2.0 parses: NOT GLOB, the postfix factorial, a trigge
 });
 
 test('the lexer gives the tokens of DuckDB for its operators and parameters', () => {
-	const kinds = tokenize('a->>b ** c // d : ?1 $2 ? #').tokens.filter((token) => !token.isTrivia).map((token) => token.kind);
-	assert.deepEqual(kinds, ['IDENT', 'DOUBLE_ARROW', 'IDENT', 'POWER_OF', 'IDENT', 'INTEGER_DIVISION', 'IDENT', 'SINGLE_COLON', 'PARAM', 'PARAM', '?', '#']);
+	const kinds = tokenize('a->>b ** c // d : ?1 $2 ? #').tokens.filter((token) => !token.isTrivia).map((token) =>
+		token.kind
+	);
+	assert.deepEqual(kinds, [
+		'IDENT',
+		'DOUBLE_ARROW',
+		'IDENT',
+		'POWER_OF',
+		'IDENT',
+		'INTEGER_DIVISION',
+		'IDENT',
+		'SINGLE_COLON',
+		'PARAM',
+		'PARAM',
+		'?',
+		'#',
+	]);
 });

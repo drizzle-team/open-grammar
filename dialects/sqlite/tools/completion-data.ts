@@ -23,16 +23,43 @@ const namesOf = (sql: string): string[] => (database.rows(sql) as { name: string
  */
 const omittedFunctions = [
 	'load_extension',
-	'fts3_tokenizer', 'matchinfo', 'offsets', 'optimize',
-	'geopoly_area', 'geopoly_bbox', 'geopoly_blob', 'geopoly_ccw', 'geopoly_contains_point', 'geopoly_debug', 'geopoly_group_bbox',
-	'geopoly_json', 'geopoly_overlap', 'geopoly_regular', 'geopoly_svg', 'geopoly_within', 'geopoly_xform',
+	'fts3_tokenizer',
+	'matchinfo',
+	'offsets',
+	'optimize',
+	'geopoly_area',
+	'geopoly_bbox',
+	'geopoly_blob',
+	'geopoly_ccw',
+	'geopoly_contains_point',
+	'geopoly_debug',
+	'geopoly_group_bbox',
+	'geopoly_json',
+	'geopoly_overlap',
+	'geopoly_regular',
+	'geopoly_svg',
+	'geopoly_within',
+	'geopoly_xform',
 ];
 const omittedTableFunctions = ['fts3tokenize', 'pragma_default_cache_size', 'pragma_encoding'];
 
 const version = database.value('select sqlite_version()');
-const functions = [...new Set([...namesOf('select name from pragma_function_list'), ...omittedFunctions])].sort().filter((name) => /^[a-z_][a-z0-9_]*$/.test(name) && name !== 'unknown');
-const candidates = [...namesOf('select name from pragma_module_list'), 'json_each', 'json_tree', 'jsonb_each', 'jsonb_tree', ...namesOf('select name from pragma_pragma_list').map((name) => `pragma_${name}`)];
-const tableFunctions = [...new Set([...candidates.filter((name) => database.prepare(`select * from ${name}`).message === null), ...omittedTableFunctions])].sort();
+const functions = [...new Set([...namesOf('select name from pragma_function_list'), ...omittedFunctions])].sort()
+	.filter((name) => /^[a-z_][a-z0-9_]*$/.test(name) && name !== 'unknown');
+const candidates = [
+	...namesOf('select name from pragma_module_list'),
+	'json_each',
+	'json_tree',
+	'jsonb_each',
+	'jsonb_tree',
+	...namesOf('select name from pragma_pragma_list').map((name) => `pragma_${name}`),
+];
+const tableFunctions = [
+	...new Set([
+		...candidates.filter((name) => database.prepare(`select * from ${name}`).message === null),
+		...omittedTableFunctions,
+	]),
+].sort();
 
 const list = (names: readonly string[]): string => {
 	const lines: string[] = [];
@@ -51,7 +78,9 @@ const list = (names: readonly string[]): string => {
 
 writeFileSync(
 	join(repositoryDir, 'dialects', 'sqlite', 'src', 'completion', 'data.ts'),
-	`// This file is written by \`node dialects/sqlite/tools/completion-data.ts\` from @sqlite.org/sqlite-wasm with SQLite ${String(version)}. Do not edit it.
+	`// This file is written by \`node dialects/sqlite/tools/completion-data.ts\` from @sqlite.org/sqlite-wasm with SQLite ${
+		String(version)
+	}. Do not edit it.
 
 /** The functions of \`pragma function_list\`: the scalar, aggregate and window functions. */
 export const builtInFunctions: readonly string[] = [

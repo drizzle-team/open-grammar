@@ -2,11 +2,21 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import { schema } from '../../dialects/postgres/src/ast/schema.ts';
 import * as definitions from '../../dialects/postgres/src/query/ast.ts';
 import { defineAst, defineAstOfKind } from '../../dialects/postgres/src/query/definition.ts';
-import { schema } from '../../dialects/postgres/src/ast/schema.ts';
+import {
+	applyEdits,
+	ast,
+	buildAst,
+	childrenOf,
+	parseAst,
+	readNames,
+	tokenize,
+	utils,
+	walk,
+} from '../../dialects/postgres/src/query/index.ts';
 import { nodeTableOf } from '../kit/node-schema.ts';
-import { applyEdits, ast, buildAst, childrenOf, parseAst, readNames, tokenize, utils, walk } from '../../dialects/postgres/src/query/index.ts';
 
 test('parseAst parses one expression or one type name and nothing else', () => {
 	assert.equal(parseAst("lower(email) <> 'x'", ast.expression).ast?.kind, 'binaryExpression');
@@ -126,7 +136,9 @@ const samples: { readonly [Name in keyof typeof ast]: readonly [source: string, 
 function shapeOf(value: unknown): unknown {
 	if (Array.isArray(value)) return value.map(shapeOf);
 	if (typeof value !== 'object' || value === null) return value;
-	return 'kind' in value ? value.kind : Object.fromEntries(Object.entries(value).map(([field, child]) => [field, shapeOf(child)]));
+	return 'kind' in value
+		? value.kind
+		: Object.fromEntries(Object.entries(value).map(([field, child]) => [field, shapeOf(child)]));
 }
 
 for (const [name, [source, shape]] of Object.entries(samples)) {
@@ -144,16 +156,37 @@ test('each definition has a sample, and the definitions are the exports of one f
 
 /** More texts for the test of the node kinds. One text holds many kinds, because an item of a list is a root too. */
 const kindSources: readonly (readonly [name: keyof typeof ast, source: string])[] = [
-	['expressionList', "1, 1.5, B'1', true, NULL, 'a', a, t.*, $1, (a).b, -a, a AND b, a OR b, NOT a, a IS NULL, a IS TRUE, a IS DISTINCT FROM b, a IS DOCUMENT, a IS NORMALIZED, a IS JSON"],
-	['expressionList', "a LIKE b, a SIMILAR TO b, a BETWEEN 1 AND 2, a IN (1), a IN (SELECT 1), a = ANY (SELECT 1), a = ANY (b), EXISTS (SELECT 1), (SELECT 1), ARRAY(SELECT 1), ARRAY[1]"],
-	['expressionList', '(a, b), (a, b) OVERLAPS (c, d), GROUPING(a), CASE WHEN a THEN b END, a COLLATE "C", a AT TIME ZONE b, a AT LOCAL, DEFAULT, a::text, TREAT(a AS b), COLLATION FOR (a), CURRENT_DATE'],
-	['expressionList', "NORMALIZE(a), OVERLAY(a PLACING b FROM 1), POSITION(a IN b), SUBSTRING(a FROM 1), SUBSTRING(a SIMILAR b ESCAPE c), TRIM(a), NULLIF(a, b), GREATEST(a), LEAST(a), MERGE_ACTION()"],
-	['expressionList', 'XMLCONCAT(a), XMLELEMENT(NAME a), XMLEXISTS(a PASSING b), XMLFOREST(a), XMLPARSE(CONTENT a), XMLPI(NAME a), XMLROOT(a, VERSION b), XMLSERIALIZE(CONTENT a AS text)'],
-	['expressionList', "JSON_OBJECT(a : b), JSON_ARRAY(a), JSON_ARRAY(SELECT 1), JSON(a), JSON_SCALAR(a), JSON_SERIALIZE(a), JSON_QUERY(a, b), JSON_VALUE(a, b), JSON_EXISTS(a, b), JSON_OBJECTAGG(a : b)"],
+	[
+		'expressionList',
+		"1, 1.5, B'1', true, NULL, 'a', a, t.*, $1, (a).b, -a, a AND b, a OR b, NOT a, a IS NULL, a IS TRUE, a IS DISTINCT FROM b, a IS DOCUMENT, a IS NORMALIZED, a IS JSON",
+	],
+	[
+		'expressionList',
+		'a LIKE b, a SIMILAR TO b, a BETWEEN 1 AND 2, a IN (1), a IN (SELECT 1), a = ANY (SELECT 1), a = ANY (b), EXISTS (SELECT 1), (SELECT 1), ARRAY(SELECT 1), ARRAY[1]',
+	],
+	[
+		'expressionList',
+		'(a, b), (a, b) OVERLAPS (c, d), GROUPING(a), CASE WHEN a THEN b END, a COLLATE "C", a AT TIME ZONE b, a AT LOCAL, DEFAULT, a::text, TREAT(a AS b), COLLATION FOR (a), CURRENT_DATE',
+	],
+	[
+		'expressionList',
+		'NORMALIZE(a), OVERLAY(a PLACING b FROM 1), POSITION(a IN b), SUBSTRING(a FROM 1), SUBSTRING(a SIMILAR b ESCAPE c), TRIM(a), NULLIF(a, b), GREATEST(a), LEAST(a), MERGE_ACTION()',
+	],
+	[
+		'expressionList',
+		'XMLCONCAT(a), XMLELEMENT(NAME a), XMLEXISTS(a PASSING b), XMLFOREST(a), XMLPARSE(CONTENT a), XMLPI(NAME a), XMLROOT(a, VERSION b), XMLSERIALIZE(CONTENT a AS text)',
+	],
+	[
+		'expressionList',
+		'JSON_OBJECT(a : b), JSON_ARRAY(a), JSON_ARRAY(SELECT 1), JSON(a), JSON_SCALAR(a), JSON_SERIALIZE(a), JSON_QUERY(a, b), JSON_VALUE(a, b), JSON_EXISTS(a, b), JSON_OBJECTAGG(a : b)',
+	],
 	['indirection', '.*'],
 	['indirection', '[1:2]'],
 	['definitionArgument', '='],
-	['fromList', "(SELECT 1) a, f(1), ROWS FROM (f(1)), XMLTABLE(a PASSING b COLUMNS c text), JSON_TABLE(a, '$' COLUMNS (c text))"],
+	[
+		'fromList',
+		"(SELECT 1) a, f(1), ROWS FROM (f(1)), XMLTABLE(a PASSING b COLUMNS c text), JSON_TABLE(a, '$' COLUMNS (c text))",
+	],
 	['groupByList', '(), CUBE (a), GROUPING SETS (a)'],
 	['jsonTableColumnList', "a text EXISTS, NESTED '$' COLUMNS (b text)"],
 	['tableConstraint', 'UNIQUE (a)'],
@@ -173,9 +206,19 @@ const kindsWithoutDefinition: Readonly<Record<string, string>> = {
 };
 
 /** The types of the query entry point: the type of each definition, by name, and the type of a statement of `parse`. */
-function readTypes(): { readonly checker: ts.TypeChecker; readonly results: ReadonlyMap<string, ts.Type>; readonly statement: ts.Type } {
+function readTypes(): {
+	readonly checker: ts.TypeChecker;
+	readonly results: ReadonlyMap<string, ts.Type>;
+	readonly statement: ts.Type;
+} {
 	const path = fileURLToPath(new URL('../../dialects/postgres/src/query/index.ts', import.meta.url));
-	const program = ts.createProgram([path], { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.NodeNext, strict: true, allowImportingTsExtensions: true, noEmit: true });
+	const program = ts.createProgram([path], {
+		target: ts.ScriptTarget.ES2022,
+		module: ts.ModuleKind.NodeNext,
+		strict: true,
+		allowImportingTsExtensions: true,
+		noEmit: true,
+	});
 	const checker = program.getTypeChecker();
 	const exported = checker.getExportsOfModule(checker.getSymbolAtLocation(program.getSourceFile(path)!)!);
 	const symbolOf = (name: string): ts.Symbol => {
@@ -184,7 +227,9 @@ function readTypes(): { readonly checker: ts.TypeChecker; readonly results: Read
 	};
 	const definitionSymbols = checker.getExportsOfModule(symbolOf('ast'));
 	assert.equal(definitionSymbols.length, Object.keys(ast).length);
-	const resultOf = (definition: ts.Symbol): ts.Type => checker.getTypeOfSymbol(checker.getTypeOfSymbol(definition).getProperty('build')!).getCallSignatures()[0].getReturnType();
+	const resultOf = (definition: ts.Symbol): ts.Type =>
+		checker.getTypeOfSymbol(checker.getTypeOfSymbol(definition).getProperty('build')!).getCallSignatures()[0]
+			.getReturnType();
 	return {
 		checker,
 		results: new Map(definitionSymbols.map((definition) => [definition.name, resultOf(definition)])),
@@ -207,8 +252,15 @@ function nodeKindsOfTypes(): Set<string> {
 		else if (type.flags & ts.TypeFlags.Object) {
 			for (const property of type.getProperties()) {
 				const propertyType = checker.getTypeOfSymbol(property);
-				if (property.name === 'kind') for (const kind of propertyType.isUnion() ? propertyType.types : [propertyType]) kinds.add((kind as ts.StringLiteralType).value);
-				else if (property.name !== 'cst') visit(propertyType);
+				if (property.name === 'kind') {
+					for (
+						const kind of propertyType.isUnion()
+							? propertyType.types
+							: [propertyType]
+					) {
+						kinds.add((kind as ts.StringLiteralType).value);
+					}
+				} else if (property.name !== 'cst') visit(propertyType);
 			}
 		}
 	};
@@ -219,7 +271,12 @@ function nodeKindsOfTypes(): Set<string> {
 
 test('each node kind of the query entry point is the root of the AST of a definition, apart from the listed kinds', () => {
 	const roots = new Set<unknown>();
-	for (const [name, source] of [...Object.entries(samples).map(([name, [text]]) => [name as keyof typeof ast, text] as const), ...kindSources]) {
+	for (
+		const [name, source] of [
+			...Object.entries(samples).map(([name, [text]]) => [name as keyof typeof ast, text] as const),
+			...kindSources,
+		]
+	) {
 		const result = parseAst<unknown>(source, ast[name]);
 		assert.deepEqual(result.errors, [], source);
 		for (const shape of [shapeOf(result.ast)].flat()) roots.add(shape);
@@ -256,7 +313,8 @@ test('a definition of one node kind has a definition for each field that holds n
 	const actual: Record<string, readonly string[]> = {};
 	for (const [name, result] of results) {
 		const nodes = (result.isUnion() ? result.types : [result]).filter((type) => type.getProperty('kind') !== undefined);
-		const kindOf = (type: ts.Type): string => (checker.getTypeOfSymbol(type.getProperty('kind')!) as ts.StringLiteralType).value;
+		const kindOf = (type: ts.Type): string =>
+			(checker.getTypeOfSymbol(type.getProperty('kind')!) as ts.StringLiteralType).value;
 		// A definition with the name of a kind, such as `select`, has the fields of that kind, also if it gives more kinds.
 		const node = nodes.length === 1 ? nodes[0] : nodes.find((type) => kindOf(type) === name);
 		const fields = Object.keys(ast[name as keyof typeof ast].parts);
@@ -280,16 +338,26 @@ const partSources: Readonly<Record<string, readonly string[]>> = {
 	windowDefinition: ['w AS (PARTITION BY a)'],
 	windowFrame: ['ROWS BETWEEN 1 PRECEDING AND 2 FOLLOWING'],
 	frameBound: ['a + 1 PRECEDING'],
-	select: ['WITH c AS (SELECT 1) SELECT DISTINCT ON (a) a, b AS x INTO TEMP t FROM c, d WHERE a > 0 GROUP BY a, ROLLUP (b) HAVING count(*) > 1 ORDER BY a DESC, b LIMIT 1 + 1 OFFSET 2 FOR UPDATE OF c NOWAIT'],
+	select: [
+		'WITH c AS (SELECT 1) SELECT DISTINCT ON (a) a, b AS x INTO TEMP t FROM c, d WHERE a > 0 GROUP BY a, ROLLUP (b) HAVING count(*) > 1 ORDER BY a DESC, b LIMIT 1 + 1 OFFSET 2 FOR UPDATE OF c NOWAIT',
+	],
 	insert: ['WITH c AS (SELECT 1) INSERT INTO app.users (id) SELECT * FROM c ON CONFLICT (id) DO NOTHING RETURNING id'],
 	update: ['WITH c AS (SELECT 1) UPDATE ONLY users u SET a = 1, (b, d) = (2, 3) FROM c, e WHERE a > 0 RETURNING id'],
 	delete: ['WITH c AS (SELECT 1) DELETE FROM users AS u USING c, e WHERE a > 0 RETURNING id'],
-	merge: ['WITH c AS (SELECT 1) MERGE INTO a AS t USING c JOIN b ON c.id = b.id ON t.id = b.id WHEN MATCHED THEN DELETE RETURNING a'],
+	merge: [
+		'WITH c AS (SELECT 1) MERGE INTO a AS t USING c JOIN b ON c.id = b.id ON t.id = b.id WHEN MATCHED THEN DELETE RETURNING a',
+	],
 	createView: ['CREATE VIEW app.v (a, b) WITH (security_barrier = true) AS SELECT 1, 2'],
-	createMaterializedView: ['CREATE MATERIALIZED VIEW app.v (a, b) USING heap WITH (fillfactor = 70) TABLESPACE fast AS SELECT 1, 2'],
-	createIndex: ['CREATE INDEX i ON app.users USING gin (lower(email) DESC, id) INCLUDE (a, b) WITH (fillfactor = 70) TABLESPACE fast WHERE a > 0'],
+	createMaterializedView: [
+		'CREATE MATERIALIZED VIEW app.v (a, b) USING heap WITH (fillfactor = 70) TABLESPACE fast AS SELECT 1, 2',
+	],
+	createIndex: [
+		'CREATE INDEX i ON app.users USING gin (lower(email) DESC, id) INCLUDE (a, b) WITH (fillfactor = 70) TABLESPACE fast WHERE a > 0',
+	],
 	createPolicy: ['CREATE POLICY p ON app.users TO admin, CURRENT_USER USING (a > 0) WITH CHECK (b IN (1, 2))'],
-	commonTableExpression: ['c (a, b) AS (DELETE FROM t RETURNING a, b) SEARCH DEPTH FIRST BY a SET o CYCLE a SET m USING p'],
+	commonTableExpression: [
+		'c (a, b) AS (DELETE FROM t RETURNING a, b) SEARCH DEPTH FIRST BY a SET o CYCLE a SET m USING p',
+	],
 	searchClause: ['SEARCH DEPTH FIRST BY a, b SET o'],
 	cycleClause: ["CYCLE a, b SET m TO 'y' DEFAULT 'n' USING p"],
 	distinct: ['DISTINCT ON (a, lower(b))'],
@@ -344,12 +412,19 @@ const textOfValue = new Map<unknown, (items: string, value: string | readonly st
 function withoutOffsets(value: unknown): unknown {
 	if (Array.isArray(value)) return value.map(withoutOffsets);
 	if (typeof value !== 'object' || value === null) return value;
-	return Object.fromEntries(Object.entries(value).filter(([field]) => !['start', 'end', 'cst'].includes(field)).map(([field, child]) => [field, withoutOffsets(child)]));
+	return Object.fromEntries(
+		Object.entries(value).filter(([field]) => !['start', 'end', 'cst'].includes(field)).map((
+			[field, child],
+		) => [field, withoutOffsets(child)]),
+	);
 }
 
 test('each entry of parts parses the text of the part and gives the value that the node has', () => {
 	const members = new Set<unknown>(Object.values(ast));
-	assert.deepEqual(Object.keys(partSources).sort(), Object.entries(ast).filter(([, { parts }]) => Object.keys(parts).length > 0).map(([name]) => name).sort());
+	assert.deepEqual(
+		Object.keys(partSources).sort(),
+		Object.entries(ast).filter(([, { parts }]) => Object.keys(parts).length > 0).map(([name]) => name).sort(),
+	);
 	for (const [name, sources] of Object.entries(partSources)) {
 		const definition = ast[name as keyof typeof ast];
 		const unseen = new Set(Object.keys(definition.parts));
@@ -377,11 +452,26 @@ test('each entry of parts parses the text of the part and gives the value that t
 test('a definition of one node kind rejects a node of another kind of its rule', () => {
 	const { ast: node, errors } = parseAst(' UNIQUE (a) ', ast.checkConstraint);
 	assert.equal(node, null);
-	assert.deepEqual(errors, [{ kind: 'check', message: 'expected checkConstraint but found uniqueConstraint', start: 1, end: 11, statement: 0 }]);
-	assert.equal(parseAst('COLLATE "C"', ast.columnDefault).errors[0].message, 'expected columnDefault but found no node');
+	assert.deepEqual(errors, [{
+		kind: 'check',
+		message: 'expected checkConstraint but found uniqueConstraint',
+		start: 1,
+		end: 11,
+		statement: 0,
+	}]);
+	assert.equal(
+		parseAst('COLLATE "C"', ast.columnDefault).errors[0].message,
+		'expected columnDefault but found no node',
+	);
 	assert.equal(parseAst('CHECK (a >)', ast.checkConstraint).errors[0].message, 'syntax error at or near ")"');
-	assert.equal(parseAst('DEFAULT 1 NOT NULL', ast.columnDefault).errors[0].message, 'expected columnDefault but found no node');
-	assert.equal(parseAst('CHECK (a > 0) NULL', ast.columnCheckList).errors[0].message, 'expected columnCheck but found columnNull');
+	assert.equal(
+		parseAst('DEFAULT 1 NOT NULL', ast.columnDefault).errors[0].message,
+		'expected columnDefault but found no node',
+	);
+	assert.equal(
+		parseAst('CHECK (a > 0) NULL', ast.columnCheckList).errors[0].message,
+		'expected columnCheck but found columnNull',
+	);
 });
 
 test('a column definition that Postgres rejects has no AST', () => {
@@ -389,7 +479,10 @@ test('a column definition that Postgres rejects has no AST', () => {
 	const parsed = parseAst(source, ast.columnDefinition);
 	assert.equal(parsed.ast, null);
 	assert.equal(parsed.errors[0].message, 'The statement repeats DEFAULT, which the server rejects, so it has no AST.');
-	assert.equal(parseAst('a int COLLATE "C" COLLATE "D"', ast.columnDefinition).errors[0].message, 'multiple COLLATE clauses not allowed');
+	assert.equal(
+		parseAst('a int COLLATE "C" COLLATE "D"', ast.columnDefinition).errors[0].message,
+		'multiple COLLATE clauses not allowed',
+	);
 });
 
 test('the parts of a definition are the definitions of the texts that a schema has', () => {
@@ -407,8 +500,14 @@ test('the parts of a definition are the definitions of the texts that a schema h
 	assert.equal(parseAst('a > 0', ast.createIndex.parts.where).ast?.kind, 'binaryExpression');
 	assert.equal(parseAst('a > 0', ast.createPolicy.parts.using).ast?.kind, 'binaryExpression');
 	assert.equal(parseAst('a > 0', ast.createPolicy.parts.withCheck).ast?.kind, 'binaryExpression');
-	assert.equal(parseAst('CREATE POLICY p ON t AS other', ast.createPolicy).errors[0].message, 'unrecognized row security option "other"');
-	assert.equal(parseAst('a int GENERATED BY DEFAULT AS (b)', ast.columnDefinition).errors[0].message, 'for a generated column, GENERATED ALWAYS must be specified');
+	assert.equal(
+		parseAst('CREATE POLICY p ON t AS other', ast.createPolicy).errors[0].message,
+		'unrecognized row security option "other"',
+	);
+	assert.equal(
+		parseAst('a int GENERATED BY DEFAULT AS (b)', ast.columnDefinition).errors[0].message,
+		'for a generated column, GENERATED ALWAYS must be specified',
+	);
 });
 
 test('the types reject an entry of parts that does not fit the node', () => {
@@ -432,11 +531,36 @@ test('the types reject an entry of parts that does not fit the node', () => {
 });
 
 test('parseAst accepts an empty text for a definition that can have no text', () => {
-	for (const definition of [ast.with, ast.tablespace, ast.accessMethod, ast.over, ast.windowFrame, ast.searchClause, ast.cycleClause, ast.into, ast.onConflict, ast.conflictTarget, ast.returning, ast.jsonFormat, ast.jsonReturning, ast.jsonOnError]) {
+	for (
+		const definition of [
+			ast.with,
+			ast.tablespace,
+			ast.accessMethod,
+			ast.over,
+			ast.windowFrame,
+			ast.searchClause,
+			ast.cycleClause,
+			ast.into,
+			ast.onConflict,
+			ast.conflictTarget,
+			ast.returning,
+			ast.jsonFormat,
+			ast.jsonReturning,
+			ast.jsonOnError,
+		]
+	) {
 		const result = parseAst<unknown>('', definition);
 		assert.deepEqual([result.ast, result.errors], [null, []]);
 	}
-	for (const definition of [ast.indirection, ast.relationOptions, ast.jsonPassing, ast.columnCheckList, ast.columnForeignKeyList]) assert.deepEqual(parseAst<unknown>('', definition).ast, []);
+	for (
+		const definition of [
+			ast.indirection,
+			ast.relationOptions,
+			ast.jsonPassing,
+			ast.columnCheckList,
+			ast.columnForeignKeyList,
+		]
+	) assert.deepEqual(parseAst<unknown>('', definition).ast, []);
 	assert.equal(parseAst('', ast.nameList).errors[0].message, 'syntax error at end of input');
 	assert.equal(parseAst('', ast.orderBy).errors[0].message, 'syntax error at end of input');
 });
@@ -452,20 +576,33 @@ test('the types reject a definition that is no member of ast', () => {
 });
 
 test('parseAst parses a constraint as pg_get_constraintdef gives it', () => {
-	const check = parseAst("CHECK ((length(name) > 0)) NOT VALID", ast.tableConstraint);
+	const check = parseAst('CHECK ((length(name) > 0)) NOT VALID', ast.tableConstraint);
 	assert.equal(check.ast?.kind, 'checkConstraint');
 	assert.equal(check.ast?.kind === 'checkConstraint' && check.ast.isValidated, false);
 	assert.equal(parseAst('CHECK (f(a))', ast.tableConstraint).ast?.kind, 'checkConstraint');
-	assert.equal(parseAst('FOREIGN KEY (a) REFERENCES t(id) ON DELETE CASCADE', ast.tableConstraint).ast?.kind, 'foreignKeyConstraint');
+	assert.equal(
+		parseAst('FOREIGN KEY (a) REFERENCES t(id) ON DELETE CASCADE', ast.tableConstraint).ast?.kind,
+		'foreignKeyConstraint',
+	);
 });
 
 test('readNames gives the relations, the columns and the sequences of a text', () => {
-	assert.deepEqual(readNames('query', 'with c as (select 1) select u.id, (r).f from app.users u join c using (k) where x::kind is null'), {
-		relations: [['app', 'users'], ['kind']],
-		columns: [['u', 'id'], ['r'], ['x'], ['f'], ['k']],
-		sequences: [],
+	assert.deepEqual(
+		readNames(
+			'query',
+			'with c as (select 1) select u.id, (r).f from app.users u join c using (k) where x::kind is null',
+		),
+		{
+			relations: [['app', 'users'], ['kind']],
+			columns: [['u', 'id'], ['r'], ['x'], ['f'], ['k']],
+			sequences: [],
+		},
+	);
+	assert.deepEqual(readNames('expression', "nextval('s') + setval('t'::regclass, price)"), {
+		relations: [['regclass']],
+		columns: [['price']],
+		sequences: ['s', 't'],
 	});
-	assert.deepEqual(readNames('expression', "nextval('s') + setval('t'::regclass, price)"), { relations: [['regclass']], columns: [['price']], sequences: ['s', 't'] });
 	assert.deepEqual(readNames('expression', "nextval('users_id_seq'::regclass)")?.sequences, ['users_id_seq']);
 	assert.deepEqual(readNames('expression', 'email desc')?.columns, [['email']]);
 	assert.equal(readNames('query', 'select from from'), null);
@@ -477,30 +614,56 @@ test('walk finds the column references of an expression, and childrenOf gives th
 	const names: string[][] = [];
 	walk(expression, { columnReference: (node) => void names.push([...node.name]) });
 	assert.deepEqual(names, [['a'], ['t', 'b'], ['c']]);
-	assert.deepEqual(childrenOf(expression).map((node) => [node.kind, node.start]), [['columnReference', 0], ['binaryExpression', 4]]);
+	assert.deepEqual(childrenOf(expression).map((node) => [node.kind, node.start]), [['columnReference', 0], [
+		'binaryExpression',
+		4,
+	]]);
 });
 
 test('tokenize gives tokens with offsets, so that a caller can collapse the whitespace outside of string literals', () => {
 	const source = "select  'two  spaces'  ,  1";
 	const { tokens } = tokenize(source);
-	assert.deepEqual(tokens.filter((token) => !token.isTrivia).map((token) => source.slice(token.start, token.end)), ['select', "'two  spaces'", ',', '1']);
-	const edits = tokens.filter((token) => token.kind === 'whitespace').map((token) => ({ start: token.start, end: token.end, text: ' ' }));
+	assert.deepEqual(tokens.filter((token) => !token.isTrivia).map((token) => source.slice(token.start, token.end)), [
+		'select',
+		"'two  spaces'",
+		',',
+		'1',
+	]);
+	const edits = tokens.filter((token) => token.kind === 'whitespace').map((token) => ({
+		start: token.start,
+		end: token.end,
+		text: ' ',
+	}));
 	assert.equal(applyEdits(source, edits), "select 'two  spaces' , 1");
 });
 
 test('applyEdits replaces the ranges of edits in any order and rejects edits that overlap', () => {
 	const source = 'select a from t';
-	assert.equal(applyEdits(source, [{ start: 14, end: 15, text: 'users' }, { start: 7, end: 8, text: 'id' }]), 'select id from users');
-	assert.equal(applyEdits(source, [{ start: 6, end: 6, text: ' x,' }, { start: 6, end: 6, text: ' y,' }, { start: 6, end: 8, text: ' a' }]), 'select x, y, a from t');
+	assert.equal(
+		applyEdits(source, [{ start: 14, end: 15, text: 'users' }, { start: 7, end: 8, text: 'id' }]),
+		'select id from users',
+	);
+	assert.equal(
+		applyEdits(source, [{ start: 6, end: 6, text: ' x,' }, { start: 6, end: 6, text: ' y,' }, {
+			start: 6,
+			end: 8,
+			text: ' a',
+		}]),
+		'select x, y, a from t',
+	);
 	assert.equal(applyEdits(source, []), source);
-	assert.throws(() => applyEdits(source, [{ start: 0, end: 8, text: '' }, { start: 7, end: 8, text: 'b' }]), { message: 'The edit from 7 to 8 overlaps an edit that ends at 8. Merge the two edits into one edit.' });
+	assert.throws(() => applyEdits(source, [{ start: 0, end: 8, text: '' }, { start: 7, end: 8, text: 'b' }]), {
+		message: 'The edit from 7 to 8 overlaps an edit that ends at 8. Merge the two edits into one edit.',
+	});
 	assert.throws(() => applyEdits(source, [{ start: 10, end: 20, text: '' }]), /outside of the text of length 15/);
 });
 
 test('a caller builds the expression of each CHECK clause of a column from the CST', () => {
 	const source = 'a int CHECK (a > 0) CHECK (a < 9)';
 	const { cst } = parseAst(source, ast.columnDefinition);
-	const expressions = utils.cst.findAll(cst, 'ColConstraintElem').map((clause) => buildAst(ast.expression, utils.cst.find(clause, 'a_expr')!, source));
+	const expressions = utils.cst.findAll(cst, 'ColConstraintElem').map((clause) =>
+		buildAst(ast.expression, utils.cst.find(clause, 'a_expr')!, source)
+	);
 	assert.deepEqual(expressions.map((expression) => source.slice(expression.start, expression.end)), ['a > 0', 'a < 9']);
 	assert.deepEqual(expressions.map((expression) => expression.kind), ['binaryExpression', 'binaryExpression']);
 });

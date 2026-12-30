@@ -1,5 +1,13 @@
-export type { BooleanLiteral, ColumnReference, IntegerLiteral, NullLiteral, NumericLiteral, StringLiteral, WindowReference } from '../../../../../shared/ast/expressions.ts';
-import type { KindsOf, NodeOf, intervalUnit } from '../schema.ts';
+export type {
+	BooleanLiteral,
+	ColumnReference,
+	IntegerLiteral,
+	NullLiteral,
+	NumericLiteral,
+	StringLiteral,
+	WindowReference,
+} from '../../../../../shared/ast/expressions.ts';
+import type { intervalUnit, KindsOf, NodeOf } from '../schema.ts';
 import type { DuckdbNodes } from './nodes.ts';
 
 /** `B'0101'`. */

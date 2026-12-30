@@ -1,10 +1,27 @@
 // Queries, after select_no_parens, select_clause and simple_select of dialects/postgres/grammar/postgres.ts, with the clauses of the
 // manual pages of SELECT, JOIN, UNION, INTERSECT, EXCEPT, WITH, VALUES, TABLE, SELECT ... INTO and Locking Reads.
-import { bindsLike, choice, left, list, nothing, optional, precedenceName, rule, sequence } from '../../../generator/rules.ts';
+import {
+	bindsLike,
+	choice,
+	left,
+	list,
+	nothing,
+	optional,
+	precedenceName,
+	rule,
+	sequence,
+} from '../../../generator/rules.ts';
 import { expression, string_constant, UNARY, value_list } from './expressions.ts';
 import { json_on_conditions, window_specification } from './functions.ts';
 import * as k from './keywords.ts';
-import { alias_clause, encoding_name, identifier, name_list_in_parentheses, qualified_name, target_alias } from './names.ts';
+import {
+	alias_clause,
+	encoding_name,
+	identifier,
+	name_list_in_parentheses,
+	qualified_name,
+	target_alias,
+} from './names.ts';
 import * as t from './tokens.ts';
 import { data_type } from './types.ts';
 
@@ -30,11 +47,18 @@ export const queryPrecedence = [
 
 export const select_statement = rule(() => choice(select_no_parens, select_with_parens));
 
-export const select_with_parens = rule(() => choice(sequence('(', select_no_parens, ')'), sequence('(', select_with_parens, ')')));
+export const select_with_parens = rule(() =>
+	choice(sequence('(', select_no_parens, ')'), sequence('(', select_with_parens, ')'))
+);
 
 /** A grammar check decides the order of ORDER BY, LIMIT, INTO and the locking clauses after the query. */
 export const select_no_parens = rule(() =>
-	choice(simple_select, sequence(select_clause, list(select_tail_part)), sequence(with_clause, select_clause), sequence(with_clause, select_clause, list(select_tail_part))),
+	choice(
+		simple_select,
+		sequence(select_clause, list(select_tail_part)),
+		sequence(with_clause, select_clause),
+		sequence(with_clause, select_clause, list(select_tail_part)),
+	)
 );
 
 export const select_tail_part = rule(() => choice(sort_clause, select_limit, select_into, for_locking_item));
@@ -62,7 +86,7 @@ export const simple_select = rule(() =>
 		sequence(select_clause, k.UNION, set_quantifier, select_clause),
 		sequence(select_clause, k.INTERSECT, set_quantifier, select_clause),
 		sequence(select_clause, k.EXCEPT, set_quantifier, select_clause),
-	),
+	)
 );
 
 export const set_quantifier = rule(() => optional(choice(k.ALL, k.DISTINCT, k.DISTINCTROW)));
@@ -88,16 +112,29 @@ export const modifier_list = rule(() =>
 			k.DELAYED,
 			k.IGNORE,
 		),
-	),
+	)
 );
 
-export const with_clause = rule(() => sequence(k.WITH, optional(k.RECURSIVE), list(common_table_expr, { separator: ',' })));
-export const common_table_expr = rule(() => sequence(identifier, optional(name_list_in_parentheses), k.AS, select_with_parens));
+export const with_clause = rule(() =>
+	sequence(k.WITH, optional(k.RECURSIVE), list(common_table_expr, { separator: ',' }))
+);
+export const common_table_expr = rule(() =>
+	sequence(identifier, optional(name_list_in_parentheses), k.AS, select_with_parens)
+);
 
 /** `*` can only be the first item. */
-export const target_list = rule(() => choice(list(target_el, { separator: ',' }), sequence('*', optional(sequence(',', list(target_el, { separator: ',' }))))));
+export const target_list = rule(() =>
+	choice(
+		list(target_el, { separator: ',' }),
+		sequence('*', optional(sequence(',', list(target_el, { separator: ',' })))),
+	)
+);
 export const target_el = rule(() =>
-	choice(sequence(expression, optional(target_alias)), sequence(identifier, '.', '*'), sequence(identifier, '.', identifier, '.', '*')),
+	choice(
+		sequence(expression, optional(target_alias)),
+		sequence(identifier, '.', '*'),
+		sequence(identifier, '.', identifier, '.', '*'),
+	)
 );
 
 /** INTO after the select list. INTO after the query is a part of its tail. */
@@ -107,15 +144,27 @@ export const select_into = rule(() =>
 	sequence(
 		k.INTO,
 		choice(
-			sequence(k.OUTFILE, string_constant, optional(export_charset), optional(sequence(choice(k.FIELDS, k.COLUMNS), list(export_option))), optional(sequence(k.LINES, list(export_option)))),
+			sequence(
+				k.OUTFILE,
+				string_constant,
+				optional(export_charset),
+				optional(sequence(choice(k.FIELDS, k.COLUMNS), list(export_option))),
+				optional(sequence(k.LINES, list(export_option))),
+			),
 			sequence(k.DUMPFILE, string_constant),
 			list(choice(t.USER_VARIABLE, identifier), { separator: ',' }),
 		),
-	),
+	)
 );
-export const export_charset = rule(() => choice(sequence(k.CHARACTER, k.SET, encoding_name), sequence(k.CHARSET, encoding_name)));
+export const export_charset = rule(() =>
+	choice(sequence(k.CHARACTER, k.SET, encoding_name), sequence(k.CHARSET, encoding_name))
+);
 export const export_option = rule(() =>
-	sequence(choice(k.TERMINATED, k.ENCLOSED, sequence(k.OPTIONALLY, k.ENCLOSED), k.ESCAPED, k.STARTING), k.BY, choice(string_constant, t.HEX_NUMBER, t.BIN_NUMBER)),
+	sequence(
+		choice(k.TERMINATED, k.ENCLOSED, sequence(k.OPTIONALLY, k.ENCLOSED), k.ESCAPED, k.STARTING),
+		k.BY,
+		choice(string_constant, t.HEX_NUMBER, t.BIN_NUMBER),
+	)
 );
 
 export const from_clause = rule(() => optional(choice(sequence(k.FROM, from_list), sequence(k.FROM, k.DUAL))));
@@ -130,15 +179,31 @@ export const from_item = rule(() => choice(table_ref, sequence(t.LEFT_BRACE, k.O
  */
 export const table_ref = rule(() =>
 	choice(
-		sequence(qualified_name, optional(sequence(k.PARTITION, name_list_in_parentheses)), optional(alias_clause), optional(list(index_hint)), optional(tablesample_clause)),
+		sequence(
+			qualified_name,
+			optional(sequence(k.PARTITION, name_list_in_parentheses)),
+			optional(alias_clause),
+			optional(list(index_hint)),
+			optional(tablesample_clause),
+		),
 		sequence(select_with_parens, alias_clause, optional(name_list_in_parentheses)),
 		sequence(k.LATERAL, select_with_parens, alias_clause, optional(name_list_in_parentheses)),
 		bindsLike(UNARY, select_with_parens),
 		sequence(k.LATERAL, select_with_parens),
-		sequence(k.JSON_TABLE, '(', expression, ',', string_constant, k.COLUMNS, json_table_columns, ')', optional(alias_clause)),
+		sequence(
+			k.JSON_TABLE,
+			'(',
+			expression,
+			',',
+			string_constant,
+			k.COLUMNS,
+			json_table_columns,
+			')',
+			optional(alias_clause),
+		),
 		sequence('(', from_list, ')'),
 		join_expression,
-	),
+	)
 );
 
 export const join_expression = rule(() =>
@@ -146,8 +211,14 @@ export const join_expression = rule(() =>
 		bindsLike(JOIN_WITHOUT_CONDITION, sequence(table_ref, innerJoin(), table_ref)),
 		sequence(table_ref, innerJoin(), table_ref, join_qual),
 		sequence(table_ref, choice(k.LEFT, k.RIGHT), optional(k.OUTER), k.JOIN, table_ref, join_qual),
-		sequence(table_ref, k.NATURAL, optional(choice(k.INNER, sequence(choice(k.LEFT, k.RIGHT), optional(k.OUTER)))), k.JOIN, table_ref),
-	),
+		sequence(
+			table_ref,
+			k.NATURAL,
+			optional(choice(k.INNER, sequence(choice(k.LEFT, k.RIGHT), optional(k.OUTER)))),
+			k.JOIN,
+			table_ref,
+		),
+	)
 );
 
 /** JOIN, INNER JOIN, CROSS JOIN and STRAIGHT_JOIN: an inner join, with ON or USING or without them. The words stand in the join. */
@@ -165,10 +236,12 @@ export const index_hint = rule(() =>
 		'(',
 		optional(list(choice(identifier, k.PRIMARY), { separator: ',' })),
 		')',
-	),
+	)
 );
 
-export const tablesample_clause = rule(() => sequence(k.TABLESAMPLE, choice(k.SYSTEM, k.BERNOULLI), '(', expression, ')'));
+export const tablesample_clause = rule(() =>
+	sequence(k.TABLESAMPLE, choice(k.SYSTEM, k.BERNOULLI), '(', expression, ')')
+);
 
 export const json_table_columns = rule(() => sequence('(', list(json_table_column, { separator: ',' }), ')'));
 export const json_table_column = rule(() =>
@@ -176,7 +249,7 @@ export const json_table_column = rule(() =>
 		sequence(identifier, k.FOR, k.ORDINALITY),
 		sequence(identifier, json_column_type, optional(k.EXISTS), k.PATH, string_constant, optional(json_on_conditions)),
 		sequence(k.NESTED, k.PATH, string_constant, k.COLUMNS, json_table_columns),
-	),
+	)
 );
 
 /** The column types of JSON_TABLE: a data type with a collation. */
@@ -184,14 +257,16 @@ export const json_column_type = rule(() => sequence(data_type, optional(sequence
 
 export const where_clause = rule(() => optional(sequence(k.WHERE, expression)));
 
-export const group_clause = rule(() => optional(sequence(k.GROUP, k.BY, list(group_by_item, { separator: ',' }), optional(sequence(k.WITH, k.ROLLUP)))));
+export const group_clause = rule(() =>
+	optional(sequence(k.GROUP, k.BY, list(group_by_item, { separator: ',' }), optional(sequence(k.WITH, k.ROLLUP))))
+);
 export const group_by_item = rule(() =>
 	choice(
 		expression,
 		sequence('(', ')'),
 		sequence(choice(k.ROLLUP, k.CUBE), '(', list(expression, { separator: ',' }), ')'),
 		sequence(k.GROUPING, k.SETS, '(', list(group_by_item, { separator: ',' }), ')'),
-	),
+	)
 );
 
 export const having_clause = rule(() => optional(sequence(k.HAVING, expression)));
@@ -202,16 +277,25 @@ export const qualify_clause = rule(() => optional(sequence(k.QUALIFY, expression
 export const sort_clause = rule(() => sequence(k.ORDER, k.BY, list(sortby, { separator: ',' })));
 export const sortby = rule(() => sequence(expression, optional(choice(k.ASC, k.DESC))));
 
-export const select_limit = rule(() => sequence(k.LIMIT, limit_value, optional(choice(sequence(',', limit_value), sequence(k.OFFSET, limit_value)))));
+export const select_limit = rule(() =>
+	sequence(k.LIMIT, limit_value, optional(choice(sequence(',', limit_value), sequence(k.OFFSET, limit_value))))
+);
 /** A number, a parameter, or the name of a local variable or a parameter of a stored program. */
 export const limit_value = rule(() => choice(t.NUM, t.PARAM_MARKER, identifier));
 
 export const for_locking_item = rule(() =>
 	choice(
-		sequence(k.FOR, choice(k.UPDATE, k.SHARE), optional(sequence(k.OF, list(qualified_name, { separator: ',' }))), optional(choice(k.NOWAIT, sequence(k.SKIP, k.LOCKED)))),
+		sequence(
+			k.FOR,
+			choice(k.UPDATE, k.SHARE),
+			optional(sequence(k.OF, list(qualified_name, { separator: ',' }))),
+			optional(choice(k.NOWAIT, sequence(k.SKIP, k.LOCKED))),
+		),
 		sequence(k.LOCK, k.IN, k.SHARE, k.MODE),
-	),
+	)
 );
 
 /** `VALUES ROW(...), ROW(...)`. */
-export const values_clause = rule(() => sequence(k.VALUES, list(sequence(k.ROW, '(', optional(value_list), ')'), { separator: ',' })));
+export const values_clause = rule(() =>
+	sequence(k.VALUES, list(sequence(k.ROW, '(', optional(value_list), ')'), { separator: ',' }))
+);

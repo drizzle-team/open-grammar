@@ -1,8 +1,17 @@
+import {
+	childOf,
+	createNode,
+	createNodeAt,
+	findChild,
+	findFilledChild,
+	hasToken,
+	matchProduction,
+	productionOf,
+	unexpectedNode,
+} from '../../../../../shared/ast/cst.ts';
 import type { CstNodes } from '../../generated/cst.ts';
-import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
-import { childOf, createNode, createNodeAt, findChild, findFilledChild, hasToken, matchProduction, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import { type BuildContext, childrenOfKind, wordOf } from '../cst.ts';
 import type { QualifiedName } from '../types/node.ts';
-import type { CastReference, TransformReference } from '../types/utility.ts';
 import type {
 	CreateAccessMethod,
 	CreateCast,
@@ -13,6 +22,7 @@ import type {
 	DropCast,
 	DropTransform,
 } from '../types/routines.ts';
+import type { CastReference, TransformReference } from '../types/utility.ts';
 import { buildStringLiteral } from './expressions.ts';
 import { buildQualifiedName } from './names.ts';
 import { buildDropBehavior } from './object-types.ts';
@@ -20,7 +30,10 @@ import { buildFunctionSignature } from './signatures.ts';
 import { buildTypeName } from './type-names.ts';
 
 /** Builds `( Typename AS Typename )` from the node that holds it. The node covers the two types, as in COMMENT ON CAST. */
-export function buildCastReference(ctx: BuildContext, node: CstNodes['CreateCastStmt' | 'DropCastStmt' | 'AlterExtensionContentsStmt']): CastReference {
+export function buildCastReference(
+	ctx: BuildContext,
+	node: CstNodes['CreateCastStmt' | 'DropCastStmt' | 'AlterExtensionContentsStmt'],
+): CastReference {
 	const types = childrenOfKind(node, 'Typename');
 	return createNodeAt<CastReference>(node, types[0].start, types[1].end, {
 		kind: 'castReference',
@@ -30,7 +43,10 @@ export function buildCastReference(ctx: BuildContext, node: CstNodes['CreateCast
 }
 
 /** Builds `FOR Typename LANGUAGE name` from the node that holds it. The language is the last `name` child, and the node starts at the type. */
-export function buildTransformReference(ctx: BuildContext, node: CstNodes['CreateTransformStmt' | 'AlterExtensionContentsStmt' | 'DropTransformStmt']): TransformReference {
+export function buildTransformReference(
+	ctx: BuildContext,
+	node: CstNodes['CreateTransformStmt' | 'AlterExtensionContentsStmt' | 'DropTransformStmt'],
+): TransformReference {
 	const languages = childrenOfKind(node, 'name');
 	const language = languages[languages.length - 1];
 	const type = childOf(node, 'Typename');
@@ -49,7 +65,11 @@ function buildHandlerName(ctx: BuildContext, node: CstNodes['handler_name']): Qu
 /** Builds a CreateCastStmt. */
 export function buildCreateCast(ctx: BuildContext, node: CstNodes['CreateCastStmt']): CreateCast {
 	const production = productionOf(ctx, node);
-	const method = production.includes('WITHOUT FUNCTION') ? 'binary' : production.includes('INOUT') ? 'inOut' : 'function';
+	const method = production.includes('WITHOUT FUNCTION')
+		? 'binary'
+		: production.includes('INOUT')
+		? 'inOut'
+		: 'function';
 	const signature = findChild(node, 'function_with_argtypes');
 	const context = childOf(node, 'cast_context');
 	return createNode<CreateCast>(node, {
@@ -116,17 +136,29 @@ export function buildDropTransform(ctx: BuildContext, node: CstNodes['DropTransf
  * Builds a CreatePLangStmt. Without `HANDLER`, Postgres runs it as CREATE EXTENSION, with `OR REPLACE` as `IF NOT EXISTS`.
  * `TRUSTED` then has no effect, and `PROCEDURAL` never has one.
  */
-export function buildCreateLanguage(ctx: BuildContext, node: CstNodes['CreatePLangStmt']): CreateLanguage | CreateExtension {
+export function buildCreateLanguage(
+	ctx: BuildContext,
+	node: CstNodes['CreatePLangStmt'],
+): CreateLanguage | CreateExtension {
 	const hasOrReplace = findFilledChild(node, 'opt_or_replace') !== null;
 	const name = wordOf(ctx.source, childOf(node, 'name'));
 	const { text, matched } = matchProduction(ctx, node);
 	switch (text) {
 		case 'CREATE opt_or_replace opt_trusted opt_procedural LANGUAGE name':
-			return createNode<CreateExtension>(node, { kind: 'createExtension', hasIfNotExists: hasOrReplace, name, schema: null, version: null, hasCascade: false });
+			return createNode<CreateExtension>(node, {
+				kind: 'createExtension',
+				hasIfNotExists: hasOrReplace,
+				name,
+				schema: null,
+				version: null,
+				hasCascade: false,
+			});
 		case 'CREATE opt_or_replace opt_trusted opt_procedural LANGUAGE name HANDLER handler_name opt_inline_handler opt_validator': {
 			const inline = findFilledChild(matched, 'opt_inline_handler');
 			const validator = findFilledChild(matched, 'opt_validator');
-			const validatorName = validator === null ? null : findChild(childOf(validator, 'validator_clause'), 'handler_name');
+			const validatorName = validator === null
+				? null
+				: findChild(childOf(validator, 'validator_clause'), 'handler_name');
 			return createNode<CreateLanguage>(node, {
 				kind: 'createLanguage',
 				hasOrReplace,

@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { format, parse, type FormatOptions } from '../../dialects/duckdb/src/index.ts';
+import { format, type FormatOptions, parse } from '../../dialects/duckdb/src/index.ts';
 import { format as formatPostgres } from '../../dialects/postgres/src/index.ts';
 import type { KitText } from '../kit/dialect.ts';
-import { assertCommentsKept, assertFormatKeepsCorpus, assertLongStatementsFormat, standardComments } from '../kit/format.ts';
+import {
+	assertCommentsKept,
+	assertFormatKeepsCorpus,
+	assertLongStatementsFormat,
+	standardComments,
+} from '../kit/format.ts';
 import { isParsed, readCorpus } from './conformance/oracle.ts';
 import { kit } from './kit.ts';
 
@@ -15,7 +20,11 @@ function formatsTo(source: string, expected: string, options?: FormatOptions): v
 }
 
 // The corpus check compares the ASTs before and after the format. `oracle.ts --format` compares the trees of DuckDB.
-const texts: readonly KitText<object>[] = readCorpus().map((entry) => ({ sql: entry.sql, options: {}, isAccepted: isParsed(entry.legacy) || isParsed(entry.peg) }));
+const texts: readonly KitText<object>[] = readCorpus().map((entry) => ({
+	sql: entry.sql,
+	options: {},
+	isAccepted: isParsed(entry.legacy) || isParsed(entry.peg),
+}));
 const isAccepted = (text: KitText<object>): boolean => text.isAccepted && parse(text.sql).errors.length === 0;
 /**
  * The two statements of test/sql/parser/test_deep_expression_nesting.test nest 1,100 levels deep, which exceeds the call
@@ -165,19 +174,26 @@ test('format: MERGE INTO puts USING and each WHEN on a line', () => {
 });
 
 test('format: the spaces of DuckDB operators, parameters, aliases, slices, method calls and literals', () => {
-	for (const line of [
-		"select x -> x + 1, lambda x, y: x + y, j ->> '$.a', j -> 'b'",
-		'select n: 1 + 2, a[2:-1], a[1:-:2], a[:-1], s.a.b, s.upper().trim(), (x).abs()',
-		'select 2 ** 3, 7 // 2, 5!, 1 **-2, $1, $name, ?, #1, 1_000_000',
-		"select {'a': 1, b: [1, 2]}, map {1: 'x'}, [1, 2][1], x in [1, 2], row(1), (42,)",
-		"select $$ a  b $$, $tag$x$tag$, 'line one'\n'line two'",
-	])
+	for (
+		const line of [
+			"select x -> x + 1, lambda x, y: x + y, j ->> '$.a', j -> 'b'",
+			'select n: 1 + 2, a[2:-1], a[1:-:2], a[:-1], s.a.b, s.upper().trim(), (x).abs()',
+			'select 2 ** 3, 7 // 2, 5!, 1 **-2, $1, $name, ?, #1, 1_000_000',
+			"select {'a': 1, b: [1, 2]}, map {1: 'x'}, [1, 2][1], x in [1, 2], row(1), (42,)",
+			"select $$ a  b $$, $tag$x$tag$, 'line one'\n'line two'",
+		]
+	) {
 		assert.equal(format(line), line);
+	}
 	assert.equal(format("select * from 'data/*.parquet' d, v: t"), "select *\nfrom 'data/*.parquet' d, v: t");
 });
 
 test('format: types, function names and names keep their case with keywordCase', () => {
-	formatsTo("select date '2020-01-01', x::Varchar[], Upper(s) as Name from T", "\n\t\tSELECT date '2020-01-01', x::Varchar[], Upper(s) AS Name\n\t\tFROM T\n\t", { keywordCase: 'upper' });
+	formatsTo(
+		"select date '2020-01-01', x::Varchar[], Upper(s) as Name from T",
+		"\n\t\tSELECT date '2020-01-01', x::Varchar[], Upper(s) AS Name\n\t\tFROM T\n\t",
+		{ keywordCase: 'upper' },
+	);
 });
 
 test('format: a text that is an expression is formatted as an expression', () => {
@@ -185,20 +201,23 @@ test('format: a text that is an expression is formatted as an expression', () =>
 });
 
 test('format: the shared constructs get the layout of Postgres', () => {
-	for (const sql of [
-		'select first_column, second_column, case when a = 1 then 2 else 3 end from t where first_column = 1 and second_column = 2',
-		'with a as (select 1), b as (select column_one, column_two from some_table where column_one is not null) select * from a, b where exists (select 1 from b)',
-		'insert into t(a,b) values(1,2) on conflict(a) do update set b=excluded.b returning *',
-		'update t set a=1 from u where t.id=u.id',
-		'delete from t where x in (select y from z)',
-		'create table t(id int primary key,price numeric(10,2) default 0, unique (id), foreign key (id) references p (id) on delete cascade)',
-		'select a from t union all select b from u except select c from v order by 1',
-		'select * from a join b on a.id = b.id left join c using (id) cross join d where a.x = 1 group by a.y having count(*) > 1 order by 1 desc limit 5 offset 10',
-		'alter table t add column c int, drop column d',
-		'create view v as select a, b from t',
-		'select a, -- first\n/* b */ b\n-- own\n, c from t -- tail\nwhere x; -- end\n-- last',
-	])
+	for (
+		const sql of [
+			'select first_column, second_column, case when a = 1 then 2 else 3 end from t where first_column = 1 and second_column = 2',
+			'with a as (select 1), b as (select column_one, column_two from some_table where column_one is not null) select * from a, b where exists (select 1 from b)',
+			'insert into t(a,b) values(1,2) on conflict(a) do update set b=excluded.b returning *',
+			'update t set a=1 from u where t.id=u.id',
+			'delete from t where x in (select y from z)',
+			'create table t(id int primary key,price numeric(10,2) default 0, unique (id), foreign key (id) references p (id) on delete cascade)',
+			'select a from t union all select b from u except select c from v order by 1',
+			'select * from a join b on a.id = b.id left join c using (id) cross join d where a.x = 1 group by a.y having count(*) > 1 order by 1 desc limit 5 offset 10',
+			'alter table t add column c int, drop column d',
+			'create view v as select a, b from t',
+			'select a, -- first\n/* b */ b\n-- own\n, c from t -- tail\nwhere x; -- end\n-- last',
+		]
+	) {
 		for (const lineWidth of [80, 30]) assert.equal(format(sql, { lineWidth }), formatPostgres(sql, { lineWidth }), sql);
+	}
 });
 
 test('format: a line comment before the semicolon goes after it, so that a second run changes nothing', () => {

@@ -1,15 +1,46 @@
-import { DialectParser, trailingTrivia, type SplitText } from '../parser/parse.ts';
-import type { Grammar } from '../parser/parser.ts';
-import type { CstElement, ParsedStatement, ParseError, Trivia } from '../parser/types.ts';
 import type { Statement } from '../ast/dialects.ts';
 import { AstBuildError } from '../ast/errors.ts';
 import type { TextRange } from '../ast/node.ts';
+import {
+	type ArrangeSuggestions,
+	buildSuggestions,
+	type KeywordCase,
+	keywordCaseAt,
+	SchemaIndex,
+	type ScopeCompletion,
+	scopeOf,
+	type SuggestionContext,
+	type SuggestionList,
+	type SyntaxCompletion,
+	SyntaxEngine,
+	syntaxOf,
+	type TokenizedText,
+	wordRangeAt,
+} from '../completion/index.ts';
+import { highlightStatement, type HighlightToken, highlightTrailing } from '../highlight.ts';
+import {
+	type DocumentKnowledge,
+	foldKnowledge,
+	isPlaceholderIn,
+	isPlaceholderPlaced,
+	type Operation,
+	placeholderText,
+	readAstOperations,
+	readStatement,
+} from '../knowledge/index.ts';
 import type { SchemaDescription } from '../names/index.ts';
-import { foldKnowledge, isPlaceholderIn, isPlaceholderPlaced, placeholderText, readAstOperations, readStatement, type DocumentKnowledge, type Operation } from '../knowledge/index.ts';
-import { definitionKeyOf, findStatementProblems, ProblemContext, type NameProblem, type StatementDefinitions, type StatementProblem } from '../problems/name-problems.ts';
-import { buildSuggestions, keywordCaseAt, SchemaIndex, scopeOf, SyntaxEngine, syntaxOf, wordRangeAt, type ArrangeSuggestions, type KeywordCase, type ScopeCompletion, type SuggestionContext, type SuggestionList, type SyntaxCompletion, type TokenizedText } from '../completion/index.ts';
-import { highlightStatement, highlightTrailing, type HighlightToken } from '../highlight.ts';
-import { summarize, type StatementSummary } from '../summary.ts';
+import { DialectParser, type SplitText, trailingTrivia } from '../parser/parse.ts';
+import type { Grammar } from '../parser/parser.ts';
+import type { CstElement, ParsedStatement, ParseError, Trivia } from '../parser/types.ts';
+import {
+	definitionKeyOf,
+	findStatementProblems,
+	type NameProblem,
+	ProblemContext,
+	type StatementDefinitions,
+	type StatementProblem,
+} from '../problems/name-problems.ts';
+import { type StatementSummary, summarize } from '../summary.ts';
 import type { DocumentDialect } from './document-dialect.ts';
 
 export interface DocumentOptions {
@@ -204,9 +235,16 @@ class DocumentInstance<S extends Statement> implements SqlDocument<S> {
 	#keywordCase: KeywordCase;
 	#arrangeSuggestions: ArrangeSuggestions | undefined;
 	#knowledge: DocumentKnowledge | undefined;
-	#cursorKnowledge: { readonly index: number; readonly text: string; readonly knowledge: DocumentKnowledge } | undefined;
+	#cursorKnowledge:
+		| { readonly index: number; readonly text: string; readonly knowledge: DocumentKnowledge }
+		| undefined;
 	#highlight: readonly HighlightToken[] | undefined;
-	#problemContext: { readonly schema: SchemaDescription | undefined; readonly key: string; readonly context: ProblemContext; readonly version: number } | undefined;
+	#problemContext: {
+		readonly schema: SchemaDescription | undefined;
+		readonly key: string;
+		readonly context: ProblemContext;
+		readonly version: number;
+	} | undefined;
 	#problemContextCount = 0;
 	#nameProblems: readonly NameProblem[] | undefined;
 
@@ -289,7 +327,11 @@ class DocumentInstance<S extends Statement> implements SqlDocument<S> {
 			// A statement can end without a terminator before the next one, as an INSERT with inline data of ClickHouse.
 			const previousEnd = index === 0 ? 0 : (ranges[index - 1].terminator ?? ranges[index - 1].end - 1) + 1;
 			const base = index === 0 ? 0 : tokens[previousEnd - 1].end;
-			const keyEnd = range.terminator !== undefined ? tokens[range.terminator].end : index < ranges.length - 1 ? tokens[range.end - 1].end : source.length;
+			const keyEnd = range.terminator !== undefined
+				? tokens[range.terminator].end
+				: index < ranges.length - 1
+				? tokens[range.end - 1].end
+				: source.length;
 			let record = previous.get(source.slice(base, keyEnd))?.shift();
 			if (record === undefined) {
 				while (lexicalIndex < lexed.errors.length && lexed.errors[lexicalIndex].start < base) lexicalIndex++;
@@ -316,7 +358,13 @@ class DocumentInstance<S extends Statement> implements SqlDocument<S> {
 					record.base = base;
 				}
 				if (delta !== 0 || old.index !== index) {
-					record.statement = { ...old, index, start: old.start + delta, end: old.end + delta, errors: old.errors.map((error) => shiftError(error, delta, index)) };
+					record.statement = {
+						...old,
+						index,
+						start: old.start + delta,
+						end: old.end + delta,
+						errors: old.errors.map((error) => shiftError(error, delta, index)),
+					};
 				}
 			}
 			records.push(record);
@@ -341,7 +389,9 @@ class DocumentInstance<S extends Statement> implements SqlDocument<S> {
 		const index = typeof statement === 'number' ? statement : statement.index;
 		const record = this.#records[index];
 		if (record === undefined || (typeof statement !== 'number' && record.statement !== statement)) {
-			throw new RangeError('The statement is not part of the current text. Take the statement from `statements` after the last update.');
+			throw new RangeError(
+				'The statement is not part of the current text. Take the statement from `statements` after the last update.',
+			);
 		}
 		return record;
 	}
@@ -426,14 +476,21 @@ class DocumentInstance<S extends Statement> implements SqlDocument<S> {
 				// The parse of the text alone reads the CST instead.
 			}
 		}
-		const operations = readStatement(this.#dialect, this.#parser, this.#source.slice(record.base + record.textStart, record.base + record.textEnd));
+		const operations = readStatement(
+			this.#dialect,
+			this.#parser,
+			this.#source.slice(record.base + record.textStart, record.base + record.textEnd),
+		);
 		detachStrings(operations);
 		record.operations = operations;
 		return operations;
 	}
 
 	get knowledge(): DocumentKnowledge {
-		this.#knowledge ??= foldKnowledge(this.#records.filter((record) => record.textStart >= 0).map((record) => this.#operationsOf(record)), this.#dialect.names.nameKey);
+		this.#knowledge ??= foldKnowledge(
+			this.#records.filter((record) => record.textStart >= 0).map((record) => this.#operationsOf(record)),
+			this.#dialect.names.nameKey,
+		);
 		return this.#knowledge;
 	}
 
@@ -449,11 +506,18 @@ class DocumentInstance<S extends Statement> implements SqlDocument<S> {
 	nameProblems(): readonly NameProblem[] {
 		if (this.#nameProblems !== undefined) return this.#nameProblems;
 		const records = this.#records.filter((record) => record.textStart >= 0);
-		for (const record of records) record.definitionKey ??= definitionKeyOf(this.#dialect.problems, this.#definitionsOf(record));
+		for (const record of records) {
+			record.definitionKey ??= definitionKeyOf(this.#dialect.problems, this.#definitionsOf(record));
+		}
 		const key = records.map((record) => record.definitionKey).join('\u0001');
 		let current = this.#problemContext;
 		if (current === undefined || current.schema !== this.#schema || current.key !== key) {
-			current = { schema: this.#schema, key, context: new ProblemContext(this.#dialect, this.#schema, records.map((record) => this.#definitionsOf(record))), version: ++this.#problemContextCount };
+			current = {
+				schema: this.#schema,
+				key,
+				context: new ProblemContext(this.#dialect, this.#schema, records.map((record) => this.#definitionsOf(record))),
+				version: ++this.#problemContextCount,
+			};
 			this.#problemContext = current;
 		}
 		const output: NameProblem[] = [];
@@ -470,7 +534,11 @@ class DocumentInstance<S extends Statement> implements SqlDocument<S> {
 					start: problem.start + base,
 					end: problem.end + base,
 					statement: index,
-					replacements: problem.replacements.map((replacement) => ({ ...replacement, start: replacement.start + base, end: replacement.end + base })),
+					replacements: problem.replacements.map((replacement) => ({
+						...replacement,
+						start: replacement.start + base,
+						end: replacement.end + base,
+					})),
 				});
 			}
 		}
@@ -493,7 +561,11 @@ class DocumentInstance<S extends Statement> implements SqlDocument<S> {
 			...problem,
 			start: problem.start - base,
 			end: problem.end - base,
-			replacements: problem.replacements.map((replacement) => ({ ...replacement, start: replacement.start - base, end: replacement.end - base })),
+			replacements: problem.replacements.map((replacement) => ({
+				...replacement,
+				start: replacement.start - base,
+				end: replacement.end - base,
+			})),
 		}));
 	}
 
@@ -502,7 +574,9 @@ class DocumentInstance<S extends Statement> implements SqlDocument<S> {
 		const source = this.#source;
 		if (!isPlaceholderPlaced(source, ignore)) return this.knowledge;
 		const records = this.#records;
-		const index = records.findIndex((record) => record.textStart >= 0 && isPlaceholderIn(ignore, record.base + record.textStart, record.base + record.textEnd));
+		const index = records.findIndex((record) =>
+			record.textStart >= 0 && isPlaceholderIn(ignore, record.base + record.textStart, record.base + record.textEnd)
+		);
 		if (index < 0) return this.knowledge;
 		const record = records[index];
 		const start = record.base + record.textStart;
@@ -510,13 +584,26 @@ class DocumentInstance<S extends Statement> implements SqlDocument<S> {
 		const cached = this.#cursorKnowledge;
 		if (cached !== undefined && cached.index === index && cached.text === text) return cached.knowledge;
 		const operations = readStatement(this.#dialect, this.#parser, text);
-		const knowledge = foldKnowledge(records.filter((other) => other.textStart >= 0).map((other) => (other === record ? operations : this.#operationsOf(other))), this.#dialect.names.nameKey);
+		const knowledge = foldKnowledge(
+			records.filter((other) => other.textStart >= 0).map((
+				other,
+			) => (other === record ? operations : this.#operationsOf(other))),
+			this.#dialect.names.nameKey,
+		);
 		this.#cursorKnowledge = { index, text, knowledge };
 		return knowledge;
 	}
 
 	knowledgeAt(offset: number): DocumentKnowledge {
-		return this.#knowledgeWithout(wordRangeAt(this.#source, this.#text.tokens, offset, this.#dialect.completion.nameQuotes, this.#dialect.completion.wordTokenKinds));
+		return this.#knowledgeWithout(
+			wordRangeAt(
+				this.#source,
+				this.#text.tokens,
+				offset,
+				this.#dialect.completion.nameQuotes,
+				this.#dialect.completion.wordTokenKinds,
+			),
+		);
 	}
 
 	expectedAt(offset: number): string[] {
@@ -529,22 +616,45 @@ class DocumentInstance<S extends Statement> implements SqlDocument<S> {
 
 	scopeAt(offset: number): ScopeCompletion {
 		const analysis = this.#engine.analyze(this.#source, this.#text, offset);
-		return { ...syntaxOf(analysis), ...scopeOf(this.#dialect, this.#parser, this.#source, analysis.replace, analysis.cursor.statement) };
+		return {
+			...syntaxOf(analysis),
+			...scopeOf(this.#dialect, this.#parser, this.#source, analysis.replace, analysis.cursor.statement),
+		};
 	}
 
 	suggest(offset: number): SuggestionList {
 		const analysis = this.#engine.analyze(this.#source, this.#text, offset);
-		const scope: ScopeCompletion = { ...syntaxOf(analysis), ...scopeOf(this.#dialect, this.#parser, this.#source, analysis.replace, analysis.cursor.statement) };
+		const scope: ScopeCompletion = {
+			...syntaxOf(analysis),
+			...scopeOf(this.#dialect, this.#parser, this.#source, analysis.replace, analysis.cursor.statement),
+		};
 		this.#schemaIndex ??= new SchemaIndex(this.#dialect, this.#schema);
-		const list = buildSuggestions(scope, analysis, this.#knowledgeWithout(analysis.replace), this.#schemaIndex, keywordCaseAt(this.#keywordCase, this.#source, this.#text.tokens, scope));
+		const list = buildSuggestions(
+			scope,
+			analysis,
+			this.#knowledgeWithout(analysis.replace),
+			this.#schemaIndex,
+			keywordCaseAt(this.#keywordCase, this.#source, this.#text.tokens, scope),
+		);
 		const arrange = this.#arrangeSuggestions;
 		if (arrange === undefined) return list;
-		const context: SuggestionContext = { prefix: scope.prefix, qualifier: scope.qualifier, positions: scope.positions, relations: scope.relations, offset };
+		const context: SuggestionContext = {
+			prefix: scope.prefix,
+			qualifier: scope.qualifier,
+			positions: scope.positions,
+			relations: scope.relations,
+			offset,
+		};
 		return { ...list, suggestions: arrange(list.suggestions, context) };
 	}
 }
 
 /** Creates a document for a text of the dialect. `grammar` is the grammar of the tables of the dialect. */
-export function createSqlDocument<S extends Statement>(dialect: DocumentDialect<S>, grammar: Grammar, source: string, options: DocumentOptions = {}): SqlDocument<S> {
+export function createSqlDocument<S extends Statement>(
+	dialect: DocumentDialect<S>,
+	grammar: Grammar,
+	source: string,
+	options: DocumentOptions = {},
+): SqlDocument<S> {
 	return new DocumentInstance(dialect, grammar, source, options);
 }

@@ -1,6 +1,6 @@
-import type { CstNodes } from '../../generated/cst.ts';
-import { wordOf, type BuildContext } from '../cst.ts';
 import { childOf, createNode, findChild, hasToken } from '../../../../../shared/ast/cst.ts';
+import type { CstNodes } from '../../generated/cst.ts';
+import { type BuildContext, wordOf } from '../cst.ts';
 import type { CreateIndex } from '../types/tables.ts';
 import { buildAccessMethod, buildNullsDistinct } from './columns.ts';
 import { buildIndexElementList } from './dml.ts';

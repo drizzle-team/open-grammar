@@ -3,7 +3,17 @@
 // Create Wasm UDFs, Create Wasm TVFs, Control Flow Statements, Exceptions and Exception Handling, Anonymous Code Blocks,
 // ARRAY, RECORD, QUERY, %ROWTYPE and %TYPE, ECHO, ECHO SELECT, CALL, EXECUTE IMMEDIATE, INSERT_ALL, DROP FUNCTION, DROP
 // PROCEDURE and DROP AGGREGATE (dialects/singlestore/sources.md).
-import { addAlternatives, choice, list, nothing, optional, replaceRule, rule, sequence, token } from '../../../../generator/rules.ts';
+import {
+	addAlternatives,
+	choice,
+	list,
+	nothing,
+	optional,
+	replaceRule,
+	rule,
+	sequence,
+	token,
+} from '../../../../generator/rules.ts';
 import { definer_clause } from '../../../mysql/grammar/accounts.ts';
 import { expression, expression_list, not_keyword, string_constant } from '../../../mysql/grammar/expressions.ts';
 import * as k from '../../../mysql/grammar/keywords.ts';
@@ -56,7 +66,13 @@ export const null_modifier = rule(() => choice(sequence(not_keyword, k.NULL), k.
 
 /** The words before PROCEDURE, FUNCTION and AGGREGATE: OR REPLACE, TEMPORARY and EXTERNAL. */
 export const routine_prefix = rule(() =>
-	choice(sequence(k.OR, k.REPLACE), sequence(k.OR, k.REPLACE, k.TEMPORARY), k.TEMPORARY, sequence(k.OR, k.REPLACE, k.EXTERNAL), k.EXTERNAL),
+	choice(
+		sequence(k.OR, k.REPLACE),
+		sequence(k.OR, k.REPLACE, k.TEMPORARY),
+		k.TEMPORARY,
+		sequence(k.OR, k.REPLACE, k.EXTERNAL),
+		k.EXTERNAL,
+	)
 );
 
 // The body: `[DECLARE ...] BEGIN statements [EXCEPTION WHEN ...] END`.
@@ -72,13 +88,18 @@ export const procedural_type = rule(() =>
 		sequence(k.ARRAY, '(', any_type, optional(type_modifier_list), ')'),
 		sequence(s.RECORD, '(', field_definition_list, ')'),
 		sequence(column_ref, '%', choice(s.ROWTYPE, k.TYPE)),
-	),
+	)
 );
 export const any_type = rule(() => choice(parameter_type, procedural_type));
 
 /** A variable of a DECLARE section. A variable of QUERY can take a query without parentheses as its value. */
 export const variable_declaration = rule(() =>
-	sequence(identifier, any_type, optional(null_modifier), optional(sequence(choice('=', t.ASSIGN), choice(expression, select_no_parens)))),
+	sequence(
+		identifier,
+		any_type,
+		optional(null_modifier),
+		optional(sequence(choice('=', t.ASSIGN), choice(expression, select_no_parens))),
+	)
 );
 /** `DECLARE a INT; b INT = 1;`. A section can hold many variables, and a body can have many sections. */
 export const declare_section = rule(() => sequence(k.DECLARE, list(sequence(variable_declaration, ';'))));
@@ -91,14 +112,14 @@ export const block_core = rule(() =>
 		sequence(k.BEGIN, k.END),
 		sequence(k.BEGIN, procedural_statement_list, k.END),
 		sequence(k.BEGIN, procedural_statement_list, s.EXCEPTION, exception_handlers),
-	),
+	)
 );
 /** The handlers nest to the right, so that END after the last list needs no reduction before it. */
 export const exception_handlers = rule(() =>
 	choice(
 		sequence(k.WHEN, identifier, k.THEN, procedural_statement_list, k.END),
 		sequence(k.WHEN, identifier, k.THEN, procedural_statement_list, exception_handlers),
-	),
+	)
 );
 
 export const procedural_statement_list = rule(() => list(sequence(procedural_statement, ';')));
@@ -115,7 +136,7 @@ export const procedural_statement = rule(() =>
 		sequence(k.RETURN, optional(choice(expression, select_no_parens))),
 		sequence(s.RAISE, optional(expression)),
 		sequence(s.INSERT_ALL, '(', expression_list, ')'),
-	),
+	)
 );
 
 /** `+=`, which adds to a variable. */
@@ -127,9 +148,11 @@ export const assignment = rule(() =>
 		assignment_target,
 		choice('=', t.ASSIGN, ADD_ASSIGN_OPERATOR),
 		choice(expression, select_no_parens),
-	),
+	)
 );
-export const assignment_target = rule(() => choice(column_ref, sequence(column_ref, list(sequence('[', expression, ']')))));
+export const assignment_target = rule(() =>
+	choice(column_ref, sequence(column_ref, list(sequence('[', expression, ']'))))
+);
 
 /** The branches nest to the right, so that END after a list needs no reduction before it. */
 export const procedural_if = rule(() => sequence(k.IF, expression, k.THEN, procedural_if_branches));
@@ -138,20 +161,33 @@ export const procedural_if_branches = rule(() =>
 		sequence(procedural_statement_list, k.END, k.IF),
 		sequence(procedural_statement_list, k.ELSE, procedural_statement_list, k.END, k.IF),
 		sequence(procedural_statement_list, s.ELSIF, expression, k.THEN, procedural_if_branches),
-	),
+	)
 );
 
 /** LOOP, WHILE and FOR, with an optional label `<<name>>` before them and its name after END LOOP. */
-export const procedural_loop = rule(() => choice(loop_core, sequence(t.SHIFT_LEFT, identifier, t.SHIFT_RIGHT, loop_core)));
-export const loop_core = rule(() => sequence(loop_head, k.LOOP, procedural_statement_list, k.END, k.LOOP, optional(identifier)));
+export const procedural_loop = rule(() =>
+	choice(loop_core, sequence(t.SHIFT_LEFT, identifier, t.SHIFT_RIGHT, loop_core))
+);
+export const loop_core = rule(() =>
+	sequence(loop_head, k.LOOP, procedural_statement_list, k.END, k.LOOP, optional(identifier))
+);
 export const loop_head = rule(() =>
 	choice(
 		nothing,
 		sequence(k.WHILE, expression),
 		sequence(k.FOR, identifier, k.IN, expression),
 		sequence(k.FOR, identifier, k.IN, expression, '..', expression, optional(sequence(k.BY, expression))),
-		sequence(k.FOR, identifier, k.IN, REVERSE_RANGE, expression, '..', expression, optional(sequence(k.BY, expression))),
-	),
+		sequence(
+			k.FOR,
+			identifier,
+			k.IN,
+			REVERSE_RANGE,
+			expression,
+			'..',
+			expression,
+			optional(sequence(k.BY, expression)),
+		),
+	)
 );
 
 // The routines.
@@ -163,7 +199,7 @@ export const wasm_source = rule(() =>
 		sequence(s.HTTP, string_constant, optional(list(store_setting))),
 		sequence(s.LINK, qualified_name, string_constant),
 		sequence(choice(k.S3, s.AZURE, s.GCS), string_constant, optional(list(store_setting))),
-	),
+	)
 );
 export const wasm_body = rule(() =>
 	sequence(
@@ -174,7 +210,7 @@ export const wasm_body = rule(() =>
 		wasm_source,
 		optional(sequence(k.WITH, s.WIT, k.FROM, wasm_source)),
 		optional(sequence(k.USING, k.EXPORT, string_constant)),
-	),
+	)
 );
 
 /** The body of an external function: the service, its format, its link and its protocol. */
@@ -188,7 +224,7 @@ export const external_service = rule(() =>
 		optional(sequence(k.USING, s.DELIMITED, s.BATCHES)),
 		optional(sequence(s.LINK, qualified_name)),
 		optional(sequence(s.PROTOCOL, identifier)),
-	),
+	)
 );
 
 /** DEFINER stands directly before AS, because a body of MySQL after an account could start with `(`. */
@@ -221,10 +257,40 @@ export const functionParameters = addAlternatives(
 );
 
 export const createProcedure = replaceRule(create_procedure, {
-	expected: sequence(k.CREATE, optional(definer_clause), k.PROCEDURE, optional(if_not_exists), qualified_name, '(', optional(procedure_parameter_list), ')', routine_tail),
+	expected: sequence(
+		k.CREATE,
+		optional(definer_clause),
+		k.PROCEDURE,
+		optional(if_not_exists),
+		qualified_name,
+		'(',
+		optional(procedure_parameter_list),
+		')',
+		routine_tail,
+	),
 	replacement: choice(
-		sequence(k.CREATE, optional(definer_clause), k.PROCEDURE, optional(if_not_exists), qualified_name, '(', optional(procedure_parameter_list), ')', routine_tail),
-		sequence(k.CREATE, routine_prefix, k.PROCEDURE, optional(if_not_exists), qualified_name, '(', optional(procedure_parameter_list), ')', routine_tail),
+		sequence(
+			k.CREATE,
+			optional(definer_clause),
+			k.PROCEDURE,
+			optional(if_not_exists),
+			qualified_name,
+			'(',
+			optional(procedure_parameter_list),
+			')',
+			routine_tail,
+		),
+		sequence(
+			k.CREATE,
+			routine_prefix,
+			k.PROCEDURE,
+			optional(if_not_exists),
+			qualified_name,
+			'(',
+			optional(procedure_parameter_list),
+			')',
+			routine_tail,
+		),
 	),
 });
 
@@ -250,7 +316,9 @@ export const functionRests = addAlternatives(
 );
 
 /** CREATE AGGREGATE: the functions of its state, in PSQL or in Wasm. */
-export const create_aggregate = rule(() => choice(sequence(k.CREATE, aggregate_definition), sequence(k.CREATE, k.OR, k.REPLACE, aggregate_definition)));
+export const create_aggregate = rule(() =>
+	choice(sequence(k.CREATE, aggregate_definition), sequence(k.CREATE, k.OR, k.REPLACE, aggregate_definition))
+);
 export const aggregate_definition = rule(() =>
 	sequence(
 		k.AGGREGATE,
@@ -267,18 +335,20 @@ export const aggregate_definition = rule(() =>
 		optional(sequence(k.AS, wasm_body)),
 		list(aggregate_function),
 		optional(definer_clause),
-	),
+	)
 );
 export const aggregate_function = rule(() =>
 	sequence(
 		choice(s.INITIALIZE, k.ITERATE, k.MERGE, s.TERMINATE, s.SERIALIZE, s.DESERIALIZE, s.COPYMERGE, k.CLONE, s.DESTROY),
 		k.WITH,
 		qualified_name,
-	),
+	)
 );
 
 /** An argument of CALL and ECHO, by its place or as `name => value`. */
-export const call_argument_list = rule(() => list(choice(expression, sequence(identifier, NAMED_ARGUMENT_OPERATOR, expression)), { separator: ',' }));
+export const call_argument_list = rule(() =>
+	list(choice(expression, sequence(identifier, NAMED_ARGUMENT_OPERATOR, expression)), { separator: ',' })
+);
 
 export const call_argument_parentheses = rule(() => sequence('(', optional(call_argument_list), ')'));
 
@@ -289,7 +359,12 @@ export const callStatement = replaceRule(call_statement, {
 
 /** DROP of a procedure, a function or an aggregate, with `WITH ID n` of an overloaded routine and FORCE. */
 export const dropProgram = replaceRule(drop_program, {
-	expected: sequence(k.DROP, choice(k.PROCEDURE, k.FUNCTION, k.TRIGGER, k.EVENT, k.LIBRARY), optional(if_exists), qualified_name),
+	expected: sequence(
+		k.DROP,
+		choice(k.PROCEDURE, k.FUNCTION, k.TRIGGER, k.EVENT, k.LIBRARY),
+		optional(if_exists),
+		qualified_name,
+	),
 	replacement: sequence(
 		k.DROP,
 		choice(k.PROCEDURE, k.FUNCTION, k.TRIGGER, k.EVENT, k.LIBRARY, k.AGGREGATE),
@@ -308,4 +383,3 @@ export const programStatements = addAlternatives(
 	sequence(s.ECHO, choice(select_statement, sequence(qualified_name, '(', optional(call_argument_list), ')'))),
 	sequence(DO_BLOCK, procedural_block),
 );
-

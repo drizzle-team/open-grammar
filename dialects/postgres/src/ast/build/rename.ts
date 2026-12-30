@@ -1,22 +1,43 @@
+import {
+	childOf,
+	createNode,
+	createNodeAt,
+	findChild,
+	hasToken,
+	unexpectedNode,
+} from '../../../../../shared/ast/cst.ts';
 import type { CstElement, CstNode } from '../../../../../shared/parser/types.ts';
 import type { CstNodes } from '../../generated/cst.ts';
-import { wordOf, type BuildContext } from '../cst.ts';
-import { childOf, createNode, createNodeAt, findChild, hasToken, unexpectedNode } from '../../../../../shared/ast/cst.ts';
-import type { AlterObjectDepends, AlterObjectSchema, AlterOwner, DomainConstraintReference, ObjectReference, ObjectType, Rename } from '../types/utility.ts';
-import { buildDropBehavior } from './object-types.ts';
+import { type BuildContext, wordOf } from '../cst.ts';
+import type {
+	AlterObjectDepends,
+	AlterObjectSchema,
+	AlterOwner,
+	DomainConstraintReference,
+	ObjectReference,
+	ObjectType,
+	Rename,
+} from '../types/utility.ts';
 import { buildQualifiedName } from './names.ts';
+import { buildDropBehavior } from './object-types.ts';
 import { buildRoleSpecification } from './roles.ts';
 import { buildAlterTarget, buildObjectMember } from './utility-objects.ts';
 
 /** The children before the first child that starts the action, such as the token RENAME. */
-function splitAt(node: CstNodes['RenameStmt' | 'AlterOwnerStmt' | 'AlterObjectSchemaStmt' | 'AlterObjectDependsStmt'], isAction: (child: CstElement) => boolean): { target: CstElement[]; action: CstElement[] } {
+function splitAt(
+	node: CstNodes['RenameStmt' | 'AlterOwnerStmt' | 'AlterObjectSchemaStmt' | 'AlterObjectDependsStmt'],
+	isAction: (child: CstElement) => boolean,
+): { target: CstElement[]; action: CstElement[] } {
 	const index = node.children.findIndex(isAction);
 	if (index < 0) throw unexpectedNode(node);
 	return { target: node.children.slice(0, index), action: node.children.slice(index) };
 }
 
 /** The last child node of one of the kinds, such as the new name at the end of a RENAME. */
-function lastNodeOf(node: CstNodes['RenameStmt' | 'AlterObjectSchemaStmt' | 'AlterObjectDependsStmt'], ...kinds: string[]): CstNode {
+function lastNodeOf(
+	node: CstNodes['RenameStmt' | 'AlterObjectSchemaStmt' | 'AlterObjectDependsStmt'],
+	...kinds: string[]
+): CstNode {
 	for (let index = node.children.length - 1; index >= 0; index--) {
 		const child = node.children[index];
 		if (child.type === 'node' && kinds.includes(child.kind)) return child;
@@ -46,7 +67,9 @@ export function buildRename(ctx: BuildContext, node: CstNodes['RenameStmt']): Re
 			object = buildObjectMember(ctx, oldName, relation);
 		} else if (hasToken(node, 'CONSTRAINT')) {
 			objectType = alter.objectType === 'domain' ? 'domainConstraint' : 'tableConstraint';
-			object = alter.objectType === 'domain' ? buildDomainConstraint(ctx, oldName, relation as CstNodes['any_name']) : buildObjectMember(ctx, oldName, relation);
+			object = alter.objectType === 'domain'
+				? buildDomainConstraint(ctx, oldName, relation as CstNodes['any_name'])
+				: buildObjectMember(ctx, oldName, relation);
 		} else {
 			objectType = 'column';
 			relationType = alter.objectType;
@@ -65,7 +88,11 @@ export function buildRename(ctx: BuildContext, node: CstNodes['RenameStmt']): Re
 	});
 }
 
-function buildDomainConstraint(ctx: BuildContext, name: CstNodes['name'], domain: CstNodes['any_name']): DomainConstraintReference {
+function buildDomainConstraint(
+	ctx: BuildContext,
+	name: CstNodes['name'],
+	domain: CstNodes['any_name'],
+): DomainConstraintReference {
 	return createNodeAt<DomainConstraintReference>(name, domain.start, name.end, {
 		kind: 'domainConstraintReference',
 		name: wordOf(ctx.source, name),
@@ -98,7 +125,10 @@ export function buildAlterOwner(ctx: BuildContext, node: CstNodes['AlterOwnerStm
 }
 
 /** Builds an AlterObjectDependsStmt: `ALTER type object [NO] DEPENDS ON EXTENSION name`. */
-export function buildAlterObjectDepends(ctx: BuildContext, node: CstNodes['AlterObjectDependsStmt']): AlterObjectDepends {
+export function buildAlterObjectDepends(
+	ctx: BuildContext,
+	node: CstNodes['AlterObjectDependsStmt'],
+): AlterObjectDepends {
 	const { target } = splitAt(node, (child) => child.type === 'node' && child.kind === 'opt_no');
 	const alter = buildAlterTarget(ctx, node, target);
 	if (alter.hasIfExists) throw unexpectedNode(node);

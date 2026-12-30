@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { parse } from '../../../dialects/postgres/src/dialect.ts';
+import { tables } from '../../../dialects/postgres/src/generated/tables.ts';
 import { advanceStates, expectedTerminals, grammarOf, terminalOf } from '../../../shared/parser/index.ts';
 import { completeSyntax, expectedAt } from '../postgres.ts';
-import { tables } from '../../../dialects/postgres/src/generated/tables.ts';
-import { parse } from '../../../dialects/postgres/src/dialect.ts';
 
 function keywordsAt(text: string): readonly string[] {
 	return completeSyntax(text, text.length).keywords;
@@ -11,7 +11,14 @@ function keywordsAt(text: string): readonly string[] {
 
 test('the expected set equals one trial per terminal', () => {
 	const grammar = grammarOf(tables);
-	for (const kinds of [[], ['SELECT'], ['SELECT', 'ICONST', '+'], ['SELECT', 'IDENT', 'FROM', 'IDENT'], ['CREATE', 'TABLE', 'IDENT', '(']]) {
+	for (
+		const kinds of [[], ['SELECT'], ['SELECT', 'ICONST', '+'], ['SELECT', 'IDENT', 'FROM', 'IDENT'], [
+			'CREATE',
+			'TABLE',
+			'IDENT',
+			'(',
+		]]
+	) {
 		const states = [0];
 		let depth = 1;
 		for (const kind of kinds) depth = advanceStates(tables, states, depth, terminalOf(grammar, kind));
@@ -33,7 +40,22 @@ test('after WITH in a type the keyword is TIME', () => {
 
 test('after ALTER TABLE t the keywords are the ALTER TABLE subcommands', () => {
 	const found = keywordsAt('ALTER TABLE t ');
-	for (const keyword of ['ADD', 'ALTER', 'DROP', 'RENAME', 'OWNER', 'SET', 'RESET', 'ENABLE', 'DISABLE', 'ATTACH', 'DETACH', 'VALIDATE']) {
+	for (
+		const keyword of [
+			'ADD',
+			'ALTER',
+			'DROP',
+			'RENAME',
+			'OWNER',
+			'SET',
+			'RESET',
+			'ENABLE',
+			'DISABLE',
+			'ATTACH',
+			'DETACH',
+			'VALIDATE',
+		]
+	) {
 		assert.ok(found.includes(keyword), `${keyword} is missing`);
 	}
 	assert.ok(!found.includes('SELECT'));
@@ -42,7 +64,23 @@ test('after ALTER TABLE t the keywords are the ALTER TABLE subcommands', () => {
 
 test('at the statement start the keywords start statements, and no MODE token is among them', () => {
 	const found = keywordsAt('');
-	for (const keyword of ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'WITH', 'CREATE', 'ALTER', 'DROP', 'VALUES', 'TABLE', 'BEGIN', 'COMMIT', 'EXPLAIN']) {
+	for (
+		const keyword of [
+			'SELECT',
+			'INSERT',
+			'UPDATE',
+			'DELETE',
+			'WITH',
+			'CREATE',
+			'ALTER',
+			'DROP',
+			'VALUES',
+			'TABLE',
+			'BEGIN',
+			'COMMIT',
+			'EXPLAIN',
+		]
+	) {
 		assert.ok(found.includes(keyword), `${keyword} is missing`);
 	}
 	assert.ok(!found.some((keyword) => keyword.startsWith('MODE')));

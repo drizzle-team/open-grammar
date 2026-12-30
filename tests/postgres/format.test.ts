@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { format, type FormatOptions } from '../../dialects/postgres/src/index.ts';
 import { acceptedTexts } from '../kit/dialect.ts';
-import { assertCommentsKept, assertFormatKeepsCorpus, assertLongStatementsFormat, longFormatCases, standardComments } from '../kit/format.ts';
+import {
+	assertCommentsKept,
+	assertFormatKeepsCorpus,
+	assertLongStatementsFormat,
+	longFormatCases,
+	standardComments,
+} from '../kit/format.ts';
 import { kit } from './kit.ts';
 
 /** Checks the result, and that a second run changes nothing. */
@@ -97,7 +103,7 @@ test('format: INSERT, UPDATE, DELETE and MERGE', () => {
 
 test('format: the columns of a table and the options of a function get their own lines', () => {
 	formatsTo(
-		"create table t(id int primary key,price numeric(10,2) default 0); create function f(a int) returns int language sql as $$ select  1 $$",
+		'create table t(id int primary key,price numeric(10,2) default 0); create function f(a int) returns int language sql as $$ select  1 $$',
 		`
 		create table t (
 		  id int primary key,
@@ -112,16 +118,19 @@ test('format: the columns of a table and the options of a function get their own
 });
 
 test('format: spaces of signs, casts, subscripts, calls and operators', () => {
-	for (const line of [
-		'select -1, - -1, a - -1, +b',
-		"select a::int[], b[1:2], array[[1, 2], [3]], '1'::numeric(3, 1)",
-		'select count(*), f(a, b => 1), t.*, (c).d, x = any(y), x in (1, 2)',
-		'select a === b, a <=> b, a operator(pg_catalog.+) b, @ c',
-		'select sum(x) filter (where y) over (partition by z order by w)',
-		'create operator === (leftarg = int, rightarg = int, procedure = f)',
-		'grant select on t to u',
-	])
+	for (
+		const line of [
+			'select -1, - -1, a - -1, +b',
+			"select a::int[], b[1:2], array[[1, 2], [3]], '1'::numeric(3, 1)",
+			'select count(*), f(a, b => 1), t.*, (c).d, x = any(y), x in (1, 2)',
+			'select a === b, a <=> b, a operator(pg_catalog.+) b, @ c',
+			'select sum(x) filter (where y) over (partition by z order by w)',
+			'create operator === (leftarg = int, rightarg = int, procedure = f)',
+			'grant select on t to u',
+		]
+	) {
 		assert.equal(format(line), line);
+	}
 });
 
 test('format: a national string keeps its N next to the quote, and the type NCHAR keeps its space', () => {
@@ -165,7 +174,10 @@ test('format: a list of a statement without clauses breaks at its commas only wh
 });
 
 test('format: a statement with an error keeps its text, and the others are formatted', () => {
-	assert.equal(format('select  1;\nselect  from where  x;\nselect  2 from t'), 'select 1;\nselect  from where  x;\n\nselect 2\nfrom t');
+	assert.equal(
+		format('select  1;\nselect  from where  x;\nselect  2 from t'),
+		'select 1;\nselect  from where  x;\n\nselect 2\nfrom t',
+	);
 	assert.equal(format("select 'open"), "select 'open");
 	assert.equal(format(''), '');
 	assert.equal(format(' -- only\n'), '-- only');
@@ -173,18 +185,27 @@ test('format: a statement with an error keeps its text, and the others are forma
 
 test('format: a text that is an expression is formatted as one', () => {
 	assert.equal(format("((a=1)  AND(b = 'x  y'))"), "((a = 1) AND (b = 'x  y'))");
-	assert.equal(format('first_column = 1 and second_column = 2', { lineWidth: 24 }), 'first_column = 1\nand second_column = 2');
+	assert.equal(
+		format('first_column = 1 and second_column = 2', { lineWidth: 24 }),
+		'first_column = 1\nand second_column = 2',
+	);
 	assert.equal(format('a -- first\n+  b'), 'a -- first\n  + b');
 	assert.equal(format('a  = from'), 'a  = from');
 });
 
 test('format: the keyword case leaves names, types and functions alone', () => {
-	assert.equal(format('select Name, Upper(x), null::Int from T', { keywordCase: 'upper' }), 'SELECT Name, Upper(x), NULL::Int\nFROM T');
+	assert.equal(
+		format('select Name, Upper(x), null::Int from T', { keywordCase: 'upper' }),
+		'SELECT Name, Upper(x), NULL::Int\nFROM T',
+	);
 	assert.equal(format('SELECT Name FROM T', { keywordCase: 'lower' }), 'select Name\nfrom T');
 });
 
 test('format: very deep statements and very long lists keep their text or are formatted, without an error', () => {
-	assertLongStatementsFormat(kit, {}, [...longFormatCases, { sql: `select ${Array.from({ length: 10000 }, () => 'a').join('||')}`, lineCount: 10001 }]);
+	assertLongStatementsFormat(kit, {}, [...longFormatCases, {
+		sql: `select ${Array.from({ length: 10000 }, () => 'a').join('||')}`,
+		lineCount: 10001,
+	}]);
 });
 
 test('format: every accepted corpus statement keeps its tokens, a second run changes nothing, the result parses and has the same AST', () => {

@@ -1,7 +1,7 @@
-import type { CstNodes } from '../../generated/cst.ts';
-import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
 import { setOnce } from '../../../../../shared/ast/clauses.ts';
 import { childOf, createNode, findChild, hasToken } from '../../../../../shared/ast/cst.ts';
+import type { CstNodes } from '../../generated/cst.ts';
+import { type BuildContext, childrenOfKind, wordOf } from '../cst.ts';
 import type {
 	AlterForeignDataWrapper,
 	AlterForeignServer,
@@ -27,12 +27,24 @@ function namesOf(ctx: BuildContext, node: CstNodes['CreateForeignServerStmt' | '
 }
 
 /** Builds a create_generic_options: `OPTIONS (name 'value', ...)` or empty. */
-function buildCreateOptions(ctx: BuildContext, node: CstNodes['CreateFdwStmt' | 'CreateForeignServerStmt' | 'CreateForeignTableStmt' | 'CreateUserMappingStmt' | 'ImportForeignSchemaStmt']): DefinitionElement[] {
+function buildCreateOptions(
+	ctx: BuildContext,
+	node: CstNodes[
+		| 'CreateFdwStmt'
+		| 'CreateForeignServerStmt'
+		| 'CreateForeignTableStmt'
+		| 'CreateUserMappingStmt'
+		| 'ImportForeignSchemaStmt'
+	],
+): DefinitionElement[] {
 	const list = findChild(childOf(node, 'create_generic_options'), 'generic_option_list');
 	return list === null ? [] : buildGenericOptions(ctx, list);
 }
 
-function buildAlterOptions(ctx: BuildContext, node: CstNodes['AlterFdwStmt' | 'AlterForeignServerStmt' | 'AlterUserMappingStmt']): GenericOptionChange[] {
+function buildAlterOptions(
+	ctx: BuildContext,
+	node: CstNodes['AlterFdwStmt' | 'AlterForeignServerStmt' | 'AlterUserMappingStmt'],
+): GenericOptionChange[] {
 	const options = findChild(node, 'alter_generic_options');
 	return options === null ? [] : buildGenericOptionChanges(ctx, options);
 }
@@ -41,11 +53,18 @@ type WrapperFunctions = Pick<CreateForeignDataWrapper, 'handler' | 'validator' |
 
 /** Builds an opt_fdw_options or fdw_options. */
 function buildWrapperFunctions(ctx: BuildContext, node: CstNodes['opt_fdw_options' | 'fdw_options']): WrapperFunctions {
-	const fields: { -readonly [Name in keyof WrapperFunctions]: WrapperFunctions[Name] } = { handler: null, validator: null, connection: null };
+	const fields: { -readonly [Name in keyof WrapperFunctions]: WrapperFunctions[Name] } = {
+		handler: null,
+		validator: null,
+		connection: null,
+	};
 	const list = node.kind === 'fdw_options' ? node : findChild(node, 'fdw_options');
 	for (const item of list === null ? [] : childrenOfKind(list, 'fdw_option')) {
 		const name = findChild(item, 'handler_name');
-		const value = createNode<ForeignDataWrapperFunction>(item, { kind: 'foreignDataWrapperFunction', function: name === null ? null : buildHandlerName(ctx, name) });
+		const value = createNode<ForeignDataWrapperFunction>(item, {
+			kind: 'foreignDataWrapperFunction',
+			function: name === null ? null : buildHandlerName(ctx, name),
+		});
 		if (hasToken(item, 'HANDLER')) setOnce(fields, 'handler', value, 'HANDLER');
 		else if (hasToken(item, 'VALIDATOR')) setOnce(fields, 'validator', value, 'VALIDATOR');
 		else setOnce(fields, 'connection', value, 'CONNECTION');
@@ -56,10 +75,16 @@ function buildWrapperFunctions(ctx: BuildContext, node: CstNodes['opt_fdw_option
 /** Builds a handler_name: `name [attrs]`. */
 function buildHandlerName(ctx: BuildContext, node: CstNodes['handler_name']): string[] {
 	const attributes = findChild(node, 'attrs');
-	return [wordOf(ctx.source, childOf(node, 'name')), ...(attributes === null ? [] : buildQualifiedName(ctx, attributes))];
+	return [
+		wordOf(ctx.source, childOf(node, 'name')),
+		...(attributes === null ? [] : buildQualifiedName(ctx, attributes)),
+	];
 }
 
-export function buildCreateForeignDataWrapper(ctx: BuildContext, node: CstNodes['CreateFdwStmt']): CreateForeignDataWrapper {
+export function buildCreateForeignDataWrapper(
+	ctx: BuildContext,
+	node: CstNodes['CreateFdwStmt'],
+): CreateForeignDataWrapper {
 	return createNode<CreateForeignDataWrapper>(node, {
 		kind: 'createForeignDataWrapper',
 		name: wordOf(ctx.source, childOf(node, 'name')),
@@ -68,7 +93,10 @@ export function buildCreateForeignDataWrapper(ctx: BuildContext, node: CstNodes[
 	});
 }
 
-export function buildAlterForeignDataWrapper(ctx: BuildContext, node: CstNodes['AlterFdwStmt']): AlterForeignDataWrapper {
+export function buildAlterForeignDataWrapper(
+	ctx: BuildContext,
+	node: CstNodes['AlterFdwStmt'],
+): AlterForeignDataWrapper {
 	return createNode<AlterForeignDataWrapper>(node, {
 		kind: 'alterForeignDataWrapper',
 		name: wordOf(ctx.source, childOf(node, 'name')),
@@ -84,7 +112,10 @@ function buildVersion(ctx: BuildContext, node: CstNodes['foreign_server_version'
 }
 
 /** Builds a CreateForeignServerStmt. `VERSION NULL` is no version. */
-export function buildCreateForeignServer(ctx: BuildContext, node: CstNodes['CreateForeignServerStmt']): CreateForeignServer {
+export function buildCreateForeignServer(
+	ctx: BuildContext,
+	node: CstNodes['CreateForeignServerStmt'],
+): CreateForeignServer {
 	const [name, wrapper] = namesOf(ctx, node);
 	const serverType = findChild(childOf(node, 'opt_type'), 'Sconst');
 	return createNode<CreateForeignServer>(node, {
@@ -98,7 +129,10 @@ export function buildCreateForeignServer(ctx: BuildContext, node: CstNodes['Crea
 	});
 }
 
-export function buildAlterForeignServer(ctx: BuildContext, node: CstNodes['AlterForeignServerStmt']): AlterForeignServer {
+export function buildAlterForeignServer(
+	ctx: BuildContext,
+	node: CstNodes['AlterForeignServerStmt'],
+): AlterForeignServer {
 	const version = findChild(node, 'foreign_server_version');
 	return createNode<AlterForeignServer>(node, {
 		kind: 'alterForeignServer',
@@ -110,7 +144,10 @@ export function buildAlterForeignServer(ctx: BuildContext, node: CstNodes['Alter
 }
 
 /** Builds a CreateForeignTableStmt, with its column list or its PARTITION OF form. */
-export function buildCreateForeignTable(ctx: BuildContext, node: CstNodes['CreateForeignTableStmt']): CreateForeignTable {
+export function buildCreateForeignTable(
+	ctx: BuildContext,
+	node: CstNodes['CreateForeignTableStmt'],
+): CreateForeignTable {
 	const [table, parent] = childrenOfKind(node, 'qualified_name');
 	const inherit = findChild(node, 'OptInherit');
 	const inherits = inherit === null ? null : findChild(inherit, 'qualified_name_list');
@@ -128,7 +165,10 @@ export function buildCreateForeignTable(ctx: BuildContext, node: CstNodes['Creat
 	});
 }
 
-export function buildImportForeignSchema(ctx: BuildContext, node: CstNodes['ImportForeignSchemaStmt']): ImportForeignSchema {
+export function buildImportForeignSchema(
+	ctx: BuildContext,
+	node: CstNodes['ImportForeignSchemaStmt'],
+): ImportForeignSchema {
 	const [remoteSchema, server, localSchema] = namesOf(ctx, node);
 	const qualification = childOf(node, 'import_qualification');
 	const type = findChild(qualification, 'import_qualification_type');
@@ -137,7 +177,9 @@ export function buildImportForeignSchema(ctx: BuildContext, node: CstNodes['Impo
 		kind: 'importForeignSchema',
 		remoteSchema,
 		qualification: type === null ? 'all' : hasToken(type, 'EXCEPT') ? 'except' : 'limitTo',
-		tables: tables === null ? [] : childrenOfKind(tables, 'relation_expr').map((item) => buildRelationExpression(ctx, item, null, null)),
+		tables: tables === null
+			? []
+			: childrenOfKind(tables, 'relation_expr').map((item) => buildRelationExpression(ctx, item, null, null)),
 		server,
 		localSchema,
 		options: buildCreateOptions(ctx, node),

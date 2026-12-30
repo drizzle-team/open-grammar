@@ -10,7 +10,16 @@ import * as t from './tokens.ts';
 
 /** The kinds of the objects of access management. */
 export const access_object = rule(() =>
-	choice(k.USER, k.ROLE, k.QUOTA, sequence(k.ROW, k.POLICY), k.POLICY, t.SETTINGS_PROFILE, k.PROFILE, sequence(k.MASKING, k.POLICY)),
+	choice(
+		k.USER,
+		k.ROLE,
+		k.QUOTA,
+		sequence(k.ROW, k.POLICY),
+		k.POLICY,
+		t.SETTINGS_PROFILE,
+		k.PROFILE,
+		sequence(k.MASKING, k.POLICY),
+	)
 );
 
 export const access_statement = rule(() =>
@@ -25,8 +34,7 @@ export const access_statement = rule(() =>
 		sequence(k.SET, k.DEFAULT, k.ROLE, word_list),
 		sequence(k.CHECK, k.GRANT, word_list),
 		sequence(k.EXECUTE, k.AS, word_list),
-	),
+	)
 );
 
 export const securityStatements = continueRule(non_query_statement, () => access_statement);
-

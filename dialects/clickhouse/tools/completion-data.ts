@@ -13,7 +13,11 @@ const repositoryDir = resolve(fileURLToPath(import.meta.url), '..', '..', '..', 
 
 interface Catalog {
 	readonly version: string;
-	readonly functions: readonly { readonly name: string; readonly caseInsensitive: boolean; readonly isAggregate: boolean }[];
+	readonly functions: readonly {
+		readonly name: string;
+		readonly caseInsensitive: boolean;
+		readonly isAggregate: boolean;
+	}[];
 	readonly combinators: readonly string[];
 	readonly tableFunctions: readonly string[];
 	readonly engines: readonly string[];
@@ -24,7 +28,9 @@ interface Catalog {
 	readonly virtualColumns: readonly string[];
 }
 
-const catalog = JSON.parse(readFileSync(join(repositoryDir, 'tests/clickhouse/conformance/catalog.json'), 'utf8')) as Catalog;
+const catalog = JSON.parse(
+	readFileSync(join(repositoryDir, 'tests/clickhouse/conformance/catalog.json'), 'utf8'),
+) as Catalog;
 
 /** The names as a list of string literals, with about 120 characters on a line. */
 function lines(names: readonly string[]): string {
@@ -44,8 +50,10 @@ function lines(names: readonly string[]): string {
 
 const sensitive = catalog.functions.filter((item) => !item.caseInsensitive).map((item) => item.name);
 const insensitive = catalog.functions.filter((item) => item.caseInsensitive).map((item) => item.name);
-const list = (comment: string, name: string, names: readonly string[]): string => `/** ${comment} */\nexport const ${name}: readonly string[] = [\n${lines(names)}\n];\n`;
-const text = `// This file is written by \`node dialects/clickhouse/tools/completion-data.ts\` from the catalog of ClickHouse ${catalog.version}. Do not edit it.
+const list = (comment: string, name: string, names: readonly string[]): string =>
+	`/** ${comment} */\nexport const ${name}: readonly string[] = [\n${lines(names)}\n];\n`;
+const text =
+	`// This file is written by \`node dialects/clickhouse/tools/completion-data.ts\` from the catalog of ClickHouse ${catalog.version}. Do not edit it.
 
 /** The functions of system.functions whose name compares with its case. */
 export const caseSensitiveFunctions: readonly string[] = [
@@ -62,15 +70,61 @@ export const tableFunctions: readonly string[] = [
 ${lines(catalog.tableFunctions)}
 ];
 
-${list('The aggregate functions of system.functions.', 'aggregateFunctions', catalog.functions.filter((item) => item.isAggregate).map((item) => item.name))}
-${list('The combinators of system.aggregate_function_combinators, which follow the name of an aggregate function, as sumIf.', 'combinators', catalog.combinators)}
+${
+		list(
+			'The aggregate functions of system.functions.',
+			'aggregateFunctions',
+			catalog.functions.filter((item) => item.isAggregate).map((item) => item.name),
+		)
+	}
+${
+		list(
+			'The combinators of system.aggregate_function_combinators, which follow the name of an aggregate function, as sumIf.',
+			'combinators',
+			catalog.combinators,
+		)
+	}
 ${list('The engines of system.table_engines.', 'engines', catalog.engines)}
-${list('The data types of system.data_type_families whose name compares with its case.', 'caseSensitiveTypes', catalog.dataTypes.filter((item) => !item.caseInsensitive).map((item) => item.name))}
-${list('The data types of system.data_type_families whose name compares without regard to case.', 'caseInsensitiveTypes', catalog.dataTypes.filter((item) => item.caseInsensitive).map((item) => item.name))}
-${list('The formats of system.formats that read the data of INSERT.', 'inputFormats', catalog.formats.filter((item) => item.isInput).map((item) => item.name))}
-${list('The formats of system.formats that write the result of a query.', 'outputFormats', catalog.formats.filter((item) => item.isOutput).map((item) => item.name))}
+${
+		list(
+			'The data types of system.data_type_families whose name compares with its case.',
+			'caseSensitiveTypes',
+			catalog.dataTypes.filter((item) => !item.caseInsensitive).map((item) => item.name),
+		)
+	}
+${
+		list(
+			'The data types of system.data_type_families whose name compares without regard to case.',
+			'caseInsensitiveTypes',
+			catalog.dataTypes.filter((item) => item.caseInsensitive).map((item) => item.name),
+		)
+	}
+${
+		list(
+			'The formats of system.formats that read the data of INSERT.',
+			'inputFormats',
+			catalog.formats.filter((item) => item.isInput).map((item) => item.name),
+		)
+	}
+${
+		list(
+			'The formats of system.formats that write the result of a query.',
+			'outputFormats',
+			catalog.formats.filter((item) => item.isOutput).map((item) => item.name),
+		)
+	}
 ${list('The settings of system.settings.', 'settings', catalog.settings)}
 ${list('The codecs of system.codecs.', 'codecs', catalog.codecs)}
-${list('The virtual columns of the engines, which a table has without a definition.', 'virtualColumns', catalog.virtualColumns)}`;
+${
+		list(
+			'The virtual columns of the engines, which a table has without a definition.',
+			'virtualColumns',
+			catalog.virtualColumns,
+		)
+	}`;
 writeFileSync(join(repositoryDir, 'dialects/clickhouse/src/completion/data.ts'), text);
-console.log(`${sensitive.length + insensitive.length} functions, ${catalog.tableFunctions.length} table functions, ${catalog.settings.length} settings`);
+console.log(
+	`${
+		sensitive.length + insensitive.length
+	} functions, ${catalog.tableFunctions.length} table functions, ${catalog.settings.length} settings`,
+);

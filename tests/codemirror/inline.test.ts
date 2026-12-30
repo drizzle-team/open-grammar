@@ -1,12 +1,20 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import { createRandom } from '../kit/random.ts';
 import type { Completion } from '@codemirror/autocomplete';
 import { EditorState, StateEffect } from '@codemirror/state';
-import { diagnosticsOf, inlineSuggestionAt, parseStatusOf, sqlEditor, tabActionOf, updateEditorOptions, type SqlEditorOptions } from '../../codemirror/index.ts';
-import { documentField, reparseEffect } from '../../codemirror/state.ts';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+	diagnosticsOf,
+	inlineSuggestionAt,
+	parseStatusOf,
+	sqlEditor,
+	type SqlEditorOptions,
+	tabActionOf,
+	updateEditorOptions,
+} from '../../codemirror/index.ts';
 import { acceptInlineSpec, insertTextOf } from '../../codemirror/inline.ts';
+import { documentField, reparseEffect } from '../../codemirror/state.ts';
 import { postgresEditorDialect, type Suggestion } from '../../dialects/postgres/src/index.ts';
+import { createRandom } from '../kit/random.ts';
 import { editor, schema } from './simulator.ts';
 
 const withSchema = (initial: string, options: SqlEditorOptions = {}) => editor(initial, { schema, ...options });
@@ -18,14 +26,16 @@ test('inline: nothing before a letter is typed, then the rest of the keyword and
 	assert.equal(sql.inline(), 'ECT * FROM ');
 });
 
-for (const [keywordCase, typed, expected] of [
-	['upper', 'sel', 'ECT * FROM '],
-	['lower', 'sel', 'ect * from '],
-	['lower', 'SEL', 'ect * from '],
-	['typed', 'sel', 'ect * from '],
-	['typed', 'SEL', 'ECT * FROM '],
-	['typed', 'Sel', 'ECT * FROM '],
-] as const) {
+for (
+	const [keywordCase, typed, expected] of [
+		['upper', 'sel', 'ECT * FROM '],
+		['lower', 'sel', 'ect * from '],
+		['lower', 'SEL', 'ect * from '],
+		['typed', 'sel', 'ect * from '],
+		['typed', 'SEL', 'ECT * FROM '],
+		['typed', 'Sel', 'ECT * FROM '],
+	] as const
+) {
 	test(`inline: keyword case ${keywordCase} gives the rest of "${typed}" in the case of the suggestion`, () => {
 		assert.equal(withSchema('', { keywordCase }).type(typed).inline(), expected);
 	});
@@ -50,43 +60,47 @@ test('inline: nothing when the prefix already equals the suggestion', () => {
 	assert.equal(withSchema('select name▏ from users').inline(), '');
 });
 
-for (const [initial, expected] of [
-	['select * from ▏', 'users'],
-	['select * from users join ▏', 'users'],
-	['insert into ▏', 'users'],
-	['update ▏', 'users'],
-	['delete from ▏', 'users'],
-	['truncate ▏', 'users'],
-	['with recent as (select 1) select * from ▏', 'recent'],
-	['prepare items as select 1; execute ▏', 'items'],
-	['declare c cursor for select 1; fetch from ▏', 'c'],
-] as const) {
+for (
+	const [initial, expected] of [
+		['select * from ▏', 'users'],
+		['select * from users join ▏', 'users'],
+		['insert into ▏', 'users'],
+		['update ▏', 'users'],
+		['delete from ▏', 'users'],
+		['truncate ▏', 'users'],
+		['with recent as (select 1) select * from ▏', 'recent'],
+		['prepare items as select 1; execute ▏', 'items'],
+		['declare c cursor for select 1; fetch from ▏', 'c'],
+	] as const
+) {
 	test(`inline: the best name after a keyword that takes one: ${JSON.stringify(initial)}`, () => {
 		assert.equal(withSchema(initial).inline(), expected);
 	});
 }
 
-for (const initial of [
-	'select * from users, ▏',
-	'select * from users where id = ▏',
-	'select * from users where ▏',
-	'insert into users (▏',
-	'insert into users (id, ▏',
-	'update users set ▏',
-	'select * from users order by ▏',
-	'select * from users group by ▏',
-	'select * from users u join orders o on ▏',
-	'select u.▏ from users u',
-	'create table ▏',
-	'alter table ▏',
-	'select * from ▏ users;',
-	'select * from ▏ "Order Items";',
-	'execute ▏',
-	'create view ▏',
-	'create materialized view ▏',
-	'create table t (a int references ▏',
-	'select 1 into ▏ from users',
-] as const) {
+for (
+	const initial of [
+		'select * from users, ▏',
+		'select * from users where id = ▏',
+		'select * from users where ▏',
+		'insert into users (▏',
+		'insert into users (id, ▏',
+		'update users set ▏',
+		'select * from users order by ▏',
+		'select * from users group by ▏',
+		'select * from users u join orders o on ▏',
+		'select u.▏ from users u',
+		'create table ▏',
+		'alter table ▏',
+		'select * from ▏ users;',
+		'select * from ▏ "Order Items";',
+		'execute ▏',
+		'create view ▏',
+		'create materialized view ▏',
+		'create table t (a int references ▏',
+		'select 1 into ▏ from users',
+	] as const
+) {
 	test(`inline: quiet at ${JSON.stringify(initial)}`, () => {
 		assert.equal(withSchema(initial).inline(), '');
 	});
@@ -97,16 +111,18 @@ test('inline: a keyword after the cursor leaves the place empty', () => {
 	assert.equal(withSchema('select * from ▏;').inline(), 'users');
 });
 
-for (const [initial, expected] of [
-	['select * from ▏', 'select * from users▏'],
-	['select * from ▏;', 'select * from users▏;'],
-	['select * from ▏ ;', 'select * from users▏;'],
-	['select * from ▏ where x', 'select * from users▏ where x'],
-	['select * from ▏  \nwhere x', 'select * from users▏\nwhere x'],
-	['del▏ ', 'DELETE FROM ▏'],
-	['sel▏  ;', 'SELECT * FROM ▏;'],
-	['select * from users where na▏ = 1', 'select * from users where name▏ = 1'],
-] as const) {
+for (
+	const [initial, expected] of [
+		['select * from ▏', 'select * from users▏'],
+		['select * from ▏;', 'select * from users▏;'],
+		['select * from ▏ ;', 'select * from users▏;'],
+		['select * from ▏ where x', 'select * from users▏ where x'],
+		['select * from ▏  \nwhere x', 'select * from users▏\nwhere x'],
+		['del▏ ', 'DELETE FROM ▏'],
+		['sel▏  ;', 'SELECT * FROM ▏;'],
+		['select * from users where na▏ = 1', 'select * from users where name▏ = 1'],
+	] as const
+) {
 	test(`inline: accept gives no double space and joins no words: ${JSON.stringify(initial)}`, () => {
 		assert.equal(withSchema(initial).tab().text(), expected);
 	});
@@ -186,7 +202,8 @@ test('inline: a word continues by the best entry, also a column', () => {
 });
 
 test('inline: a quoted name continues only when its insert text continues the prefix', () => {
-	const onlyQuoted = (suggestions: readonly Suggestion[]) => suggestions.filter((suggestion) => suggestion.label === 'Order Items');
+	const onlyQuoted = (suggestions: readonly Suggestion[]) =>
+		suggestions.filter((suggestion) => suggestion.label === 'Order Items');
 	const sql = withSchema('select * from Ord▏', { arrangeSuggestions: onlyQuoted });
 	assert.equal(sql.inline(), '');
 	assert.deepEqual(sql.open().options(), ['Order Items']);
@@ -205,7 +222,10 @@ test('inline: without a schema, a table of the text is the best name', () => {
 	assert.equal(editor('select * from ▏').inline(), '');
 	assert.equal(editor('create table audit_log (id int);\nselect * from ▏').inline(), 'audit_log');
 	assert.equal(editor('create table audit_log (id int);\nselect * from audit_log where ac▏').inline(), '');
-	assert.equal(editor('create table audit_log (id int, actor text);\nselect * from audit_log where ac▏').inline(), 'tor');
+	assert.equal(
+		editor('create table audit_log (id int, actor text);\nselect * from audit_log where ac▏').inline(),
+		'tor',
+	);
 });
 
 test('inline: several statements, and a broken statement above the cursor', () => {
@@ -222,9 +242,11 @@ test('inline: undo after accept gives back the text before the accept', () => {
 });
 
 test('inline: arrangeSuggestions decides the best entry', () => {
-	const onlySchemas = (suggestions: readonly Suggestion[]) => suggestions.filter((suggestion) => suggestion.kind === 'schema');
+	const onlySchemas = (suggestions: readonly Suggestion[]) =>
+		suggestions.filter((suggestion) => suggestion.kind === 'schema');
 	assert.equal(withSchema('select * from ▏', { arrangeSuggestions: onlySchemas }).inline(), 'public');
-	const onlyKeywords = (suggestions: readonly Suggestion[]) => suggestions.filter((suggestion) => suggestion.kind === 'keyword');
+	const onlyKeywords = (suggestions: readonly Suggestion[]) =>
+		suggestions.filter((suggestion) => suggestion.kind === 'keyword');
 	assert.equal(withSchema('select * from ▏', { arrangeSuggestions: onlyKeywords }).inline(), '');
 });
 
@@ -245,7 +267,8 @@ test('inline: options change in a live editor', () => {
 
 // Tab with both visible: the popup entry wins, unless it is the entry of the inline suggestion.
 
-const completionOf = (suggestion: Suggestion): Completion => ({ label: suggestion.label, apply: insertTextOf(suggestion), suggestion }) as Completion;
+const completionOf = (suggestion: Suggestion): Completion =>
+	({ label: suggestion.label, apply: insertTextOf(suggestion), suggestion }) as Completion;
 
 test('tab: an open popup with the entry of the inline suggestion accepts the inline suggestion with its snippet', () => {
 	const sql = withSchema('').type('sel');
@@ -270,7 +293,24 @@ test('tab: an open popup with another entry accepts that entry', () => {
 test('inline: 2000 random keys never throw, and the inline text is the continuation of the best entry', () => {
 	const next = createRandom(20261215);
 	const characters = 'selctfromuwhrdinapy *,.();\n"';
-	const words = ['select ', 'from ', 'where ', 'join ', 'insert into ', 'update ', 'sel', 'fr', 'us', 'na', 'o.', 'u.', 'users u ', 'orders o ', 'id = ', ';\n'];
+	const words = [
+		'select ',
+		'from ',
+		'where ',
+		'join ',
+		'insert into ',
+		'update ',
+		'sel',
+		'fr',
+		'us',
+		'na',
+		'o.',
+		'u.',
+		'users u ',
+		'orders o ',
+		'id = ',
+		';\n',
+	];
 	const sql = withSchema('');
 	let accepted = 0;
 	for (let step = 0; step < 2000; step++) {
@@ -292,7 +332,9 @@ test('inline: 2000 random keys never throw, and the inline text is the continuat
 		const source = sql.state.doc.toString();
 		const list = sql.document.suggest(sql.offset);
 		const prefix = source.slice(list.replace.start, sql.offset);
-		const best = prefix === '' ? list.suggestions[0] : list.suggestions.find((suggestion) => insertTextOf(suggestion).toLowerCase().startsWith(prefix.toLowerCase()));
+		const best = prefix === ''
+			? list.suggestions[0]
+			: list.suggestions.find((suggestion) => insertTextOf(suggestion).toLowerCase().startsWith(prefix.toLowerCase()));
 		assert.ok(best !== undefined, `step ${step}: ${sql.text()}`);
 		assert.equal(inline.suggestion.label, best.label, `step ${step}: ${sql.text()}`);
 		assert.ok(inline.insert.startsWith(insertTextOf(best)), `step ${step}: ${sql.text()}`);
@@ -311,7 +353,10 @@ test('inline: nothing in a read-only editor', () => {
 });
 
 test('inline: a slow parse maps the marks, hides the inline suggestion, and the next frame parses', (context) => {
-	let state = EditorState.create({ doc: 'select a, b from t where c = 1;\n'.repeat(20000), extensions: [sqlEditor(postgresEditorDialect, { schema }).extension] });
+	let state = EditorState.create({
+		doc: 'select a, b from t where c = 1;\n'.repeat(20000),
+		extensions: [sqlEditor(postgresEditorDialect, { schema }).extension],
+	});
 	if (parseStatusOf(state).parseMilliseconds <= 30) {
 		context.skip('the parse is fast on this machine');
 		return;

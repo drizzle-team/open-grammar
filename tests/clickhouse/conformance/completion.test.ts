@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { insertedNames, joinCases, quotedNames, readBackStatement, readCompletionOracle } from './completion.ts';
 
 const oracle = readCompletionOracle();
-const missing = 'The stored answers have no answer for this statement. Run node tests/clickhouse/conformance/completion.ts --oracle.';
+const missing =
+	'The stored answers have no answer for this statement. Run node tests/clickhouse/conformance/completion.ts --oracle.';
 
 function joinAnswer(sql: string): boolean {
 	const answer = oracle.joins[sql];
@@ -19,11 +20,19 @@ test('the tables that the scope sees in ON and WHERE, and the columns that it of
 		for (const reference of item.references) {
 			const isAccepted = joinAnswer(reference.sql);
 			checked++;
-			if (isAccepted !== item.visible.has(reference.alias)) failures.push(`${item.text}: ${reference.sql.slice(item.offset).split(' ')[0]} is ${isAccepted ? 'accepted' : 'rejected'} by the server`);
+			if (isAccepted !== item.visible.has(reference.alias)) {
+				failures.push(
+					`${item.text}: ${reference.sql.slice(item.offset).split(' ')[0]} is ${
+						isAccepted ? 'accepted' : 'rejected'
+					} by the server`,
+				);
+			}
 		}
 		for (const suggestion of item.suggestions) {
 			checked++;
-			if (!joinAnswer(suggestion.sql)) failures.push(`${item.text}: the suggestion ${suggestion.inserted} is rejected by the server`);
+			if (!joinAnswer(suggestion.sql)) {
+				failures.push(`${item.text}: the suggestion ${suggestion.inserted} is rejected by the server`);
+			}
 		}
 	}
 	assert.deepEqual(failures, []);
@@ -45,5 +54,8 @@ test('a column of each keyword name is inserted so that the server reads back it
 	}
 	assert.deepEqual(failures, []);
 	const unquoted = quotedNames.filter((name) => inserted.get(name) === name);
-	assert.ok(unquoted.includes('default') && unquoted.includes('select') && unquoted.includes('Upper'), 'A keyword that the server reads as a name needs no quotes.');
+	assert.ok(
+		unquoted.includes('default') && unquoted.includes('select') && unquoted.includes('Upper'),
+		'A keyword that the server reads as a name needs no quotes.',
+	);
 });

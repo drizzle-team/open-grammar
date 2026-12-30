@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cursor } from '../kit/completion.ts';
 import { createDocument, type SchemaDescription } from '../../dialects/libsql/src/index.ts';
+import { cursor } from '../kit/completion.ts';
 
 const schema: SchemaDescription = {
 	schemas: [
-		{ name: 'main', relations: [{ name: 'users', kind: 'table', columns: [{ name: 'id' }, { name: 'name' }, { name: 'random' }] }] },
+		{
+			name: 'main',
+			relations: [{ name: 'users', kind: 'table', columns: [{ name: 'id' }, { name: 'name' }, { name: 'random' }] }],
+		},
 		{ name: 'temp', relations: [] },
 	],
 };
@@ -17,6 +20,6 @@ test('the completion offers the keywords of libSQL and the columns of the schema
 	};
 	assert.ok(labels('CREATE |').includes('FUNCTION'));
 	assert.ok(labels('BEGIN |').includes('READONLY'));
-	assert.ok(!labels('BEGIN |', ).includes('FUNCTION'));
+	assert.ok(!labels('BEGIN |').includes('FUNCTION'));
 	assert.deepEqual(labels('SELECT * FROM users WHERE |').slice(0, 3), ['id', 'name', 'random']);
 });

@@ -1,11 +1,18 @@
+import { hasToken, matchProduction, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { ProductionText } from '../../../../../shared/ast/typed-cst.ts';
 import type { CstNodes } from '../../generated/cst.ts';
-import { hasToken, matchProduction, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { BuildContext } from '../cst.ts';
 import type { ObjectType } from '../types/utility.ts';
 
 /** The object types of object_type_any_name, object_type_name, drop_type_name and object_type_name_on_any_name by production. */
-const objectTypes: Partial<Record<ProductionText<CstNodes['object_type_any_name' | 'object_type_name' | 'drop_type_name' | 'object_type_name_on_any_name']>, ObjectType>> = {
+const objectTypes: Partial<
+	Record<
+		ProductionText<
+			CstNodes['object_type_any_name' | 'object_type_name' | 'drop_type_name' | 'object_type_name_on_any_name']
+		>,
+		ObjectType
+	>
+> = {
 	TABLE: 'table',
 	SEQUENCE: 'sequence',
 	VIEW: 'view',
@@ -36,7 +43,11 @@ const objectTypes: Partial<Record<ProductionText<CstNodes['object_type_any_name'
 	TRIGGER: 'trigger',
 };
 
-function objectTypeOf(ctx: BuildContext, node: CstNodes['object_type_any_name' | 'drop_type_name' | 'object_type_name_on_any_name' | 'object_type_name'], kinds: readonly string[]): ObjectType {
+function objectTypeOf(
+	ctx: BuildContext,
+	node: CstNodes['object_type_any_name' | 'drop_type_name' | 'object_type_name_on_any_name' | 'object_type_name'],
+	kinds: readonly string[],
+): ObjectType {
 	if (!kinds.includes(node.kind)) throw unexpectedNode(node);
 	const { text: production, matched } = matchProduction(ctx, node);
 	if (production === 'drop_type_name') return objectTypeOf(ctx, matched.children[0], ['drop_type_name']);
@@ -51,7 +62,10 @@ export function buildObjectTypeAnyName(ctx: BuildContext, node: CstNodes['object
 }
 
 /** Builds an object_type_name or drop_type_name, such as `SCHEMA` or `FOREIGN DATA WRAPPER`. `PROCEDURAL LANGUAGE` is `language`. */
-export function buildObjectTypeName(ctx: BuildContext, node: CstNodes['drop_type_name' | 'object_type_name']): ObjectType {
+export function buildObjectTypeName(
+	ctx: BuildContext,
+	node: CstNodes['drop_type_name' | 'object_type_name'],
+): ObjectType {
 	return objectTypeOf(ctx, node, ['object_type_name', 'drop_type_name']);
 }
 

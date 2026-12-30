@@ -2,18 +2,18 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { skipBraces, skipComment, skipQuoted } from '../../../generator/c-text.ts';
 import {
+	type Alternative,
+	type AlternativeComments,
+	commentLines,
 	compareText,
 	placeComments,
 	printCode,
 	quote,
+	repositoryDir,
 	ruleBody,
-	commentLines,
+	type SourceComment,
 	trailingText,
 	writeAtomically,
-	repositoryDir,
-	type Alternative,
-	type AlternativeComments,
-	type SourceComment,
 } from '../../../generator/writer.ts';
 
 /**
@@ -30,9 +30,25 @@ export const sqliteImportedFile = 'dialects/sqlite/grammar/sqlite.ts';
 const command = 'npm run grammar:import:sqlite';
 const namespaceName = 'sqlite';
 const grammarName = 'sqliteGrammar';
-const helperNames = ['rule', 'continueRule', 'sequence', 'choice', 'optional', 'list', 'nothing', 'bindsLike', 'left', 'right', 'nonAssociative', 'token', 'fallback', 'baseGrammar'];
+const helperNames = [
+	'rule',
+	'continueRule',
+	'sequence',
+	'choice',
+	'optional',
+	'list',
+	'nothing',
+	'bindsLike',
+	'left',
+	'right',
+	'nonAssociative',
+	'token',
+	'fallback',
+	'baseGrammar',
+];
 const reservedWords = new Set(
-	'await break case catch class const continue debugger default delete do else enum export extends false finally for function if implements import in instanceof interface let new null package private protected public return static super switch this throw true try typeof var void while with yield'.split(' '),
+	'await break case catch class const continue debugger default delete do else enum export extends false finally for function if implements import in instanceof interface let new null package private protected public return static super switch this throw true try typeof var void while with yield'
+		.split(' '),
 );
 
 /** The macros that the default build defines for parse.y: none. Each `%ifdef` block of an option is out, and each `%ifndef` block is in. */
@@ -212,20 +228,25 @@ type Statement =
 	| { readonly kind: 'comment'; readonly comment: SourceComment }
 	| { readonly kind: 'list'; readonly directive: string; readonly symbols: ListSymbol[]; readonly line: number }
 	| {
-			readonly kind: 'production';
-			readonly left: string;
-			/** A multiterminal is written `A|B`. */
-			readonly symbols: readonly string[];
-			readonly precedenceSymbol: string | undefined;
-			readonly line: number;
-			readonly trailing: SourceComment[];
-	  };
+		readonly kind: 'production';
+		readonly left: string;
+		/** A multiterminal is written `A|B`. */
+		readonly symbols: readonly string[];
+		readonly precedenceSymbol: string | undefined;
+		readonly line: number;
+		readonly trailing: SourceComment[];
+	};
 
 function commentOf(source: string, item: Item, previousEnd: number): SourceComment {
 	const lineStart = source.lastIndexOf('\n', item.start - 1) + 1;
 	const before = source.slice(lineStart, item.start);
 	const isTrailing = before.trim() !== '';
-	return { text: item.text, isTrailing, hasBlankLineBefore: /\n[ \t]*\n/.test(source.slice(previousEnd, item.start)), indent: isTrailing ? '' : before };
+	return {
+		text: item.text,
+		isTrailing,
+		hasBlankLineBefore: /\n[ \t]*\n/.test(source.slice(previousEnd, item.start)),
+		indent: isTrailing ? '' : before,
+	};
 }
 
 /** Reads the declarations, productions and comments of a preprocessed Lemon grammar. Code blocks and the directives of C code are dropped. */
@@ -363,11 +384,16 @@ export function renderSqliteGrammar(parseText: string): string {
 			for (const symbol of statement.symbols) if (symbol.name !== '') precedences.set(symbol.name, level);
 		}
 	}
-	const nonterminals = new Set(statements.flatMap((statement) => (statement.kind === 'production' ? [statement.left] : [])));
+	const nonterminals = new Set(
+		statements.flatMap((statement) => (statement.kind === 'production' ? [statement.left] : [])),
+	);
 	const exportNames = new Map<string, string>();
 	for (const name of nonterminals) {
 		const exportName = reservedWords.has(name) || helperNames.includes(name) ? `${name}_` : name;
-		if (exportName === namespaceName || exportName === grammarName || exportName === 'precedence' || exportName === 'fallbacks') throw new Error(`The rule ${name} has a name that the file uses itself.`);
+		if (
+			exportName === namespaceName || exportName === grammarName || exportName === 'precedence'
+			|| exportName === 'fallbacks'
+		) throw new Error(`The rule ${name} has a name that the file uses itself.`);
 		exportNames.set(name, exportName);
 	}
 	const declared = new Set<string>();
@@ -390,7 +416,9 @@ export function renderSqliteGrammar(parseText: string): string {
 		if (name.includes('|')) {
 			const members = name.split('|');
 			const levels = new Set(members.map((member) => precedences.get(member) ?? 0));
-			if (levels.size > 1) throw new Error(`The members of ${name} have different precedences, which the rule format cannot express.`);
+			if (levels.size > 1) {
+				throw new Error(`The members of ${name} have different precedences, which the rule format cannot express.`);
+			}
 			return `choice(${members.join(', ')})`;
 		}
 		return exportNames.get(name) ?? name;
@@ -401,7 +429,13 @@ export function renderSqliteGrammar(parseText: string): string {
 	let fallbackLine: string | undefined;
 	let wildcard: string | undefined;
 	const flushComments = (): void => {
-		lines.push(...commentLines(pending.map((comment) => ({ ...comment, isTrailing: false, indent: comment.isTrailing ? '' : comment.indent })), '', true));
+		lines.push(
+			...commentLines(
+				pending.map((comment) => ({ ...comment, isTrailing: false, indent: comment.isTrailing ? '' : comment.indent })),
+				'',
+				true,
+			),
+		);
 		pending = [];
 	};
 
@@ -421,13 +455,23 @@ export function renderSqliteGrammar(parseText: string): string {
 				const entries: string[] = [];
 				for (;;) {
 					const current = statements[index] as Extract<Statement, { kind: 'list' }>;
-					const helper = current.directive === '%left' ? 'left' : current.directive === '%right' ? 'right' : 'nonAssociative';
+					const helper = current.directive === '%left'
+						? 'left'
+						: current.directive === '%right'
+						? 'right'
+						: 'nonAssociative';
 					const levelSymbols = current.symbols.filter((symbol) => symbol.name !== '');
 					for (const symbol of levelSymbols) if (!declared.has(symbol.name)) declare(symbol.name);
-					entries.push(`\t${helper}(${levelSymbols.map((symbol) => symbol.name).join(', ')}),${trailingText(levelSymbols.flatMap((symbol) => symbol.trailing), '\t')}`);
+					entries.push(
+						`\t${helper}(${levelSymbols.map((symbol) => symbol.name).join(', ')}),${
+							trailingText(levelSymbols.flatMap((symbol) => symbol.trailing), '\t')
+						}`,
+					);
 					let lookahead = index + 1;
 					const between: SourceComment[] = [];
-					while (statements[lookahead + between.length]?.kind === 'comment') between.push((statements[lookahead + between.length] as { comment: SourceComment }).comment);
+					while (statements[lookahead + between.length]?.kind === 'comment') {
+						between.push((statements[lookahead + between.length] as { comment: SourceComment }).comment);
+					}
 					if (!isPrecedence(statements[lookahead + between.length])) break;
 					entries.push(...commentLines(between, '\t'));
 					index = lookahead + between.length;
@@ -446,17 +490,26 @@ export function renderSqliteGrammar(parseText: string): string {
 				if (symbol.name !== '') declare(symbol.name, symbol.trailing);
 			}
 			if (directive === '%fallback') {
-				if (fallbackLine !== undefined) throw new Error('parse.y has two %fallback lines, which the import cannot write.');
+				if (fallbackLine !== undefined) {
+					throw new Error('parse.y has two %fallback lines, which the import cannot write.');
+				}
 				const [target, ...members] = names.map((symbol) => symbol.name);
 				const prefix = 'export const fallbacks = ';
-				fallbackLine = `${prefix}${printCode({ call: 'fallback', args: [target, ...members], isFilled: true }, 0, prefix.length)};`;
+				fallbackLine = `${prefix}${
+					printCode({ call: 'fallback', args: [target, ...members], isFilled: true }, 0, prefix.length)
+				};`;
 				lines.push(fallbackLine);
 			} else if (directive === '%wildcard') {
 				wildcard = names[0].name;
 			}
 			continue;
 		}
-		const group: Group = { left: statement.left, productions: [statement], above: pending, alternatives: [{ leading: [], trailing: statement.trailing }] };
+		const group: Group = {
+			left: statement.left,
+			productions: [statement],
+			above: pending,
+			alternatives: [{ leading: [], trailing: statement.trailing }],
+		};
 		pending = [];
 		let comments: SourceComment[] = [];
 		while (index + 1 < statements.length) {
@@ -476,15 +529,34 @@ export function renderSqliteGrammar(parseText: string): string {
 		}
 		pending = comments;
 		lines.push('', ...commentLines(group.above, '', false));
-		declareSymbols(group.productions.flatMap((production) => [...production.symbols, ...(production.precedenceSymbol === undefined ? [] : [production.precedenceSymbol])]));
-		const isOnlyPart = !statements.some((other) => other.kind === 'production' && other.left === group.left && !group.productions.includes(other));
-		const alternatives: Alternative[] = group.productions.map((production) => ({ symbols: production.symbols, precedenceSymbol: production.precedenceSymbol }));
+		declareSymbols(
+			group.productions.flatMap((
+				production,
+			) => [
+				...production.symbols,
+				...(production.precedenceSymbol === undefined ? [] : [production.precedenceSymbol]),
+			]),
+		);
+		const isOnlyPart = !statements.some((other) =>
+			other.kind === 'production' && other.left === group.left && !group.productions.includes(other)
+		);
+		const alternatives: Alternative[] = group.productions.map((production) => ({
+			symbols: production.symbols,
+			precedenceSymbol: production.precedenceSymbol,
+		}));
 		const code = ruleBody(group.left, alternatives, symbolCode, isTerminal, isOnlyPart);
-		const placed = placeComments(code, { above: [], hasBlankLineBefore: false, alternatives: group.alternatives, after: [] });
+		const placed = placeComments(code, {
+			above: [],
+			hasBlankLineBefore: false,
+			alternatives: group.alternatives,
+			after: [],
+		});
 		const exportName = exportNames.get(group.left)!;
 		const count = (partCounts.get(group.left) ?? 0) + 1;
 		partCounts.set(group.left, count);
-		const prefix = count === 1 ? `export const ${exportName} = rule(() => ` : `export const ${exportName}_${count} = continueRule(${exportName}, () => `;
+		const prefix = count === 1
+			? `export const ${exportName} = rule(() => `
+			: `export const ${exportName}_${count} = continueRule(${exportName}, () => `;
 		const suffix = count === 1 && exportName !== group.left ? `, ${quote(group.left)})` : ')';
 		lines.push(
 			...commentLines(placed.above, ''),
@@ -493,8 +565,13 @@ export function renderSqliteGrammar(parseText: string): string {
 		);
 	}
 	flushComments();
-	if (!hasPrecedence || fallbackLine === undefined || wildcard === undefined) throw new Error('parse.y has no precedence, %fallback or %wildcard declaration.');
-	const start = statements.find((statement) => statement.kind === 'production') as Extract<Statement, { kind: 'production' }>;
+	if (!hasPrecedence || fallbackLine === undefined || wildcard === undefined) {
+		throw new Error('parse.y has no precedence, %fallback or %wildcard declaration.');
+	}
+	const start = statements.find((statement) => statement.kind === 'production') as Extract<
+		Statement,
+		{ kind: 'production' }
+	>;
 	const body = [
 		...lines,
 		'',
@@ -515,7 +592,9 @@ export function renderSqliteGrammar(parseText: string): string {
 		'});',
 		'',
 	].join('\n');
-	const used = helperNames.filter((name) => new RegExp(`\\b${name}\\(`).test(body) || (name === 'nothing' && /\bnothing\b/.test(body)));
+	const used = helperNames.filter((name) =>
+		new RegExp(`\\b${name}\\(`).test(body) || (name === 'nothing' && /\bnothing\b/.test(body))
+	);
 	return [
 		`// This file is written by \`${command}\` from ${sqliteUpstreamName}/parse.y. Do not edit it.`,
 		`import { ${[...used].sort(compareText).join(', ')}, type BaseGrammar } from '../../../generator/rules.ts';`,

@@ -1,12 +1,22 @@
+import {
+	childOf,
+	createNode,
+	findChild,
+	hasToken,
+	productionOf,
+	unexpectedNode,
+} from '../../../../../shared/ast/cst.ts';
 import type { CstNodes } from '../../generated/cst.ts';
-import { childrenOfKind, type BuildContext } from '../cst.ts';
-import { childOf, createNode, findChild, hasToken, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import { type BuildContext, childrenOfKind } from '../cst.ts';
 import type { AlterTextSearchConfiguration, AlterTextSearchDictionary } from '../types/routines.ts';
 import { buildNameList, buildQualifiedName, buildQualifiedNameList } from './names.ts';
 import { buildDefinition } from './options.ts';
 
 /** Builds an AlterTSDictionaryStmt: `ALTER TEXT SEARCH DICTIONARY name (options)`. */
-export function buildAlterTextSearchDictionary(ctx: BuildContext, node: CstNodes['AlterTSDictionaryStmt']): AlterTextSearchDictionary {
+export function buildAlterTextSearchDictionary(
+	ctx: BuildContext,
+	node: CstNodes['AlterTSDictionaryStmt'],
+): AlterTextSearchDictionary {
 	return createNode<AlterTextSearchDictionary>(node, {
 		kind: 'alterTextSearchDictionary',
 		name: buildQualifiedName(ctx, childOf(node, 'any_name')),
@@ -15,7 +25,10 @@ export function buildAlterTextSearchDictionary(ctx: BuildContext, node: CstNodes
 }
 
 /** Builds an AlterTSConfigurationStmt. `WITH` and its lookahead form are one keyword. */
-export function buildAlterTextSearchConfiguration(ctx: BuildContext, node: CstNodes['AlterTSConfigurationStmt']): AlterTextSearchConfiguration {
+export function buildAlterTextSearchConfiguration(
+	ctx: BuildContext,
+	node: CstNodes['AlterTSConfigurationStmt'],
+): AlterTextSearchConfiguration {
 	const names = childrenOfKind(node, 'any_name');
 	const tokens = findChild(node, 'name_list');
 	const dictionaries = findChild(node, 'any_name_list');

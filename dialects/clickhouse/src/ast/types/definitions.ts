@@ -1,5 +1,5 @@
 export type { ObjectName } from '../../../../../shared/ast/utility.ts';
-import type { KindsOf, NodeOf, createMode, dropObjectType, namedObjectType } from '../schema.ts';
+import type { createMode, dropObjectType, KindsOf, namedObjectType, NodeOf } from '../schema.ts';
 import type { ClickhouseNodes } from './nodes.ts';
 
 /**

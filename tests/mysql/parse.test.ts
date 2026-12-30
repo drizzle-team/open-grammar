@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { parse, type CstElement, type MysqlOptions } from '../../dialects/mysql/src/index.ts';
+import { type CstElement, type MysqlOptions, parse } from '../../dialects/mysql/src/index.ts';
 import { reservedKeywords } from '../../dialects/mysql/src/keywords.ts';
 
 function errorsOf(source: string, options?: MysqlOptions): string[] {
-	return parse(source, options).errors.map((error) => `${error.kind} ${error.message} at "${source.slice(error.start, error.end)}"`);
+	return parse(source, options).errors.map((error) =>
+		`${error.kind} ${error.message} at "${source.slice(error.start, error.end)}"`
+	);
 }
 
 function assertAccepted(statements: readonly string[], options?: MysqlOptions): void {
@@ -17,9 +19,14 @@ function statementTexts(source: string, options?: MysqlOptions): string[] {
 	return parse(source, options).statements.map((statement) => source.slice(statement.start, statement.end));
 }
 
-function firstError(source: string, options?: MysqlOptions): { kind: string; message: string; code?: string; text: string } | undefined {
+function firstError(
+	source: string,
+	options?: MysqlOptions,
+): { kind: string; message: string; code?: string; text: string } | undefined {
 	const error = parse(source, options).errors[0];
-	return error === undefined ? undefined : { kind: error.kind, message: error.message, code: error.code, text: source.slice(error.start, error.end) };
+	return error === undefined
+		? undefined
+		: { kind: error.kind, message: error.message, code: error.code, text: source.slice(error.start, error.end) };
 }
 
 function tokenKindsOf(element: CstElement): string[] {
@@ -27,7 +34,15 @@ function tokenKindsOf(element: CstElement): string[] {
 }
 
 test('an optimizer hint directly after SELECT, INSERT, REPLACE, UPDATE or DELETE is a token of the CST', () => {
-	for (const source of ['SELECT /*+ BKA(t) */ 1', 'INSERT /*+ SET_VAR(a=1) */ INTO t VALUES (1)', 'REPLACE /*+ x */ INTO t VALUES (1)', 'UPDATE /*+ x */ t SET a = 1', 'DELETE /*+ x */ FROM t']) {
+	for (
+		const source of [
+			'SELECT /*+ BKA(t) */ 1',
+			'INSERT /*+ SET_VAR(a=1) */ INTO t VALUES (1)',
+			'REPLACE /*+ x */ INTO t VALUES (1)',
+			'UPDATE /*+ x */ t SET a = 1',
+			'DELETE /*+ x */ FROM t',
+		]
+	) {
 		const result = parse(source);
 		assert.deepEqual(result.errors, [], source);
 		assert.ok(tokenKindsOf(result.statements[0].cst).includes('HINT'), source);
@@ -39,8 +54,18 @@ test('an optimizer hint directly after SELECT, INSERT, REPLACE, UPDATE or DELETE
 });
 
 test('a syntax error names the token where the servers stop, with the SQLSTATE of error 1064', () => {
-	assert.deepEqual(firstError('SELEC 1'), { kind: 'syntax', message: 'syntax error near "SELEC"', code: '42000', text: 'SELEC' });
-	assert.deepEqual(firstError('SELECT 1 FROM'), { kind: 'syntax', message: 'syntax error at the end of the statement', code: '42000', text: '' });
+	assert.deepEqual(firstError('SELEC 1'), {
+		kind: 'syntax',
+		message: 'syntax error near "SELEC"',
+		code: '42000',
+		text: 'SELEC',
+	});
+	assert.deepEqual(firstError('SELECT 1 FROM'), {
+		kind: 'syntax',
+		message: 'syntax error at the end of the statement',
+		code: '42000',
+		text: '',
+	});
 	assert.equal(firstError('SELECT 1 FROM t WHERE x y')?.text, 'y');
 	assert.equal(firstError('SELECT 1 AS ?')?.text, '?');
 });
@@ -57,7 +82,7 @@ test('the parser takes the queries and writes of the manual', () => {
 		'SELECT a, COUNT(DISTINCT b) AS n FROM t GROUP BY a WITH ROLLUP HAVING n > 1 ORDER BY a DESC LIMIT 10 OFFSET 5',
 		'SELECT a, RANK() OVER w, SUM(b) OVER (PARTITION BY a ORDER BY b ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) FROM t WINDOW w AS (ORDER BY a)',
 		'SELECT * FROM t1 LEFT JOIN (t2, t3) ON t1.a = t2.a NATURAL JOIN t4 STRAIGHT_JOIN t5 USE INDEX (i) FOR UPDATE OF t1 SKIP LOCKED',
-		'SELECT * FROM t PARTITION (p1) AS x FORCE INDEX FOR JOIN (PRIMARY), LATERAL (SELECT 1) AS d (c), JSON_TABLE(@j, \'$[*]\' COLUMNS (i FOR ORDINALITY, v INT PATH \'$.v\' DEFAULT \'0\' ON EMPTY)) AS j',
+		"SELECT * FROM t PARTITION (p1) AS x FORCE INDEX FOR JOIN (PRIMARY), LATERAL (SELECT 1) AS d (c), JSON_TABLE(@j, '$[*]' COLUMNS (i FOR ORDINALITY, v INT PATH '$.v' DEFAULT '0' ON EMPTY)) AS j",
 		'(SELECT a FROM t ORDER BY a LIMIT 1) UNION DISTINCT (SELECT b FROM u) EXCEPT SELECT 3 INTERSECT TABLE v ORDER BY 1',
 		'VALUES ROW(1, 2), ROW(3, 4) ORDER BY column_0',
 		'TABLE t ORDER BY a LIMIT 2',
@@ -80,7 +105,9 @@ test('the parser takes the queries and writes of the manual', () => {
 });
 
 test('each non-reserved keyword can be a column and an alias, and each reserved keyword cannot', () => {
-	const keywords = JSON.parse(readFileSync(join(import.meta.dirname, 'conformance', 'keywords.json'), 'utf8')) as Array<{ word: string; reserved: Record<string, boolean> }>;
+	const keywords = JSON.parse(readFileSync(join(import.meta.dirname, 'conformance', 'keywords.json'), 'utf8')) as Array<
+		{ word: string; reserved: Record<string, boolean> }
+	>;
 	const options = new Set(['SQL_BUFFER_RESULT', 'SQL_NO_CACHE']);
 	const wrong: string[] = [];
 	for (const keyword of keywords) {
@@ -91,7 +118,9 @@ test('each non-reserved keyword can be a column and an alias, and each reserved 
 		if (asAlias !== isName || asColumn !== (isReserved || isName)) wrong.push(keyword.word);
 	}
 	assert.deepEqual(wrong, []);
-	const reservedSomewhere = keywords.filter((keyword) => Object.values(keyword.reserved).includes(true)).map((keyword) => keyword.word);
+	const reservedSomewhere = keywords.filter((keyword) => Object.values(keyword.reserved).includes(true)).map((
+		keyword,
+	) => keyword.word);
 	assert.deepEqual([...reservedKeywords], reservedSomewhere);
 });
 
@@ -108,7 +137,7 @@ test('the parser takes DROP, RENAME and TRUNCATE of tables', () => {
 
 test('the parser takes the statements of databases and views', () => {
 	assertAccepted([
-		'CREATE DATABASE IF NOT EXISTS shop DEFAULT CHARACTER SET = utf8mb4 COLLATE utf8mb4_bin ENCRYPTION = \'N\'',
+		"CREATE DATABASE IF NOT EXISTS shop DEFAULT CHARACTER SET = utf8mb4 COLLATE utf8mb4_bin ENCRYPTION = 'N'",
 		'CREATE SCHEMA shop',
 		'ALTER DATABASE shop READ ONLY = 1',
 		'ALTER SCHEMA DEFAULT CHARSET latin1',
@@ -125,7 +154,7 @@ test('the parser takes CREATE TABLE with columns, types, indexes, constraints, o
 	assertAccepted([
 		"CREATE TABLE shop.orders (id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY, code CHAR(8) CHARACTER SET ascii COLLATE ascii_bin UNIQUE KEY COMMENT 'code', total DECIMAL(10, 2) DEFAULT -1.5, state ENUM('new', 'paid') DEFAULT 'new', note TEXT, created TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3), location POINT NOT NULL SRID 4326, embedding VECTOR(3))",
 		'CREATE TEMPORARY TABLE IF NOT EXISTS t (a INT, b INT AS (a + 1) STORED, c INT GENERATED ALWAYS AS (a * 2) VIRTUAL INVISIBLE, d DOUBLE PRECISION, e NATIONAL CHAR VARYING(10), f LONG VARCHAR, g SERIAL)',
-		'CREATE TABLE items (id INT, order_id INT, CONSTRAINT fk_order FOREIGN KEY (order_id) REFERENCES orders (id) ON DELETE CASCADE ON UPDATE SET NULL, INDEX idx_order USING BTREE (order_id DESC, (id + 1)) COMMENT \'x\' INVISIBLE, FULLTEXT KEY (note), CHECK (id > 0) NOT ENFORCED, CONSTRAINT c2 CHECK (id < 10))',
+		"CREATE TABLE items (id INT, order_id INT, CONSTRAINT fk_order FOREIGN KEY (order_id) REFERENCES orders (id) ON DELETE CASCADE ON UPDATE SET NULL, INDEX idx_order USING BTREE (order_id DESC, (id + 1)) COMMENT 'x' INVISIBLE, FULLTEXT KEY (note), CHECK (id > 0) NOT ENFORCED, CONSTRAINT c2 CHECK (id < 10))",
 		"CREATE TABLE t (a INT) ENGINE = InnoDB, DEFAULT CHARSET = utf8mb4 ROW_FORMAT DYNAMIC COMMENT 'table' AUTO_INCREMENT 10 STATS_PERSISTENT DEFAULT TABLESPACE ts STORAGE DISK UNION = (a, b)",
 		'CREATE TABLE t LIKE shop.orders',
 		'CREATE TABLE t (LIKE shop.orders)',
@@ -144,7 +173,7 @@ test('the parser takes ALTER TABLE, CREATE INDEX and DROP INDEX', () => {
 		'ALTER TABLE t ALTER COLUMN c SET DEFAULT (1 + 1), ALTER c DROP DEFAULT, ALTER INDEX i INVISIBLE, ALTER CHECK c1 NOT ENFORCED, CHANGE COLUMN a b INT FIRST, MODIFY c BIGINT',
 		'ALTER TABLE t RENAME COLUMN a TO b, RENAME INDEX i TO j, RENAME TO u',
 		'ALTER TABLE t CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_bin, ALGORITHM = INPLACE, LOCK = NONE',
-		'ALTER TABLE t ENGINE = InnoDB COMMENT = \'x\', FORCE',
+		"ALTER TABLE t ENGINE = InnoDB COMMENT = 'x', FORCE",
 		'ALTER TABLE t DISCARD TABLESPACE',
 		'ALTER TABLE t ADD PARTITION (PARTITION p3 VALUES LESS THAN (30))',
 		'ALTER TABLE t REORGANIZE PARTITION p0, p1 INTO (PARTITION p VALUES LESS THAN (20))',
@@ -196,11 +225,11 @@ test('deeply nested program bodies do not overflow the stack', () => {
 test('the parser takes the stored programs and the body language of the manual', () => {
 	const statements = [
 		"CREATE DEFINER = 'admin'@'localhost' PROCEDURE IF NOT EXISTS db.p(IN a INT UNSIGNED, OUT b VARCHAR(20) CHARACTER SET utf8mb4, INOUT c DECIMAL(10, 2)) COMMENT 'x' NOT DETERMINISTIC READS SQL DATA SQL SECURITY INVOKER BEGIN DECLARE x, y INT DEFAULT 0; DECLARE e CONDITION FOR SQLSTATE '45000'; DECLARE c1 CURSOR FOR SELECT 1; DECLARE EXIT HANDLER FOR e, SQLEXCEPTION, NOT FOUND BEGIN END; OPEN c1; FETCH NEXT FROM c1 INTO x; CLOSE c1; END",
-		'CREATE FUNCTION f(n INT) RETURNS ENUM(\'a\', \'b\') DETERMINISTIC RETURN IF(n > 0, \'a\', \'b\')',
+		"CREATE FUNCTION f(n INT) RETURNS ENUM('a', 'b') DETERMINISTIC RETURN IF(n > 0, 'a', 'b')",
 		'CREATE PROCEDURE p() outer_block: BEGIN l: LOOP IF a THEN LEAVE l; ELSEIF b THEN ITERATE l; ELSE SET a = 1; END IF; END LOOP l; w: WHILE a DO SET a = a - 1; END WHILE w; REPEAT SET a = 1; UNTIL a END REPEAT; CASE a WHEN 1 THEN SELECT 1; ELSE BEGIN END; END CASE; END outer_block',
 		"CREATE PROCEDURE p() BEGIN DECLARE n INT; GET STACKED DIAGNOSTICS CONDITION 1 n = MYSQL_ERRNO; RESIGNAL SET MESSAGE_TEXT = 'x'; SIGNAL SQLSTATE VALUE '45000' SET MYSQL_ERRNO = 1001, MESSAGE_TEXT = n; END",
 		'CREATE FUNCTION f() RETURNS INT LANGUAGE JAVASCRIPT USING (lib, db.lib2 AS other) AS $$ return 1 $$',
-		'CREATE AGGREGATE FUNCTION IF NOT EXISTS g RETURNS REAL SONAME \'g.so\'',
+		"CREATE AGGREGATE FUNCTION IF NOT EXISTS g RETURNS REAL SONAME 'g.so'",
 		'CREATE TRIGGER IF NOT EXISTS t BEFORE UPDATE ON items FOR EACH ROW PRECEDES other SET NEW.a = OLD.a + 1',
 		"CREATE EVENT e ON SCHEDULE EVERY 1 HOUR STARTS CURRENT_TIMESTAMP + INTERVAL 1 DAY ENDS '2030-01-01' ON COMPLETION NOT PRESERVE DISABLE ON REPLICA COMMENT 'c' DO CALL p()",
 		"ALTER DEFINER = CURRENT_USER EVENT e ON SCHEDULE AT '2030-01-01 00:00:00' RENAME TO f ENABLE",
@@ -237,7 +266,7 @@ test('the parser takes the statements of accounts, sessions and administration o
 		"SHOW EXTENDED FULL COLUMNS FROM t IN db LIKE 'a%'",
 		'SHOW GRANTS FOR u USING r',
 		"SHOW BINLOG EVENTS IN 'log.000001' FROM 4 LIMIT 2, 10",
-		"EXPLAIN ANALYZE FORMAT = JSON INTO @plan FOR SCHEMA db SELECT * FROM t",
+		'EXPLAIN ANALYZE FORMAT = JSON INTO @plan FOR SCHEMA db SELECT * FROM t',
 		"CHANGE REPLICATION SOURCE TO SOURCE_HOST = 'h', SOURCE_PORT = 3306, PRIVILEGE_CHECKS_USER = 'p'@'h', IGNORE_SERVER_IDS = (1, 2) FOR CHANNEL c",
 		"CHANGE REPLICATION FILTER REPLICATE_DO_TABLE = (db.t), REPLICATE_WILD_IGNORE_TABLE = ('db.%'), REPLICATE_REWRITE_DB = ((a, b))",
 		"START REPLICA SQL_THREAD UNTIL SOURCE_LOG_FILE = 'f', SOURCE_LOG_POS = 4 USER = 'u' PASSWORD = 'p'",

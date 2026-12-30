@@ -39,8 +39,16 @@ test('subscripts, slices and field selections after a column', () => {
 });
 
 test('field selection on an expression in parentheses', () => {
-	assert.deepStrictEqual(expressionData('(t.c).f'), { kind: 'indirection', base: column('t', 'c'), path: [{ kind: 'fieldSelection', name: 'f' }] });
-	assert.deepStrictEqual(expressionData('(t.c).*'), { kind: 'indirection', base: column('t', 'c'), path: [{ kind: 'allFieldsSelection' }] });
+	assert.deepStrictEqual(expressionData('(t.c).f'), {
+		kind: 'indirection',
+		base: column('t', 'c'),
+		path: [{ kind: 'fieldSelection', name: 'f' }],
+	});
+	assert.deepStrictEqual(expressionData('(t.c).*'), {
+		kind: 'indirection',
+		base: column('t', 'c'),
+		path: [{ kind: 'allFieldsSelection' }],
+	});
 });
 
 test('a qualified relation name', () => {
@@ -49,18 +57,31 @@ test('a qualified relation name', () => {
 });
 
 test('any_name in COLLATE and a qualified function name', () => {
-	assert.deepStrictEqual(expressionData('a COLLATE pg_catalog."C"'), { kind: 'collate', expression: column('a'), collation: ['pg_catalog', 'C'] });
+	assert.deepStrictEqual(expressionData('a COLLATE pg_catalog."C"'), {
+		kind: 'collate',
+		expression: column('a'),
+		collation: ['pg_catalog', 'C'],
+	});
 	assert.deepStrictEqual((expressionData('s.f(1)') as { name: unknown }).name, ['s', 'f']);
 });
 
 test('qualified operator names', () => {
-	assert.deepStrictEqual(expressionData('a OPERATOR(pg_catalog.+) 1'), { kind: 'binaryExpression', operator: ['pg_catalog', '+'], left: column('a'), right: integer(1) });
+	assert.deepStrictEqual(expressionData('a OPERATOR(pg_catalog.+) 1'), {
+		kind: 'binaryExpression',
+		operator: ['pg_catalog', '+'],
+		left: column('a'),
+		right: integer(1),
+	});
 	assert.deepStrictEqual(expressionData('a OPERATOR(+) 1'), binary('+', column('a'), integer(1)));
 	assert.deepStrictEqual(expressionData('a ~~ b'), binary('~~', column('a'), column('b')));
 });
 
 test('a type name keeps its schema', () => {
-	assert.deepStrictEqual(expressionData('x::public.mytype'), { kind: 'cast', expression: column('x'), type: type(['public', 'mytype']) });
+	assert.deepStrictEqual(expressionData('x::public.mytype'), {
+		kind: 'cast',
+		expression: column('x'),
+		type: type(['public', 'mytype']),
+	});
 });
 
 test('an identifier u followed by the operator & is no Unicode identifier', () => {

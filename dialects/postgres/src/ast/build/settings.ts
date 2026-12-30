@@ -1,7 +1,15 @@
+import {
+	childOf,
+	createNode,
+	findChild,
+	hasToken,
+	matchProduction,
+	productionOf,
+	unexpectedNode,
+} from '../../../../../shared/ast/cst.ts';
 import type { ProductionText } from '../../../../../shared/ast/typed-cst.ts';
 import type { CstNodes } from '../../generated/cst.ts';
-import { childrenOfKind, nodeAt, wordOf, type BuildContext } from '../cst.ts';
-import { childOf, createNode, findChild, hasToken, matchProduction, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import { type BuildContext, childrenOfKind, nodeAt, wordOf } from '../cst.ts';
 import type { NullLiteral, StringLiteral } from '../types/expressions.ts';
 import type { QualifiedName } from '../types/node.ts';
 import type {
@@ -10,11 +18,11 @@ import type {
 	ResetSetting,
 	SetDefault,
 	SetFromCurrent,
-	SetTransaction,
-	SetTransactionSnapshot,
 	SettingChange,
 	SettingReset,
 	SettingValue,
+	SetTransaction,
+	SetTransactionSnapshot,
 	SetValue,
 } from '../types/utility.ts';
 import { buildConstant, buildStringLiteral } from './expressions.ts';
@@ -22,7 +30,10 @@ import { buildQualifiedName } from './names.ts';
 import { buildNumericOnly } from './options.ts';
 
 /** Builds a set_rest, set_rest_more or generic_set. */
-export function buildSetRest(ctx: BuildContext, node: CstNodes['set_rest' | 'set_rest_more' | 'generic_set']): SettingChange {
+export function buildSetRest(
+	ctx: BuildContext,
+	node: CstNodes['set_rest' | 'set_rest_more' | 'generic_set'],
+): SettingChange {
 	const { text, matched } = matchProduction(ctx, node);
 	switch (text) {
 		case 'set_rest_more':
@@ -36,28 +47,40 @@ export function buildSetRest(ctx: BuildContext, node: CstNodes['set_rest' | 'set
 				...buildTransactionModes(ctx, childOf(matched, 'transaction_mode_list')),
 			});
 		case 'var_name FROM CURRENT_P':
-			return createNode<SetFromCurrent>(node, { kind: 'setFromCurrent', name: buildQualifiedName(ctx, childOf(matched, 'var_name')) });
+			return createNode<SetFromCurrent>(node, {
+				kind: 'setFromCurrent',
+				name: buildQualifiedName(ctx, childOf(matched, 'var_name')),
+			});
 		case 'TIME ZONE zone_value':
 			return buildTimeZone(ctx, matched, childOf(matched, 'zone_value'));
 		case 'SCHEMA Sconst':
 			return setValue(matched, ['search_path'], [buildStringLiteral(ctx, childOf(matched, 'Sconst'))]);
 		case 'NAMES opt_encoding': {
 			const encoding = findChild(childOf(matched, 'opt_encoding'), 'Sconst');
-			return encoding === null ? setDefault(matched, ['client_encoding']) : setValue(matched, ['client_encoding'], [buildStringLiteral(ctx, encoding)]);
+			return encoding === null
+				? setDefault(matched, ['client_encoding'])
+				: setValue(matched, ['client_encoding'], [buildStringLiteral(ctx, encoding)]);
 		}
 		case 'ROLE NonReservedWord_or_Sconst':
 			return setValue(matched, ['role'], [buildBooleanOrString(ctx, childOf(matched, 'NonReservedWord_or_Sconst'))]);
 		case 'SESSION AUTHORIZATION NonReservedWord_or_Sconst':
-			return setValue(matched, ['session_authorization'], [buildBooleanOrString(ctx, childOf(matched, 'NonReservedWord_or_Sconst'))]);
+			return setValue(matched, ['session_authorization'], [
+				buildBooleanOrString(ctx, childOf(matched, 'NonReservedWord_or_Sconst')),
+			]);
 		case 'SESSION AUTHORIZATION DEFAULT':
 			return setDefault(matched, ['session_authorization']);
 		case 'XML_P OPTION document_or_content': {
 			const value = childOf(matched, 'document_or_content');
 			const text = hasToken(value, 'DOCUMENT_P') ? 'DOCUMENT' : 'CONTENT';
-			return setValue(matched, ['xmloption'], [createNode<StringLiteral>(value, { kind: 'stringLiteral', value: text })]);
+			return setValue(matched, ['xmloption'], [
+				createNode<StringLiteral>(value, { kind: 'stringLiteral', value: text }),
+			]);
 		}
 		case 'TRANSACTION SNAPSHOT Sconst':
-			return createNode<SetTransactionSnapshot>(node, { kind: 'setTransactionSnapshot', snapshot: wordOf(ctx.source, childOf(matched, 'Sconst')) });
+			return createNode<SetTransactionSnapshot>(node, {
+				kind: 'setTransactionSnapshot',
+				snapshot: wordOf(ctx.source, childOf(matched, 'Sconst')),
+			});
 	}
 	if (node.kind === 'generic_set') return buildGenericSet(ctx, node);
 	throw unexpectedNode(node);
@@ -86,12 +109,19 @@ export function buildSettingValue(ctx: BuildContext, node: CstNodes['var_value']
  * Builds an opt_boolean_or_string or NonReservedWord_or_Sconst as a string literal.
  * `TRUE`, `FALSE`, `ON` and a word give their names in lower case.
  */
-export function buildBooleanOrString(ctx: BuildContext, node: CstNodes['opt_boolean_or_string' | 'NonReservedWord_or_Sconst']): StringLiteral {
+export function buildBooleanOrString(
+	ctx: BuildContext,
+	node: CstNodes['opt_boolean_or_string' | 'NonReservedWord_or_Sconst'],
+): StringLiteral {
 	return createNode<StringLiteral>(node, { kind: 'stringLiteral', value: wordOf(ctx.source, node) });
 }
 
 /** `TIME ZONE value`. `DEFAULT` and `LOCAL` set the default. */
-function buildTimeZone(ctx: BuildContext, node: CstNodes['set_rest_more'], value: CstNodes['zone_value']): SettingChange {
+function buildTimeZone(
+	ctx: BuildContext,
+	node: CstNodes['set_rest_more'],
+	value: CstNodes['zone_value'],
+): SettingChange {
 	const name = ['timezone'];
 	const { text, matched } = matchProduction(ctx, value);
 	switch (text) {
@@ -100,7 +130,9 @@ function buildTimeZone(ctx: BuildContext, node: CstNodes['set_rest_more'], value
 			return setDefault(node, name);
 		case 'Sconst':
 		case 'IDENT':
-			return setValue(node, name, [createNode<StringLiteral>(value, { kind: 'stringLiteral', value: wordOf(ctx.source, value) })]);
+			return setValue(node, name, [
+				createNode<StringLiteral>(value, { kind: 'stringLiteral', value: wordOf(ctx.source, value) }),
+			]);
 		case 'NumericOnly':
 			return setValue(node, name, [buildNumericOnly(ctx, childOf(matched, 'NumericOnly'))]);
 		case 'ConstInterval Sconst opt_interval':
@@ -111,7 +143,11 @@ function buildTimeZone(ctx: BuildContext, node: CstNodes['set_rest_more'], value
 	throw unexpectedNode(value);
 }
 
-function setValue(node: CstNodes['generic_set' | 'set_rest_more'], name: QualifiedName, values: SettingValue[]): SetValue {
+function setValue(
+	node: CstNodes['generic_set' | 'set_rest_more'],
+	name: QualifiedName,
+	values: SettingValue[],
+): SetValue {
 	return createNode<SetValue>(node, { kind: 'setValue', name, values });
 }
 
@@ -144,7 +180,10 @@ function resetSetting(node: CstNodes['generic_reset' | 'reset_rest'], name: Qual
 }
 
 /** Builds a SetResetClause or FunctionSetResetClause: `SET ...` or `RESET ...`. */
-export function buildSetResetClause(ctx: BuildContext, node: CstNodes['FunctionSetResetClause' | 'SetResetClause']): SettingChange | SettingReset {
+export function buildSetResetClause(
+	ctx: BuildContext,
+	node: CstNodes['FunctionSetResetClause' | 'SetResetClause'],
+): SettingChange | SettingReset {
 	const reset = findChild(node, 'VariableResetStmt');
 	if (reset !== null) return buildResetRest(ctx, childOf(reset, 'reset_rest'));
 	return buildSetRest(ctx, findChild(node, 'set_rest') ?? childOf(node, 'set_rest_more'));
@@ -160,9 +199,16 @@ const isolationLevels: Partial<Record<ProductionText<CstNodes['iso_level']>, Iso
 type TransactionModes = Pick<SetTransaction, 'isolationLevel' | 'isReadOnly' | 'isDeferrable'>;
 
 /** Builds a transaction_mode_list or transaction_mode_list_or_empty. The last one of a repeated mode counts. */
-export function buildTransactionModes(ctx: BuildContext, node: CstNodes['transaction_mode_list_or_empty' | 'transaction_mode_list']): TransactionModes {
+export function buildTransactionModes(
+	ctx: BuildContext,
+	node: CstNodes['transaction_mode_list_or_empty' | 'transaction_mode_list'],
+): TransactionModes {
 	const list = node.kind === 'transaction_mode_list' ? node : findChild(node, 'transaction_mode_list');
-	const modes: { -readonly [Name in keyof TransactionModes]: TransactionModes[Name] } = { isolationLevel: null, isReadOnly: null, isDeferrable: null };
+	const modes: { -readonly [Name in keyof TransactionModes]: TransactionModes[Name] } = {
+		isolationLevel: null,
+		isReadOnly: null,
+		isDeferrable: null,
+	};
 	for (const item of list === null ? [] : childrenOfKind(list, 'transaction_mode_item')) {
 		const { text: production, matched } = matchProduction(ctx, item);
 		switch (production) {

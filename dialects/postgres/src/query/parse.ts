@@ -2,9 +2,9 @@ import { readProductionTexts } from '../../../../shared/ast/cst.ts';
 import { AstBuildError } from '../../../../shared/ast/errors.ts';
 import { ParseRunner } from '../../../../shared/parser/dialect-parser.ts';
 import type { CstNode, ParseError } from '../../../../shared/parser/types.ts';
-import { createAstBuilder } from '../ast/builder.ts';
 import { buildSelectStatement } from '../ast/build/queries.ts';
 import { buildCreateMaterializedView, buildCreateView } from '../ast/build/views.ts';
+import { createAstBuilder } from '../ast/builder.ts';
 import { nodeAt } from '../ast/cst.ts';
 import type { SelectStatement } from '../ast/types/queries.ts';
 import type { CreateMaterializedView, CreateView } from '../ast/types/tables.ts';
@@ -25,7 +25,11 @@ export type QueryStatement = SelectStatement | CreateView | CreateMaterializedVi
 
 const runner = new ParseRunner(queryDialect);
 const productionTexts = readProductionTexts(queryDialect.tables);
-const statementBuilder = createAstBuilder(queryDialect.tables, { SelectStmt: buildSelectStatement, ViewStmt: buildCreateView, CreateMatViewStmt: buildCreateMaterializedView });
+const statementBuilder = createAstBuilder(queryDialect.tables, {
+	SelectStmt: buildSelectStatement,
+	ViewStmt: buildCreateView,
+	CreateMatViewStmt: buildCreateMaterializedView,
+});
 
 /**
  * Parses a text that holds what the definition describes and nothing else, for example a column default.
@@ -43,14 +47,28 @@ export function parseAst<Result>(source: string, definition: AstDefinition<Resul
 	} catch (error) {
 		// A text that the grammar accepts and the server rejects, such as a repeated DEFAULT, is an error of the text.
 		if (!(error instanceof AstBuildError)) throw error;
-		return { cst, ast: null, errors: [{ kind: 'check', message: error.message, start: node.start, end: node.end, statement: 0 }] };
+		return {
+			cst,
+			ast: null,
+			errors: [{ kind: 'check', message: error.message, start: node.start, end: node.end, statement: 0 }],
+		};
 	}
 	const { kind } = definition;
 	if (kind === undefined) return { cst, ast: result, errors };
 	const nodes = (Array.isArray(result) ? result : [result]) as ({ readonly kind: string } | null)[];
 	const other = nodes.find((item) => item?.kind !== kind);
 	if (other === undefined) return { cst, ast: result, errors };
-	return { cst, ast: null, errors: [{ kind: 'check', message: `expected ${kind} but found ${other?.kind ?? 'no node'}`, start: node.start, end: node.end, statement: 0 }] };
+	return {
+		cst,
+		ast: null,
+		errors: [{
+			kind: 'check',
+			message: `expected ${kind} but found ${other?.kind ?? 'no node'}`,
+			start: node.start,
+			end: node.end,
+			statement: 0,
+		}],
+	};
 }
 
 /**
@@ -72,14 +90,27 @@ export function buildAst<Result>(definition: AstDefinition<Result>, node: CstNod
  */
 export function parse(source: string): ParsedAst<QueryStatement> {
 	const result = runner.parse(source);
-	const statements = result.statements.filter((statement) => statement.start !== statement.end || statement.errors.length > 0);
+	const statements = result.statements.filter((statement) =>
+		statement.start !== statement.end || statement.errors.length > 0
+	);
 	if (statements.length === 1) {
 		const [{ cst, errors }] = statements;
 		// The statement builder has only the builders of the three statement kinds.
-		return { cst, ast: errors.length > 0 ? null : (statementBuilder.build(source, statements[0]) as QueryStatement), errors };
+		return {
+			cst,
+			ast: errors.length > 0 ? null : (statementBuilder.build(source, statements[0]) as QueryStatement),
+			errors,
+		};
 	}
 	const { cst } = runner.parseWhole(source);
 	if (statements.length === 0) return { cst, ast: null, errors: [] };
 	const [, { start, end, index }] = statements;
-	return { cst, ast: null, errors: [result.errors[0] ?? { kind: 'check', message: 'the text has more than one statement', start, end, statement: index }] };
+	return {
+		cst,
+		ast: null,
+		errors: [
+			result.errors[0]
+				?? { kind: 'check', message: 'the text has more than one statement', start, end, statement: index },
+		],
+	};
 }

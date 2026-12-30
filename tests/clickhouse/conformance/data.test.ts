@@ -23,7 +23,12 @@ type Catalog = {
 	virtualColumns: string[];
 };
 
-const parseSettings = ['allow_settings_after_format_in_insert', 'implicit_select', 'max_parser_depth', 'max_parser_backtracks'];
+const parseSettings = [
+	'allow_settings_after_format_in_insert',
+	'implicit_select',
+	'max_parser_depth',
+	'max_parser_backtracks',
+];
 
 function checkAnswers(entries: ReadonlyArray<{ sql: string }>, answers: readonly Answer[]) {
 	assert.equal(answers.length, entries.length, 'Each statement has one answer.');
@@ -35,7 +40,10 @@ function checkAnswers(entries: ReadonlyArray<{ sql: string }>, answers: readonly
 		assert.ok(Number.isInteger(answer.code) && answer.code > 0);
 		assert.equal(typeof answer.message, 'string');
 		const position = answer.position;
-		assert.ok(position === null || (Number.isInteger(position) && position >= 0 && position <= entries[index].sql.length), `The position of statement ${index} lies in its text.`);
+		assert.ok(
+			position === null || (Number.isInteger(position) && position >= 0 && position <= entries[index].sql.length),
+			`The position of statement ${index} lies in its text.`,
+		);
 	});
 }
 
@@ -58,13 +66,19 @@ test('each statement of the corpus names its file and line and has an answer', (
 		assert.ok(Number.isInteger(entry.line) && entry.line > 0);
 		assert.ok(entry.sql.trim().length > 0);
 		assert.equal(entry.sql, entry.sql.trim(), 'A statement has no white space at its ends.');
-		for (const name of Object.keys(entry.settings ?? {})) assert.ok(parseSettings.includes(name), `${name} is a setting that the parser reads.`);
+		for (const name of Object.keys(entry.settings ?? {})) {
+			assert.ok(parseSettings.includes(name), `${name} is a setting that the parser reads.`);
+		}
 		assert.ok(entry.hint === undefined || entry.hint.length > 0);
 	}
 	checkAnswers(entries, answers);
 	assert.ok(answers.some((answer) => answer.accepted));
 	assert.ok(answers.some((answer) => !answer.accepted && answer.code === 62 && answer.position !== null));
-	assert.equal(new Set(entries.map((entry) => JSON.stringify([entry.sql, entry.settings ?? {}]))).size, entries.length, 'Each statement appears once.');
+	assert.equal(
+		new Set(entries.map((entry) => JSON.stringify([entry.sql, entry.settings ?? {}]))).size,
+		entries.length,
+		'Each statement appears once.',
+	);
 });
 
 test('the structure cases show the grouping of the operator table', () => {
@@ -85,7 +99,9 @@ test('the keyword list holds the words and phrases of the parser', () => {
 	assert.ok(keywords.length > 500);
 	assert.deepEqual(keywords, [...new Set(keywords)].sort(), 'The list is sorted and has no duplicates.');
 	for (const keyword of keywords) assert.match(keyword, /^[A-Za-z_0-9]+( [A-Za-z_0-9]+)*$/);
-	for (const keyword of ['SELECT', 'ADD COLUMN', 'GLOBAL NOT IN', 'IS NOT DISTINCT FROM']) assert.ok(keywords.includes(keyword), keyword);
+	for (const keyword of ['SELECT', 'ADD COLUMN', 'GLOBAL NOT IN', 'IS NOT DISTINCT FROM']) {
+		assert.ok(keywords.includes(keyword), keyword);
+	}
 });
 
 test('the catalog of the server holds names only', () => {
@@ -102,7 +118,16 @@ test('the catalog of the server holds names only', () => {
 	assert.ok(catalog.combinators.includes('If'));
 	assert.ok(catalog.codecs.includes('ZSTD'));
 	assert.ok(catalog.virtualColumns.includes('_part') && catalog.virtualColumns.includes('_shard_num'));
-	for (const list of [catalog.tableFunctions, catalog.engines, catalog.settings, catalog.combinators, catalog.codecs, catalog.virtualColumns]) assert.deepEqual(list, [...new Set(list)].sort());
+	for (
+		const list of [
+			catalog.tableFunctions,
+			catalog.engines,
+			catalog.settings,
+			catalog.combinators,
+			catalog.codecs,
+			catalog.virtualColumns,
+		]
+	) assert.deepEqual(list, [...new Set(list)].sort());
 });
 
 test('the data stays below 8 MB', () => {

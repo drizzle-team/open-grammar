@@ -1,12 +1,18 @@
+import { firstToken, tokensOf } from '../../../../shared/ast/cst.ts';
 import type { CheckError } from '../../../../shared/parser/dialect.ts';
 import type { CstElement, CstNode, CstToken } from '../../../../shared/parser/types.ts';
-import { checkError, isNode, nameOf, stringValue, syntaxError } from './helpers.ts';
-import { firstToken, tokensOf } from '../../../../shared/ast/cst.ts';
 import { nodePartsOf, partsOf } from '../ast/cst.ts';
 import { characterSets } from '../keywords.ts';
+import { checkError, isNode, nameOf, stringValue, syntaxError } from './helpers.ts';
 
 export function syntaxErrorAtEnd(node: CstNode): CheckError {
-	return { kind: 'syntax', message: 'syntax error at the end of the statement', code: '42000', start: node.end, end: node.end };
+	return {
+		kind: 'syntax',
+		message: 'syntax error at the end of the statement',
+		code: '42000',
+		start: node.end,
+		end: node.end,
+	};
 }
 
 /** The parts of a list rule, also of the nested lists of the same rule that the rule format makes for a list. */
@@ -21,7 +27,18 @@ export function firstOf(errors: Iterable<CheckError | undefined>): CheckError | 
 
 // Options.
 
-type ValueKind = 'integer' | 'decimal' | 'float' | 'hex' | 'string' | 'name' | 'default' | 'null' | 'binary' | 'list' | 'other';
+type ValueKind =
+	| 'integer'
+	| 'decimal'
+	| 'float'
+	| 'hex'
+	| 'string'
+	| 'name'
+	| 'default'
+	| 'null'
+	| 'binary'
+	| 'list'
+	| 'other';
 
 interface ValueRule {
 	readonly kinds: readonly ValueKind[];
@@ -90,7 +107,10 @@ export const tableOptions: ReadonlyMap<string, ValueRule> = new Map([
 	['MIN_ROWS', countValue],
 	['PACK_KEYS', switchValue],
 	['PASSWORD', stringValueRule],
-	['ROW_FORMAT', { kinds: ['name', 'default'], words: ['DEFAULT', 'DYNAMIC', 'FIXED', 'COMPRESSED', 'REDUNDANT', 'COMPACT'] }],
+	['ROW_FORMAT', {
+		kinds: ['name', 'default'],
+		words: ['DEFAULT', 'DYNAMIC', 'FIXED', 'COMPRESSED', 'REDUNDANT', 'COMPACT'],
+	}],
 	['STATS_AUTO_RECALC', switchValue],
 	['STATS_PERSISTENT', switchValue],
 	['STATS_SAMPLE_PAGES', { kinds: ['integer', 'decimal', 'float', 'hex', 'default'], range: [1, 65535] }],
@@ -107,7 +127,10 @@ export const tableOptions: ReadonlyMap<string, ValueRule> = new Map([
 	['AUTO_REFRESH_SOURCE', { kinds: ['string', 'name'], words: ['NONE'] }],
 ]);
 
-export const alterTableOptions: ReadonlyMap<string, ValueRule> = new Map([...tableOptions, ['ALGORITHM', algorithmValue], ['LOCK', lockValue]]);
+export const alterTableOptions: ReadonlyMap<string, ValueRule> = new Map([...tableOptions, [
+	'ALGORITHM',
+	algorithmValue,
+], ['LOCK', lockValue]]);
 
 export const partitionOptions: ReadonlyMap<string, ValueRule> = new Map([
 	['ENGINE', engineValue],
@@ -130,7 +153,10 @@ export const createDatabaseOptions: ReadonlyMap<string, ValueRule> = new Map([
 	['DEFAULT ENCRYPTION', stringValueRule],
 ]);
 
-export const alterDatabaseOptions: ReadonlyMap<string, ValueRule> = new Map([...createDatabaseOptions, ['READ ONLY', { kinds: ['integer', 'default'], range: [0, 1] }]]);
+export const alterDatabaseOptions: ReadonlyMap<string, ValueRule> = new Map([...createDatabaseOptions, ['READ ONLY', {
+	kinds: ['integer', 'default'],
+	range: [0, 1],
+}]]);
 
 const tablespaceSize: ValueRule = { kinds: ['integer', 'name'], isSize: true };
 
@@ -203,7 +229,11 @@ export const indexChangeOptions: ReadonlyMap<string, ValueRule> = new Map([
 
 /** The name of an option, such as `DEFAULT CHARSET` for `DEFAULT CHARACTER SET`, `CHARSET` for `CHAR SET`, or `USING` for `TYPE`. */
 export function optionKey(option: CstNode): string {
-	const name = option.kind === 'definition_option' ? nodePartsOf(option, 'option_name')[0] : option.kind === 'leading_database_option' ? nodePartsOf(option, 'reserved_option_name')[0] : undefined;
+	const name = option.kind === 'definition_option'
+		? nodePartsOf(option, 'option_name')[0]
+		: option.kind === 'leading_database_option'
+		? nodePartsOf(option, 'reserved_option_name')[0]
+		: undefined;
 	const words = tokensOf(name ?? option).map((token) => token.kind);
 	if (name === undefined) {
 		if (words[0] === 'STORAGE' || words[0] === 'SET') return words[0];
@@ -213,7 +243,10 @@ export function optionKey(option: CstNode): string {
 		if (words[0] === 'TYPE' || words[0] === 'USING') return 'USING';
 		if (words[0] === 'INVISIBLE') return 'VISIBLE';
 		if (words[0] === 'START') return 'START TRANSACTION';
-		if (option.children.length === 1 && option.children[0].type === 'node' && option.children[0].kind === 'definition_option') return optionKey(option.children[0]);
+		if (
+			option.children.length === 1 && option.children[0].type === 'node'
+			&& option.children[0].kind === 'definition_option'
+		) return optionKey(option.children[0]);
 		return words[0];
 	}
 	return words.join(' ').replace(/\b(CHARACTER|CHAR) SET\b/, 'CHARSET');
@@ -272,7 +305,11 @@ export function checkValue(option: CstNode, rule: ValueRule, source: string): Ch
 	}
 	if ((kind === 'name' || kind === 'default') && rule.words !== undefined) {
 		const word = nameOf(value, source).toUpperCase();
-		if (!rule.words.includes(word)) return rule.unknownWord === undefined ? syntaxError(value, source) : checkError(rule.unknownWord.code, rule.unknownWord.message(nameOf(value, source)), value);
+		if (!rule.words.includes(word)) {
+			return rule.unknownWord === undefined
+				? syntaxError(value, source)
+				: checkError(rule.unknownWord.code, rule.unknownWord.message(nameOf(value, source)), value);
+		}
 	}
 	if (kind === 'name' && rule.isSize === true && firstToken(value)?.kind !== 'IDENT') return syntaxError(value, source);
 	if (kind === 'name' && rule.isSize === true && !/^\d+[kmgtpe]?$/i.test(nameOf(value, source))) {
@@ -280,7 +317,9 @@ export function checkValue(option: CstNode, rule: ValueRule, source: string): Ch
 	}
 	if (kind === 'string' && rule.isJson === true) {
 		const content = stringsOf(value, source);
-		if (!isJsonDocument(content)) return checkError(3980, `Invalid json attribute, error: "Invalid value." at pos 0: '${content}'`, value);
+		if (!isJsonDocument(content)) {
+			return checkError(3980, `Invalid json attribute, error: "Invalid value." at pos 0: '${content}'`, value);
+		}
 	}
 	if (rule.isCharacterSet === true && kind !== 'binary') {
 		const name = kind === 'string' ? stringsOf(value, source) : nameOf(value, source);
@@ -298,13 +337,19 @@ function stringsOf(node: CstNode, source: string): string {
 }
 
 /** Each option must be one of `allowed`, with a value of its kind. An option that a statement does not take is a syntax error at its name. */
-export function checkOptions(options: readonly CstNode[], allowed: ReadonlyMap<string, ValueRule>, source: string): CheckError | undefined {
+export function checkOptions(
+	options: readonly CstNode[],
+	allowed: ReadonlyMap<string, ValueRule>,
+	source: string,
+): CheckError | undefined {
 	const errors: CheckError[] = [];
 	for (const option of options) {
 		const inner = innerOption(option);
 		const key = optionKey(inner);
 		const rule = allowed.get(key);
-		const error = rule === undefined ? syntaxError(misplacedToken(inner, key, allowed), source) : checkValue(inner, rule, source);
+		const error = rule === undefined
+			? syntaxError(misplacedToken(inner, key, allowed), source)
+			: checkValue(inner, rule, source);
 		if (error !== undefined) errors.push(error);
 	}
 	return syntaxFirst(errors) ?? checkEncodings(options.map(innerOption), source);
@@ -406,15 +451,27 @@ function checkEncodings(options: readonly CstNode[], source: string): CheckError
 		const key = optionKey(option).replace('DEFAULT ', '');
 		if (key === 'READ ONLY') {
 			const value = nodePartsOf(option, 'option_value')[0];
-			const text = value === undefined ? '' : source.slice(value.start, value.end).toUpperCase() === 'DEFAULT' ? '0' : source.slice(value.start, value.end);
-			if (readOnly !== undefined && readOnly !== text) return checkError(1302, `Conflicting declarations: 'READ ONLY=${readOnly}' and 'READ ONLY=${text}'`, option);
+			const text = value === undefined
+				? ''
+				: source.slice(value.start, value.end).toUpperCase() === 'DEFAULT'
+				? '0'
+				: source.slice(value.start, value.end);
+			if (readOnly !== undefined && readOnly !== text) {
+				return checkError(1302, `Conflicting declarations: 'READ ONLY=${readOnly}' and 'READ ONLY=${text}'`, option);
+			}
 			readOnly = text;
 		}
 		const value = encodingValue(option, source);
 		if (value === undefined) continue;
 		if (key === 'CHARSET') {
 			const name = canonicalCharacterSet(value);
-			if (characterSet !== undefined && characterSet !== name) return checkError(1302, `Conflicting declarations: 'CHARACTER SET ${characterSet}' and 'CHARACTER SET ${name}'`, option);
+			if (characterSet !== undefined && characterSet !== name) {
+				return checkError(
+					1302,
+					`Conflicting declarations: 'CHARACTER SET ${characterSet}' and 'CHARACTER SET ${name}'`,
+					option,
+				);
+			}
 			characterSet = name;
 		}
 	}
@@ -424,7 +481,13 @@ function checkEncodings(options: readonly CstNode[], source: string): CheckError
 		const value = encodingValue(option, source);
 		if (value === undefined) continue;
 		const owner = collationCharacterSet(value);
-		if (characterSets.has(owner) && owner !== characterSet) return checkError(1253, `COLLATION '${canonicalCollation(value)}' is not valid for CHARACTER SET '${characterSet}'`, option);
+		if (characterSets.has(owner) && owner !== characterSet) {
+			return checkError(
+				1253,
+				`COLLATION '${canonicalCollation(value)}' is not valid for CHARACTER SET '${characterSet}'`,
+				option,
+			);
+		}
 	}
 	return undefined;
 }

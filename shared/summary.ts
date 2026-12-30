@@ -1,6 +1,6 @@
-import type { ParsedStatement } from './parser/types.ts';
-import type { AstNode, Statement } from './ast/dialects.ts';
 import { walk } from './ast/cst-walk.ts';
+import type { AstNode, Statement } from './ast/dialects.ts';
+import type { ParsedStatement } from './parser/types.ts';
 
 /** What a statement does, for a consumer that runs it. */
 export interface StatementSummary {
@@ -45,11 +45,18 @@ const queryKinds: ReadonlySet<string> = new Set(['select', 'values', 'setOperati
 const rowKinds: ReadonlySet<string> = new Set(['show', 'explain', 'fetch', 'execute']);
 
 /** The command by the first words from an offset, which also a broken statement has. */
-function commandByWords(words: SummaryWords, source: string, statement: ParsedStatement, from = statement.start): string {
+function commandByWords(
+	words: SummaryWords,
+	source: string,
+	statement: ParsedStatement,
+	from = statement.start,
+): string {
 	const found: string[] = [];
 	walk(statement.cst, {
 		enter(element) {
-			if (element.type === 'node' || element.isMissing || element.start < from || element.kind === '(') return undefined;
+			if (element.type === 'node' || element.isMissing || element.start < from || element.kind === '(') {
+				return undefined;
+			}
 			if (element.tokenClass !== 'keyword') return 'stop';
 			found.push(source.slice(element.start, element.end).toUpperCase());
 			return words.objectWords.has(found[found.length - 1]) ? 'stop' : undefined;
@@ -78,13 +85,25 @@ function commandOf(words: SummaryWords, source: string, statement: ParsedStateme
 }
 
 /** The summary of a statement. `ast` is absent for a statement with an error. */
-export function summarize(words: SummaryWords, source: string, statement: ParsedStatement, ast: Statement | undefined): StatementSummary {
+export function summarize(
+	words: SummaryWords,
+	source: string,
+	statement: ParsedStatement,
+	ast: Statement | undefined,
+): StatementSummary {
 	if (ast === undefined) return { command: commandByWords(words, source, statement), returnsRows: false };
 	const isInto = ast.kind === 'select' && 'into' in ast && ast.into !== null;
 	const effect = words.effectOf(ast);
 	return {
 		command: commandOf(words, source, statement, ast),
-		writes: effect.writes.map(({ node, command }) => ({ command: command ?? commandOf(words, source, statement, node), isLock: node.kind === 'lockingClause', start: node.start, end: node.end })),
-		returnsRows: effect.returnsRows ?? ((queryKinds.has(ast.kind) && !isInto) || rowKinds.has(ast.kind) || ('returning' in ast && ast.returning !== null)),
+		writes: effect.writes.map(({ node, command }) => ({
+			command: command ?? commandOf(words, source, statement, node),
+			isLock: node.kind === 'lockingClause',
+			start: node.start,
+			end: node.end,
+		})),
+		returnsRows: effect.returnsRows
+			?? ((queryKinds.has(ast.kind) && !isInto) || rowKinds.has(ast.kind)
+				|| ('returning' in ast && ast.returning !== null)),
 	};
 }

@@ -160,13 +160,24 @@ export function findRepair(
 	while (heap.size > 0) {
 		const candidate = heap.pop();
 		if (candidate.edits > 0) {
-			if (isAccepted(candidate)) return { deleteCount: candidate.deleteCount, insertions: candidate.insertions, cost: candidate.cost };
+			if (isAccepted(candidate)) {
+				return { deleteCount: candidate.deleteCount, insertions: candidate.insertions, cost: candidate.cost };
+			}
 			if (++trials >= maxTrials) return null;
 		}
-		if (candidate.insertions.length === 0 && candidate.deleteCount < maxDeletions && position + candidate.deleteCount < terminals.length) {
+		if (
+			candidate.insertions.length === 0 && candidate.deleteCount < maxDeletions
+			&& position + candidate.deleteCount < terminals.length
+		) {
 			const cost = candidate.cost + costs.deletion[terminals[position + candidate.deleteCount]];
 			if (cost <= maxCost) {
-				heap.push({ cost, edits: candidate.edits + 1, sequence: sequence++, deleteCount: candidate.deleteCount + 1, insertions: [] });
+				heap.push({
+					cost,
+					edits: candidate.edits + 1,
+					sequence: sequence++,
+					deleteCount: candidate.deleteCount + 1,
+					insertions: [],
+				});
 			}
 		}
 		if (candidate.insertions.length < maxInsertions && expansions < maxExpansions) {
@@ -181,7 +192,9 @@ export function findRepair(
 				const cost = candidate.cost + costs.insertion[terminal];
 				if (cost > maxCost) continue;
 				// After the last insertion the next token must have an action. This test is cheap and drops most candidates early.
-				if (isLast && nextTerminal >= 0 && actionFor(tables, shifts.targets[index], nextTerminal) === errorAction) continue;
+				if (isLast && nextTerminal >= 0 && actionFor(tables, shifts.targets[index], nextTerminal) === errorAction) {
+					continue;
+				}
 				heap.push({
 					cost,
 					edits: candidate.edits + 1,
@@ -233,12 +246,27 @@ export function advanceWithRepairs(
 }
 
 export function missingToken(kind: string, offset: number, costs: RepairCosts): CstToken {
-	return { type: 'token', kind, tokenClass: costs.recovery.tokenClass(kind), start: offset, end: offset, leading: [], isMissing: true };
+	return {
+		type: 'token',
+		kind,
+		tokenClass: costs.recovery.tokenClass(kind),
+		start: offset,
+		end: offset,
+		leading: [],
+		isMissing: true,
+	};
 }
 
 /** The node that keeps deleted tokens at their place in the CST. */
 export function deletedNode(tokens: readonly CstToken[]): CstNode {
-	return { type: 'node', kind: 'error', production: -1, start: tokens[0].start, end: tokens[tokens.length - 1].end, children: tokens.slice() };
+	return {
+		type: 'node',
+		kind: 'error',
+		production: -1,
+		start: tokens[0].start,
+		end: tokens[tokens.length - 1].end,
+		children: tokens.slice(),
+	};
 }
 
 type MutableRange = { start: number; end: number };
@@ -296,7 +324,6 @@ export function placeDeletedNodes(root: CstNode, nodes: readonly CstNode[]): voi
 		let ancestors: CstElement[] = [root];
 		let index = root.children.length;
 		if (pathToTokenAfter(root, deleted.end, path)) {
-			const next = path[path.length - 1];
 			let level = path.length - 1;
 			while (level > 1 && startsWith(path[level - 1] as CstNode, path[level])) level--;
 			ancestors = path.slice(0, level);

@@ -1,9 +1,30 @@
+import {
+	childOf,
+	createNode,
+	findChild,
+	findFilledChild,
+	hasToken,
+	productionOf,
+	unexpectedNode,
+} from '../../../../../shared/ast/cst.ts';
 import type { ChildKind, ProductionText } from '../../../../../shared/ast/typed-cst.ts';
 import type { CstNodes } from '../../generated/cst.ts';
-import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
-import { childOf, createNode, findChild, findFilledChild, hasToken, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import { type BuildContext, childrenOfKind, wordOf } from '../cst.ts';
 import type { Relation } from '../types/queries.ts';
-import type { Analyze, Checkpoint, Discard, Lock, LockMode, RefreshMaterializedView, Reindex, Repack, Truncate, UtilityOption, Vacuum, VacuumRelation } from '../types/utility.ts';
+import type {
+	Analyze,
+	Checkpoint,
+	Discard,
+	Lock,
+	LockMode,
+	RefreshMaterializedView,
+	Reindex,
+	Repack,
+	Truncate,
+	UtilityOption,
+	Vacuum,
+	VacuumRelation,
+} from '../types/utility.ts';
 import { buildOptionalNameList } from './names.ts';
 import { buildDropBehavior } from './object-types.ts';
 import { buildRelationExpression } from './queries.ts';
@@ -11,7 +32,10 @@ import { buildRelationReference } from './utility-objects.ts';
 import { buildOptionalUtilityOptions, buildUtilityOptionList, flagOption } from './utility-options.ts';
 
 /** The options of `( utility_option_list )` or `opt_utility_option_list` in the node, or an empty list. */
-function buildOptions(ctx: BuildContext, node: CstNodes['AnalyzeStmt' | 'VacuumStmt' | 'RepackStmt' | 'ReindexStmt' | 'CheckPointStmt']): UtilityOption[] {
+function buildOptions(
+	ctx: BuildContext,
+	node: CstNodes['AnalyzeStmt' | 'VacuumStmt' | 'RepackStmt' | 'ReindexStmt' | 'CheckPointStmt'],
+): UtilityOption[] {
 	const list = findChild(node, 'utility_option_list');
 	if (list !== null) return buildUtilityOptionList(ctx, list);
 	const optional = findChild(node, 'opt_utility_option_list');
@@ -19,7 +43,13 @@ function buildOptions(ctx: BuildContext, node: CstNodes['AnalyzeStmt' | 'VacuumS
 }
 
 /** The option of a keyword such as `VERBOSE` in an optional rule such as opt_verbose, or of a direct token. */
-function pushFlag(options: UtilityOption[], node: CstNodes['AnalyzeStmt' | 'VacuumStmt' | 'RepackStmt' | 'ReindexStmt'], ruleKind: ChildKind<CstNodes['AnalyzeStmt' | 'VacuumStmt' | 'RepackStmt' | 'ReindexStmt']>, tokenKind: string, name: string): void {
+function pushFlag(
+	options: UtilityOption[],
+	node: CstNodes['AnalyzeStmt' | 'VacuumStmt' | 'RepackStmt' | 'ReindexStmt'],
+	ruleKind: ChildKind<CstNodes['AnalyzeStmt' | 'VacuumStmt' | 'RepackStmt' | 'ReindexStmt']>,
+	tokenKind: string,
+	name: string,
+): void {
 	const rule = findFilledChild(node, ruleKind);
 	if (rule !== null) {
 		options.push(flagOption(rule, name));
@@ -37,7 +67,7 @@ function buildVacuumRelations(ctx: BuildContext, node: CstNodes['AnalyzeStmt' | 
 			kind: 'vacuumRelation',
 			relation: buildRelationExpression(ctx, childOf(item, 'relation_expr'), null, null),
 			columns: buildOptionalNameList(ctx, childOf(item, 'opt_name_list')),
-		}),
+		})
 	);
 }
 
@@ -99,7 +129,13 @@ export function buildReindex(ctx: BuildContext, node: CstNodes['ReindexStmt']): 
 	} else {
 		throw unexpectedNode(node);
 	}
-	return createNode<Reindex>(node, { kind: 'reindex', target, options, relation, name: name === null ? null : wordOf(ctx.source, name) });
+	return createNode<Reindex>(node, {
+		kind: 'reindex',
+		target,
+		options,
+		relation,
+		name: name === null ? null : wordOf(ctx.source, name),
+	});
 }
 
 /** Builds a CheckPointStmt. */
@@ -108,7 +144,9 @@ export function buildCheckpoint(ctx: BuildContext, node: CstNodes['CheckPointStm
 }
 
 function buildRelationList(ctx: BuildContext, node: CstNodes['TruncateStmt' | 'LockStmt']): Relation[] {
-	return childrenOfKind(childOf(node, 'relation_expr_list'), 'relation_expr').map((item) => buildRelationExpression(ctx, item, null, null));
+	return childrenOfKind(childOf(node, 'relation_expr_list'), 'relation_expr').map((item) =>
+		buildRelationExpression(ctx, item, null, null)
+	);
 }
 
 /** Builds a TruncateStmt. */
@@ -137,11 +175,19 @@ export function buildLock(ctx: BuildContext, node: CstNodes['LockStmt']): Lock {
 	const type = findChild(childOf(node, 'opt_lock'), 'lock_type');
 	const mode = type === null ? 'accessExclusive' : lockModes[productionOf(ctx, type)];
 	if (mode === undefined) throw unexpectedNode(node);
-	return createNode<Lock>(node, { kind: 'lock', relations: buildRelationList(ctx, node), mode, waitPolicy: hasToken(childOf(node, 'opt_nowait'), 'NOWAIT') ? 'noWait' : 'wait' });
+	return createNode<Lock>(node, {
+		kind: 'lock',
+		relations: buildRelationList(ctx, node),
+		mode,
+		waitPolicy: hasToken(childOf(node, 'opt_nowait'), 'NOWAIT') ? 'noWait' : 'wait',
+	});
 }
 
 /** Builds a RefreshMatViewStmt. */
-export function buildRefreshMaterializedView(ctx: BuildContext, node: CstNodes['RefreshMatViewStmt']): RefreshMaterializedView {
+export function buildRefreshMaterializedView(
+	ctx: BuildContext,
+	node: CstNodes['RefreshMatViewStmt'],
+): RefreshMaterializedView {
 	return createNode<RefreshMaterializedView>(node, {
 		kind: 'refreshMaterializedView',
 		isConcurrent: hasToken(childOf(node, 'opt_concurrently'), 'CONCURRENTLY'),
@@ -153,7 +199,13 @@ export function buildRefreshMaterializedView(ctx: BuildContext, node: CstNodes['
 /** Builds a DiscardStmt. */
 export function buildDiscard(ctx: BuildContext, node: CstNodes['DiscardStmt']): Discard {
 	const production = productionOf(ctx, node);
-	const targets: Partial<Record<ProductionText<CstNodes['DiscardStmt']>, Discard['target']>> = { 'DISCARD ALL': 'all', 'DISCARD TEMP': 'temporary', 'DISCARD TEMPORARY': 'temporary', 'DISCARD PLANS': 'plans', 'DISCARD SEQUENCES': 'sequences' };
+	const targets: Partial<Record<ProductionText<CstNodes['DiscardStmt']>, Discard['target']>> = {
+		'DISCARD ALL': 'all',
+		'DISCARD TEMP': 'temporary',
+		'DISCARD TEMPORARY': 'temporary',
+		'DISCARD PLANS': 'plans',
+		'DISCARD SEQUENCES': 'sequences',
+	};
 	const target = targets[production];
 	if (target === undefined) throw unexpectedNode(node);
 	return createNode<Discard>(node, { kind: 'discard', target });

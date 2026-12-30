@@ -6,7 +6,8 @@ import type { LexToken } from '../../../shared/parser/types.ts';
  * generator/upstream-hash.ts. The path is relative to `dialects/duckdb/upstream/`.
  */
 export const upstreamFiles = {
-	'legacy-parser-bcdf276132fe/third_party/libpg_query/grammar/grammar.y': '8accaf7c6f9e9081641e6cae92898985215e21fd50714f4accc473505b31c87a',
+	'legacy-parser-bcdf276132fe/third_party/libpg_query/grammar/grammar.y':
+		'8accaf7c6f9e9081641e6cae92898985215e21fd50714f4accc473505b31c87a',
 } as const;
 
 /**
@@ -23,7 +24,11 @@ export function splitStatements(tokens: readonly LexToken[]): StatementRange[] {
 		const token = tokens[index];
 		if (token.isTrivia) continue;
 		if (token.kind === ';' && depth === 0) {
-			ranges.push(first < 0 ? { start: index, end: index, terminator: index } : { start: first, end: last + 1, terminator: index });
+			ranges.push(
+				first < 0
+					? { start: index, end: index, terminator: index }
+					: { start: first, end: last + 1, terminator: index },
+			);
 			first = -1;
 			last = -1;
 			continue;

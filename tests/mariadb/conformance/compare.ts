@@ -7,7 +7,12 @@
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse, tokenize } from '../../../dialects/mariadb/src/index.ts';
-import { printComparison, readEntries, type ConformanceDialect, type Entry } from '../../mysql/conformance/conformance.ts';
+import {
+	type ConformanceDialect,
+	type Entry,
+	printComparison,
+	readEntries,
+} from '../../mysql/conformance/conformance.ts';
 import { servers } from './servers.ts';
 
 export const dataDir = import.meta.dirname;
@@ -44,4 +49,6 @@ export function readMariadbEntries(): Entry[] {
 	return readEntries(corpusFiles);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) printComparison(process.argv[2], readMariadbEntries, differencesPath, mariadbConformance);
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+	printComparison(process.argv[2], readMariadbEntries, differencesPath, mariadbConformance);
+}

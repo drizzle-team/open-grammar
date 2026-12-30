@@ -1,29 +1,50 @@
 // A type-level test, checked by `npm run typecheck`: a second dialect builds its AST types from the shared fields
 // without a cast. It adds a field to a shared node, adds its own node, and has no field of Postgres.
+import type {
+	Expression as PostgresExpression,
+	Select as PostgresSelect,
+} from '../../../dialects/postgres/src/ast/index.ts';
 import {
 	allColumns,
 	columnReference,
 	integerLiteral,
 	sharedBinaryExpression,
 	sharedCase,
+	sharedFrameBound,
 	sharedFunctionCall,
 	sharedSortItem,
 	sharedWhenClause,
 	sharedWindowDefinition,
 	sharedWindowFrame,
 	sharedWindowSpecification,
-	sharedFrameBound,
 	stringLiteral,
 	windowReference,
 } from '../../../shared/ast/expressions.ts';
-import type { NodeBase } from '../../../shared/ast/node.ts';
 import { defineNodes, type NodeFrom, type NodeTypesOf } from '../../../shared/ast/node-schema.ts';
-import { sharedAlias, sharedRelation, sharedSelect, sharedSetOperation, sharedTarget, sharedValues, sharedWith, sharedCommonTableExpression } from '../../../shared/ast/queries.ts';
-import type { Expression as PostgresExpression, Select as PostgresSelect } from '../../../dialects/postgres/src/ast/index.ts';
+import type { NodeBase } from '../../../shared/ast/node.ts';
+import {
+	sharedAlias,
+	sharedCommonTableExpression,
+	sharedRelation,
+	sharedSelect,
+	sharedSetOperation,
+	sharedTarget,
+	sharedValues,
+	sharedWith,
+} from '../../../shared/ast/queries.ts';
 
 const schema = defineNodes({
 	groups: {
-		expression: ['integerLiteral', 'stringLiteral', 'columnReference', 'allColumns', 'blobLiteral', 'binaryExpression', 'case', 'functionCall'],
+		expression: [
+			'integerLiteral',
+			'stringLiteral',
+			'columnReference',
+			'allColumns',
+			'blobLiteral',
+			'binaryExpression',
+			'case',
+			'functionCall',
+		],
 		selectStatement: ['select', 'values', 'setOperation'],
 		preparableStatement: ['selectStatement'],
 		fromItem: ['relation'],
@@ -81,12 +102,23 @@ export const select: ExampleSelect = {
 	isDistinct: false,
 	targets: [{ kind: 'target', ...at, expression: { kind: 'blobLiteral', ...at, value: '00' }, alias: null }],
 	from: [{ kind: 'relation', ...at, name: ['t'], alias: { kind: 'alias', ...at, name: 'x' }, indexHint: 'i' }],
-	where: { kind: 'binaryExpression', ...at, operator: ['='], left: { kind: 'columnReference', ...at, name: ['a'] }, right: { kind: 'integerLiteral', ...at, value: 1 } },
+	where: {
+		kind: 'binaryExpression',
+		...at,
+		operator: ['='],
+		left: { kind: 'columnReference', ...at, name: ['a'] },
+		right: { kind: 'integerLiteral', ...at, value: 1 },
+	},
 	groupBy: [],
 	having: null,
 	windows: [],
 	with: null,
-	orderBy: [{ kind: 'sortItem', ...at, expression: { kind: 'columnReference', ...at, name: ['a'] }, direction: 'desc' }],
+	orderBy: [{
+		kind: 'sortItem',
+		...at,
+		expression: { kind: 'columnReference', ...at, name: ['a'] },
+		direction: 'desc',
+	}],
 	limit: null,
 	offset: null,
 };

@@ -3,9 +3,15 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { bisonPath, readReport, runBison, symbolNameOf } from '../../generator/bison/bison.ts';
-import { compareWithBisonReport, findChangedProductions, renderBisonGrammar, reportProductions } from '../../generator/bison/compare.ts';
 import { grammarPath } from '../../dialects/postgres/import/bison.ts';
+import { tables } from '../../dialects/postgres/src/generated/tables.ts';
+import { bisonPath, readReport, runBison, symbolNameOf } from '../../generator/bison/bison.ts';
+import {
+	compareWithBisonReport,
+	findChangedProductions,
+	renderBisonGrammar,
+	reportProductions,
+} from '../../generator/bison/compare.ts';
 import { compileGrammar } from '../../generator/compile.ts';
 import { buildTables, loadDefinition } from '../../generator/main.ts';
 import {
@@ -18,16 +24,20 @@ import {
 	rightSideOfRule,
 	type Tables,
 } from '../../shared/parser/tables.ts';
-import { tables } from '../../dialects/postgres/src/generated/tables.ts';
 
-const skip = existsSync(bisonPath) ? false : `Bison is not installed at ${bisonPath}. Set BISON to the path of Bison 3.8.2.`;
+const skip = existsSync(bisonPath)
+	? false
+	: `Bison is not installed at ${bisonPath}. Set BISON to the path of Bison 3.8.2.`;
 const compiled = compileGrammar(await loadDefinition('dialects/postgres/grammar/index.ts'));
 /** The rules that a change set of the Postgres dialect touches. Only the other rules must equal gram.y. */
 const changedRules = new Set([...compiled.changedRules.keys(), ...compiled.addedRules, ...compiled.removedRules]);
 let postgresReport: string | undefined;
 const bisonReport = (): string => (postgresReport ??= runBison(grammarPath).report);
 
-test('the tables give the same actions and gotos as the Bison report', { skip: skip || (changedRules.size > 0 && 'The grammar has changes. The tests below compare the rules that no change touches.') }, () => {
+test('the tables give the same actions and gotos as the Bison report', {
+	skip: skip
+		|| (changedRules.size > 0 && 'The grammar has changes. The tests below compare the rules that no change touches.'),
+}, () => {
 	const report = readReport(bisonReport());
 	const mismatches: string[] = [];
 	const addMismatch = (text: string): void => {
@@ -46,7 +56,10 @@ test('the tables give the same actions and gotos as the Bison report', { skip: s
 	for (let rule = 1; rule <= tables.ruleCount; rule++) {
 		const expected = report.rules[rule];
 		const rightSide = [...rightSideOfRule(tables, rule)];
-		if (tables.r1[rule] !== expected.leftSide || tables.r2[rule] !== expected.rightSide.length || rightSide.join() !== expected.rightSide.join()) {
+		if (
+			tables.r1[rule] !== expected.leftSide || tables.r2[rule] !== expected.rightSide.length
+			|| rightSide.join() !== expected.rightSide.join()
+		) {
 			addMismatch(`rule ${rule}: the left side, the length or the right side differ`);
 		}
 	}
@@ -81,7 +94,9 @@ test('the tables give the same actions and gotos as the Bison report', { skip: s
 			}
 		}
 		if (defaultReductionOf(tables, state) !== expected.defaultReduction) {
-			addMismatch(`state ${state}: default reduction ${defaultReductionOf(tables, state)} against ${expected.defaultReduction}`);
+			addMismatch(
+				`state ${state}: default reduction ${defaultReductionOf(tables, state)} against ${expected.defaultReduction}`,
+			);
 		}
 
 		const expectedGotos = expected.gotos.map(([nonterminal]) => nonterminal).sort((a, b) => a - b);
@@ -104,19 +119,26 @@ test('the tables give the same actions and gotos as the Bison report', { skip: s
 	assert.deepEqual({ shiftCount, gotoCount, errorCount }, { shiftCount: 481518, gotoCount: 16675, errorCount: 181 });
 });
 
-test('every rule that no change touches has the productions that Bison reads from gram.y, and every token keeps its number', { skip }, () => {
-	const report = readReport(bisonReport());
-	assert.deepEqual(findChangedProductions(compiled.grammar, reportProductions(bisonReport()), changedRules), []);
-	const postgresTokens = report.symbolNames.slice(3, report.symbolNames.indexOf('$accept')).map(symbolNameOf);
-	assert.deepEqual(tables.symbolNames.slice(3, 3 + postgresTokens.length), postgresTokens);
-});
+test(
+	'every rule that no change touches has the productions that Bison reads from gram.y, and every token keeps its number',
+	{ skip },
+	() => {
+		const report = readReport(bisonReport());
+		assert.deepEqual(findChangedProductions(compiled.grammar, reportProductions(bisonReport()), changedRules), []);
+		const postgresTokens = report.symbolNames.slice(3, report.symbolNames.indexOf('$accept')).map(symbolNameOf);
+		assert.deepEqual(tables.symbolNames.slice(3, 3 + postgresTokens.length), postgresTokens);
+	},
+);
 
 test('the tables equal the parser that Bison builds from the rules of the dialect, changes included', { skip }, () => {
 	const dir = mkdtempSync(join(tmpdir(), 'open-grammar-dialect-bison-'));
 	try {
 		const path = join(dir, 'grammar.y');
 		writeFileSync(path, renderBisonGrammar(compiled.grammar));
-		assert.deepEqual(compareWithBisonReport(buildTables(compiled.grammar).automaton, tables, runBison(path).report), []);
+		assert.deepEqual(
+			compareWithBisonReport(buildTables(compiled.grammar).automaton, tables, runBison(path).report),
+			[],
+		);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

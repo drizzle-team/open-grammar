@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { parseWith, type Dialect, type GrammarCheck } from '../../shared/parser/index.ts';
-import { checkedProductions } from '../../dialects/postgres/src/checks/index.ts';
-import { alternativeOf, readAlternativeIndexes } from '../../dialects/postgres/src/ast/cst.ts';
 import { helperHashes, productionHashes } from '../../dialects/postgres/import/production-hashes.ts';
-import { postgresDialect, parse } from '../../dialects/postgres/src/dialect.ts';
+import { alternativeOf, readAlternativeIndexes } from '../../dialects/postgres/src/ast/cst.ts';
+import { checkedProductions } from '../../dialects/postgres/src/checks/index.ts';
+import { parse, postgresDialect } from '../../dialects/postgres/src/dialect.ts';
+import { type Dialect, type GrammarCheck, parseWith } from '../../shared/parser/index.ts';
 import { Oracle, type OracleResult } from './conformance/oracle.ts';
 
 /** Statements that trigger each grammar check, and near misses that Postgres accepts or rejects in another way. */
@@ -173,7 +173,7 @@ const statements = [
 	"select * from xmltable('/' passing x columns a int path 'a' path 'b')",
 	"select * from xmltable('/' passing x columns a int null not null)",
 	"select * from xmltable('/' passing x columns a int foo 1)",
-	"select * from xmltable('/' passing x columns a int \"default\" 1 default 2)",
+	'select * from xmltable(\'/\' passing x columns a int "default" 1 default 2)',
 	"select * from xmltable('/' passing x columns a int __pg__is_not_null 1)",
 	"select * from xmltable('/' passing x columns a int path 'a' default 1 not null)",
 	"select * from json_table(jsonb '{}', '$' || 'a' columns (foo int))",
@@ -350,7 +350,11 @@ const unreachableProductions = new Set(['PLpgSQL_Expr:0', 'PLAssignStmt:0']);
 test('every check records the current hash of its production and of its helper functions', () => {
 	for (const production of checkedProductions) {
 		const name = `${production.rule}, alternative ${production.alternative}`;
-		assert.equal(production.hash, productionHashes[production.rule]?.[production.alternative], `${name} changed in gram.y. Review the check.`);
+		assert.equal(
+			production.hash,
+			productionHashes[production.rule]?.[production.alternative],
+			`${name} changed in gram.y. Review the check.`,
+		);
 		for (const [helper, hash] of Object.entries(production.helpers)) {
 			assert.equal(hash, helperHashes[helper], `The helper ${helper} of ${name} changed in gram.y. Review the check.`);
 		}
@@ -370,7 +374,9 @@ test('every check is triggered by a statement of the list', () => {
 	}
 	const recordingDialect: Dialect = { ...postgresDialect, checks: recordingChecks };
 	for (const sql of statements) parseWith(recordingDialect, sql);
-	const missing = checkedProductions.map((production) => `${production.rule}:${production.alternative}`).filter((key) => !triggered.has(key) && !unreachableProductions.has(key));
+	const missing = checkedProductions.map((production) => `${production.rule}:${production.alternative}`).filter((key) =>
+		!triggered.has(key) && !unreachableProductions.has(key)
+	);
 	assert.deepEqual(missing, []);
 });
 
@@ -388,7 +394,12 @@ after(async () => {
 function ourResult(sql: string): OracleResult {
 	const error = parse(sql).errors[0];
 	if (error === undefined) return { accepted: true };
-	const result: OracleResult = { accepted: false, message: error.message, code: error.code ?? null, position: error.start };
+	const result: OracleResult = {
+		accepted: false,
+		message: error.message,
+		code: error.code ?? null,
+		position: error.start,
+	};
 	if (error.detail !== undefined) result.detail = error.detail;
 	if (error.hint !== undefined) result.hint = error.hint;
 	return result;
@@ -402,7 +413,9 @@ test('the checks give the message, code, position, detail and hint of Postgres',
 		// Postgres gives no position for a location of -1, and the oracle gives none for a location of 0,
 		// because 0 points into the prefix that it adds. The parser gives an offset in both cases.
 		if (!expected.accepted && !actual.accepted && expected.position === null) actual.position = null;
-		if (JSON.stringify(actual) !== JSON.stringify(expected)) differences.push(`${sql}\n  postgres: ${JSON.stringify(expected)}\n  ours:     ${JSON.stringify(actual)}`);
+		if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+			differences.push(`${sql}\n  postgres: ${JSON.stringify(expected)}\n  ours:     ${JSON.stringify(actual)}`);
+		}
 	}
 	assert.deepEqual(differences, []);
 });

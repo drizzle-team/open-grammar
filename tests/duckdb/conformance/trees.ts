@@ -16,9 +16,19 @@ import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { conformanceDir, duckdbVersion, readCorpus } from './oracle.ts';
+import type {
+	Expression,
+	FromItem,
+	FunctionArgument,
+	GroupingElement,
+	SelectStatement,
+	SortItem,
+	Statement,
+	Target,
+	WindowDefinition,
+} from '../../../dialects/duckdb/src/ast/index.ts';
 import { createDocument } from '../../../dialects/duckdb/src/index.ts';
-import type { Expression, FromItem, FunctionArgument, GroupingElement, SelectStatement, SortItem, Statement, Target, WindowDefinition } from '../../../dialects/duckdb/src/ast/index.ts';
+import { conformanceDir, duckdbVersion, readCorpus } from './oracle.ts';
 
 export const treesPath = join(conformanceDir, 'trees.json');
 
@@ -29,8 +39,13 @@ export function hashOf(text: string): string {
 
 /** The hash of the short form of the tree of each statement that json_serialize_sql serializes, by the hash of its text. */
 export function readTrees(): ReadonlyMap<string, string> {
-	const data = JSON.parse(readFileSync(treesPath, 'utf8')) as { readonly duckdb: string; readonly trees: Readonly<Record<string, string>> };
-	if (data.duckdb !== duckdbVersion) throw new Error(`trees.json has the trees of DuckDB ${data.duckdb}. Write it again for ${duckdbVersion}.`);
+	const data = JSON.parse(readFileSync(treesPath, 'utf8')) as {
+		readonly duckdb: string;
+		readonly trees: Readonly<Record<string, string>>;
+	};
+	if (data.duckdb !== duckdbVersion) {
+		throw new Error(`trees.json has the trees of DuckDB ${data.duckdb}. Write it again for ${duckdbVersion}.`);
+	}
 	return new Map(Object.entries(data.trees));
 }
 
@@ -52,7 +67,10 @@ function innerQuery(node: Statement): SelectStatement | null {
 		case 'copy':
 			return node.query;
 		case 'prepare':
-			return node.statement.kind === 'select' || node.statement.kind === 'values' || node.statement.kind === 'setOperation' ? node.statement : null;
+			return node.statement.kind === 'select' || node.statement.kind === 'values'
+					|| node.statement.kind === 'setOperation'
+				? node.statement
+				: null;
 		default:
 			return null;
 	}
@@ -74,7 +92,9 @@ export function treeTexts(): TreeText[] {
 		} catch {
 			continue;
 		}
-		if (ast.kind === 'select' || ast.kind === 'values' || ast.kind === 'setOperation') result.push({ sql: statement, statement, query: ast });
+		if (ast.kind === 'select' || ast.kind === 'values' || ast.kind === 'setOperation') {
+			result.push({ sql: statement, statement, query: ast });
+		}
 		const inner = innerQuery(ast);
 		if (inner !== null) result.push({ sql: statement.slice(inner.start, inner.end), statement, query: inner });
 	}
@@ -97,7 +117,8 @@ function judgeExpression(value: unknown): string {
 	if (value === null || value === undefined) return '';
 	const node = value as Json;
 	const children = (key: string): string => list(((node[key] as unknown[]) ?? []).map(judgeExpression));
-	const argumentsOf = (): string => list(((node.arguments as Json[]) ?? []).map((argument) => judgeExpression(argument.expression)));
+	const argumentsOf = (): string =>
+		list(((node.arguments as Json[]) ?? []).map((argument) => judgeExpression(argument.expression)));
 	switch (node.class) {
 		case 'COLUMN_REF':
 			return `col(${lower(node.column_names as string[])})`;
@@ -114,7 +135,9 @@ function judgeExpression(value: unknown): string {
 		case 'FUNCTION':
 			return `fn:${String(node.function_name).toLowerCase()}(${argumentsOf()})`;
 		case 'WINDOW':
-			return `window:${String(node.function_name).toLowerCase()}(${argumentsOf()}|partition:${children('partitions')}|order:${list(((node.orders as Json[]) ?? []).map((order) => judgeExpression(order.expression)))})`;
+			return `window:${String(node.function_name).toLowerCase()}(${argumentsOf()}|partition:${
+				children('partitions')
+			}|order:${list(((node.orders as Json[]) ?? []).map((order) => judgeExpression(order.expression)))})`;
 		case 'OPERATOR':
 			return `op:${String(node.type).toLowerCase()}(${children('children')})`;
 		case 'COMPARISON':
@@ -128,9 +151,15 @@ function judgeExpression(value: unknown): string {
 		case 'BETWEEN':
 			return `between(${judgeExpression(node.input)},${judgeExpression(node.lower)},${judgeExpression(node.upper)})`;
 		case 'CASE':
-			return `case(${list(((node.case_checks as Json[]) ?? []).map((check) => `${judgeExpression(check.when_expr)}:${judgeExpression(check.then_expr)}`))},${judgeExpression(node.else_expr)})`;
+			return `case(${
+				list(((node.case_checks as Json[]) ?? []).map((check) =>
+					`${judgeExpression(check.when_expr)}:${judgeExpression(check.then_expr)}`
+				))
+			},${judgeExpression(node.else_expr)})`;
 		case 'SUBQUERY':
-			return `subquery:${String(node.subquery_type).toLowerCase()}(${judgeExpression(node.child)},${judgeStatement((node.subquery as Json).node)})`;
+			return `subquery:${String(node.subquery_type).toLowerCase()}(${judgeExpression(node.child)},${
+				judgeStatement((node.subquery as Json).node)
+			})`;
 		case 'LAMBDA':
 			return `lambda(${judgeExpression(node.lhs)},${judgeExpression(node.expr)})`;
 		default:
@@ -147,7 +176,11 @@ function judgeFrom(value: unknown): string {
 		case 'BASE_TABLE':
 			return `table(${lower((node.qualified_name as { path: string[] } | undefined)?.path ?? [node.table_name])})`;
 		case 'JOIN':
-			return `join:${String(node.join_type).toLowerCase()}/${String(node.ref_type).toLowerCase()}(${judgeFrom(node.left)},${judgeFrom(node.right)}|on:${judgeExpression(node.condition)}|using:${lower((node.using_columns as string[]) ?? [])})`;
+			return `join:${String(node.join_type).toLowerCase()}/${String(node.ref_type).toLowerCase()}(${
+				judgeFrom(node.left)
+			},${judgeFrom(node.right)}|on:${judgeExpression(node.condition)}|using:${
+				lower((node.using_columns as string[]) ?? [])
+			})`;
 		case 'SUBQUERY':
 			return `subquery(${judgeStatement((node.subquery as Json).node)})`;
 		case 'TABLE_FUNCTION':
@@ -166,15 +199,23 @@ function judgeFrom(value: unknown): string {
 function judgeModifiers(node: Json): string {
 	const parts: string[] = [];
 	for (const modifier of (node.modifiers as Json[]) ?? []) {
-		if (modifier.type === 'ORDER_MODIFIER') parts.push(`order(${list(((modifier.orders as Json[]) ?? []).map((order) => judgeExpression(order.expression)))})`);
-		else if (modifier.type === 'LIMIT_MODIFIER' || modifier.type === 'LIMIT_PERCENT_MODIFIER') parts.push(`limit(${judgeExpression(modifier.limit)},${judgeExpression(modifier.offset)})`);
-		else if (modifier.type === 'DISTINCT_MODIFIER') parts.push(`distinct(${list(((modifier.distinct_on_targets as unknown[]) ?? []).map(judgeExpression))})`);
+		if (modifier.type === 'ORDER_MODIFIER') {
+			parts.push(
+				`order(${list(((modifier.orders as Json[]) ?? []).map((order) => judgeExpression(order.expression)))})`,
+			);
+		} else if (modifier.type === 'LIMIT_MODIFIER' || modifier.type === 'LIMIT_PERCENT_MODIFIER') {
+			parts.push(`limit(${judgeExpression(modifier.limit)},${judgeExpression(modifier.offset)})`);
+		} else if (modifier.type === 'DISTINCT_MODIFIER') {
+			parts.push(`distinct(${list(((modifier.distinct_on_targets as unknown[]) ?? []).map(judgeExpression))})`);
+		}
 	}
 	return parts.join('');
 }
 
 function judgeWith(node: Json): string {
-	const entries = ((node.cte_map as { map?: Json[] } | undefined)?.map ?? []).map((entry) => `${String(entry.key).toLowerCase()}:${judgeStatement((entry.value as Json).query_node)}`);
+	const entries = ((node.cte_map as { map?: Json[] } | undefined)?.map ?? []).map((entry) =>
+		`${String(entry.key).toLowerCase()}:${judgeStatement((entry.value as Json).query_node)}`
+	);
 	return entries.length === 0 ? '' : `with[${list(entries)}]`;
 }
 
@@ -186,11 +227,21 @@ export function judgeStatement(value: unknown): string {
 	const children = (key: string): string => list(((node[key] as unknown[]) ?? []).map(judgeExpression));
 	switch (node.type) {
 		case 'SELECT_NODE':
-			return `select[${list(((node.select_list as unknown[]) ?? []).map(judgeExpression))}|from:${judgeFrom(node.from_table)}|where:${judgeExpression(node.where_clause)}|group:${((node.group_sets as unknown[]) ?? []).length > 0 ? 'yes' : 'no'}${node.aggregate_handling === 'FORCE_AGGREGATES' ? 'all' : ''}(${children('group_expressions')})|having:${judgeExpression(node.having)}|qualify:${judgeExpression(node.qualify)}]${modifiers}`;
+			return `select[${list(((node.select_list as unknown[]) ?? []).map(judgeExpression))}|from:${
+				judgeFrom(node.from_table)
+			}|where:${judgeExpression(node.where_clause)}|group:${
+				((node.group_sets as unknown[]) ?? []).length > 0 ? 'yes' : 'no'
+			}${node.aggregate_handling === 'FORCE_AGGREGATES' ? 'all' : ''}(${children('group_expressions')})|having:${
+				judgeExpression(node.having)
+			}|qualify:${judgeExpression(node.qualify)}]${modifiers}`;
 		case 'SET_OPERATION_NODE':
-			return `${String(node.setop_type).toLowerCase()}${node.setop_all === true ? 'all' : ''}(${list(((node.children as unknown[]) ?? []).map(judgeStatement))})${modifiers}`;
+			return `${String(node.setop_type).toLowerCase()}${node.setop_all === true ? 'all' : ''}(${
+				list(((node.children as unknown[]) ?? []).map(judgeStatement))
+			})${modifiers}`;
 		case 'RECURSIVE_CTE_NODE':
-			return `union${node.union_all === true ? 'all' : ''}(${judgeStatement(node.left)},${judgeStatement(node.right)})${modifiers}`;
+			return `union${node.union_all === true ? 'all' : ''}(${judgeStatement(node.left)},${
+				judgeStatement(node.right)
+			})${modifiers}`;
 		default:
 			return `?${String(node.type)}`;
 	}
@@ -221,7 +272,14 @@ const intervalPlurals: Readonly<Record<string, string>> = {
 	millennium: 'millennia',
 };
 
-const comparisonTypes: Readonly<Record<string, string>> = { '=': 'compare_equal', '<>': 'compare_notequal', '<': 'compare_lessthan', '>': 'compare_greaterthan', '<=': 'compare_lessthanorequalto', '>=': 'compare_greaterthanorequalto' };
+const comparisonTypes: Readonly<Record<string, string>> = {
+	'=': 'compare_equal',
+	'<>': 'compare_notequal',
+	'<': 'compare_lessthan',
+	'>': 'compare_greaterthan',
+	'<=': 'compare_lessthanorequalto',
+	'>=': 'compare_greaterthanorequalto',
+};
 
 function argument(item: FunctionArgument): string {
 	return item.kind === 'namedArgument' ? expression(item.value) : expression(item);
@@ -255,7 +313,9 @@ function expression(node: Expression | null): string {
 			return 'default';
 		case 'binaryExpression': {
 			const operator = node.operator[node.operator.length - 1];
-			if (comparisonTypes[operator] !== undefined) return `cmp:${comparisonTypes[operator]}(${expression(node.left)},${expression(node.right)})`;
+			if (comparisonTypes[operator] !== undefined) {
+				return `cmp:${comparisonTypes[operator]}(${expression(node.left)},${expression(node.right)})`;
+			}
 			if (operator === '->') return `lambda(${expression(node.left)},${expression(node.right)})`;
 			if (operator === '~') return call('regexp_matches', [expression(node.left), expression(node.right)]);
 			return call(operator, [expression(node.left), expression(node.right)]);
@@ -263,7 +323,9 @@ function expression(node: Expression | null): string {
 		case 'unaryExpression':
 			return call(node.operator[node.operator.length - 1], [expression(node.operand)]);
 		case 'postfixExpression':
-			return call(node.operator[0] === '!' ? 'factorial' : node.operator[node.operator.length - 1], [expression(node.operand)]);
+			return call(node.operator[0] === '!' ? 'factorial' : node.operator[node.operator.length - 1], [
+				expression(node.operand),
+			]);
 		case 'and':
 		case 'or':
 			return `${node.kind}(${list(node.operands.map(expression))})`;
@@ -272,18 +334,34 @@ function expression(node: Expression | null): string {
 		case 'nullTest':
 			return `op:${node.isNegated ? 'operator_is_not_null' : 'operator_is_null'}(${expression(node.expression)})`;
 		case 'booleanTest':
-			return node.value === 'unknown' ? `op:${node.isNegated ? 'operator_is_not_null' : 'operator_is_null'}(${expression(node.expression)})` : `cmp:${node.isNegated ? 'compare_distinct_from' : 'compare_not_distinct_from'}(cast(${expression(node.expression)}),const)`;
+			return node.value === 'unknown'
+				? `op:${node.isNegated ? 'operator_is_not_null' : 'operator_is_null'}(${expression(node.expression)})`
+				: `cmp:${node.isNegated ? 'compare_distinct_from' : 'compare_not_distinct_from'}(cast(${
+					expression(node.expression)
+				}),const)`;
 		case 'distinctFrom':
-			return `cmp:${node.isNegated ? 'compare_not_distinct_from' : 'compare_distinct_from'}(${expression(node.left)},${expression(node.right)})`;
+			return `cmp:${node.isNegated ? 'compare_not_distinct_from' : 'compare_distinct_from'}(${expression(node.left)},${
+				expression(node.right)
+			})`;
 		case 'like': {
 			if (node.escape !== null) {
-				const escaped = call(`${node.isCaseInsensitive ? 'ilike' : 'like'}_escape`, [expression(node.expression), expression(node.pattern), expression(node.escape)]);
+				const escaped = call(`${node.isCaseInsensitive ? 'ilike' : 'like'}_escape`, [
+					expression(node.expression),
+					expression(node.pattern),
+					expression(node.escape),
+				]);
 				return node.isNegated ? `op:operator_not(${escaped})` : escaped;
 			}
-			return call(`${node.isNegated ? '!' : ''}~~${node.isCaseInsensitive ? '*' : ''}`, [expression(node.expression), expression(node.pattern)]);
+			return call(`${node.isNegated ? '!' : ''}~~${node.isCaseInsensitive ? '*' : ''}`, [
+				expression(node.expression),
+				expression(node.pattern),
+			]);
 		}
 		case 'patternMatch': {
-			const matched = call(node.operator === 'glob' ? '~~~' : 'regexp_full_match', [expression(node.expression), expression(node.pattern)]);
+			const matched = call(node.operator === 'glob' ? '~~~' : 'regexp_full_match', [
+				expression(node.expression),
+				expression(node.pattern),
+			]);
 			return node.isNegated ? `op:operator_not(${matched})` : matched;
 		}
 		case 'between': {
@@ -308,7 +386,9 @@ function expression(node: Expression | null): string {
 			return `subquery:scalar(,${query(node.query)})`;
 		case 'quantifiedComparison': {
 			// DuckDB reads `x op ALL (q)` as NOT `x` with the opposite operator `ANY (q)`, and a list as a query of unnest.
-			const source = node.query === null ? `select[${call('unnest', [expression(node.list)])}|from:|where:|group:no()|having:|qualify:]` : query(node.query);
+			const source = node.query === null
+				? `select[${call('unnest', [expression(node.list)])}|from:|where:|group:no()|having:|qualify:]`
+				: query(node.query);
 			const any = `subquery:any(${expression(node.expression)},${source})`;
 			return node.quantifier === 'all' ? `op:operator_not(${any})` : any;
 		}
@@ -318,7 +398,9 @@ function expression(node: Expression | null): string {
 			const plural = intervalPlurals[node.unit];
 			if (plural === undefined) return '?interval';
 			// DuckDB keeps the fraction of seconds and of milliseconds, and truncates the value of the other units.
-			const value = node.unit === 'second' || node.unit === 'millisecond' ? `cast(${expression(node.value)})` : `cast(${call('trunc', [`cast(${expression(node.value)})`])})`;
+			const value = node.unit === 'second' || node.unit === 'millisecond'
+				? `cast(${expression(node.value)})`
+				: `cast(${call('trunc', [`cast(${expression(node.value)})`])})`;
 			return call(`to_${plural}`, [value]);
 		}
 		case 'row':
@@ -328,19 +410,41 @@ function expression(node: Expression | null): string {
 		case 'structLiteral':
 			return call('struct_pack', node.fields.map((field) => expression(field.value)));
 		case 'mapLiteral':
-			return call('map', [call('list_value', node.entries.map((entry) => expression(entry.key))), call('list_value', node.entries.map((entry) => expression(entry.value)))]);
+			return call('map', [
+				call('list_value', node.entries.map((entry) => expression(entry.key))),
+				call('list_value', node.entries.map((entry) => expression(entry.value))),
+			]);
 		case 'lambda':
-			return `lambda(${node.parameters.length === 1 ? `col(${node.parameters[0].toLowerCase()})` : call('row', node.parameters.map((name) => `col(${name.toLowerCase()})`))},${expression(node.body)})`;
+			return `lambda(${
+				node.parameters.length === 1
+					? `col(${node.parameters[0].toLowerCase()})`
+					: call('row', node.parameters.map((name) => `col(${name.toLowerCase()})`))
+			},${expression(node.body)})`;
 		case 'subscript':
 			return `op:array_extract(${expression(node.expression)},${expression(node.index)})`;
 		case 'slice': {
 			const empty = call('list_value', []);
-			return `op:array_slice(${list([expression(node.expression), node.lower === null ? empty : expression(node.lower), node.upper === null ? empty : expression(node.upper), ...(node.step === null ? [] : [expression(node.step)])])})`;
+			return `op:array_slice(${
+				list([
+					expression(node.expression),
+					node.lower === null ? empty : expression(node.lower),
+					node.upper === null ? empty : expression(node.upper),
+					...(node.step === null ? [] : [expression(node.step)]),
+				])
+			})`;
 		}
 		case 'fieldAccess':
 			return `op:struct_extract(${expression(node.expression)},const)`;
 		case 'case':
-			return `case(${list(node.whenClauses.map((clause) => `${node.argument === null ? expression(clause.condition) : `cmp:compare_equal(${expression(node.argument)},${expression(clause.condition)})`}:${expression(clause.result)}`))},${node.defaultResult === null ? 'const' : expression(node.defaultResult)})`;
+			return `case(${
+				list(node.whenClauses.map((clause) =>
+					`${
+						node.argument === null
+							? expression(clause.condition)
+							: `cmp:compare_equal(${expression(node.argument)},${expression(clause.condition)})`
+					}:${expression(clause.result)}`
+				))
+			},${node.defaultResult === null ? 'const' : expression(node.defaultResult)})`;
 		case 'cast':
 			return `cast(${expression(node.expression)})`;
 		case 'collate':
@@ -357,11 +461,21 @@ function expression(node: Expression | null): string {
 			if (node.over !== null) {
 				// DuckDB copies the parts of a named window of the WINDOW clause into the call.
 				const windowName = node.over.kind === 'windowReference' ? node.over.name : node.over.referenceName;
-				const named = windowName === null ? undefined : windowsInScope.find((item) => item.name.toLowerCase() === windowName.toLowerCase())?.specification;
+				const named = windowName === null
+					? undefined
+					: windowsInScope.find((item) => item.name.toLowerCase() === windowName.toLowerCase())?.specification;
 				const own = node.over.kind === 'windowSpecification' ? node.over : null;
-				const partitions = list((own !== null && own.partitionBy.length > 0 ? own.partitionBy : (named?.partitionBy ?? [])).map(expression));
-				const orders = list((own !== null && own.orderBy.length > 0 ? own.orderBy : (named?.orderBy ?? [])).map((item) => expression(item.expression)));
-				return `window:${windowNames[name] ?? node.name[node.name.length - 1].toLowerCase()}(${list(items)}|partition:${partitions}|order:${orders})`;
+				const partitions = list(
+					(own !== null && own.partitionBy.length > 0 ? own.partitionBy : (named?.partitionBy ?? [])).map(expression),
+				);
+				const orders = list(
+					(own !== null && own.orderBy.length > 0 ? own.orderBy : (named?.orderBy ?? [])).map((item) =>
+						expression(item.expression)
+					),
+				);
+				return `window:${windowNames[name] ?? node.name[node.name.length - 1].toLowerCase()}(${
+					list(items)
+				}|partition:${partitions}|order:${orders})`;
 			}
 			if (name === 'count' && node.hasStar && node.isDistinct) return call('count', ['star']);
 			if (name === 'count' && items.length === 0) return call('count_star', []);
@@ -386,7 +500,17 @@ function fromList(items: readonly FromItem[]): string {
 	return result;
 }
 
-const joinTypes: Readonly<Record<string, string>> = { left: 'left', right: 'right', full: 'full', semi: 'semi', anti: 'anti', mark: 'mark', single: 'single', rightSemi: 'right_semi', rightAnti: 'right_anti' };
+const joinTypes: Readonly<Record<string, string>> = {
+	left: 'left',
+	right: 'right',
+	full: 'full',
+	semi: 'semi',
+	anti: 'anti',
+	mark: 'mark',
+	single: 'single',
+	rightSemi: 'right_semi',
+	rightAnti: 'right_anti',
+};
 
 function from(item: FromItem): string {
 	switch (item.kind) {
@@ -397,17 +521,38 @@ function from(item: FromItem): string {
 		case 'functionSource':
 			return `function(${expression(item.function)})`;
 		case 'join': {
-			const reference = item.joinType === 'cross' ? 'cross' : item.joinType === 'positional' ? 'positional' : item.isNatural ? 'natural' : item.isAsof ? 'asof' : item.nearest !== null ? 'nearest' : 'regular';
+			const reference = item.joinType === 'cross'
+				? 'cross'
+				: item.joinType === 'positional'
+				? 'positional'
+				: item.isNatural
+				? 'natural'
+				: item.isAsof
+				? 'asof'
+				: item.nearest !== null
+				? 'nearest'
+				: 'regular';
 			const type = joinTypes[item.joinType] ?? 'inner';
-			return `join:${type}/${reference}(${from(item.left)},${from(item.right)}|on:${expression(item.on)}|using:${lower(item.using)}|`.replace(/\|$/, ')');
+			return `join:${type}/${reference}(${from(item.left)},${from(item.right)}|on:${expression(item.on)}|using:${
+				lower(item.using)
+			}|`.replace(/\|$/, ')');
 		}
 		case 'pivot':
 		case 'unpivot':
 			return `pivot(${from(item.source)})`;
 		case 'showSource':
-			if (item.object === 'externalResources' || item.object === 'allExternalResources') return `function(fn:duckdb_external_resources(${list([...(item.object === 'allExternalResources' ? ['const'] : []), ...(item.resourceType === null ? [] : ['const'])])}))`;
+			if (item.object === 'externalResources' || item.object === 'allExternalResources') {
+				return `function(fn:duckdb_external_resources(${
+					list([
+						...(item.object === 'allExternalResources' ? ['const'] : []),
+						...(item.resourceType === null ? [] : ['const']),
+					])
+				}))`;
+			}
 			if (item.object === 'externalResourceTypes') return 'function(fn:duckdb_external_resource_types())';
-			if (item.object === 'relation' && item.command !== 'show' && item.name !== null) return `show(select[star|from:table(${lower(item.name)})|where:|group:no()|having:|qualify:])`;
+			if (item.object === 'relation' && item.command !== 'show' && item.name !== null) {
+				return `show(select[star|from:table(${lower(item.name)})|where:|group:no()|having:|qualify:])`;
+			}
 			return `show(${item.query === null ? '' : query(item.query)})`;
 	}
 }
@@ -419,9 +564,13 @@ function grouping(items: readonly GroupingElement[]): string {
 	const pending: GroupingElement[] = [...items];
 	for (let item = pending.shift(); item !== undefined; item = pending.shift()) {
 		// DuckDB reads a row in GROUP BY, such as `(a, b)`, as the set of its items.
-		if (item.kind === 'rollup' || item.kind === 'cube' || item.kind === 'groupingSets' || item.kind === 'row') pending.unshift(...item.items);
-		else if (item.kind !== 'emptyGroupingSet') {
-			const key = JSON.stringify(item, (name, value: unknown) => (name === 'start' || name === 'end' ? undefined : value));
+		if (item.kind === 'rollup' || item.kind === 'cube' || item.kind === 'groupingSets' || item.kind === 'row') {
+			pending.unshift(...item.items);
+		} else if (item.kind !== 'emptyGroupingSet') {
+			const key = JSON.stringify(
+				item,
+				(name, value: unknown) => (name === 'start' || name === 'end' ? undefined : value),
+			);
 			if (!keys.has(key)) expressions.push(expression(item));
 			keys.add(key);
 		}
@@ -430,7 +579,9 @@ function grouping(items: readonly GroupingElement[]): string {
 }
 
 function selectText(node: Extract<SelectStatement, { readonly kind: 'select' }>): string {
-	return `select[${list(node.targets.map(target))}|from:${fromList(node.from)}|where:${expression(node.where)}|group:${groupingWithAll(node)}|having:${expression(node.having)}|qualify:${expression(node.qualify)}]${tail(node)}`;
+	return `select[${list(node.targets.map(target))}|from:${fromList(node.from)}|where:${expression(node.where)}|group:${
+		groupingWithAll(node)
+	}|having:${expression(node.having)}|qualify:${expression(node.qualify)}]${tail(node)}`;
 }
 
 function groupingWithAll(node: Extract<SelectStatement, { readonly kind: 'select' }>): string {
@@ -440,7 +591,13 @@ function groupingWithAll(node: Extract<SelectStatement, { readonly kind: 'select
 
 function withClause(node: SelectStatement): string {
 	if (node.with === null) return '';
-	const entries = node.with.queries.map((item) => `${item.name.toLowerCase()}:${item.query.kind === 'select' || item.query.kind === 'values' || item.query.kind === 'setOperation' ? recursiveQuery(item.query, node.with !== null && node.with.isRecursive) : `?${item.query.kind.toUpperCase()}_QUERY_NODE`}`);
+	const entries = node.with.queries.map((item) =>
+		`${item.name.toLowerCase()}:${
+			item.query.kind === 'select' || item.query.kind === 'values' || item.query.kind === 'setOperation'
+				? recursiveQuery(item.query, node.with !== null && node.with.isRecursive)
+				: `?${item.query.kind.toUpperCase()}_QUERY_NODE`
+		}`
+	);
 	return `with[${list(entries)}]`;
 }
 
@@ -453,8 +610,12 @@ function recursiveQuery(node: SelectStatement, isRecursive: boolean): string {
 function tail(node: SelectStatement): string {
 	const parts: string[] = [];
 	if (node.kind === 'select' && node.isDistinct) parts.push(`distinct(${list(node.distinctOn.map(expression))})`);
-	if (node.orderBy.length > 0) parts.push(`order(${list(node.orderBy.map((item: SortItem) => expression(item.expression)))})`);
-	if (node.limit !== null || node.offset !== null) parts.push(`limit(${expression(node.limit)},${expression(node.offset)})`);
+	if (node.orderBy.length > 0) {
+		parts.push(`order(${list(node.orderBy.map((item: SortItem) => expression(item.expression)))})`);
+	}
+	if (node.limit !== null || node.offset !== null) {
+		parts.push(`limit(${expression(node.limit)},${expression(node.offset)})`);
+	}
 	return parts.join('') + withClause(node);
 }
 
@@ -478,7 +639,11 @@ export function query(node: SelectStatement): string {
 			// DuckDB makes one node of a chain of UNION or of INTERSECT without clauses of its own.
 			const operands: SelectStatement[] = [node.right];
 			let left = node.left;
-			while (node.operator !== 'except' && left.kind === 'setOperation' && left.operator === node.operator && left.isAll === node.isAll && left.isByName === node.isByName && left.with === null && left.orderBy.length === 0 && left.limit === null && left.offset === null) {
+			while (
+				node.operator !== 'except' && left.kind === 'setOperation' && left.operator === node.operator
+				&& left.isAll === node.isAll && left.isByName === node.isByName && left.with === null
+				&& left.orderBy.length === 0 && left.limit === null && left.offset === null
+			) {
 				operands.unshift(left.right);
 				left = left.left;
 			}
@@ -488,10 +653,13 @@ export function query(node: SelectStatement): string {
 	}
 }
 
-
 /** The trees of json_serialize_sql of a list of statements, in a child process, up to the statement on which DuckDB stops. */
 function serializeAll(texts: readonly string[]): (string | null)[] {
-	const output = spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--child'], { input: JSON.stringify(texts), encoding: 'utf8', maxBuffer: 1 << 30 });
+	const output = spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--child'], {
+		input: JSON.stringify(texts),
+		encoding: 'utf8',
+		maxBuffer: 1 << 30,
+	});
 	return output.stdout
 		.split('\n')
 		.filter((line) => line !== '')
@@ -501,13 +669,25 @@ function serializeAll(texts: readonly string[]): (string | null)[] {
 async function serveChild(): Promise<void> {
 	const { DuckDBInstance } = await import('@duckdb/node-api');
 	const texts = JSON.parse(await new Response(process.stdin as unknown as ReadableStream).text()) as string[];
-	const instance = await DuckDBInstance.create(':memory:', { autoinstall_known_extensions: 'false', autoload_known_extensions: 'false' });
+	const instance = await DuckDBInstance.create(':memory:', {
+		autoinstall_known_extensions: 'false',
+		autoload_known_extensions: 'false',
+	});
 	const connection = await instance.connect();
 	const prepared = await connection.prepare('SELECT json_serialize_sql($1)');
 	for (const text of texts) {
 		prepared.bindVarchar(1, text);
-		const result = JSON.parse(String((await prepared.runAndReadAll()).getRows()[0][0])) as { error?: boolean; statements?: { node: unknown }[] };
-		process.stdout.write(`${JSON.stringify(result.error === true || result.statements?.length !== 1 ? null : judgeStatement(result.statements[0].node))}\n`);
+		const result = JSON.parse(String((await prepared.runAndReadAll()).getRows()[0][0])) as {
+			error?: boolean;
+			statements?: { node: unknown }[];
+		};
+		process.stdout.write(
+			`${
+				JSON.stringify(
+					result.error === true || result.statements?.length !== 1 ? null : judgeStatement(result.statements[0].node),
+				)
+			}\n`,
+		);
 	}
 }
 
@@ -516,7 +696,7 @@ if (import.meta.main) {
 	else {
 		const texts = [...new Set(treeTexts().map((item) => item.sql))];
 		const trees: Record<string, string> = {};
-		for (let start = 0; start < texts.length; ) {
+		for (let start = 0; start < texts.length;) {
 			const batch = texts.slice(start, start + 2000);
 			const results = serializeAll(batch);
 			results.forEach((result, index) => {

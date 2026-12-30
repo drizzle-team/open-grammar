@@ -1,7 +1,7 @@
+import { isProduction, matchProduction, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { CstElement, CstToken } from '../../../../../shared/parser/types.ts';
 import type { CstNodes } from '../../generated/cst.ts';
-import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
-import { isProduction, matchProduction, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import { type BuildContext, childrenOfKind, wordOf } from '../cst.ts';
 import type { QualifiedName } from '../types/node.ts';
 
 const wordKinds = new Set([
@@ -25,7 +25,16 @@ const wordKinds = new Set([
 /** A node with a dotted name or a plain name, or a token of such a name. */
 type NameElement =
 	| CstToken
-	| CstNodes['any_name' | 'qualified_name' | 'func_name' | 'var_name' | 'attrs' | 'indirection' | 'indirection_el' | 'opt_qualified_name']
+	| CstNodes[
+		| 'any_name'
+		| 'qualified_name'
+		| 'func_name'
+		| 'var_name'
+		| 'attrs'
+		| 'indirection'
+		| 'indirection_el'
+		| 'opt_qualified_name'
+	]
 	| CstNodes['ColId' | 'name' | 'attr_name' | 'type_function_name' | 'type_func_name_keyword'];
 
 /**
@@ -83,7 +92,10 @@ export function buildOptionalNameList(ctx: BuildContext, node: CstNodes['opt_nam
 }
 
 /** The items of qualified_name_list or any_name_list. */
-export function buildQualifiedNameList(ctx: BuildContext, list: CstNodes['qualified_name_list' | 'any_name_list']): QualifiedName[] {
+export function buildQualifiedNameList(
+	ctx: BuildContext,
+	list: CstNodes['qualified_name_list' | 'any_name_list'],
+): QualifiedName[] {
 	const names: QualifiedName[] = [];
 	for (const child of list.children) {
 		if (child.type === 'node') names.push(buildQualifiedName(ctx, child));
@@ -107,7 +119,10 @@ function operatorText(ctx: BuildContext, element: CstElement): string {
  * `OPERATOR(+)` gives `['+']`, `OPERATOR(s.+)` gives `['s', '+']`.
  * The LIKE forms of subquery_Op give the operators that Postgres uses for them.
  */
-export function buildOperatorName(ctx: BuildContext, node: CstNodes['qual_Op' | 'subquery_Op' | 'qual_all_Op' | 'any_operator']): QualifiedName {
+export function buildOperatorName(
+	ctx: BuildContext,
+	node: CstNodes['qual_Op' | 'subquery_Op' | 'qual_all_Op' | 'any_operator'],
+): QualifiedName {
 	switch (node.kind) {
 		case 'any_operator': {
 			const parts: string[] = [];

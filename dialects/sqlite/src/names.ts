@@ -1,16 +1,22 @@
-import type { Tables } from '../../../shared/parser/tables.ts';
-import type { CstToken } from '../../../shared/parser/types.ts';
-import type { NamedColumn, NamedRelation, NameDialect, ProblemMessage, ProblemRules, StatementNames } from '../../../shared/problems/name-problems.ts';
-import { childFields } from './ast/schema.ts';
-import type { AlterTable, AlterTableAction, CreateIndex, CreateTrigger } from './ast/types/tables.ts';
-import type { Drop } from './ast/types/utility.ts';
-import type { QualifiedName } from '../../../shared/ast/node.ts';
-import type { Statement } from './ast/types/statement.ts';
-import type { NameRules } from '../../../shared/names/index.ts';
 import { cstOf, find } from '../../../shared/ast/cst-walk.ts';
 import { tokensOf } from '../../../shared/ast/cst.ts';
-import { nameFallbackTokensOf } from './token-filter.ts';
+import type { NameRules } from '../../../shared/names/index.ts';
+import type { Tables } from '../../../shared/parser/tables.ts';
+import type { CstToken } from '../../../shared/parser/types.ts';
+import type {
+	NamedColumn,
+	NameDialect,
+	NamedRelation,
+	ProblemMessage,
+	ProblemRules,
+	StatementNames,
+} from '../../../shared/problems/name-problems.ts';
+import { childFields } from './ast/schema.ts';
+import type { Statement } from './ast/types/statement.ts';
+import type { AlterTable, AlterTableAction, CreateIndex, CreateTrigger } from './ast/types/tables.ts';
+import type { Drop } from './ast/types/utility.ts';
 import { nameKey } from './lexer.ts';
+import { nameFallbackTokensOf } from './token-filter.ts';
 
 /** A statement whose names the database does not check, or that names nothing that the schema description holds. */
 export const noNames: StatementNames = { hasQueries: false, relations: [] };
@@ -25,7 +31,16 @@ export const queryNames: StatementNames = { hasQueries: true, relations: [] };
  * an expression, and the words of CTIME_KW are the current time where a value stands, so these need quotes.
  */
 function needsQuotesOf(tables: Tables, keywords: ReadonlyMap<string, string>): (name: string) => boolean {
-	const nameKeywordTokens: ReadonlySet<string> = new Set([...[...nameFallbackTokensOf(tables)].filter((token) => token !== 'CAST' && token !== 'RAISE' && token !== 'CTIME_KW'), 'JOIN_KW', 'INDEXED', 'WINDOW', 'OVER', 'FILTER']);
+	const nameKeywordTokens: ReadonlySet<string> = new Set([
+		...[...nameFallbackTokensOf(tables)].filter((token) =>
+			token !== 'CAST' && token !== 'RAISE' && token !== 'CTIME_KW'
+		),
+		'JOIN_KW',
+		'INDEXED',
+		'WINDOW',
+		'OVER',
+		'FILTER',
+	]);
 	return (name) => {
 		if (!/^[A-Za-z_\u0080-￿][A-Za-z0-9_$\u0080-￿]*$/.test(name)) return true;
 		const token = keywords.get(nameKey(name));
@@ -45,7 +60,9 @@ export const nameRules: NameRules = {
 	matchesOtherCase: () => true,
 	catalogSchema: null,
 	catalogRelationName: /^(?:sqlite_|pragma_|(?:json_each|json_tree|jsonb_each|jsonb_tree|dbstat)$)/,
-	defaultSearchPath: (schemaNames) => ['temp', 'main', ...schemaNames.filter((name) => nameKey(name) !== 'temp' && nameKey(name) !== 'main')],
+	defaultSearchPath: (
+		schemaNames,
+	) => ['temp', 'main', ...schemaNames.filter((name) => nameKey(name) !== 'temp' && nameKey(name) !== 'main')],
 	creationSchemaOf: () => 'main',
 	systemColumns: new Set(['rowid', 'oid', '_rowid_']),
 	canCallFunctionWithRow: false,
@@ -68,7 +85,9 @@ export const nameRules: NameRules = {
 	isDatabaseSchema: false,
 	valuesColumnName: (index) => `column${index + 1}`,
 	// The database names an output column by the text of its expression, which the analysis does not see.
-	outputName: (expression) => (expression.kind === 'columnReference' ? expression.name[expression.name.length - 1] : undefined),
+	outputName: (
+		expression,
+	) => (expression.kind === 'columnReference' ? expression.name[expression.name.length - 1] : undefined),
 };
 
 function problem(message: string): ProblemMessage {
@@ -81,7 +100,13 @@ function definitionTable(statement: CreateIndex | CreateTrigger): NamedRelation 
 	return {
 		name: table,
 		tokens: problemRules.relationNameTokens(statement) ?? [],
-		message: (_schema, creationSchema) => problemRules.messages.unknownRelation((table.length >= 2 || (statement.kind === 'createTrigger' && statement.isTemporary) ? table : [creationSchema, ...table]).join('.'), null),
+		message: (_schema, creationSchema) =>
+			problemRules.messages.unknownRelation(
+				(table.length >= 2 || (statement.kind === 'createTrigger' && statement.isTemporary)
+					? table
+					: [creationSchema, ...table]).join('.'),
+				null,
+			),
 	};
 }
 
@@ -92,7 +117,14 @@ function indexColumns(elements: CreateIndex['elements']): NamedColumn[] {
 		if (element.kind !== 'indexElement' || element.column === null || element.expression !== null) continue;
 		// The CST of an element is the list up to the element, so the token of the name is the one at the start of the element.
 		const token = tokensOf(cstOf(element)).find((item) => item.start === element.start);
-		if (token !== undefined && token.tokenClass !== 'quoted_identifier') columns.push({ name: element.column, start: token.start, end: token.end, message: problem(`no such column: ${element.column}`) });
+		if (token !== undefined && token.tokenClass !== 'quoted_identifier') {
+			columns.push({
+				name: element.column,
+				start: token.start,
+				end: token.end,
+				message: problem(`no such column: ${element.column}`),
+			});
+		}
 	}
 	return columns;
 }
@@ -101,17 +133,33 @@ function indexColumns(elements: CreateIndex['elements']): NamedColumn[] {
  * ALTER TABLE: the table, and the column of DROP COLUMN, RENAME COLUMN, and ALTER COLUMN of libSQL. The column is the
  * first `nm` of the statement after the table name.
  */
-export function alterTableNames(statement: Omit<AlterTable, 'actions'> & { readonly actions: readonly (AlterTableAction | { readonly kind: 'alterColumn' })[] }): StatementNames {
+export function alterTableNames(
+	statement: Omit<AlterTable, 'actions'> & {
+		readonly actions: readonly (AlterTableAction | { readonly kind: 'alterColumn' })[];
+	},
+): StatementNames {
 	const cst = cstOf(statement);
 	const columns: NamedColumn[] = [];
 	for (const action of statement.actions) {
 		if (action.kind !== 'dropColumn' && action.kind !== 'renameColumn' && action.kind !== 'alterColumn') continue;
-		const name = cst.type === 'node' ? cst.children.find((child) => child.type === 'node' && child.kind === 'nm') : undefined;
+		const name = cst.type === 'node'
+			? cst.children.find((child) => child.type === 'node' && child.kind === 'nm')
+			: undefined;
 		const token = name === undefined ? undefined : tokensOf(name)[0];
-		if (token !== undefined && action.kind !== 'alterColumn') columns.push({ name: action.column, start: token.start, end: token.end, message: problem(`no such column: "${action.column}"`) });
+		if (token !== undefined && action.kind !== 'alterColumn') {
+			columns.push({
+				name: action.column,
+				start: token.start,
+				end: token.end,
+				message: problem(`no such column: "${action.column}"`),
+			});
+		}
 	}
 	const name = find(cst, 'fullname');
-	return { hasQueries: false, relations: [{ name: statement.name, tokens: name === null ? [] : tokensOf(name), columns }] };
+	return {
+		hasQueries: false,
+		relations: [{ name: statement.name, tokens: name === null ? [] : tokensOf(name), columns }],
+	};
 }
 
 /** DROP TABLE and DROP VIEW without IF EXISTS. An index and a trigger are not in the schema description. */
@@ -121,14 +169,21 @@ export function dropNames(statement: Omit<Drop, 'objectType'> & { readonly objec
 	for (const object of statement.objects) {
 		if (object.kind !== 'objectName') continue;
 		const written = object.name.join('.');
-		relations.push({ name: object.name, tokens: tokensOf(cstOf(object)), message: () => problemRules.messages.unknownDroppedRelation(statement.objectType, written, null) });
+		relations.push({
+			name: object.name,
+			tokens: tokensOf(cstOf(object)),
+			message: () => problemRules.messages.unknownDroppedRelation(statement.objectType, written, null),
+		});
 	}
 	return { hasQueries: false, relations };
 }
 
 /** Shared with the statements of the same kind in libSQL. */
 export function createIndexNames(statement: CreateIndex): StatementNames {
-	return { hasQueries: false, relations: [{ ...definitionTable(statement), columns: indexColumns(statement.elements), expressions: [statement] }] };
+	return {
+		hasQueries: false,
+		relations: [{ ...definitionTable(statement), columns: indexColumns(statement.elements), expressions: [statement] }],
+	};
 }
 
 export function createTriggerNames(statement: CreateTrigger): StatementNames {
@@ -204,15 +259,24 @@ export const problemRules: ProblemRules = {
 		}
 		let children = cst.children;
 		if (node.kind === 'createIndex' || node.kind === 'inTable') {
-			const start = children.findIndex((child) => (node.kind === 'createIndex' ? child.type === 'token' && child.kind === 'ON' : child.type === 'node' && child.kind === 'in_op'));
+			const start = children.findIndex((
+				child,
+			) => (node.kind === 'createIndex'
+				? child.type === 'token' && child.kind === 'ON'
+				: child.type === 'node' && child.kind === 'in_op')
+			);
 			const rest = children.slice(start + 1);
-			const end = rest.findIndex((child) => (child.type === 'token' ? child.kind !== 'DOT' : child.kind !== 'nm' && child.kind !== 'dbnm'));
+			const end = rest.findIndex((
+				child,
+			) => (child.type === 'token' ? child.kind !== 'DOT' : child.kind !== 'nm' && child.kind !== 'dbnm'));
 			children = end < 0 ? rest : rest.slice(0, end);
 		}
 		const tokens: CstToken[] = [];
 		for (const child of children) {
 			if (child.type === 'token' && child.kind === 'AS') break;
-			if (child.type === 'token' ? child.kind === 'DOT' : child.kind === 'nm' || child.kind === 'dbnm') tokens.push(...tokensOf(child));
+			if (child.type === 'token' ? child.kind === 'DOT' : child.kind === 'nm' || child.kind === 'dbnm') {
+				tokens.push(...tokensOf(child));
+			}
 		}
 		return tokens.length > 0 ? tokens : null;
 	},
@@ -222,11 +286,15 @@ export const problemRules: ProblemRules = {
 		ambiguousRelation: (_name, reference) => problem(`ambiguous column name: ${reference.join('.')}`),
 		unknownColumn: (name) => problem(`no such column: ${name}`),
 		unknownQualifiedColumn: (_qualifier, _name, reference) => problem(`no such column: ${reference.join('.')}`),
-		unknownTargetColumn: (name, relation, statement) => problem(statement === 'insert' ? `table ${relation} has no column named ${name}` : `no such column: ${name}`),
-		missingEntry: (qualifier, reference) => problem(reference.length === 1 ? `no such table: ${qualifier}` : `no such column: ${reference.join('.')}`),
-		invalidEntry: (qualifier, reference) => problem(reference.length === 1 ? `no such table: ${qualifier}` : `no such column: ${reference.join('.')}`),
+		unknownTargetColumn: (name, relation, statement) =>
+			problem(statement === 'insert' ? `table ${relation} has no column named ${name}` : `no such column: ${name}`),
+		missingEntry: (qualifier, reference) =>
+			problem(reference.length === 1 ? `no such table: ${qualifier}` : `no such column: ${reference.join('.')}`),
+		invalidEntry: (qualifier, reference) =>
+			problem(reference.length === 1 ? `no such table: ${qualifier}` : `no such column: ${reference.join('.')}`),
 		unknownRelation: (name) => problem(`no such table: ${name}`),
-		unknownDroppedRelation: (objectType, name) => problem(`no such ${objectType === 'view' ? 'view' : 'table'}: ${name}`),
+		unknownDroppedRelation: (objectType, name) =>
+			problem(`no such ${objectType === 'view' ? 'view' : 'table'}: ${name}`),
 		qualifyColumnHint: undefined,
 		qualifySystemColumnHint: undefined,
 		lateralColumnHint: undefined,

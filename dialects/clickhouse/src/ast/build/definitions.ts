@@ -1,7 +1,22 @@
+import { isProduction, matchProduction, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { CstNode, CstToken } from '../../../../../shared/parser/types.ts';
 import type { CstNodes } from '../../generated/cst.ts';
-import { isProduction, matchProduction, unexpectedNode } from '../../../../../shared/ast/cst.ts';
-import { createNodeOf, createNodeOfAt, descendantsOf, findNode, findToken, hasPart, isNodePart, isTokenPart, nodeAfter, nodeOf, nodePartsOf, partsOf, tokenPartsOf, type BuildContext } from '../cst.ts';
+import {
+	type BuildContext,
+	createNodeOf,
+	createNodeOfAt,
+	descendantsOf,
+	findNode,
+	findToken,
+	hasPart,
+	isNodePart,
+	isTokenPart,
+	nodeAfter,
+	nodeOf,
+	nodePartsOf,
+	partsOf,
+	tokenPartsOf,
+} from '../cst.ts';
 import type {
 	CreateMode,
 	DefinitionStatement,
@@ -14,17 +29,33 @@ import type {
 	SqlSecurity,
 	WordClause,
 } from '../types/definitions.ts';
-import type { TypeArgument } from '../types/expressions.ts';
+import type { TypeArgument, TypeName } from '../types/expressions.ts';
 import type { Storage } from '../types/tables.ts';
-import { buildElementExpression, buildExpression, buildExpressionElements, buildFunctionCall, directionOf } from './expressions.ts';
+import {
+	buildElementExpression,
+	buildExpression,
+	buildExpressionElements,
+	buildFunctionCall,
+	directionOf,
+} from './expressions.ts';
 import { buildNumber, clusterOf, nameOf, nameOrParameterOf, qualifiedNameOf, stringOfToken } from './names.ts';
 import { buildSelectStatement, buildSettingList, buildTableFunction } from './queries.ts';
 import { buildProjectionQuery, buildStorage, buildTableElementLists, buildTableElements } from './tables.ts';
 import { buildDataType } from './types.ts';
-import { clausesOf, isName, nameOfItem, parseOneAt, stringOfItem, wordItemsOf, type Phrases } from './words.ts';
+import { clausesOf, isName, nameOfItem, parseOneAt, type Phrases, stringOfItem, wordItemsOf } from './words.ts';
 
 /** The mode of a `create_head`. */
-export function createModeOf(node: CstNodes['create_table_statement' | 'create_view_statement' | 'create_dictionary_statement' | 'access_statement' | 'create_database_statement' | 'create_function_statement' | 'named_object_statement']): CreateMode {
+export function createModeOf(
+	node: CstNodes[
+		| 'create_table_statement'
+		| 'create_view_statement'
+		| 'create_dictionary_statement'
+		| 'access_statement'
+		| 'create_database_statement'
+		| 'create_function_statement'
+		| 'named_object_statement'
+	],
+): CreateMode {
 	const head = findNode(node, 'create_head');
 	if (head === null) throw unexpectedNode(node);
 	const words = tokenPartsOf(head).map((token) => token.kind);
@@ -34,7 +65,16 @@ export function createModeOf(node: CstNodes['create_table_statement' | 'create_v
 }
 
 /** The value of the first `UUID 'uuid'` among the parts of the node, or null. */
-function uuidOf(ctx: BuildContext, node: CstNodes['create_table_statement' | 'create_view_statement' | 'create_dictionary_statement' | 'create_database_statement' | 'undrop_statement']): string | null {
+function uuidOf(
+	ctx: BuildContext,
+	node: CstNodes[
+		| 'create_table_statement'
+		| 'create_view_statement'
+		| 'create_dictionary_statement'
+		| 'create_database_statement'
+		| 'undrop_statement'
+	],
+): string | null {
 	const parts = partsOf(node);
 	const index = parts.findIndex((part) => isTokenPart(part, 'UUID'));
 	const value = parts[index + 1];
@@ -42,12 +82,18 @@ function uuidOf(ctx: BuildContext, node: CstNodes['create_table_statement' | 'cr
 }
 
 /** The text of the first COMMENT clause below the node outside a query, or null. */
-function commentOf(ctx: BuildContext, node: CstNodes['table_definition' | 'create_dictionary_statement' | 'create_database_statement']): string | null {
+function commentOf(
+	ctx: BuildContext,
+	node: CstNodes['table_definition' | 'create_dictionary_statement' | 'create_database_statement'],
+): string | null {
 	const comment = descendantsOf(node, 'comment_clause').find((clause) => !isInsideQuery(node, clause));
 	return comment === undefined ? null : stringOfToken(ctx, comment.children[1]);
 }
 
-function isInsideQuery(root: CstNodes['table_definition' | 'storage_part' | 'create_database_statement' | 'create_dictionary_statement'], node: CstNodes['storage' | 'comment_clause']): boolean {
+function isInsideQuery(
+	root: CstNodes['table_definition' | 'storage_part' | 'create_database_statement' | 'create_dictionary_statement'],
+	node: CstNodes['storage' | 'comment_clause'],
+): boolean {
 	return descendantsOf(root, 'select_statement').some((query) => query.start <= node.start && node.end <= query.end);
 }
 
@@ -71,7 +117,13 @@ function buildIntervals(ctx: BuildContext, node: CstNodes['refresh_interval'] | 
 	for (let index = 0; index < parts.length; index += 2) {
 		const number = parts[index] as CstToken;
 		const unit = parts[index + 1] as CstNode;
-		intervals.push(createNodeOfAt(number, number.start, unit.end, { kind: 'refreshInterval', count: Number(ctx.source.slice(number.start, number.end)), unit: nameOf(ctx, unit) }));
+		intervals.push(
+			createNodeOfAt(number, number.start, unit.end, {
+				kind: 'refreshInterval',
+				count: Number(ctx.source.slice(number.start, number.end)),
+				unit: nameOf(ctx, unit),
+			}),
+		);
 	}
 	return intervals;
 }
@@ -92,7 +144,9 @@ export function buildRefresh(ctx: BuildContext, node: CstNodes['refresh_clause']
 		interval: buildIntervals(ctx, intervals[0] ?? null),
 		offset: intervalAfter('OFFSET'),
 		randomize: intervalAfter('RANDOMIZE'),
-		dependsOn: depends === null ? [] : nodePartsOf(nodeOf(depends, 'qualified_name_list'), 'qualified_name').map((name) => qualifiedNameOf(ctx, name)),
+		dependsOn: depends === null
+			? []
+			: nodePartsOf(nodeOf(depends, 'qualified_name_list'), 'qualified_name').map((name) => qualifiedNameOf(ctx, name)),
 		settings: settings === null ? [] : buildSettingList(ctx, findNode(settings, 'setting_list')),
 		isAppend: hasPart(node, 'APPEND'),
 		isIncremental: hasPart(node, 'INCREMENTAL'),
@@ -125,11 +179,23 @@ export function buildCreateTable(ctx: BuildContext, node: CstNodes['create_table
 	};
 	const query = source === null ? null : findNode(source, 'select_statement');
 	if (source !== null && query !== null) {
-		return createNodeOf(node, { kind: 'createTableAs', ...common, ...elements, query: buildSelectStatement(ctx, query), isEmpty: hasPart(source, 'EMPTY') });
+		return createNodeOf(node, {
+			kind: 'createTableAs',
+			...common,
+			...elements,
+			query: buildSelectStatement(ctx, query),
+			isEmpty: hasPart(source, 'EMPTY'),
+		});
 	}
 	const like = source === null ? null : findNode(source, 'qualified_name');
 	const tableFunction = source === null ? null : findNode(source, 'table_function');
-	const path = isProduction(ctx, definition, 'FROM STRING table_definition_optional_left_parenthesis_table_elements_right_parenthesis storage_part') ? stringOfToken(ctx, definition.children[1]) : null;
+	const path = isProduction(
+			ctx,
+			definition,
+			'FROM STRING table_definition_optional_left_parenthesis_table_elements_right_parenthesis storage_part',
+		)
+		? stringOfToken(ctx, definition.children[1])
+		: null;
 	return createNodeOf(node, {
 		kind: 'createTable',
 		...common,
@@ -146,11 +212,17 @@ export function buildCreateView(ctx: BuildContext, node: CstNodes['create_view_s
 	const names = nodePartsOf(node, 'qualified_name');
 	const toIndex = parts.findIndex((part) => isTokenPart(part, 'TO'));
 	const prefix = findNode(node, 'view_prefix');
-	const kindNode = prefix === null ? null : (findNode(prefix, 'view_kind') ?? (prefix.children[0].kind === 'view_kind' ? prefix.children[0] : null));
+	const kindNode = prefix === null
+		? null
+		: (findNode(prefix, 'view_kind') ?? (prefix.children[0].kind === 'view_kind' ? prefix.children[0] : null));
 	const kindWord = kindNode === null ? null : kindNode.children[0].kind;
 	const elementsNode = findNode(node, 'table_elements');
 	const elements = buildTableElements(ctx, elementsNode);
-	const securityNodes = [...(prefix === null ? [] : descendantsOf(prefix, 'sql_security')), ...(prefix !== null && prefix.children[0].kind === 'sql_security' ? [prefix.children[0]] : []), ...nodePartsOf(node, 'sql_security')];
+	const securityNodes = [
+		...(prefix === null ? [] : descendantsOf(prefix, 'sql_security')),
+		...(prefix !== null && prefix.children[0].kind === 'sql_security' ? [prefix.children[0]] : []),
+		...nodePartsOf(node, 'sql_security'),
+	];
 	const refresh = findNode(node, 'refresh_clause');
 	const population = findNode(node, 'view_population');
 	const innerUuid = parts[parts.findIndex((part) => isTokenPart(part, 'INNER')) + 2];
@@ -177,13 +249,20 @@ export function buildCreateView(ctx: BuildContext, node: CstNodes['create_view_s
 	});
 }
 
-export function buildCreateDatabase(ctx: BuildContext, node: CstNodes['create_database_statement']): DefinitionStatement {
+export function buildCreateDatabase(
+	ctx: BuildContext,
+	node: CstNodes['create_database_statement'],
+): DefinitionStatement {
 	const engineWord = findToken(node, 'ENGINE');
 	let engine = null;
 	if (engineWord !== null) {
 		const name = nodeOf(node, 'name');
 		const close = findToken(node, ')');
-		engine = createNodeOfAt(node, engineWord.start, (close ?? name).end, { kind: 'engine', name: nameOf(ctx, name), arguments: close === null ? null : buildExpressionElements(ctx, findNode(node, 'element_list')) });
+		engine = createNodeOfAt(node, engineWord.start, (close ?? name).end, {
+			kind: 'engine',
+			name: nameOf(ctx, name),
+			arguments: close === null ? null : buildExpressionElements(ctx, findNode(node, 'element_list')),
+		});
 	}
 	const settings = findNode(node, 'settings_clause');
 	return createNodeOf(node, {
@@ -218,11 +297,19 @@ function buildDictionaryAttribute(ctx: BuildContext, node: CstNodes['dictionary_
 
 function buildKeyValueFunction(ctx: BuildContext, node: CstNodes['key_value_function']): KeyValueFunction {
 	const hasList = hasPart(node, '(');
-	return createNodeOf(node, { kind: 'keyValueFunction', name: nameOf(ctx, nodeOf(node, 'name')), pairs: hasList ? nodePartsOf(node, 'key_value_pair').map((pair) => buildKeyValuePair(ctx, pair)) : null });
+	return createNodeOf(node, {
+		kind: 'keyValueFunction',
+		name: nameOf(ctx, nodeOf(node, 'name')),
+		pairs: hasList ? nodePartsOf(node, 'key_value_pair').map((pair) => buildKeyValuePair(ctx, pair)) : null,
+	});
 }
 
 function buildKeyValuePair(ctx: BuildContext, node: CstNodes['key_value_pair']): KeyValuePair {
-	return createNodeOf(node, { kind: 'keyValuePair', key: nameOf(ctx, node.children[0]), value: buildKeyValue(ctx, node) });
+	return createNodeOf(node, {
+		kind: 'keyValuePair',
+		key: nameOf(ctx, node.children[0]),
+		value: buildKeyValue(ctx, node),
+	});
 }
 
 function buildKeyValue(ctx: BuildContext, node: CstNodes['key_value_pair']): KeyValuePair['value'] {
@@ -247,15 +334,25 @@ function buildKeyValue(ctx: BuildContext, node: CstNodes['key_value_pair']): Key
 				nullTreatment: null,
 			});
 		case 'name ( key_value_pair_optional_list )':
-			return createNodeOfAt(node, matched.children[1].start, node.end, { kind: 'keyValueList', pairs: nodePartsOf(matched, 'key_value_pair').map((pair) => buildKeyValuePair(ctx, pair)) });
+			return createNodeOfAt(node, matched.children[1].start, node.end, {
+				kind: 'keyValueList',
+				pairs: nodePartsOf(matched, 'key_value_pair').map((pair) => buildKeyValuePair(ctx, pair)),
+			});
 		case 'name [ key_value_pair_optional_element_list ]':
-			return createNodeOfAt(node, matched.children[1].start, node.end, { kind: 'arrayLiteral', elements: buildExpressionElements(ctx, findNode(matched, 'element_list')) });
+			return createNodeOfAt(node, matched.children[1].start, node.end, {
+				kind: 'arrayLiteral',
+				elements: buildExpressionElements(ctx, findNode(matched, 'element_list')),
+			});
 	}
 }
 
-export function buildCreateDictionary(ctx: BuildContext, node: CstNodes['create_dictionary_statement']): DefinitionStatement {
+export function buildCreateDictionary(
+	ctx: BuildContext,
+	node: CstNodes['create_dictionary_statement'],
+): DefinitionStatement {
 	const clauses = nodePartsOf(findNode(node, 'dictionary_clauses') ?? node, 'dictionary_clause');
-	const clause = (kind: CstNodes['dictionary_clause']['children'][0]['kind']) => clauses.find((item) => item.children[0].kind === kind) ?? null;
+	const clause = (kind: CstNodes['dictionary_clause']['children'][0]['kind']) =>
+		clauses.find((item) => item.children[0].kind === kind) ?? null;
 	const primary = clause('PRIMARY');
 	const source = clause('SOURCE');
 	const layout = clause('LAYOUT');
@@ -303,10 +400,15 @@ export function buildCreateDictionary(ctx: BuildContext, node: CstNodes['create_
 }
 
 /** The phrases of CREATE FUNCTION ... LANGUAGE. */
-const wasmPhrases: Phrases = [['FROM'], ['ARGUMENTS'], ['RETURNS'], ['ABI'], ['SHA256_HASH'], ['SETTINGS'], ['DETERMINISTIC'], ['NOT', 'DETERMINISTIC']];
+const wasmPhrases: Phrases = [['FROM'], ['ARGUMENTS'], ['RETURNS'], ['ABI'], ['SHA256_HASH'], ['SETTINGS'], [
+	'DETERMINISTIC',
+], ['NOT', 'DETERMINISTIC']];
 
 /** CREATE FUNCTION with a lambda or with a LANGUAGE, and DROP FUNCTION. */
-export function buildFunctionStatement(ctx: BuildContext, node: CstNodes['create_function_statement']): DefinitionStatement {
+export function buildFunctionStatement(
+	ctx: BuildContext,
+	node: CstNodes['create_function_statement'],
+): DefinitionStatement {
 	const name = nameOf(ctx, nodeOf(node, 'name'));
 	const cluster = clusterOf(ctx, node);
 	if (isTokenPart(node.children[0], 'DROP')) {
@@ -325,13 +427,28 @@ export function buildFunctionStatement(ctx: BuildContext, node: CstNodes['create
 	const mode = createModeOf(node);
 	const hasIfNotExists = findNode(node, 'if_not_exists') !== null;
 	const words = findNode(node, 'word_list');
-	if (words === null) return createNodeOf(node, { kind: 'createSqlFunction', mode, name, hasIfNotExists, cluster, body: buildExpression(ctx, nodeOf(node, 'expression')) });
+	if (words === null) {
+		return createNodeOf(node, {
+			kind: 'createSqlFunction',
+			mode,
+			name,
+			hasIfNotExists,
+			cluster,
+			body: buildExpression(ctx, nodeOf(node, 'expression')),
+		});
+	}
 	const items = wordItemsOf(ctx, words);
 	const clauses = clausesOf(ctx, items.slice(1), wasmPhrases);
 	const clause = (clauseName: string) => clauses.find((item) => item.name === clauseName) ?? null;
 	const from = clause('FROM');
 	const fromValues = from?.values ?? [];
-	const textOf = (value: (typeof fromValues)[number] | undefined) => (value !== undefined && value.kind === 'stringLiteral' ? value.value : value !== undefined && value.kind === 'columnReference' ? value.name.join('.') : null);
+	const textOf = (
+		value: (typeof fromValues)[number] | undefined,
+	) => (value !== undefined && value.kind === 'stringLiteral'
+		? value.value
+		: value !== undefined && value.kind === 'columnReference'
+		? value.name.join('.')
+		: null);
 	const returns = clause('RETURNS');
 	const returnType = returns === null ? null : returnsTypeOf(ctx, returns.start, returns.end);
 	const abi = clause('ABI');
@@ -345,11 +462,17 @@ export function buildFunctionStatement(ctx: BuildContext, node: CstNodes['create
 		hasIfNotExists,
 		cluster,
 		module: textOf(fromValues[0]),
-		sourceFunction: textOf(fromValues.find((value, index) => index > 0 && (value.kind === 'stringLiteral' || value.kind === 'columnReference'))),
+		sourceFunction: textOf(
+			fromValues.find((value, index) =>
+				index > 0 && (value.kind === 'stringLiteral' || value.kind === 'columnReference')
+			),
+		),
 		arguments: argumentsOf(ctx, clause('ARGUMENTS')),
 		returns: returnType,
 		abi: abi === null ? null : textOf(abi.values[0]),
-		hash: hash === null ? null : (stringOfItem(ctx, items.find((item) => item.node.start > hash.start)) ?? textOf(hash.values[0])),
+		hash: hash === null
+			? null
+			: (stringOfItem(ctx, items.find((item) => item.node.start > hash.start)) ?? textOf(hash.values[0])),
 		settings: (settings?.values ?? []).filter((value) => value.kind === 'setting'),
 		isDeterministic: deterministic === null ? null : !deterministic.name.startsWith('NOT'),
 	});
@@ -363,7 +486,11 @@ function argumentsOf(ctx: BuildContext, clause: WordClause | null): readonly Typ
 }
 
 /** The type after RETURNS, read again as a type. */
-function returnsTypeOf(ctx: BuildContext, start: number, end: number): import('../types/expressions.ts').TypeName | null {
+function returnsTypeOf(
+	ctx: BuildContext,
+	start: number,
+	end: number,
+): TypeName | null {
 	const text = ctx.source.slice(start, end).replace(/^RETURNS/i, '');
 	const offset = start + ctx.source.slice(start, end).length - text.length;
 	const prefix = 'SELECT CAST(NULL AS ';
@@ -371,7 +498,12 @@ function returnsTypeOf(ctx: BuildContext, start: number, end: number): import('.
 	return castTypeAt(ctx, offset, end, prefix);
 }
 
-function castTypeAt(ctx: BuildContext, start: number, end: number, prefix: string): import('../types/expressions.ts').TypeName | null {
+function castTypeAt(
+	ctx: BuildContext,
+	start: number,
+	end: number,
+	prefix: string,
+): TypeName | null {
 	const source = ' '.repeat(start - prefix.length) + prefix + ctx.source.slice(start, end) + ')';
 	const built = parseOneAt(ctx, source);
 	if (built === null) return null;
@@ -380,7 +512,12 @@ function castTypeAt(ctx: BuildContext, start: number, end: number, prefix: strin
 	return target !== undefined && target.kind === 'cast' ? target.type : null;
 }
 
-const dropObjects: Readonly<Record<string, 'database' | 'table' | 'view' | 'dictionary'>> = { DATABASE: 'database', TABLE: 'table', VIEW: 'view', DICTIONARY: 'dictionary' };
+const dropObjects: Readonly<Record<string, 'database' | 'table' | 'view' | 'dictionary'>> = {
+	DATABASE: 'database',
+	TABLE: 'table',
+	VIEW: 'view',
+	DICTIONARY: 'dictionary',
+};
 
 /** DROP, DETACH and TRUNCATE. */
 export function buildDropStatement(ctx: BuildContext, node: CstNodes['drop_statement']): DefinitionStatement {
@@ -389,19 +526,21 @@ export function buildDropStatement(ctx: BuildContext, node: CstNodes['drop_state
 	const words = tokenPartsOf(node).map((token) => token.kind);
 	const objectWord = words.find((word) => Object.hasOwn(dropObjects, word));
 	const conditions = findNode(node, 'drop_conditions');
-	const hasIfExists = findNode(node, 'if_exists') !== null || (conditions !== null && findNode(conditions, 'if_exists') !== null);
+	const hasIfExists = findNode(node, 'if_exists') !== null
+		|| (conditions !== null && findNode(conditions, 'if_exists') !== null);
 	const hasIfEmpty = conditions !== null && hasPart(conditions, 'EMPTY');
 	const tail = nodeOf(node, 'drop_tail');
 	const cluster = clusterOf(ctx, tail);
 	const isSync = hasPart(tail, 'SYNC') || hasPart(tail, 'DELAY');
 	const list = findNode(node, 'qualified_name_list');
 	const database = findNode(node, 'name_or_parameter');
-	const objects =
-		list !== null
-			? nodePartsOf(list, 'qualified_name').map((name) => createNodeOf(name, { kind: 'objectName', name: qualifiedNameOf(ctx, name) }))
-			: database !== null
-				? [createNodeOf(database, { kind: 'objectName', name: [nameOrParameterOf(ctx, database)] })]
-				: [];
+	const objects = list !== null
+		? nodePartsOf(list, 'qualified_name').map((name) =>
+			createNodeOf(name, { kind: 'objectName', name: qualifiedNameOf(ctx, name) })
+		)
+		: database !== null
+		? [createNodeOf(database, { kind: 'objectName', name: [nameOrParameterOf(ctx, database)] })]
+		: [];
 	const isTemporary = words.includes('TEMPORARY');
 	if (verb === 'TRUNCATE') {
 		const isAllTables = words.includes('TABLES');
@@ -413,40 +552,83 @@ export function buildDropStatement(ctx: BuildContext, node: CstNodes['drop_state
 			name: objects[0].name,
 			isTemporary,
 			hasIfExists,
-			like:
-				like === undefined || pattern === undefined
-					? null
-					: createNodeOfAt(node, (parts.find((part) => isTokenPart(part, 'NOT_LA')) ?? like).start, pattern.end, {
-							kind: 'namePattern',
-							pattern: stringOfToken(ctx, pattern),
-							isNegated: parts.some((part) => isTokenPart(part, 'NOT_LA')),
-							isCaseInsensitive: isTokenPart(like, 'ILIKE'),
-						}),
+			like: like === undefined || pattern === undefined
+				? null
+				: createNodeOfAt(node, (parts.find((part) => isTokenPart(part, 'NOT_LA')) ?? like).start, pattern.end, {
+					kind: 'namePattern',
+					pattern: stringOfToken(ctx, pattern),
+					isNegated: parts.some((part) => isTokenPart(part, 'NOT_LA')),
+					isCaseInsensitive: isTokenPart(like, 'ILIKE'),
+				}),
 			cluster,
 			isSync,
 		});
 	}
 	const objectType = dropObjects[objectWord as string];
-	if (verb === 'DETACH') return createNodeOf(node, { kind: 'detach', objectType, objects, isTemporary, hasIfExists, hasIfEmpty, cluster, isPermanent: hasPart(tail, 'PERMANENTLY'), isSync });
-	return createNodeOf(node, { kind: 'drop', objectType, objects, hasIfExists, isTemporary, hasIfEmpty, cluster, isSync });
+	if (verb === 'DETACH') {
+		return createNodeOf(node, {
+			kind: 'detach',
+			objectType,
+			objects,
+			isTemporary,
+			hasIfExists,
+			hasIfEmpty,
+			cluster,
+			isPermanent: hasPart(tail, 'PERMANENTLY'),
+			isSync,
+		});
+	}
+	return createNodeOf(node, {
+		kind: 'drop',
+		objectType,
+		objects,
+		hasIfExists,
+		isTemporary,
+		hasIfEmpty,
+		cluster,
+		isSync,
+	});
 }
 
 export function buildUndrop(ctx: BuildContext, node: CstNodes['undrop_statement']): DefinitionStatement {
-	return createNodeOf(node, { kind: 'undrop', name: qualifiedNameOf(ctx, nodeOf(node, 'qualified_name')), uuid: uuidOf(ctx, node), cluster: clusterOf(ctx, node) });
+	return createNodeOf(node, {
+		kind: 'undrop',
+		name: qualifiedNameOf(ctx, nodeOf(node, 'qualified_name')),
+		uuid: uuidOf(ctx, node),
+		cluster: clusterOf(ctx, node),
+	});
 }
 
 export function buildRename(ctx: BuildContext, node: CstNodes['rename_statement']): DefinitionStatement {
 	const names = nodePartsOf(node, 'qualified_name');
 	const words = tokenPartsOf(node).map((token) => token.kind);
 	if (words[0] === 'EXCHANGE') {
-		return createNodeOf(node, { kind: 'exchange', objectType: words.includes('TABLES') ? 'table' : 'dictionary', left: qualifiedNameOf(ctx, names[0]), right: qualifiedNameOf(ctx, names[1]), cluster: clusterOf(ctx, node) });
+		return createNodeOf(node, {
+			kind: 'exchange',
+			objectType: words.includes('TABLES') ? 'table' : 'dictionary',
+			left: qualifiedNameOf(ctx, names[0]),
+			right: qualifiedNameOf(ctx, names[1]),
+			cluster: clusterOf(ctx, node),
+		});
 	}
 	const pairs = [];
 	for (let index = 0; index + 1 < names.length; index += 2) {
-		pairs.push(createNodeOfAt(names[index], names[index].start, names[index + 1].end, { kind: 'renamePair', from: qualifiedNameOf(ctx, names[index]), to: qualifiedNameOf(ctx, names[index + 1]) }));
+		pairs.push(
+			createNodeOfAt(names[index], names[index].start, names[index + 1].end, {
+				kind: 'renamePair',
+				from: qualifiedNameOf(ctx, names[index]),
+				to: qualifiedNameOf(ctx, names[index + 1]),
+			}),
+		);
 	}
 	const objectType = words.includes('DICTIONARY') ? 'dictionary' : words.includes('DATABASE') ? 'database' : 'table';
-	return createNodeOf(node, { kind: 'renameObjects', objectType, hasIfExists: findNode(node, 'if_exists') !== null, pairs, cluster: clusterOf(ctx, node) });
+	return createNodeOf(node, {
+		kind: 'renameObjects',
+		objectType,
+		hasIfExists: findNode(node, 'if_exists') !== null,
+		pairs,
+		cluster: clusterOf(ctx, node),
+	});
 }
 
 /** CREATE INDEX, DROP INDEX and DROP PROJECTION, and CREATE HYPOTHETICAL PROJECTION. */
@@ -455,26 +637,54 @@ export function buildIndexStatement(ctx: BuildContext, node: CstNodes['index_sta
 	const name = nameOf(ctx, nodeOf(node, 'name'));
 	const table = qualifiedNameOf(ctx, nodeOf(node, 'qualified_name'));
 	if (words[0] === 'DROP') {
-		return createNodeOf(node, { kind: 'dropIndex', objectType: words.includes('PROJECTION') ? 'projection' : 'index', isHypothetical: words.includes('HYPOTHETICAL'), hasIfExists: findNode(node, 'if_exists') !== null, name, table });
+		return createNodeOf(node, {
+			kind: 'dropIndex',
+			objectType: words.includes('PROJECTION') ? 'projection' : 'index',
+			isHypothetical: words.includes('HYPOTHETICAL'),
+			hasIfExists: findNode(node, 'if_exists') !== null,
+			name,
+			table,
+		});
 	}
 	const hasIfNotExists = findNode(node, 'if_not_exists') !== null;
 	if (words.includes('PROJECTION')) {
-		return createNodeOf(node, { kind: 'createProjection', hasIfNotExists, name, table, query: buildProjectionQuery(ctx, nodeOf(node, 'projection_select')), settings: buildSettingList(ctx, findNode(node, 'setting_list')) });
+		return createNodeOf(node, {
+			kind: 'createProjection',
+			hasIfNotExists,
+			name,
+			table,
+			query: buildProjectionQuery(ctx, nodeOf(node, 'projection_select')),
+			settings: buildSettingList(ctx, findNode(node, 'setting_list')),
+		});
 	}
 	const expression = nodeOf(node, 'index_expression');
 	const [first] = expression.children;
-	const elements =
-		first.kind === '('
-			? nodePartsOf(expression, 'order_by_element').map((element) => {
-					const value = buildElementExpression(ctx, nodeOf(element, 'element'));
-					const isColumn = value.kind === 'columnReference' && value.name.length === 1;
-					return createNodeOf(element, { kind: 'indexElement', column: isColumn ? value.name[0] : null, expression: isColumn ? null : value, direction: directionOf(findNode(element, 'sort_direction')) });
+	const elements = first.kind === '('
+		? nodePartsOf(expression, 'order_by_element').map((element) => {
+			const value = buildElementExpression(ctx, nodeOf(element, 'element'));
+			const isColumn = value.kind === 'columnReference' && value.name.length === 1;
+			return createNodeOf(element, {
+				kind: 'indexElement',
+				column: isColumn ? value.name[0] : null,
+				expression: isColumn ? null : value,
+				direction: directionOf(findNode(element, 'sort_direction')),
+			});
+		})
+		: [
+			first.kind === 'function_call'
+				? createNodeOf(expression, {
+					kind: 'indexElement',
+					column: null,
+					expression: buildFunctionCall(ctx, first),
+					direction: null,
 				})
-			: [
-					first.kind === 'function_call'
-						? createNodeOf(expression, { kind: 'indexElement', column: null, expression: buildFunctionCall(ctx, first), direction: null })
-						: createNodeOf(expression, { kind: 'indexElement', column: nameOf(ctx, first), expression: null, direction: null }),
-				];
+				: createNodeOf(expression, {
+					kind: 'indexElement',
+					column: nameOf(ctx, first),
+					expression: null,
+					direction: null,
+				}),
+		];
 	const type = findNode(node, 'data_type');
 	const granularity = findToken(node, 'NUMBER');
 	return createNodeOf(node, {
@@ -490,7 +700,12 @@ export function buildIndexStatement(ctx: BuildContext, node: CstNodes['index_sta
 	});
 }
 
-const namedObjects: Readonly<Record<string, NamedObjectType>> = { NAMED: 'namedCollection', WORKLOAD: 'workload', RESOURCE: 'resource', HANDLER: 'handler' };
+const namedObjects: Readonly<Record<string, NamedObjectType>> = {
+	NAMED: 'namedCollection',
+	WORKLOAD: 'workload',
+	RESOURCE: 'resource',
+	HANDLER: 'handler',
+};
 
 /** The phrases of the clauses of the named objects. */
 const namedObjectPhrases: Readonly<Record<NamedObjectType, Phrases>> = {
@@ -504,7 +719,10 @@ const namedObjectPhrases: Readonly<Record<NamedObjectType, Phrases>> = {
  * CREATE, ALTER and DROP of named collections, workloads, resources and handlers. The words are `[IF [NOT] EXISTS] name
  * [ON CLUSTER c]` and the clauses. The query of a handler after AS is its statement.
  */
-export function buildNamedObjectStatement(ctx: BuildContext, node: CstNodes['named_object_statement']): DefinitionStatement {
+export function buildNamedObjectStatement(
+	ctx: BuildContext,
+	node: CstNodes['named_object_statement'],
+): DefinitionStatement {
 	const verb = node.children[0].kind;
 	const objectType = namedObjects[nodeOf(node, 'named_object').children[0].kind];
 	const items = wordItemsOf(ctx, nodeOf(node, 'word_list'));
@@ -528,8 +746,22 @@ export function buildNamedObjectStatement(ctx: BuildContext, node: CstNodes['nam
 	}
 	const rest = items.slice(index);
 	if (verb === 'DROP') return createNodeOf(node, { kind: 'dropNamedObject', objectType, name, hasIfExists, cluster });
-	const clauses = clausesOf(ctx, rest, namedObjectPhrases[objectType], objectType === 'handler' ? new Set(['AS']) : new Set());
-	if (verb === 'ALTER') return createNodeOf(node, { kind: 'alterNamedObject', objectType, name, hasIfExists, cluster, clauses });
-	return createNodeOf(node, { kind: 'createNamedObject', mode: createModeOf(node), objectType, name, hasIfNotExists, cluster, clauses });
+	const clauses = clausesOf(
+		ctx,
+		rest,
+		namedObjectPhrases[objectType],
+		objectType === 'handler' ? new Set(['AS']) : new Set(),
+	);
+	if (verb === 'ALTER') {
+		return createNodeOf(node, { kind: 'alterNamedObject', objectType, name, hasIfExists, cluster, clauses });
+	}
+	return createNodeOf(node, {
+		kind: 'createNamedObject',
+		mode: createModeOf(node),
+		objectType,
+		name,
+		hasIfNotExists,
+		cluster,
+		clauses,
+	});
 }
-

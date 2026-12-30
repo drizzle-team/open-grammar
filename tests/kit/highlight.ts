@@ -4,11 +4,18 @@ import type { DialectKit, KitText } from './dialect.ts';
 
 /** Each highlighted token other than whitespace as its text and its class. */
 export function highlightClasses(source: string, tokens: readonly HighlightToken[]): [string, string][] {
-	return tokens.filter((token) => token.class !== 'whitespace').map((token) => [source.slice(token.start, token.end), token.class]);
+	return tokens.filter((token) => token.class !== 'whitespace').map((
+		token,
+	) => [source.slice(token.start, token.end), token.class]);
 }
 
 /** The class of the highlighted token that starts at the first place of `word` from `from` on. */
-export function highlightClassOf(source: string, tokens: readonly HighlightToken[], word: string, from = 0): string | undefined {
+export function highlightClassOf(
+	source: string,
+	tokens: readonly HighlightToken[],
+	word: string,
+	from = 0,
+): string | undefined {
 	const start = source.indexOf(word, from);
 	return tokens.find((token) => token.start === start)?.class;
 }
@@ -30,7 +37,10 @@ export function assertHighlightCovers(source: string, tokens: readonly Highlight
 }
 
 /** Fails when the highlighting of a text of the corpus does not cover it in order. The texts that the parser rejects count too. */
-export function assertHighlightCoversCorpus<Options extends object>(kit: DialectKit<Options>, texts: readonly KitText<Options>[]): void {
+export function assertHighlightCoversCorpus<Options extends object>(
+	kit: DialectKit<Options>,
+	texts: readonly KitText<Options>[],
+): void {
 	const problems: string[] = [];
 	for (const { sql, options } of texts) {
 		const problem = coverProblem(sql, kit.createDocument(sql, options).highlight());

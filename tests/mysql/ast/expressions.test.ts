@@ -37,7 +37,11 @@ test('variables and assignments', () => {
 		variable: { kind: 'userVariable', name: 'a' },
 		value: binary('+', { kind: 'userVariable', name: 'b' }, { kind: 'userVariable', name: 'c' }),
 	});
-	assert.deepEqual(expressionData('@@global.max_connections'), { kind: 'systemVariable', scope: 'global', name: ['max_connections'] });
+	assert.deepEqual(expressionData('@@global.max_connections'), {
+		kind: 'systemVariable',
+		scope: 'global',
+		name: ['max_connections'],
+	});
 	assertSameAst(['@@local.x', '@@session.x', '@@SESSION.x'], expressionData);
 	assert.deepEqual(expressionData('@@x'), { kind: 'systemVariable', scope: null, name: ['x'] });
 });
@@ -54,28 +58,84 @@ test('the operators of MySQL have one form', () => {
 	assertSameAst(['SUBSTRING(a, 1, 2)', 'SUBSTRING(a FROM 1 FOR 2)'], expressionData);
 	assertSameAst(['TRIM(a)', 'TRIM(BOTH FROM a)'], expressionData);
 	assert.deepEqual(expressionData('a <=> b'), binary('<=>', column('a'), column('b')));
-	assert.deepEqual(expressionData('a XOR b DIV c'), binary('XOR', column('a'), binary('DIV', column('b'), column('c'))));
+	assert.deepEqual(
+		expressionData('a XOR b DIV c'),
+		binary('XOR', column('a'), binary('DIV', column('b'), column('c'))),
+	);
 	assert.deepEqual(expressionData("a->'$.b'"), binary('->', column('a'), string('$.b')));
-	assert.deepEqual(expressionData('a IS NOT UNKNOWN'), { kind: 'booleanTest', expression: column('a'), value: 'unknown', isNegated: true });
-	assert.deepEqual(expressionData('a NOT REGEXP b'), { kind: 'regexpMatch', expression: column('a'), pattern: column('b'), isNegated: true });
+	assert.deepEqual(expressionData('a IS NOT UNKNOWN'), {
+		kind: 'booleanTest',
+		expression: column('a'),
+		value: 'unknown',
+		isNegated: true,
+	});
+	assert.deepEqual(expressionData('a NOT REGEXP b'), {
+		kind: 'regexpMatch',
+		expression: column('a'),
+		pattern: column('b'),
+		isNegated: true,
+	});
 	assert.deepEqual(expressionData('a MEMBER OF (b)'), { kind: 'memberOf', value: column('a'), array: column('b') });
 	assert.deepEqual(expressionData('a SOUNDS LIKE b'), { kind: 'soundsLike', left: column('a'), right: column('b') });
-	assert.deepEqual(expressionData('a + INTERVAL 1 DAY_HOUR'), binary('+', column('a'), { kind: 'interval', value: integer(1), unit: 'dayHour' }));
-	assert.deepEqual(expressionData('INTERVAL 1 DAY + a'), binary('+', { kind: 'interval', value: integer(1), unit: 'day' }, column('a')));
+	assert.deepEqual(
+		expressionData('a + INTERVAL 1 DAY_HOUR'),
+		binary('+', column('a'), { kind: 'interval', value: integer(1), unit: 'dayHour' }),
+	);
+	assert.deepEqual(
+		expressionData('INTERVAL 1 DAY + a'),
+		binary('+', { kind: 'interval', value: integer(1), unit: 'day' }, column('a')),
+	);
 });
 
 test('the functions with keywords between their arguments have their nodes', () => {
-	assert.deepEqual(expressionData('TRIM(LEADING x FROM a)'), { kind: 'trim', side: 'leading', characters: column('x'), expression: column('a') });
-	assert.deepEqual(expressionData('EXTRACT(YEAR_MONTH FROM a)'), { kind: 'extract', field: 'yearMonth', source: column('a') });
-	assert.deepEqual(expressionData('CONVERT(a USING utf8mb4)'), { kind: 'convertUsing', expression: column('a'), characterSet: 'utf8mb4' });
-	assert.deepEqual(expressionData('TIMESTAMPDIFF(DAY, a, b)'), { kind: 'timestampDiff', unit: 'day', startValue: column('a'), endValue: column('b') });
-	assert.deepEqual(expressionData("MATCH (a, b) AGAINST ('x' IN BOOLEAN MODE)"), { kind: 'fullTextMatch', columns: [column('a'), column('b')], query: string('x'), mode: 'boolean', hasQueryExpansion: false });
-	assert.deepEqual(expressionData("CHAR(77 USING utf8mb4)"), call(['CHAR'], [integer(77)], { characterSet: 'utf8mb4' }));
-	assert.deepEqual(expressionData("GROUP_CONCAT(DISTINCT a ORDER BY a DESC SEPARATOR ';')"), call(['GROUP_CONCAT'], [column('a')], {
-		isDistinct: true,
-		orderBy: [{ kind: 'sortItem', expression: column('a'), direction: 'desc' }],
-		separator: string(';'),
-	}));
+	assert.deepEqual(expressionData('TRIM(LEADING x FROM a)'), {
+		kind: 'trim',
+		side: 'leading',
+		characters: column('x'),
+		expression: column('a'),
+	});
+	assert.deepEqual(expressionData('EXTRACT(YEAR_MONTH FROM a)'), {
+		kind: 'extract',
+		field: 'yearMonth',
+		source: column('a'),
+	});
+	assert.deepEqual(expressionData('CONVERT(a USING utf8mb4)'), {
+		kind: 'convertUsing',
+		expression: column('a'),
+		characterSet: 'utf8mb4',
+	});
+	assert.deepEqual(expressionData('TIMESTAMPDIFF(DAY, a, b)'), {
+		kind: 'timestampDiff',
+		unit: 'day',
+		startValue: column('a'),
+		endValue: column('b'),
+	});
+	assert.deepEqual(expressionData("MATCH (a, b) AGAINST ('x' IN BOOLEAN MODE)"), {
+		kind: 'fullTextMatch',
+		columns: [column('a'), column('b')],
+		query: string('x'),
+		mode: 'boolean',
+		hasQueryExpansion: false,
+	});
+	assert.deepEqual(
+		expressionData('CHAR(77 USING utf8mb4)'),
+		call(['CHAR'], [integer(77)], { characterSet: 'utf8mb4' }),
+	);
+	assert.deepEqual(
+		expressionData("GROUP_CONCAT(DISTINCT a ORDER BY a DESC SEPARATOR ';')"),
+		call(['GROUP_CONCAT'], [column('a')], {
+			isDistinct: true,
+			orderBy: [{ kind: 'sortItem', expression: column('a'), direction: 'desc' }],
+			separator: string(';'),
+		}),
+	);
 	assert.deepEqual(expressionData('COUNT(*)'), call(['COUNT'], [], { hasStar: true }));
-	assert.deepEqual(expressionData('NTH_VALUE(a, 2) FROM LAST IGNORE NULLS OVER w'), call(['NTH_VALUE'], [column('a'), integer(2)], { isFromLast: true, nullTreatment: 'ignore', over: { kind: 'windowReference', name: 'w' } }));
+	assert.deepEqual(
+		expressionData('NTH_VALUE(a, 2) FROM LAST IGNORE NULLS OVER w'),
+		call(['NTH_VALUE'], [column('a'), integer(2)], {
+			isFromLast: true,
+			nullTreatment: 'ignore',
+			over: { kind: 'windowReference', name: 'w' },
+		}),
+	);
 });

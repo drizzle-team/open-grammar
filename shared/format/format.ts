@@ -1,7 +1,15 @@
-import type { CstElement, CstNode, CstToken, LexResult, ParsedStatement, ParseResult, Trivia } from '../parser/types.ts';
-import { highlightStatement, lastToken, type HighlightRules, type HighlightToken } from '../highlight.ts';
 import { tokensOf } from '../ast/cst.ts';
-import { comment, concat, group, hardLine, indent, join, line, print, softLine, type Layout } from './layout.ts';
+import { type HighlightRules, highlightStatement, type HighlightToken, lastToken } from '../highlight.ts';
+import type {
+	CstElement,
+	CstNode,
+	CstToken,
+	LexResult,
+	ParsedStatement,
+	ParseResult,
+	Trivia,
+} from '../parser/types.ts';
+import { comment, concat, group, hardLine, indent, join, type Layout, line, print, softLine } from './layout.ts';
 
 export interface FormatOptions {
 	/** The width that a line should not exceed. A long name or string can exceed it. The default is 80. */
@@ -127,7 +135,14 @@ export abstract class LayoutBuilder {
 	readonly tokensByStart = new Map<number, CstToken>();
 	readonly tokensByEnd = new Map<number, CstToken>();
 
-	constructor(rules: FormatRules, source: string, options: Required<FormatOptions>, comments: Comments, statement: ParsedStatement, tokens: readonly CstToken[]) {
+	constructor(
+		rules: FormatRules,
+		source: string,
+		options: Required<FormatOptions>,
+		comments: Comments,
+		statement: ParsedStatement,
+		tokens: readonly CstToken[],
+	) {
 		this.rules = rules;
 		this.source = source;
 		this.options = options;
@@ -138,7 +153,11 @@ export abstract class LayoutBuilder {
 		}
 		const classes: HighlightToken[] = [];
 		if (options.keywordCase !== 'preserve') highlightStatement(rules.highlight, source, statement, classes);
-		for (const token of classes) if (token.class === 'keyword' || token.class === 'boolean' || token.class === 'null') this.keywords.add(token.start);
+		for (const token of classes) {
+			if (token.class === 'keyword' || token.class === 'boolean' || token.class === 'null') {
+				this.keywords.add(token.start);
+			}
+		}
 	}
 
 	/** The clauses of a node of `clauseRules`, each one for a line of its own. */
@@ -219,7 +238,11 @@ export abstract class LayoutBuilder {
 
 	token(token: CstToken): Layout {
 		let text = this.textOf(token);
-		if (this.keywords.has(token.start)) text = this.options.keywordCase === 'upper' ? text.toUpperCase() : text.toLowerCase();
+		if (this.keywords.has(token.start)) {
+			text = this.options.keywordCase === 'upper'
+				? text.toUpperCase()
+				: text.toLowerCase();
+		}
 		return this.withComments(token, text, token);
 	}
 
@@ -239,7 +262,8 @@ export abstract class LayoutBuilder {
 			...before.flatMap((trivia, index): Layout[] => {
 				const content = commentText(this.rules, this.textOf(trivia));
 				const next = before[index + 1] ?? first;
-				const isOnLineOfNext = trivia.kind === 'block_comment' && !this.source.slice(trivia.end, next.start).includes('\n');
+				const isOnLineOfNext = trivia.kind === 'block_comment'
+					&& !this.source.slice(trivia.end, next.start).includes('\n');
 				return isOnLineOfNext ? [content, ' '] : [comment(content, 'ownLine')];
 			}),
 			text,
@@ -248,7 +272,9 @@ export abstract class LayoutBuilder {
 	}
 
 	commentsAfter(token: CstToken): Layout[] {
-		return (this.comments.after.get(token) ?? []).map((trivia) => comment(commentText(this.rules, this.textOf(trivia)), 'lineEnd'));
+		return (this.comments.after.get(token) ?? []).map((trivia) =>
+			comment(commentText(this.rules, this.textOf(trivia)), 'lineEnd')
+		);
 	}
 
 	/** The space between two neighbors, or nothing. `parent` is the node that holds both. */
@@ -272,14 +298,18 @@ export abstract class LayoutBuilder {
 		if ((previous === '-' || previous === '+') && left.type === 'token' && this.rules.signRules.has(parent.kind)) {
 			const siblings = childrenOf(parent);
 			const index = siblings.indexOf(left);
-			if (index === 0 || (index > 0 && siblings[index - 1].type === 'token')) return /^[-+*/<>=~!@#%^&|`?]/.test(this.textOf(nextToken)) ? ' ' : '';
+			if (index === 0 || (index > 0 && siblings[index - 1].type === 'token')) {
+				return /^[-+*/<>=~!@#%^&|`?]/.test(this.textOf(nextToken)) ? ' ' : '';
+			}
 		}
 		return ' ';
 	}
 
 	/** True when the `(` with which `right` starts belongs to `left`. */
 	isAttached(_left: CstElement, right: CstElement, parent: CstNode): boolean {
-		return right.type === 'node' ? this.rules.attachedRules.has(this.parenthesisOwner(right)) : this.rules.attachedParenthesisRules.has(parent.kind);
+		return right.type === 'node'
+			? this.rules.attachedRules.has(this.parenthesisOwner(right))
+			: this.rules.attachedParenthesisRules.has(parent.kind);
 	}
 
 	/** The rule that holds the `(` with which a node starts. */
@@ -305,10 +335,15 @@ export abstract class LayoutBuilder {
 			const previous = elements[index - 1];
 			if (previous !== undefined) {
 				const space = this.separator(previous, element, parent);
-				const isLine = space !== '' && (this.isToken(previous, ',') || this.isToken(previous, ';') || breaksBefore?.(element) === true);
+				const isLine = space !== ''
+					&& (this.isToken(previous, ',') || this.isToken(previous, ';') || breaksBefore?.(element) === true);
 				parts.push(isLine ? line : space);
 			}
-			const [open, close] = this.isToken(element, '[') ? ['[', ']'] : this.rules.hasBraceGroups === true && this.isToken(element, '{') ? ['{', '}'] : ['(', ')'];
+			const [open, close] = this.isToken(element, '[')
+				? ['[', ']']
+				: this.rules.hasBraceGroups === true && this.isToken(element, '{')
+				? ['{', '}']
+				: ['(', ')'];
 			if (!this.isToken(element, open)) {
 				// An item of a list breaks on its own, not together with the list.
 				const isItem = this.isToken(previous, ',') || this.isToken(elements[index + 1], ',');
@@ -342,11 +377,15 @@ export abstract class LayoutBuilder {
 
 	parentheses(open: CstElement, inner: readonly CstElement[], close: CstElement, parent: CstNode): Layout {
 		if (inner.length === 0) return concat([this.build(open), this.build(close)]);
-		const isColumnList = inner.length === 1 && inner[0].type === 'node' && this.rules.columnListRules.has(inner[0].kind);
-		const parts = inner.length === 1 && inner[0].type === 'node' && this.rules.innerListRules.has(inner[0].kind) ? childrenOf(inner[0]) : inner;
+		const isColumnList = inner.length === 1 && inner[0].type === 'node'
+			&& this.rules.columnListRules.has(inner[0].kind);
+		const parts = inner.length === 1 && inner[0].type === 'node' && this.rules.innerListRules.has(inner[0].kind)
+			? childrenOf(inner[0])
+			: inner;
 		const owner = parts === inner ? parent : (inner[0] as CstNode);
-		const content =
-			parts.length === 1 ? this.content(parts[0]) : this.sequence(parts, owner, (element) => this.rules.innerClauseRules.has(element.kind));
+		const content = parts.length === 1
+			? this.content(parts[0])
+			: this.sequence(parts, owner, (element) => this.rules.innerClauseRules.has(element.kind));
 		return this.enclose(open, content, close, isColumnList ? hardLine : softLine);
 	}
 
@@ -354,7 +393,9 @@ export abstract class LayoutBuilder {
 	enclose(open: CstElement, content: Layout, close: CstElement, lineBreak: Layout): Layout {
 		const lines = [this.build(open), indent(lineBreak, content), lineBreak];
 		// A comment after the closing parenthesis does not break the group.
-		if (close.type === 'token' && !this.comments.before.has(close)) return concat([group(...lines, this.textOf(close)), ...this.commentsAfter(close)]);
+		if (close.type === 'token' && !this.comments.before.has(close)) {
+			return concat([group(...lines, this.textOf(close)), ...this.commentsAfter(close)]);
+		}
 		return group(...lines, this.build(close));
 	}
 
@@ -371,7 +412,10 @@ export abstract class LayoutBuilder {
 		const level = this.operatorLevelOf(element);
 		if (level !== 'AND' && level !== 'OR') return undefined;
 		const { first, rest } = this.operandsOf(element as CstNode, level);
-		return concat([this.build(first), ...rest.flatMap((part): Layout[] => [line, this.sequence(part, element as CstNode)])]);
+		return concat([
+			this.build(first),
+			...rest.flatMap((part): Layout[] => [line, this.sequence(part, element as CstNode)]),
+		]);
 	}
 
 	expression(node: CstNode): Layout {
@@ -384,7 +428,12 @@ export abstract class LayoutBuilder {
 		for (const part of rest) {
 			const operator = innermost(part[0]);
 			const space = this.separator(previous, part[0], node);
-			parts.push(space !== '' && operator.type === 'token' && this.rules.breakingOperators.has(this.kindOf(operator)) ? line : space, this.sequence(part, node));
+			parts.push(
+				space !== '' && operator.type === 'token' && this.rules.breakingOperators.has(this.kindOf(operator))
+					? line
+					: space,
+				this.sequence(part, node),
+			);
 			previous = part[part.length - 1];
 		}
 		return group(indent(...parts));
@@ -415,7 +464,9 @@ export abstract class LayoutBuilder {
 			rows.push(this.parentheses(rest[index], [rest[index + 1]], rest[index + 2], parent));
 			index += 2;
 		}
-		return rows.length === 1 ? concat([this.build(word), ' ', rows[0]]) : group(this.build(word), indent(line, join(rows, line)));
+		return rows.length === 1
+			? concat([this.build(word), ' ', rows[0]])
+			: group(this.build(word), indent(line, join(rows, line)));
 	}
 
 	build(element: CstElement): Layout {
@@ -427,8 +478,12 @@ export abstract class LayoutBuilder {
 			if (this.isClauseStatement(current) && children.length > 1) return join(this.clauses(current), hardLine);
 			const own = this.layoutOf(current, children);
 			if (own !== undefined) return own;
-			if (this.rules.optionListRules.has(current.kind)) return join(this.partsOf(current).map((child) => this.build(child)), hardLine);
-			if (this.rules.columnListRules.has(current.kind) && children.length > 1) return join(this.commaItems(current), hardLine);
+			if (this.rules.optionListRules.has(current.kind)) {
+				return join(this.partsOf(current).map((child) => this.build(child)), hardLine);
+			}
+			if (this.rules.columnListRules.has(current.kind) && children.length > 1) {
+				return join(this.commaItems(current), hardLine);
+			}
 			if (children.length !== 1) return this.statement(current);
 			current = children[0];
 		}
@@ -459,14 +514,20 @@ export abstract class LayoutBuilder {
 			const start = parts.findIndex((part) => breaking.has(part.kind));
 			if (start < 1) return this.sequence(parts, node);
 			const breaks = (element: CstElement): boolean => breaking.has(element.kind);
-			return group(this.sequence(parts.slice(0, start), node), indent(line, this.sequence(parts.slice(start), node, breaks)));
+			return group(
+				this.sequence(parts.slice(0, start), node),
+				indent(line, this.sequence(parts.slice(start), node, breaks)),
+			);
 		}
 		const lines = parts.slice(first).map((part) => this.build(part));
-		return concat([...(first > 0 ? [this.sequence(parts.slice(0, first), node), hardLine] : []), join(lines, hardLine)]);
+		return concat([
+			...(first > 0 ? [this.sequence(parts.slice(0, first), node), hardLine] : []),
+			join(lines, hardLine),
+		]);
 	}
 }
 
-export type LayoutBuilderClass = new (
+export type LayoutBuilderClass = new(
 	rules: FormatRules,
 	source: string,
 	options: Required<FormatOptions>,
@@ -492,13 +553,22 @@ function tokensIn(root: CstElement): CstToken[] {
 }
 
 /** Gives each comment of the text to the token before it on the same line, or to the token after it. */
-function attachComments(source: string, tokens: readonly CstToken[], trailing: readonly Trivia[]): Comments & { readonly trailing: readonly Trivia[] } {
+function attachComments(
+	source: string,
+	tokens: readonly CstToken[],
+	trailing: readonly Trivia[],
+): Comments & { readonly trailing: readonly Trivia[] } {
 	const after = new Map<CstToken, Trivia[]>();
 	const before = new Map<CstToken, Trivia[]>();
-	const hasLineBreak = (trivia: Trivia): boolean => trivia.kind !== 'block_comment' && source.slice(trivia.start, trivia.end).includes('\n');
+	const hasLineBreak = (trivia: Trivia): boolean =>
+		trivia.kind !== 'block_comment' && source.slice(trivia.start, trivia.end).includes('\n');
 	const split = (trivia: readonly Trivia[], previous: CstToken | undefined, isEnd: boolean): Trivia[] => {
 		const lineEnd = trivia.findIndex(hasLineBreak);
-		const end = lineEnd < 0 ? (isEnd ? trivia.length : 0) : trivia[lineEnd].kind === 'line_comment' ? lineEnd + 1 : lineEnd;
+		const end = lineEnd < 0
+			? (isEnd ? trivia.length : 0)
+			: trivia[lineEnd].kind === 'line_comment'
+			? lineEnd + 1
+			: lineEnd;
 		const isComment = (item: Trivia): boolean => item.kind !== 'whitespace';
 		const own = previous === undefined ? [] : trivia.slice(0, end).filter(isComment);
 		if (previous !== undefined && own.length > 0) after.set(previous, own);
@@ -548,29 +618,54 @@ function hasEmptyLine(source: string, start: number, end: number): boolean {
 	return /\n[^\S\n]*\n/.test(source.slice(start, end));
 }
 
-function formatStatement(dialect: FormatDialect, result: ParseResult, statement: ParsedStatement, comments: Comments, options: Required<FormatOptions>, onKept: (text: string) => void): string {
+function formatStatement(
+	dialect: FormatDialect,
+	result: ParseResult,
+	statement: ParsedStatement,
+	comments: Comments,
+	options: Required<FormatOptions>,
+	onKept: (text: string) => void,
+): string {
 	const { source } = result;
 	const tokens = tokensIn(statement.cst).filter((token) => !token.isMissing);
 	const all = statement.terminator !== undefined ? [...tokens, statement.terminator] : tokens;
 	const last = all[all.length - 1];
-	const lineEnd = (comments.after.get(last) ?? []).map((trivia) => ` ${commentText(dialect.rules, source.slice(trivia.start, trivia.end))}`).join('');
+	const lineEnd = (comments.after.get(last) ?? []).map((trivia) =>
+		` ${commentText(dialect.rules, source.slice(trivia.start, trivia.end))}`
+	).join('');
 	const original = source.slice(all[0].start, last.end) + lineEnd;
 	if (tokens.length === 0 || statement.errors.length > 0 || statement.hasRepair) return original;
 	const first = tokens[0];
 	// A line comment at the end of the line of the last token goes after the terminator, where the next run finds it. In the
 	// statement, it would break the line. A block comment stays, because it can end a MySQL version comment.
 	const { terminator } = statement;
-	const endComments = terminator === undefined || comments.before.has(terminator) ? undefined : comments.after.get(tokens[tokens.length - 1]);
-	const after =
-		terminator === undefined || endComments === undefined || !endComments.every((trivia) => trivia.kind === 'line_comment')
-			? comments.after
-			: new Map([...comments.after].filter(([token]) => token !== tokens[tokens.length - 1])).set(terminator, [...endComments, ...(comments.after.get(terminator) ?? [])]);
-	const withoutFirst: Comments = { after, before: new Map([...all].filter((token) => token !== first).flatMap((token) => (comments.before.has(token) ? [[token, comments.before.get(token) as readonly Trivia[]]] : []))) };
+	const endComments = terminator === undefined || comments.before.has(terminator)
+		? undefined
+		: comments.after.get(tokens[tokens.length - 1]);
+	const after = terminator === undefined || endComments === undefined
+			|| !endComments.every((trivia) => trivia.kind === 'line_comment')
+		? comments.after
+		: new Map([...comments.after].filter(([token]) => token !== tokens[tokens.length - 1])).set(terminator, [
+			...endComments,
+			...(comments.after.get(terminator) ?? []),
+		]);
+	const withoutFirst: Comments = {
+		after,
+		before: new Map(
+			[...all].filter((token) => token !== first).flatMap((
+				token,
+			) => (comments.before.has(token) ? [[token, comments.before.get(token) as readonly Trivia[]]] : [])),
+		),
+	};
 	try {
 		const builder = new dialect.builder(dialect.rules, source, options, withoutFirst, statement, tokens);
 		// A statement without clauses, such as `DROP TABLE a, b`, breaks at its commas only when it does not fit.
 		const layout = group(builder.build(statement.cst));
-		const text = print(statement.terminator !== undefined ? concat([layout, builder.token(statement.terminator)]) : layout, options.lineWidth, options.indent);
+		const text = print(
+			statement.terminator !== undefined ? concat([layout, builder.token(statement.terminator)]) : layout,
+			options.lineWidth,
+			options.indent,
+		);
 		if (isSameSql(builder, original, all[0].start, text)) return text;
 		onKept(text);
 	} catch (error) {
@@ -594,7 +689,11 @@ function firstNode(root: CstElement, kind: string): CstElement | null {
 }
 
 /** Formats a text that is an expression, or a list of them, and no statement. Undefined when it is something else. */
-function formatExpression(dialect: FormatDialect, source: string, options: Required<FormatOptions>): string | undefined {
+function formatExpression(
+	dialect: FormatDialect,
+	source: string,
+	options: Required<FormatOptions>,
+): string | undefined {
 	const { rules } = dialect;
 	const result = rules.parse(rules.expression.prefix + source);
 	if (result.errors.length > 0 || result.statements.length !== 1 || result.statements[0].hasRepair) return undefined;
@@ -604,7 +703,10 @@ function formatExpression(dialect: FormatDialect, source: string, options: Requi
 	const tokens = tokensIn(list);
 	const comments = attachComments(result.source, tokensIn(statement.cst), result.trailing);
 	const builder = new dialect.builder(rules, result.source, options, comments, statement, tokens);
-	const layouts = [group(builder.content(list)), ...comments.trailing.map((trivia) => comment(commentText(rules, builder.textOf(trivia)), 'ownLine'))];
+	const layouts = [
+		group(builder.content(list)),
+		...comments.trailing.map((trivia) => comment(commentText(rules, builder.textOf(trivia)), 'ownLine')),
+	];
 	const text = print(concat(layouts), options.lineWidth, options.indent);
 	return isSameSql(builder, source, rules.expression.prefix.length, text) ? text : undefined;
 }
@@ -614,15 +716,31 @@ function formatExpression(dialect: FormatDialect, source: string, options: Requi
  * Comments stay. A statement with a syntax error keeps its text, and the statements around it are formatted.
  * `onKept` is called for a correct statement that keeps its text, because its layout was not possible. The tests use it.
  */
-export function formatText(dialect: FormatDialect, source: string, options: FormatOptions, onKept: (text: string) => void): string {
-	const resolved: Required<FormatOptions> = { lineWidth: options.lineWidth ?? 80, indent: options.indent ?? '  ', keywordCase: options.keywordCase ?? 'preserve' };
+export function formatText(
+	dialect: FormatDialect,
+	source: string,
+	options: FormatOptions,
+	onKept: (text: string) => void,
+): string {
+	const resolved: Required<FormatOptions> = {
+		lineWidth: options.lineWidth ?? 80,
+		indent: options.indent ?? '  ',
+		keywordCase: options.keywordCase ?? 'preserve',
+	};
 	const result = dialect.rules.parse(source);
 	if (result.errors.length > 0) {
 		const expression = formatExpression(dialect, source, resolved);
 		if (expression !== undefined) return expression;
 	}
-	const statements = result.statements.filter((statement) => statement.end > statement.start || statement.terminator !== undefined);
-	const tokens = statements.flatMap((statement) => [...tokensIn(statement.cst).filter((token) => !token.isMissing), ...(statement.terminator !== undefined ? [statement.terminator] : [])]);
+	const statements = result.statements.filter((statement) =>
+		statement.end > statement.start || statement.terminator !== undefined
+	);
+	const tokens = statements.flatMap((
+		statement,
+	) => [
+		...tokensIn(statement.cst).filter((token) => !token.isMissing),
+		...(statement.terminator !== undefined ? [statement.terminator] : []),
+	]);
 	const comments = attachComments(source, tokens, result.trailing);
 
 	let output = '';
@@ -631,7 +749,12 @@ export function formatText(dialect: FormatDialect, source: string, options: Form
 	let wasLong = false;
 	const add = (text: string, start: number, end: number, isStatement: boolean): void => {
 		const isLong = isStatement && text.includes('\n');
-		if (output !== '') output += hasEmptyLine(source, previousEnd, start) || wasLong || (isLong && !output.endsWith('*/') && !/(^|\n)--[^\n]*$/.test(output)) ? '\n\n' : '\n';
+		if (output !== '') {
+			output += hasEmptyLine(source, previousEnd, start) || wasLong
+					|| (isLong && !output.endsWith('*/') && !/(^|\n)--[^\n]*$/.test(output))
+				? '\n\n'
+				: '\n';
+		}
 		output += text;
 		previousEnd = end;
 		wasLong = isLong;
@@ -640,13 +763,24 @@ export function formatText(dialect: FormatDialect, source: string, options: Form
 		const first = tokensIn(statement.cst).find((token) => !token.isMissing) ?? (statement.terminator as CstToken);
 		const before = comments.before.get(first) ?? [];
 		const leading = before[before.length - 1];
-		const isLeading = leading !== undefined && dialect.rules.isLeadingComment?.(source.slice(leading.start, leading.end)) === true && !source.slice(leading.end, first.start).includes('\n');
-		for (const trivia of isLeading ? before.slice(0, -1) : before) add(commentText(dialect.rules, source.slice(trivia.start, trivia.end)), trivia.start, trivia.end, false);
+		const isLeading = leading !== undefined
+			&& dialect.rules.isLeadingComment?.(source.slice(leading.start, leading.end)) === true
+			&& !source.slice(leading.end, first.start).includes('\n');
+		for (const trivia of isLeading ? before.slice(0, -1) : before) {
+			add(commentText(dialect.rules, source.slice(trivia.start, trivia.end)), trivia.start, trivia.end, false);
+		}
 		const last = statement.terminator ?? { end: statement.end };
 		const after = statement.terminator !== undefined ? comments.after.get(statement.terminator) : undefined;
 		const text = formatStatement(dialect, result, statement, comments, resolved, onKept);
-		add(isLeading ? `${source.slice(leading.start, leading.end)} ${text}` : text, isLeading ? leading.start : first.start, after !== undefined ? after[after.length - 1].end : last.end, true);
+		add(
+			isLeading ? `${source.slice(leading.start, leading.end)} ${text}` : text,
+			isLeading ? leading.start : first.start,
+			after !== undefined ? after[after.length - 1].end : last.end,
+			true,
+		);
 	}
-	for (const trivia of comments.trailing) add(commentText(dialect.rules, source.slice(trivia.start, trivia.end)), trivia.start, trivia.end, false);
+	for (const trivia of comments.trailing) {
+		add(commentText(dialect.rules, source.slice(trivia.start, trivia.end)), trivia.start, trivia.end, false);
+	}
 	return output;
 }

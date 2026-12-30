@@ -1,7 +1,7 @@
-import { DialectParser } from '../../../shared/parser/parse.ts';
-import type { ParsedStatement } from '../../../shared/parser/types.ts';
 import { AstBuildError } from '../../../shared/ast/errors.ts';
 import { createParseDocument, type ParseDocument } from '../../../shared/document/parse-document.ts';
+import { DialectParser } from '../../../shared/parser/parse.ts';
+import type { ParsedStatement } from '../../../shared/parser/types.ts';
 import type { StatementSummary } from '../../../shared/summary.ts';
 import { buildAst } from './ast/index.ts';
 import type { Statement } from './ast/types/statement.ts';

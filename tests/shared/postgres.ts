@@ -1,14 +1,27 @@
-import { DialectParser } from '../../shared/parser/parse.ts';
-import { readDocument as readDocumentWith, type DocumentKnowledge } from '../../shared/knowledge/index.ts';
-import { buildSuggestions, keywordCaseAt, SchemaIndex, scopeOf, SyntaxEngine, syntaxOf, type KeywordCase, type ScopeCompletion, type SuggestionList, type SyntaxAnalysis, type SyntaxCompletion, type TokenizedText } from '../../shared/completion/index.ts';
-import type { SchemaDescription } from '../../shared/names/index.ts';
-import type { TextRange } from '../../shared/ast/node.ts';
-import { postgresDocumentDialect } from '../../dialects/postgres/src/document.ts';
 import { postgresGrammar } from '../../dialects/postgres/src/dialect.ts';
+import { postgresDocumentDialect } from '../../dialects/postgres/src/document.ts';
+import type { TextRange } from '../../shared/ast/node.ts';
+import {
+	buildSuggestions,
+	type KeywordCase,
+	keywordCaseAt,
+	SchemaIndex,
+	type ScopeCompletion,
+	scopeOf,
+	type SuggestionList,
+	type SyntaxAnalysis,
+	type SyntaxCompletion,
+	SyntaxEngine,
+	syntaxOf,
+	type TokenizedText,
+} from '../../shared/completion/index.ts';
+import { type DocumentKnowledge, readDocument as readDocumentWith } from '../../shared/knowledge/index.ts';
+import type { SchemaDescription } from '../../shared/names/index.ts';
+import { DialectParser } from '../../shared/parser/parse.ts';
 
+export type { TextRange } from '../../shared/ast/node.ts';
 export type * from '../../shared/completion/types.ts';
 export type * from '../../shared/knowledge/types.ts';
-export type { TextRange } from '../../shared/ast/node.ts';
 export type { SchemaDescription, ScopeRelation } from '../../shared/names/index.ts';
 
 /** The engine of the Postgres dialect for a call without an instance. Each call gets its own engine. */
@@ -51,16 +64,38 @@ export function completeSyntax(source: string, offset: number): SyntaxCompletion
 /** The grammar result plus the relations and CTEs that the statement makes visible at the offset. */
 export function completeScope(source: string, offset: number): ScopeCompletion {
 	const analysis = analyzeSyntax(source, offset);
-	return { ...syntaxOf(analysis), ...scopeOf(postgresDocumentDialect, postgresParser(), source, analysis.replace, analysis.cursor.statement) };
+	return {
+		...syntaxOf(analysis),
+		...scopeOf(postgresDocumentDialect, postgresParser(), source, analysis.replace, analysis.cursor.statement),
+	};
 }
 
 /**
  * The suggestion list at the offset. It uses the grammar, the statement at the cursor
  * and what all statements of the text show about the database. With a schema description, it uses the schema too.
  */
-export function suggest(source: string, offset: number, schema?: SchemaDescription, keywordCase: KeywordCase = 'upper'): SuggestionList {
+export function suggest(
+	source: string,
+	offset: number,
+	schema?: SchemaDescription,
+	keywordCase: KeywordCase = 'upper',
+): SuggestionList {
 	const analysis = analyzeSyntax(source, offset);
-	const scope: ScopeCompletion = { ...syntaxOf(analysis), ...scopeOf(postgresDocumentDialect, postgresParser(), source, analysis.replace, analysis.cursor.statement) };
-	const resolvedCase = keywordCaseAt(keywordCase, source, keywordCase === 'typed' ? postgresDocumentDialect.tokenize(source).tokens : [], scope);
-	return buildSuggestions(scope, analysis, readDocument(source, analysis.replace), new SchemaIndex(postgresDocumentDialect, schema), resolvedCase);
+	const scope: ScopeCompletion = {
+		...syntaxOf(analysis),
+		...scopeOf(postgresDocumentDialect, postgresParser(), source, analysis.replace, analysis.cursor.statement),
+	};
+	const resolvedCase = keywordCaseAt(
+		keywordCase,
+		source,
+		keywordCase === 'typed' ? postgresDocumentDialect.tokenize(source).tokens : [],
+		scope,
+	);
+	return buildSuggestions(
+		scope,
+		analysis,
+		readDocument(source, analysis.replace),
+		new SchemaIndex(postgresDocumentDialect, schema),
+		resolvedCase,
+	);
 }

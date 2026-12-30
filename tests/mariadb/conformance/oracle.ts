@@ -5,11 +5,12 @@
 // Usage: node tests/mariadb/conformance/oracle.ts input.json output.json
 
 import { fileURLToPath } from 'node:url';
-import { main, syntaxAnswers, type OracleTarget } from '../../mysql/conformance/oracle.ts';
+import { main, type OracleTarget, syntaxAnswers } from '../../mysql/conformance/oracle.ts';
 import { servers } from './servers.ts';
 
 /** The default sql_mode of the MariaDB manual page "SQL_MODE". No flag of it changes the grammar. */
-export const defaultSqlMode = 'STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION';
+export const defaultSqlMode =
+	'STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION';
 
 const syntaxMessage = (near: string, line: number) =>
 	`You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server version for the right syntax to use near '${near}' at line ${line}`;
@@ -40,18 +41,49 @@ export const mariadbTarget: OracleTarget = {
 		[{ sql: 'EXECUTE IMMEDIATE 1' }, { accepted: true }],
 		...syntaxAnswers('MariaDB'),
 		[
-			{ sql: 'SELECT 1 FROM t WHERE a = 1 b c ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc' },
-			{ accepted: false, code: 1064, message: syntaxMessage('b c ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', 1), position: 28 },
+			{
+				sql:
+					'SELECT 1 FROM t WHERE a = 1 b c ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
+			},
+			{
+				accepted: false,
+				code: 1064,
+				message: syntaxMessage('b c ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', 1),
+				position: 28,
+			},
 		],
 		[
-			{ sql: 'SELECT 1 FROM t WHERE a = 1 b c cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc' },
-			{ accepted: false, code: 1064, message: syntaxMessage('b c ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc...', 1), position: 28 },
+			{
+				sql:
+					'SELECT 1 FROM t WHERE a = 1 b c cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
+			},
+			{
+				accepted: false,
+				code: 1064,
+				message: syntaxMessage('b c ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc...', 1),
+				position: 28,
+			},
 		],
 		[{ sql: '/* only a comment */' }, { accepted: true }],
 		[{ sql: '' }, { accepted: false, code: 1065, message: 'Query was empty', position: null }],
-		[{ sql: 'SELECT abs(1, 2)' }, { accepted: false, code: 1582, message: "Incorrect parameter count in the call to native function 'abs'", position: null }],
-		[{ sql: 'SELECT 1 COLLATE no_such_collation' }, { accepted: false, code: 1273, message: "Unknown collation: 'no_such_collation'", position: null }],
-		[{ sql: 'SET no_such_variable = 1' }, { accepted: false, code: 1193, message: "Unknown system variable 'no_such_variable'", position: null }],
+		[{ sql: 'SELECT abs(1, 2)' }, {
+			accepted: false,
+			code: 1582,
+			message: "Incorrect parameter count in the call to native function 'abs'",
+			position: null,
+		}],
+		[{ sql: 'SELECT 1 COLLATE no_such_collation' }, {
+			accepted: false,
+			code: 1273,
+			message: "Unknown collation: 'no_such_collation'",
+			position: null,
+		}],
+		[{ sql: 'SET no_such_variable = 1' }, {
+			accepted: false,
+			code: 1193,
+			message: "Unknown system variable 'no_such_variable'",
+			position: null,
+		}],
 	],
 	stateQueries: [
 		'SELECT VARIABLE_NAME, VARIABLE_VALUE FROM information_schema.GLOBAL_VARIABLES ORDER BY 1',
@@ -66,4 +98,6 @@ export const mariadbTarget: OracleTarget = {
 	],
 };
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await main(mariadbTarget, 'Usage: node tests/mariadb/conformance/oracle.ts input.json output.json');
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+	await main(mariadbTarget, 'Usage: node tests/mariadb/conformance/oracle.ts input.json output.json');
+}

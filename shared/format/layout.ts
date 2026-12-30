@@ -93,7 +93,9 @@ function fits(layout: Layout, rest: readonly Frame[], width: number): boolean {
 			return true;
 		} else {
 			// A group that follows can still break, so its first line is a possible line break.
-			for (let index = current.parts.length - 1; index >= 0; index--) pending.push({ layout: current.parts[index], isFlat: next.isFlat });
+			for (let index = current.parts.length - 1; index >= 0; index--) {
+				pending.push({ layout: current.parts[index], isFlat: next.isFlat });
+			}
 		}
 	}
 	return false;
@@ -112,7 +114,8 @@ export function print(root: Layout, width: number, indentText: string): string {
 	let exactEnd = -1;
 
 	const endLine = (): void => {
-		const text = [current.length === exactEnd ? current : current.trimEnd(), ...lineEnd].filter((part) => part !== '').join(' ');
+		const text = [current.length === exactEnd ? current : current.trimEnd(), ...lineEnd].filter((part) => part !== '')
+			.join(' ');
 		output += text === '' ? '' : indentText.repeat(depth) + text;
 		current = '';
 		lineEnd = [];
@@ -168,7 +171,9 @@ export function print(root: Layout, width: number, indentText: string): string {
 				const used = current.length - lineStart + (lineStart === 0 ? depth * indentWidth : 0);
 				isNextFlat = !layout.isForced && fits(layout, pending, width - used);
 			}
-			for (let index = layout.parts.length - 1; index >= 0; index--) pending.push({ layout: layout.parts[index], depth: nextDepth, isFlat: isNextFlat });
+			for (let index = layout.parts.length - 1; index >= 0; index--) {
+				pending.push({ layout: layout.parts[index], depth: nextDepth, isFlat: isNextFlat });
+			}
 		}
 	}
 	endLine();

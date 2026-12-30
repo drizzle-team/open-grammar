@@ -3,7 +3,7 @@ import { createChecks } from '../checks/helpers.ts';
 import { queryChecks } from '../checks/queries.ts';
 import { tokenize } from '../lexer.ts';
 import { splitStatements } from '../split.ts';
-import { filterWithReadEnd, describeSyntaxError } from '../token-filter.ts';
+import { describeSyntaxError, filterWithReadEnd } from '../token-filter.ts';
 import { tables } from './generated/tables.ts';
 
 /**

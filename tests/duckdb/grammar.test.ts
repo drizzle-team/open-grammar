@@ -3,22 +3,38 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import {
+	assembleGrammar,
+	importedFile,
+	importGrammar,
+	readGrammarFiles,
+	readScanText,
+} from '../../dialects/duckdb/import/import.ts';
+import { tables } from '../../dialects/duckdb/src/generated/tables.ts';
 import { bisonPath, readReport, runBison, symbolNameOf } from '../../generator/bison/bison.ts';
-import { compareWithBisonReport, findChangedProductions, renderBisonGrammar, reportProductions } from '../../generator/bison/compare.ts';
+import {
+	compareWithBisonReport,
+	findChangedProductions,
+	renderBisonGrammar,
+	reportProductions,
+} from '../../generator/bison/compare.ts';
+import { skipBraces, skipComment, skipQuoted } from '../../generator/c-text.ts';
 import { compileGrammar } from '../../generator/compile.ts';
 import { buildTables, loadDefinition } from '../../generator/main.ts';
-import { skipBraces, skipComment, skipQuoted } from '../../generator/c-text.ts';
 import { isEmptyMarker, repositoryDir, tokenPartStart } from '../../generator/writer.ts';
-import { assembleGrammar, importedFile, importGrammar, readGrammarFiles, readScanText } from '../../dialects/duckdb/import/import.ts';
-import { tables } from '../../dialects/duckdb/src/generated/tables.ts';
 
-const skip = existsSync(bisonPath) ? false : `Bison is not installed at ${bisonPath}. Set BISON to the path of Bison 3.8.2.`;
+const skip = existsSync(bisonPath)
+	? false
+	: `Bison is not installed at ${bisonPath}. Set BISON to the path of Bison 3.8.2.`;
 
 test('the committed imported files are the files that the import writes, so nobody edited them by hand', () => {
 	const files = importGrammar(readGrammarFiles(), readScanText());
 	assert.ok(files.has(importedFile));
 	for (const [path, text] of files) {
-		assert.ok(readFileSync(join(repositoryDir, path), 'utf8') === text, `${path} differs from the import. Run npm run grammar:import:duckdb, and put your own changes into dialects/duckdb/grammar/.`);
+		assert.ok(
+			readFileSync(join(repositoryDir, path), 'utf8') === text,
+			`${path} differs from the import. Run npm run grammar:import:duckdb, and put your own changes into dialects/duckdb/grammar/.`,
+		);
 	}
 });
 
@@ -48,19 +64,26 @@ test('Bison builds the assembled grammar with 2,280 rules, 3,835 states and no c
 	assert.equal(readReport(report).states.length, 3835);
 });
 
-test('every rule that no change touches has the productions that Bison reads from the assembled grammar, and every token keeps its number', { skip }, () => {
-	const report = readReport(bisonReport());
-	assert.deepEqual(findChangedProductions(compiled.grammar, reportProductions(bisonReport()), changedRules), []);
-	const duckdbTokens = report.symbolNames.slice(3, report.symbolNames.indexOf('$accept')).map(symbolNameOf);
-	assert.deepEqual(tables.symbolNames.slice(3, 3 + duckdbTokens.length), duckdbTokens);
-});
+test(
+	'every rule that no change touches has the productions that Bison reads from the assembled grammar, and every token keeps its number',
+	{ skip },
+	() => {
+		const report = readReport(bisonReport());
+		assert.deepEqual(findChangedProductions(compiled.grammar, reportProductions(bisonReport()), changedRules), []);
+		const duckdbTokens = report.symbolNames.slice(3, report.symbolNames.indexOf('$accept')).map(symbolNameOf);
+		assert.deepEqual(tables.symbolNames.slice(3, 3 + duckdbTokens.length), duckdbTokens);
+	},
+);
 
 test('the tables equal the parser that Bison builds from the rules of the dialect, changes included', { skip }, () => {
 	const dir = mkdtempSync(join(tmpdir(), 'open-grammar-duckdb-dialect-bison-'));
 	try {
 		const path = join(dir, 'grammar.y');
 		writeFileSync(path, renderBisonGrammar(compiled.grammar));
-		assert.deepEqual(compareWithBisonReport(buildTables(compiled.grammar).automaton, tables, runBison(path).report), []);
+		assert.deepEqual(
+			compareWithBisonReport(buildTables(compiled.grammar).automaton, tables, runBison(path).report),
+			[],
+		);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
@@ -70,7 +93,7 @@ test('the tables equal the parser that Bison builds from the rules of the dialec
 function grammarComments(source: string): string[] {
 	const end = source.indexOf('\n%%', source.indexOf('\n%%\n') + 1);
 	const comments: string[] = [];
-	for (let index = tokenPartStart(source); index < end; ) {
+	for (let index = tokenPartStart(source); index < end;) {
 		const character = source[index];
 		if (character === '{') index = skipBraces(source, index);
 		else if (character === "'" || character === '"') index = skipQuoted(source, index);
@@ -94,7 +117,10 @@ test('the imported file keeps every comment of the token part, the precedence pa
 	let position = 0;
 	for (const comment of comments) {
 		const found = text.indexOf(withoutIndentation(comment), position);
-		assert.ok(found >= 0, `The comment ${JSON.stringify(comment.slice(0, 80))} is missing after offset ${position} of ${importedFile}.`);
+		assert.ok(
+			found >= 0,
+			`The comment ${JSON.stringify(comment.slice(0, 80))} is missing after offset ${position} of ${importedFile}.`,
+		);
 		position = found + 1;
 	}
 	assert.ok(comments.length > 150, `Only ${comments.length} comments were found in the grammar.`);

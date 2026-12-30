@@ -5,40 +5,75 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { parse, postgresDialect } from '../../../dialects/postgres/src/dialect.ts';
+import { queryDialect } from '../../../dialects/postgres/src/query/dialect.ts';
 import { compileGrammar } from '../../../generator/compile.ts';
 import { buildTables, loadDefinition } from '../../../generator/main.ts';
-import { grammarOf } from '../../../shared/parser/parser.ts';
 import { ParseRunner } from '../../../shared/parser/dialect-parser.ts';
+import { grammarOf } from '../../../shared/parser/parser.ts';
 import { deletedNode, placeDeletedNodes } from '../../../shared/parser/recovery.ts';
 import { acceptAction, actionFor, gotoFor, nonterminalsWithGoto, type Tables } from '../../../shared/parser/tables.ts';
-import { formatTrace, itemsInProgress, productionText, rulesInProgress, stackSymbols, stepText, trace, type TraceStackEntry, type TraceStep, type TraceToken } from '../../../shared/parser/trace.ts';
+import {
+	formatTrace,
+	itemsInProgress,
+	productionText,
+	rulesInProgress,
+	stackSymbols,
+	stepText,
+	trace,
+	type TraceStackEntry,
+	type TraceStep,
+	type TraceToken,
+} from '../../../shared/parser/trace.ts';
 import type { CstElement, CstNode, CstToken } from '../../../shared/parser/types.ts';
-import { postgresDialect, parse } from '../../../dialects/postgres/src/dialect.ts';
-import { queryDialect } from '../../../dialects/postgres/src/query/dialect.ts';
-import { buildMutants } from '../../postgres/conformance/mutate.ts';
 import { createRandom } from '../../kit/random.ts';
-import { corpusPath, readJson, type CorpusEntry } from '../../postgres/conformance/report.ts';
+import { buildMutants } from '../../postgres/conformance/mutate.ts';
+import { type CorpusEntry, corpusPath, readJson } from '../../postgres/conformance/report.ts';
 
 const repositoryDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const terminalTexts = new Map(postgresDialect.keywords.map((keyword) => [keyword.token, keyword.name.toUpperCase()]));
 const tracePostgres = (source: string): TraceStep[] => trace(postgresDialect, source);
-const formatPostgres = (steps: readonly TraceStep[]): string => formatTrace(steps, postgresDialect.tables, undefined, terminalTexts);
+const formatPostgres = (steps: readonly TraceStep[]): string =>
+	formatTrace(steps, postgresDialect.tables, undefined, terminalTexts);
 
-type Shape = { kind: string; production: number; start: number; end: number; children: Shape[] } | { token: string; start: number; end: number; isMissing: boolean };
+type Shape = { kind: string; production: number; start: number; end: number; children: Shape[] } | {
+	token: string;
+	start: number;
+	end: number;
+	isMissing: boolean;
+};
 
 /** The parts of a CST that the parse decides. Trivia and token classes come from the lexer, and the trace does not hold them. */
 function shapeOf(element: CstElement): Shape {
-	if (element.type === 'token') return { token: element.kind, start: element.start, end: element.end, isMissing: element.isMissing };
-	return { kind: element.kind, production: element.production, start: element.start, end: element.end, children: element.children.map(shapeOf) };
+	if (element.type === 'token') {
+		return { token: element.kind, start: element.start, end: element.end, isMissing: element.isMissing };
+	}
+	return {
+		kind: element.kind,
+		production: element.production,
+		start: element.start,
+		end: element.end,
+		children: element.children.map(shapeOf),
+	};
 }
 
 function cstToken(token: TraceToken): CstToken {
-	return { type: 'token', kind: token.kind, tokenClass: 'identifier', start: token.start, end: token.end, leading: [], isMissing: token.isMissing };
+	return {
+		type: 'token',
+		kind: token.kind,
+		tokenClass: 'identifier',
+		start: token.start,
+		end: token.end,
+		leading: [],
+		isMissing: token.isMissing,
+	};
 }
 
 function rangeOf(children: readonly CstElement[], fallback: number): { start: number; end: number } {
 	const counted = children.filter((child) => child.type === 'token' || child.start !== child.end);
-	return counted.length === 0 ? { start: fallback, end: fallback } : { start: counted[0].start, end: counted[counted.length - 1].end };
+	return counted.length === 0
+		? { start: fallback, end: fallback }
+		: { start: counted[0].start, end: counted[counted.length - 1].end };
 }
 
 /** Builds the CST of each statement from the steps alone, with the list rule of the parser. */
@@ -65,8 +100,19 @@ function replay(tables: Tables, steps: readonly TraceStep[]): CstNode[] {
 			case 'reduce': {
 				const parts = elements.splice(elements.length - step.childCount, step.childCount);
 				const splice = splicePositions[step.production];
-				const children = splice === 1 ? [...(parts[0] as CstNode).children, ...parts.slice(1)] : splice === 2 ? [...parts.slice(0, -1), ...(parts[parts.length - 1] as CstNode).children] : parts;
-				elements.push({ type: 'node', kind: step.rule, production: step.production, start: step.start, end: step.end, children });
+				const children = splice === 1
+					? [...(parts[0] as CstNode).children, ...parts.slice(1)]
+					: splice === 2
+					? [...parts.slice(0, -1), ...(parts[parts.length - 1] as CstNode).children]
+					: parts;
+				elements.push({
+					type: 'node',
+					kind: step.rule,
+					production: step.production,
+					start: step.start,
+					end: step.end,
+					children,
+				});
 				break;
 			}
 			case 'repair':
@@ -108,7 +154,11 @@ function sample(): string[] {
 		'select a from t group by (,), (,)',
 		' CURRENT  INTO SUBSELECT_TBL VALUES (2, 2, 2)',
 	];
-	return [...[...picked].map((index) => entries[index].sql), ...buildMutants(500, 11).map((mutant) => mutant.sql), ...handWritten];
+	return [
+		...[...picked].map((index) => entries[index].sql),
+		...buildMutants(500, 11).map((mutant) => mutant.sql),
+		...handWritten,
+	];
 }
 
 test('a replay of the trace steps gives the CST of the normal parse, for a corpus sample with broken statements', () => {
@@ -126,14 +176,21 @@ test('a replay of the trace steps gives the CST of the normal parse, for a corpu
 		stopCount += steps.filter((step) => step.kind === 'stop').length;
 	}
 	assert.ok(statementCount >= 2500, `${statementCount} statements`);
-	assert.ok(errorCount >= 300 && repairCount >= 300 && stopCount >= 1, `${errorCount} statements with errors, ${repairCount} repairs, ${stopCount} stops`);
+	assert.ok(
+		errorCount >= 300 && repairCount >= 300 && stopCount >= 1,
+		`${errorCount} statements with errors, ${repairCount} repairs, ${stopCount} stops`,
+	);
 });
 
 test('a trace with a dialect without recovery stops at the first error and gives the CST of its normal parse', () => {
 	const runner = new ParseRunner(queryDialect);
 	for (const sql of sample().slice(0, 600)) {
 		const steps = trace(queryDialect, sql);
-		assert.deepEqual(replay(queryDialect.tables, steps).map(shapeOf), runner.parse(sql).statements.map((statement) => shapeOf(statement.cst)), sql);
+		assert.deepEqual(
+			replay(queryDialect.tables, steps).map(shapeOf),
+			runner.parse(sql).statements.map((statement) => shapeOf(statement.cst)),
+			sql,
+		);
 		assert.equal(steps.filter((step) => step.kind === 'repair').length, 0);
 	}
 });
@@ -145,7 +202,12 @@ test('the steps name the tokens, the rules, the errors and the stack', () => {
 	assert.deepEqual(first.token, { kind: 'SELECT', text: 'select', start: 0, end: 6, isMissing: false });
 	const targetElement = steps.find((step) => step.kind === 'reduce' && step.rule === 'target_el');
 	assert.ok(targetElement?.kind === 'reduce');
-	assert.deepEqual([targetElement.childCount, targetElement.start, targetElement.end, productionText(postgresDialect.tables, targetElement.production)], [1, 7, 8, 'target_el: a_expr']);
+	assert.deepEqual([
+		targetElement.childCount,
+		targetElement.start,
+		targetElement.end,
+		productionText(postgresDialect.tables, targetElement.production),
+	], [1, 7, 8, 'target_el: a_expr']);
 	assert.deepEqual(stackSymbols(targetElement.stack), ['SELECT', 'opt_all_clause', 'target_el']);
 	assert.equal(steps[steps.length - 1].kind, 'accept');
 
@@ -187,7 +249,10 @@ test('itemsInProgress gives the rules in progress as data, and rulesInProgress g
 	const steps = tracePostgres('select a from t where b > 1');
 	for (const step of steps) {
 		const items = itemsInProgress(tables, step.stack);
-		assert.deepEqual(rulesInProgress(tables, step.stack), items.map((item) => productionText(tables, item.production, item.dot)));
+		assert.deepEqual(
+			rulesInProgress(tables, step.stack),
+			items.map((item) => productionText(tables, item.production, item.dot)),
+		);
 	}
 	const where = steps.find((step) => step.kind === 'shift' && step.token.kind === 'WHERE') as TraceStep;
 	assert.deepEqual(
@@ -213,17 +278,21 @@ function pathsToStates(tables: Tables): (TraceStackEntry | undefined)[] {
 			if (action === acceptAction) visit(tables.finalState, terminal);
 			else if (action > 0) visit(action, terminal);
 		}
-		for (const nonterminal of nonterminalsWithGoto(tables, state)) visit(gotoFor(tables, state, nonterminal), nonterminal);
+		for (const nonterminal of nonterminalsWithGoto(tables, state)) {
+			visit(gotoFor(tables, state, nonterminal), nonterminal);
+		}
 	}
 	return paths;
 }
 
 test('the rules in progress are the kernel items of the state, for every state of the full and the query grammar', async () => {
 	const automatonOf = async (file: string) => buildTables(compileGrammar(await loadDefinition(file)).grammar).automaton;
-	for (const [tables, automaton] of [
-		[postgresDialect.tables, await automatonOf('dialects/postgres/grammar/index.ts')],
-		[queryDialect.tables, await automatonOf('dialects/postgres/grammar/query.ts')],
-	] as const) {
+	for (
+		const [tables, automaton] of [
+			[postgresDialect.tables, await automatonOf('dialects/postgres/grammar/index.ts')],
+			[queryDialect.tables, await automatonOf('dialects/postgres/grammar/query.ts')],
+		] as const
+	) {
 		const paths = pathsToStates(tables);
 		const cache = new Map<number, readonly string[]>();
 		const mismatches: string[] = [];
@@ -235,7 +304,9 @@ test('the rules in progress are the kernel items of the state, for every state o
 				return productionText(tables, rule, item - automaton.ruleItemStarts[rule]);
 			});
 			const items = rulesInProgress(tables, path, cache);
-			if ([...items].sort().join('\n') !== kernel.sort().join('\n') && mismatches.length < 5) mismatches.push(`state ${state}: ${items.join(' | ')} against ${kernel.join(' | ')}`);
+			if ([...items].sort().join('\n') !== kernel.sort().join('\n') && mismatches.length < 5) {
+				mismatches.push(`state ${state}: ${items.join(' | ')} against ${kernel.join(' | ')}`);
+			}
 		}
 		assert.deepEqual(mismatches, []);
 	}
@@ -250,12 +321,23 @@ test('the trace stays out of the other entry points', () => {
 			const file = pending.pop()!;
 			if (reached.has(file)) continue;
 			reached.add(file);
-			for (const match of readFileSync(file, 'utf8').matchAll(importPattern)) pending.push(join(dirname(file), match[1]));
+			for (const match of readFileSync(file, 'utf8').matchAll(importPattern)) {
+				pending.push(join(dirname(file), match[1]));
+			}
 		}
 		return [...reached].map((file) => relative(repositoryDir, file));
 	};
 	const isTraceFile = (file: string): boolean => file === 'shared/parser/trace.ts';
-	for (const entry of ['shared/parser/index.ts', 'dialects/postgres/src/index.ts', 'dialects/postgres/src/query/index.ts', 'dialects/sqlite/src/index.ts', 'dialects/libsql/src/index.ts', 'dialects/mysql/src/index.ts']) {
+	for (
+		const entry of [
+			'shared/parser/index.ts',
+			'dialects/postgres/src/index.ts',
+			'dialects/postgres/src/query/index.ts',
+			'dialects/sqlite/src/index.ts',
+			'dialects/libsql/src/index.ts',
+			'dialects/mysql/src/index.ts',
+		]
+	) {
 		const reached = reach(entry);
 		assert.ok(reached.includes('shared/parser/parser.ts'), entry);
 		assert.deepEqual(reached.filter(isTraceFile), [], entry);
@@ -263,10 +345,20 @@ test('the trace stays out of the other entry points', () => {
 });
 
 test('the package exports the trace from its own entry point', async () => {
-	const packageJson = JSON.parse(readFileSync(join(repositoryDir, 'package.json'), 'utf8')) as { exports: Record<string, { default: string; types: string }> };
-	assert.deepEqual(packageJson.exports['./trace'], { types: './dist/shared/parser/trace.d.ts', default: './dist/shared/parser/trace.js' });
+	const packageJson = JSON.parse(readFileSync(join(repositoryDir, 'package.json'), 'utf8')) as {
+		exports: Record<string, { default: string; types: string }>;
+	};
+	assert.deepEqual(packageJson.exports['./trace'], {
+		types: './dist/shared/parser/trace.d.ts',
+		default: './dist/shared/parser/trace.js',
+	});
 	const entry = await import('../../../shared/parser/trace.ts');
-	assert.deepEqual([typeof entry.trace, typeof entry.formatTrace, typeof entry.rulesInProgress, typeof entry.stackSymbols], ['function', 'function', 'function', 'function']);
+	assert.deepEqual([
+		typeof entry.trace,
+		typeof entry.formatTrace,
+		typeof entry.rulesInProgress,
+		typeof entry.stackSymbols,
+	], ['function', 'function', 'function', 'function']);
 });
 
 test('an esbuild bundle of the Postgres entry point holds no trace code', (context) => {
@@ -274,7 +366,16 @@ test('an esbuild bundle of the Postgres entry point holds no trace code', (conte
 	try {
 		const inputsOf = (entry: string): string[] => {
 			const metafile = join(dir, 'meta.json');
-			execFileSync('npx', ['--yes', 'esbuild', join(repositoryDir, entry), '--bundle', '--format=esm', `--metafile=${metafile}`, `--outfile=${join(dir, 'out.js')}`, '--log-level=error'], { cwd: dir, stdio: 'pipe' });
+			execFileSync('npx', [
+				'--yes',
+				'esbuild',
+				join(repositoryDir, entry),
+				'--bundle',
+				'--format=esm',
+				`--metafile=${metafile}`,
+				`--outfile=${join(dir, 'out.js')}`,
+				'--log-level=error',
+			], { cwd: dir, stdio: 'pipe' });
 			return Object.keys((JSON.parse(readFileSync(metafile, 'utf8')) as { inputs: Record<string, unknown> }).inputs);
 		};
 		let postgresInputs: string[];

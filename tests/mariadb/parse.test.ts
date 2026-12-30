@@ -5,7 +5,9 @@ import { test } from 'node:test';
 import { parse, tokenize } from '../../dialects/mariadb/src/index.ts';
 import { keywords } from '../../dialects/mariadb/src/keywords.ts';
 
-const keywordList: Array<{ word: string }> = JSON.parse(readFileSync(join(import.meta.dirname, 'conformance', 'keywords.json'), 'utf8'));
+const keywordList: Array<{ word: string }> = JSON.parse(
+	readFileSync(join(import.meta.dirname, 'conformance', 'keywords.json'), 'utf8'),
+);
 
 test('the lexer knows the keywords of INFORMATION_SCHEMA.KEYWORDS of the supported versions, and no other word', () => {
 	assert.deepEqual([...keywords].sort(), keywordList.map((keyword) => keyword.word).sort());
@@ -30,25 +32,35 @@ test('each version reads the version comments of MySQL and MariaDB as the server
 });
 
 test('the statements of MariaDB parse, and the forms that MariaDB lacks are syntax errors', () => {
-	for (const sql of [
-		'CREATE OR REPLACE SEQUENCE s START WITH 10 INCREMENT BY 2',
-		'SELECT NEXT VALUE FOR s, PREVIOUS VALUE FOR s',
-		'INSERT INTO t (a) VALUES (1), (2) RETURNING a',
-		'SELECT * FROM t FOR SYSTEM_TIME AS OF NOW() AS v',
-		'SELECT a FROM t1 INTERSECT ALL SELECT a FROM t2',
-		'EXECUTE IMMEDIATE CONCAT(\'SELECT \', 1) USING DEFAULT',
-		'IF @a > 0 THEN SELECT 1; ELSE SELECT 2; END IF',
-		'BEGIN NOT ATOMIC DECLARE x INT; SET x = 1; END',
-		'SELECT * FROM t FOR UPDATE SKIP LOCKED',
-		'SELECT * FROM t LIMIT 10 ROWS EXAMINED 1000',
-		'SELECT * FROM (VALUES (1, 2), (3, 4)) AS v',
-		'SELECT RANK() OVER (ORDER BY a) FROM t',
-		'CREATE TABLE t (a INT, PERIOD FOR p(b, c)) WITH SYSTEM VERSIONING TRANSACTIONAL = 1 MY_OPTION = \'x\'',
-		'GRANT BINLOG ADMIN, SELECT ON *.* TO PUBLIC',
-	]) {
+	for (
+		const sql of [
+			'CREATE OR REPLACE SEQUENCE s START WITH 10 INCREMENT BY 2',
+			'SELECT NEXT VALUE FOR s, PREVIOUS VALUE FOR s',
+			'INSERT INTO t (a) VALUES (1), (2) RETURNING a',
+			'SELECT * FROM t FOR SYSTEM_TIME AS OF NOW() AS v',
+			'SELECT a FROM t1 INTERSECT ALL SELECT a FROM t2',
+			"EXECUTE IMMEDIATE CONCAT('SELECT ', 1) USING DEFAULT",
+			'IF @a > 0 THEN SELECT 1; ELSE SELECT 2; END IF',
+			'BEGIN NOT ATOMIC DECLARE x INT; SET x = 1; END',
+			'SELECT * FROM t FOR UPDATE SKIP LOCKED',
+			'SELECT * FROM t LIMIT 10 ROWS EXAMINED 1000',
+			'SELECT * FROM (VALUES (1, 2), (3, 4)) AS v',
+			'SELECT RANK() OVER (ORDER BY a) FROM t',
+			"CREATE TABLE t (a INT, PERIOD FOR p(b, c)) WITH SYSTEM VERSIONING TRANSACTIONAL = 1 MY_OPTION = 'x'",
+			'GRANT BINLOG ADMIN, SELECT ON *.* TO PUBLIC',
+		]
+	) {
 		assert.deepEqual(parse(sql).errors, [], sql);
 	}
-	for (const sql of ['TABLE t', 'VALUES ROW(1)', 'SELECT * FROM t FOR SHARE', 'CREATE TABLESPACE ts ADD DATAFILE \'f\'', 'GRANT CONFIG ON *.* TO u']) {
+	for (
+		const sql of [
+			'TABLE t',
+			'VALUES ROW(1)',
+			'SELECT * FROM t FOR SHARE',
+			"CREATE TABLESPACE ts ADD DATAFILE 'f'",
+			'GRANT CONFIG ON *.* TO u',
+		]
+	) {
 		assert.equal(parse(sql).errors[0]?.kind, 'syntax', sql);
 	}
 });

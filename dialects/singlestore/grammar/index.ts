@@ -8,4 +8,7 @@ import * as programs from './changes/programs.ts';
 import * as tables from './changes/tables.ts';
 
 /** The grammar of the SingleStore dialect: the grammar of the MySQL dialect with the syntax that SingleStore adds. */
-export const grammar = defineGrammar({ base: mysql, changes: [administration, expressions, keywords, pipelines, programs, tables] });
+export const grammar = defineGrammar({
+	base: mysql,
+	changes: [administration, expressions, keywords, pipelines, programs, tables],
+});

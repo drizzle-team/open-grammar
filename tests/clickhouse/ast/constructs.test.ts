@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createDocument, type DocumentOptions, type Expression, type Statement } from '../../../dialects/clickhouse/src/index.ts';
+import {
+	createDocument,
+	type DocumentOptions,
+	type Expression,
+	type Statement,
+} from '../../../dialects/clickhouse/src/index.ts';
 import { astHelpers } from '../../kit/ast-helpers.ts';
 
 const { assertSameAst, statementData } = astHelpers<Statement, Expression, DocumentOptions>(createDocument);
@@ -23,7 +28,9 @@ test('the forms that the server reads as another form give the AST of that form'
 });
 
 test('EXPLAIN in brackets is a query of the table function viewExplain', () => {
-	const select = statementData('SELECT * FROM (EXPLAIN SELECT 1)') as { from: { query: { from: { function: { name: string[] } }[] } }[] };
+	const select = statementData('SELECT * FROM (EXPLAIN SELECT 1)') as {
+		from: { query: { from: { function: { name: string[] } }[] } }[];
+	};
 	assert.deepEqual(select.from[0].query.from[0].function.name, ['viewExplain']);
 });
 
@@ -38,7 +45,12 @@ test('the statements that the grammar reads as words have a structure', () => {
 		elements: [{ kind: 'backupElement', objectType: 'table', name: ['t'], alias: null, clauses: [] }],
 	});
 	assert.deepEqual(fields('GRANT SELECT(a) ON db.t TO u WITH GRANT OPTION', 'privileges', 'withGrantOption'), {
-		privileges: [{ kind: 'privilege', name: 'SELECT', columns: ['a'], on: { kind: 'grantObject', name: ['db', 't'], objectType: null, pattern: null } }],
+		privileges: [{
+			kind: 'privilege',
+			name: 'SELECT',
+			columns: ['a'],
+			on: { kind: 'grantObject', name: ['db', 't'], objectType: null, pattern: null },
+		}],
 		withGrantOption: true,
 	});
 });
@@ -49,7 +61,10 @@ test('a privilege on a source keeps the pattern of the sources', () => {
 });
 
 test('BACKUP reads ON CLUSTER before TO', () => {
-	assert.deepEqual(fields("BACKUP TABLE t, TABLE u ON CLUSTER c TO Disk('b', 'x.zip') ASYNC", 'cluster', 'isAsync'), { cluster: 'c', isAsync: true });
+	assert.deepEqual(fields("BACKUP TABLE t, TABLE u ON CLUSTER c TO Disk('b', 'x.zip') ASYNC", 'cluster', 'isAsync'), {
+		cluster: 'c',
+		isAsync: true,
+	});
 });
 
 test('TRUNCATE keeps the kind of its object', () => {
@@ -58,7 +73,9 @@ test('TRUNCATE keeps the kind of its object', () => {
 });
 
 test('the rows after VALUES of an INSERT are a list of rows', () => {
-	const insert = statementData("INSERT INTO t VALUES (1, 'a'), (2, 'b')") as { query: { kind: string; rows: unknown[][] } };
+	const insert = statementData("INSERT INTO t VALUES (1, 'a'), (2, 'b')") as {
+		query: { kind: string; rows: unknown[][] };
+	};
 	assert.equal(insert.query.kind, 'values');
 	assert.equal(insert.query.rows.length, 2);
 });
@@ -86,7 +103,9 @@ test('each clause of a column has its field, and the items of a table are split 
 		settings: [],
 	};
 	const written = table.columns.map(({ kind, type, name, ...clauses }: Record<string, unknown>) => {
-		const given = Object.entries(clauses).filter(([field, value]) => JSON.stringify(value) !== JSON.stringify((emptyColumn as Record<string, unknown>)[field]));
+		const given = Object.entries(clauses).filter(([field, value]) =>
+			JSON.stringify(value) !== JSON.stringify((emptyColumn as Record<string, unknown>)[field])
+		);
 		assert.deepEqual(Object.keys(clauses).sort(), Object.keys(emptyColumn).sort());
 		return [name, Object.fromEntries(given)];
 	});
@@ -110,7 +129,11 @@ test('each clause of a column has its field, and the items of a table are split 
 		['g', { explicitNull: { kind: 'columnNull' }, primaryKey: { kind: 'columnPrimaryKey' } }],
 		['h', { isAutoIncrement: true, collation: ['utf8'] }],
 	]);
-	assert.deepEqual(table.constraints.map((item) => item.kind), ['checkConstraint', 'assumeConstraint', 'foreignKeyDeclaration']);
+	assert.deepEqual(table.constraints.map((item) => item.kind), [
+		'checkConstraint',
+		'assumeConstraint',
+		'foreignKeyDeclaration',
+	]);
 	assert.deepEqual([...table.indexes, ...table.projections].map((item) => item.name), ['i', 'p']);
 	assert.deepEqual(table.codecs, []);
 });

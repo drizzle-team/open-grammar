@@ -12,8 +12,8 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { writeJsonLines, type Entry, type OracleEntry } from './port.ts';
-import { withJudge, type Judge, type ServerAnswer } from './servers.ts';
+import { type Entry, type OracleEntry, writeJsonLines } from './port.ts';
+import { type Judge, type ServerAnswer, withJudge } from './servers.ts';
 
 /** `true` for an accepted text, the errors as `[number, line]` otherwise, or `"skipped"`. */
 export type ServerVerdict = true | Array<[number, number]> | 'skipped';
@@ -24,7 +24,13 @@ export interface ServerOracleEntry {
 	parseonlyOff?: ServerVerdict;
 }
 
-const verdictOf = (answer: ServerAnswer): ServerVerdict => ('skipped' in answer ? 'skipped' : answer.accepted ? true : answer.errors.map((error) => [error.number, error.line]));
+const verdictOf = (
+	answer: ServerAnswer,
+): ServerVerdict => ('skipped' in answer
+	? 'skipped'
+	: answer.accepted
+	? true
+	: answer.errors.map((error) => [error.number, error.line]));
 
 // The state that no text may change: the databases, the logins and the objects of master.
 async function snapshot(judge: Judge): Promise<string> {
@@ -50,7 +56,11 @@ async function askCorpus() {
 					parseonly: verdictOf(await judge.server(entry.sql, { mode: 'parseonly' })),
 					noexec: verdictOf(await judge.server(entry.sql, { mode: 'noexec' })),
 				};
-				if (oracle[index].quotedIdentifierOff) answer.parseonlyOff = verdictOf(await judge.server(entry.sql, { mode: 'parseonly', quotedIdentifier: false }));
+				if (oracle[index].quotedIdentifierOff) {
+					answer.parseonlyOff = verdictOf(
+						await judge.server(entry.sql, { mode: 'parseonly', quotedIdentifier: false }),
+					);
+				}
 				answers.push(answer);
 				if (index % 500 === 0) console.log(`${index} of ${entries.length}`);
 			}
@@ -60,23 +70,41 @@ async function askCorpus() {
 	);
 	writeJsonLines(join(import.meta.dirname, 'server-oracle.json'), answers);
 
-	const agree = answers.filter((answer, index) => answer.parseonly !== 'skipped' && (answer.parseonly === true) === oracle[index].answer.accepted).length;
+	const agree =
+		answers.filter((answer, index) =>
+			answer.parseonly !== 'skipped' && (answer.parseonly === true) === oracle[index].answer.accepted
+		).length;
 	const skipped = answers.filter((answer) => answer.parseonly === 'skipped').length;
-	console.log(`${entries.length} texts, ${skipped} skipped, ${agree} with the same verdict under PARSEONLY as ScriptDOM 170.`);
+	console.log(
+		`${entries.length} texts, ${skipped} skipped, ${agree} with the same verdict under PARSEONLY as ScriptDOM 170.`,
+	);
 }
 
 async function askFullSet(corpus: string, oraclePath: string, output: string) {
 	const entries: Entry[] = JSON.parse(readFileSync(corpus, 'utf8'));
 	const oracle: OracleEntry[] = JSON.parse(readFileSync(oraclePath, 'utf8'));
-	const answers: (ServerOracleEntry | null)[] = existsSync(output) ? JSON.parse(readFileSync(output, 'utf8')) : entries.map(() => null);
-	const indexes = oracle.flatMap((answer, index) => ((!answer.answer.accepted || answer.quotedIdentifierOff?.accepted === false) && answers[index] === null ? [index] : []));
+	const answers: (ServerOracleEntry | null)[] = existsSync(output)
+		? JSON.parse(readFileSync(output, 'utf8'))
+		: entries.map(() => null);
+	const indexes = oracle.flatMap((
+		answer,
+		index,
+	) => ((!answer.answer.accepted || answer.quotedIdentifierOff?.accepted === false) && answers[index] === null
+		? [index]
+		: [])
+	);
 	await withJudge(
 		async (judge) => {
 			const before = await snapshot(judge);
 			for (const [count, index] of indexes.entries()) {
 				const sql = entries[index].sql;
-				const answer: ServerOracleEntry = { parseonly: verdictOf(await judge.server(sql, { mode: 'parseonly' })), noexec: 'skipped' };
-				if (oracle[index].quotedIdentifierOff) answer.parseonlyOff = verdictOf(await judge.server(sql, { mode: 'parseonly', quotedIdentifier: false }));
+				const answer: ServerOracleEntry = {
+					parseonly: verdictOf(await judge.server(sql, { mode: 'parseonly' })),
+					noexec: 'skipped',
+				};
+				if (oracle[index].quotedIdentifierOff) {
+					answer.parseonlyOff = verdictOf(await judge.server(sql, { mode: 'parseonly', quotedIdentifier: false }));
+				}
 				answers[index] = answer;
 				if (count % 500 === 0) console.log(`${count} of ${indexes.length}`);
 			}

@@ -6,10 +6,31 @@ import { onOffSetOptions, queryHintWords, tableHints } from './checks/statements
 
 /** The keywords that name a built-in function before `(`, such as CONVERT and COALESCE. */
 const functionKeywords: ReadonlySet<string> = new Set([
-	'CAST', 'TRY_CAST', 'CONVERT', 'TRY_CONVERT', 'PARSE', 'TRY_PARSE', 'IIF', 'COALESCE', 'NULLIF', 'TRIM', 'JSON_OBJECT', 'JSON_OBJECTAGG', 'JSON_ARRAY', 'IDENTITY',
+	'CAST',
+	'TRY_CAST',
+	'CONVERT',
+	'TRY_CONVERT',
+	'PARSE',
+	'TRY_PARSE',
+	'IIF',
+	'COALESCE',
+	'NULLIF',
+	'TRIM',
+	'JSON_OBJECT',
+	'JSON_OBJECTAGG',
+	'JSON_ARRAY',
+	'IDENTITY',
 ]);
 const rowsetKeywords: ReadonlySet<string> = new Set([
-	'OPENROWSET', 'OPENQUERY', 'OPENXML', 'OPENDATASOURCE', 'CHANGETABLE', 'CONTAINSTABLE', 'FREETEXTTABLE', 'SEMANTICKEYPHRASETABLE', 'SEMANTICSIMILARITYTABLE',
+	'OPENROWSET',
+	'OPENQUERY',
+	'OPENXML',
+	'OPENDATASOURCE',
+	'CHANGETABLE',
+	'CONTAINSTABLE',
+	'FREETEXTTABLE',
+	'SEMANTICKEYPHRASETABLE',
+	'SEMANTICSIMILARITYTABLE',
 	'SEMANTICSIMILARITYDETAILSTABLE',
 ]);
 
@@ -21,12 +42,21 @@ const rowsetKeywords: ReadonlySet<string> = new Set([
  */
 export const highlightRules: HighlightRules = {
 	nameRules: new Set(['name']),
-	nameTokens: { special_function: functionKeywords, cast_function: functionKeywords, rowset_function: rowsetKeywords, function_table: rowsetKeywords },
+	nameTokens: {
+		special_function: functionKeywords,
+		cast_function: functionKeywords,
+		rowset_function: rowsetKeywords,
+		function_table: rowsetKeywords,
+	},
 	typeRules: new Set(['data_type']),
 	typeArgumentRules: new Set(['type_argument']),
 	literalRules: new Set(['constant', 'set_value']),
 	literalClasses: { NULL: 'null' },
-	callRules: { rules: new Set(['function_call', 'special_function', 'cast_function', 'rowset_function', 'function_table']), opening: '(', names: new Set(['function_name', 'qualified_name']) },
+	callRules: {
+		rules: new Set(['function_call', 'special_function', 'cast_function', 'rowset_function', 'function_table']),
+		opening: '(',
+		names: new Set(['function_name', 'qualified_name']),
+	},
 };
 
 /**
@@ -38,7 +68,10 @@ export function keywordWordsOf(source: string, root: CstElement): number[] {
 	const found: number[] = [];
 	const word = (element: CstElement | undefined, names: ReadonlySet<string>): void => {
 		const token = element === undefined ? undefined : firstToken(element);
-		if (token !== undefined && token.kind !== 'QUOTED_IDENT' && names.has(source.slice(token.start, token.end).toUpperCase())) found.push(token.start);
+		if (
+			token !== undefined && token.kind !== 'QUOTED_IDENT'
+			&& names.has(source.slice(token.start, token.end).toUpperCase())
+		) found.push(token.start);
 	};
 	const pending: CstElement[] = [root];
 	while (pending.length > 0) {
@@ -47,8 +80,16 @@ export function keywordWordsOf(source: string, root: CstElement): number[] {
 		pending.push(...element.children);
 		for (const item of formWordsOf(element, source)) found.push(item.start);
 		if (element.kind === 'table_hint') word(element, tableHints);
-		else if (element.kind === 'option_clause') for (const item of element.children.find((child): child is CstNode => child.type === 'node' && child.kind === 'option_list')?.children ?? []) word(item, queryHintWords);
-		else if (element.kind === 'set_statement' && element.children[1]?.type === 'node' && element.children[1].kind === 'name_list') for (const item of element.children[1].children) word(item, onOffSetOptions);
+		else if (element.kind === 'option_clause') {
+			for (
+				const item of element.children.find((child): child is CstNode =>
+					child.type === 'node' && child.kind === 'option_list'
+				)?.children ?? []
+			) word(item, queryHintWords);
+		} else if (
+			element.kind === 'set_statement' && element.children[1]?.type === 'node'
+			&& element.children[1].kind === 'name_list'
+		) { for (const item of element.children[1].children) word(item, onOffSetOptions); }
 	}
 	return found;
 }

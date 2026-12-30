@@ -1,17 +1,28 @@
-import { rightSideOfRule } from '../../shared/parser/tables.ts';
-import type { CstNode, ParsedStatement } from '../../shared/parser/types.ts';
 import { AstNotImplementedError, duckdbAstBuilder } from '../../dialects/duckdb/src/ast/index.ts';
+import { schema } from '../../dialects/duckdb/src/ast/schema.ts';
 import { parse, tokenize } from '../../dialects/duckdb/src/dialect.ts';
 import { createDocument } from '../../dialects/duckdb/src/document.ts';
 import { format, formatText } from '../../dialects/duckdb/src/format.ts';
-import { schema } from '../../dialects/duckdb/src/ast/schema.ts';
-import { nodeTableOf } from '../kit/node-schema.ts';
 import { tables } from '../../dialects/duckdb/src/generated/tables.ts';
 import { tokenValue } from '../../dialects/duckdb/src/lexer.ts';
+import { rightSideOfRule } from '../../shared/parser/tables.ts';
+import type { CstNode, ParsedStatement } from '../../shared/parser/types.ts';
 import type { AstKit, DialectKit, KeywordsWithoutEffect, KitText, Normalization, SourceToken } from '../kit/dialect.ts';
+import { nodeTableOf } from '../kit/node-schema.ts';
 import { readCorpus } from './conformance/oracle.ts';
 
-const valueTokenKinds = new Set(['IDENT', 'SCONST', 'BCONST', 'XCONST', 'ICONST', 'FCONST', 'PARAM', 'Op', 'MATCH_OPERATOR', 'BITWISE_OPERATOR']);
+const valueTokenKinds = new Set([
+	'IDENT',
+	'SCONST',
+	'BCONST',
+	'XCONST',
+	'ICONST',
+	'FCONST',
+	'PARAM',
+	'Op',
+	'MATCH_OPERATOR',
+	'BITWISE_OPERATOR',
+]);
 
 /** The statement node of a parsed statement: the child of `stmt`, or null for an empty statement. */
 function statementNode(statement: ParsedStatement): CstNode | null {
@@ -49,7 +60,14 @@ function isNumber(token: SourceToken): boolean {
 }
 
 /** The rules of the lists of options, whose names DuckDB compares in lower case. */
-const optionRules = new Set(['generic_opt_elem', 'create_secret_generic_opt_elem', 'explain_option_name', 'reloption_elem', 'def_elem', 'generic_option_name']);
+const optionRules = new Set([
+	'generic_opt_elem',
+	'create_secret_generic_opt_elem',
+	'explain_option_name',
+	'reloption_elem',
+	'def_elem',
+	'generic_option_name',
+]);
 
 const normalizations: readonly Normalization[] = [
 	{
@@ -58,7 +76,9 @@ const normalizations: readonly Normalization[] = [
 		applies: (token) => token.ancestors.some((node) => optionRules.has(node.kind)),
 		alternatives: (token, source) => {
 			const element = [...token.ancestors].reverse().find((node) => node.kind === 'reloption_elem');
-			const dotted = element === undefined || element.children[1]?.kind !== '.' ? [] : [source.slice(element.children[0].start, element.children[2].end).toLowerCase()];
+			const dotted = element === undefined || element.children[1]?.kind !== '.'
+				? []
+				: [source.slice(element.children[0].start, element.children[2].end).toLowerCase()];
 			return [token.value.toLowerCase(), token.text.toLowerCase(), ...dotted];
 		},
 	},
@@ -71,7 +91,8 @@ const normalizations: readonly Normalization[] = [
 	{
 		name: 'join type of JOIN BY',
 		reason: 'The type of `JOIN BY (TYPE name)` is the joinType.',
-		applies: (token) => parentKind(token) === 'ColLabel' && token.ancestors[token.ancestors.length - 2]?.kind === 'joined_table',
+		applies: (token) =>
+			parentKind(token) === 'ColLabel' && token.ancestors[token.ancestors.length - 2]?.kind === 'joined_table',
 		alternatives: () => [],
 	},
 	{
@@ -83,7 +104,9 @@ const normalizations: readonly Normalization[] = [
 	{
 		name: 'alias of TRUNCATE',
 		reason: 'An alias after the table of TRUNCATE adds nothing.',
-		applies: (token) => token.ancestors.some((node) => node.kind === 'DeleteStmt' && node.children[0].kind === 'TRUNCATE') && token.ancestors[token.ancestors.length - 2]?.kind === 'relation_expr_opt_alias',
+		applies: (token) =>
+			token.ancestors.some((node) => node.kind === 'DeleteStmt' && node.children[0].kind === 'TRUNCATE')
+			&& token.ancestors[token.ancestors.length - 2]?.kind === 'relation_expr_opt_alias',
 		alternatives: () => [],
 	},
 	{
@@ -102,7 +125,8 @@ const normalizations: readonly Normalization[] = [
 		reason: '`GROUP BY t.*` is GROUP BY ALL, as DuckDB reads it.',
 		applies: (token) => {
 			const expression = token.ancestors[token.ancestors.length - 2];
-			return hasAncestor(token, 'group_by_item') && expression?.kind === 'a_expr' && expression.children[2]?.kind === '*';
+			return hasAncestor(token, 'group_by_item') && expression?.kind === 'a_expr'
+				&& expression.children[2]?.kind === '*';
 		},
 		alternatives: () => [],
 	},
@@ -130,7 +154,8 @@ const normalizations: readonly Normalization[] = [
 	},
 	{
 		name: 'text of a dotted name',
-		reason: 'A dotted name of an extension repository, a host and a resource type is its text, because the checks reject whitespace in it.',
+		reason:
+			'A dotted name of an extension repository, a host and a resource type is its text, because the checks reject whitespace in it.',
 		applies: (token) => hasAncestor(token, 'DottedName'),
 		alternatives: () => [],
 	},
@@ -199,7 +224,10 @@ const keywordsWithoutEffect: KeywordsWithoutEffect = {
 	Typename: { keywords: ['SETOF', 'ARRAY'], reason: 'SETOF adds nothing, and `t ARRAY` is `t[]`.' },
 	opt_timezone: { keywords: ['WITHOUT', 'TIME', 'ZONE'], reason: '`WITHOUT TIME ZONE` is the default.' },
 	opt_varying: { keywords: ['VARYING'], reason: 'A character type with or without VARYING is VARCHAR.' },
-	character: { keywords: ['CHARACTER', 'CHAR_P', 'NATIONAL', 'NCHAR', 'VARCHAR'], reason: 'The character types are VARCHAR.' },
+	character: {
+		keywords: ['CHARACTER', 'CHAR_P', 'NATIONAL', 'NCHAR', 'VARCHAR'],
+		reason: 'The character types are VARCHAR.',
+	},
 	opt_interval: { keywords: [], reason: 'The unit of an interval type adds nothing.' },
 	trim_list: { keywords: ['FROM'], reason: '`TRIM(FROM x)` is `TRIM(x)`.' },
 	func_expr_common_subexpr: { keywords: ['BOTH'], reason: '`TRIM(x)` trims both sides.' },
@@ -207,9 +235,15 @@ const keywordsWithoutEffect: KeywordsWithoutEffect = {
 	sub_type: { keywords: ['SOME'], reason: 'SOME is ANY.' },
 	for_locking_clause: { keywords: ['FOR', 'READ_P', 'ONLY'], reason: '`FOR READ ONLY` takes no lock.' },
 	opt_existing_window_name: { keywords: [], reason: 'The name of a window copies it.' },
-	opt_window_exclusion_clause: { keywords: ['EXCLUDE', 'NO', 'OTHERS'], reason: '`EXCLUDE NO OTHERS` is no exclusion.' },
+	opt_window_exclusion_clause: {
+		keywords: ['EXCLUDE', 'NO', 'OTHERS'],
+		reason: '`EXCLUDE NO OTHERS` is no exclusion.',
+	},
 	OptTemp: { keywords: ['LOCAL', 'GLOBAL'], reason: '`LOCAL TEMP` and `GLOBAL TEMP` are TEMP.' },
-	OptTempTableName: { keywords: ['TABLE', 'LOCAL', 'GLOBAL'], reason: '`INTO TABLE t` is `INTO t`, and LOCAL and GLOBAL TEMP are TEMP.' },
+	OptTempTableName: {
+		keywords: ['TABLE', 'LOCAL', 'GLOBAL'],
+		reason: '`INTO TABLE t` is `INTO t`, and LOCAL and GLOBAL TEMP are TEMP.',
+	},
 	analyze_keyword: { keywords: [], reason: 'ANALYSE is ANALYZE.' },
 	opt_persist: { keywords: [], reason: 'TEMP is TEMPORARY.' },
 	VariableSetStmt: { keywords: ['SESSION'], reason: 'SET SESSION keeps its scope.' },
@@ -248,7 +282,8 @@ export const kit: AstKit & Pick<DialectKit, 'format' | 'formatText'> = {
 	tables,
 	nodeTable: nodeTableOf(schema),
 	shapeDifferences: {
-		"SELECT j->'a'->>'b' = ANY(['x', 'q']) FROM t;": 'The range of the inner arrow expression starts before the range of its parent.',
+		"SELECT j->'a'->>'b' = ANY(['x', 'q']) FROM t;":
+			'The range of the inner arrow expression starts before the range of its parent.',
 		'SELECT cast (1 as main.decimal(4,1))': 'The range of a type name with a schema ends before its modifiers.',
 	},
 	audit: {
@@ -267,6 +302,8 @@ export const kit: AstKit & Pick<DialectKit, 'format' | 'formatText'> = {
 		normalizations,
 		keywordsWithoutEffect,
 		keywordRule: (ancestors) => ancestors[ancestors.length - 1].kind,
-		isStartProduction: (production) => isStatementProduction(production) && duckdbAstBuilder.hasBuilder(tables.symbolNames[rightSideOfRule(tables, production)[0]]),
+		isStartProduction: (production) =>
+			isStatementProduction(production)
+			&& duckdbAstBuilder.hasBuilder(tables.symbolNames[rightSideOfRule(tables, production)[0]]),
 	},
 };

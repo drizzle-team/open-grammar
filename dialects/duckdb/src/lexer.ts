@@ -1,5 +1,5 @@
 import type { LexResult, LexToken, ParseError, TokenClass } from '../../../shared/parser/types.ts';
-import { keywords, type Keyword } from './generated/keywords.ts';
+import { type Keyword, keywords } from './generated/keywords.ts';
 
 /**
  * SHA-256 hashes of the upstream files that this lexer ports, after `normalizeSource` in generator/upstream-hash.ts. The paths
@@ -10,11 +10,15 @@ import { keywords, type Keyword } from './generated/keywords.ts';
  * string, a vertical tab is a space, and an operator can have any length.
  */
 export const upstreamFiles = {
-	'legacy-parser-bcdf276132fe/third_party/libpg_query/scan.l': 'f6fdb57e4156231f4306a0fb30d08ac0f4e0faff627acb25ad4d755d535f5ffc',
-	'legacy-parser-bcdf276132fe/third_party/libpg_query/pg_functions.cpp': '13362f49bd45956fbf0c86659c74e0780413d158d23ad900ff832ab64156848e',
-	'legacy-parser-bcdf276132fe/third_party/libpg_query/src_common_keywords.cpp': '46fe349bb77294334dad9ddb8613c6365c96e4411a51d23c2a3f28140d5a1d7a',
+	'legacy-parser-bcdf276132fe/third_party/libpg_query/scan.l':
+		'f6fdb57e4156231f4306a0fb30d08ac0f4e0faff627acb25ad4d755d535f5ffc',
+	'legacy-parser-bcdf276132fe/third_party/libpg_query/pg_functions.cpp':
+		'13362f49bd45956fbf0c86659c74e0780413d158d23ad900ff832ab64156848e',
+	'legacy-parser-bcdf276132fe/third_party/libpg_query/src_common_keywords.cpp':
+		'46fe349bb77294334dad9ddb8613c6365c96e4411a51d23c2a3f28140d5a1d7a',
 	'duckdb-v2.0.1/src/parser/parser.cpp': '65ed94b15174a9e2be2a8bb4f542d58932b86a617810f4b8d65672aa7de17e8f',
-	'duckdb-v2.0.1/src/parser/peg/tokenizer/base_tokenizer.cpp': 'd316bf11bbe8533f21f466d359edb16a0549493b6a39fc2257b77d11a1d97ea6',
+	'duckdb-v2.0.1/src/parser/peg/tokenizer/base_tokenizer.cpp':
+		'd316bf11bbe8533f21f466d359edb16a0549493b6a39fc2257b77d11a1d97ea6',
 } as const;
 
 const syntaxErrorCode = '42601';
@@ -37,7 +41,6 @@ const minus = 45;
 const dot = 46;
 const slash = 47;
 const digitZero = 48;
-const digitSeven = 55;
 const digitNine = 57;
 const colon = 58;
 const equals = 61;
@@ -74,12 +77,14 @@ function findKeywordIn(table: KeywordTable, word: string): Keyword | undefined {
 
 /** The {space} class of scan.l. A vertical tab is not in it. */
 function isSpace(code: number): boolean {
-	return code === space || code === tab || code === lineFeed || code === verticalTab || code === carriageReturn || code === formFeed;
+	return code === space || code === tab || code === lineFeed || code === verticalTab || code === carriageReturn
+		|| code === formFeed;
 }
 
 /** The Unicode spaces that `StripUnicodeSpaces` replaces with ASCII spaces outside quotes and line comments. */
 function isUnicodeSpace(code: number): boolean {
-	return code === 0xa0 || (code >= 0x2000 && code <= 0x200b) || code === 0x202f || code === 0x205f || code === 0x2060 || code === 0x3000 || code === 0xfeff;
+	return code === 0xa0 || (code >= 0x2000 && code <= 0x200b) || code === 0x202f || code === 0x205f || code === 0x2060
+		|| code === 0x3000 || code === 0xfeff;
 }
 
 function isNewline(code: number): boolean {
@@ -92,7 +97,8 @@ function isDigit(code: number): boolean {
 
 /** DuckDB reads UTF-8 bytes, and every byte of a non-ASCII character is an identifier character. */
 function isIdentifierStart(code: number): boolean {
-	return (code >= 97 && code <= 122) || (code >= 65 && code <= 90) || code === underscore || (code >= 0x80 && !isUnicodeSpace(code));
+	return (code >= 97 && code <= 122) || (code >= 65 && code <= 90) || code === underscore
+		|| (code >= 0x80 && !isUnicodeSpace(code));
 }
 
 function isIdentifierContinue(code: number): boolean {
@@ -141,7 +147,13 @@ const fixedOperators: readonly (readonly [string, string])[] = [
 ];
 
 /** The tokens of an operator that the {operator} action shortens to two characters. */
-const shortenedOperators: Readonly<Record<string, string>> = { '=>': 'EQUALS_GREATER', '>=': 'GREATER_EQUALS', '<=': 'LESS_EQUALS', '<>': 'NOT_EQUALS', '!=': 'NOT_EQUALS' };
+const shortenedOperators: Readonly<Record<string, string>> = {
+	'=>': 'EQUALS_GREATER',
+	'>=': 'GREATER_EQUALS',
+	'<=': 'LESS_EQUALS',
+	'<>': 'NOT_EQUALS',
+	'!=': 'NOT_EQUALS',
+};
 
 function scanIdentifierRest(source: string, position: number): number {
 	while (position < source.length && isIdentifierContinue(source.charCodeAt(position))) position++;
@@ -228,11 +240,17 @@ interface StringScan {
  */
 function scanString(source: string, tokenStart: number, position: number, mode: StringMode): StringScan {
 	const length = source.length;
-	const unterminated = mode === 'bit' ? 'unterminated bit string literal' : mode === 'hex' ? 'unterminated hexadecimal string literal' : 'unterminated quoted string';
+	const unterminated = mode === 'bit'
+		? 'unterminated bit string literal'
+		: mode === 'hex'
+		? 'unterminated hexadecimal string literal'
+		: 'unterminated quoted string';
 	for (;;) {
 		if (mode !== 'extended') {
 			let quote = source.indexOf("'", position);
-			while (quote >= 0 && mode === 'standard' && source.charCodeAt(quote + 1) === singleQuote) quote = source.indexOf("'", quote + 2);
+			while (quote >= 0 && mode === 'standard' && source.charCodeAt(quote + 1) === singleQuote) {
+				quote = source.indexOf("'", quote + 2);
+			}
 			if (quote < 0) return { end: length, error: scannerError(source, unterminated, tokenStart, length) };
 			const next = findContinuation(source, quote + 1);
 			if (next < 0) return { end: quote + 1, error: undefined };
@@ -339,7 +357,10 @@ function tokenizeWith(keywordTable: KeywordTable, source: string): LexResult {
 		let quote = source.indexOf(delimiter, bodyStart);
 		while (quote >= 0 && source[quote + 1] === delimiter) quote = source.indexOf(delimiter, quote + 2);
 		// The legacy lexer has no backticks, so their errors have the text of the PEG tokenizer, without the token.
-		const error = (message: string, end: number): ParseError => (delimiter === '`' ? createError(message, start, end) : scannerError(source, message, start, end));
+		const error = (
+			message: string,
+			end: number,
+		): ParseError => (delimiter === '`' ? createError(message, start, end) : scannerError(source, message, start, end));
 		if (quote < 0) {
 			fail(error('unterminated quoted identifier', length), start, length);
 			return length;
@@ -405,7 +426,9 @@ function tokenizeWith(keywordTable: KeywordTable, source: string): LexResult {
 
 		if (isSpace(code) || isUnicodeSpace(code)) {
 			position++;
-			while (position < length && (isSpace(source.charCodeAt(position)) || isUnicodeSpace(source.charCodeAt(position)))) position++;
+			while (
+				position < length && (isSpace(source.charCodeAt(position)) || isUnicodeSpace(source.charCodeAt(position)))
+			) position++;
 			push('whitespace', start, position, 'whitespace', true);
 			continue;
 		}
@@ -516,8 +539,9 @@ function tokenizeWith(keywordTable: KeywordTable, source: string): LexResult {
 			const text = source.slice(start, operatorEnd);
 			position = operatorEnd;
 			if (operatorEnd < matchEnd && text.length === 1 && isSelfChar(code)) push(text, start, position, 'punctuation');
-			else if (operatorEnd < matchEnd && text.length === 2 && shortenedOperators[text] !== undefined) push(shortenedOperators[text], start, position, 'operator');
-			else push('Op', start, position, 'operator');
+			else if (operatorEnd < matchEnd && text.length === 2 && shortenedOperators[text] !== undefined) {
+				push(shortenedOperators[text], start, position, 'operator');
+			} else push('Op', start, position, 'operator');
 			continue;
 		}
 
@@ -625,8 +649,9 @@ function stringParts(text: string, mode: StringMode): string[] {
 			const code = text.charCodeAt(close);
 			if (close >= text.length) break;
 			if (mode === 'extended' && code === backslash) close += 2;
-			else if (code === singleQuote && text.charCodeAt(close + 1) === singleQuote && mode !== 'bit' && mode !== 'hex') close += 2;
-			else if (code === singleQuote) break;
+			else if (code === singleQuote && text.charCodeAt(close + 1) === singleQuote && mode !== 'bit' && mode !== 'hex') {
+				close += 2;
+			} else if (code === singleQuote) break;
 			else close++;
 		}
 		parts.push(text.slice(open + 1, close));
@@ -654,6 +679,8 @@ export function tokenValue(source: string, token: Pick<LexToken, 'kind' | 'start
 			.map((part) => (isExtended ? unescapeExtended(part) : part.replaceAll("''", "'")))
 			.join('');
 	}
-	if (token.kind === 'BCONST' || token.kind === 'XCONST') return stringParts(text, token.kind === 'BCONST' ? 'bit' : 'hex').join('');
+	if (token.kind === 'BCONST' || token.kind === 'XCONST') {
+		return stringParts(text, token.kind === 'BCONST' ? 'bit' : 'hex').join('');
+	}
 	return text;
 }

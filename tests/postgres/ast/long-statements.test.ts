@@ -15,7 +15,12 @@ test('VALUES with 100,000 rows', () => {
 	const values = ast(`VALUES ${rowsOf(100_000)}`) as Values;
 	assert.equal(values.rows.length, 100_000);
 	assert.deepEqual(values.rows[0].map((item) => item.kind), ['integerLiteral', 'stringLiteral']);
-	assert.deepEqual(values.rows[99_999][0], { kind: 'integerLiteral', value: 99_999, start: values.rows[99_999][0].start, end: values.rows[99_999][0].end });
+	assert.deepEqual(values.rows[99_999][0], {
+		kind: 'integerLiteral',
+		value: 99_999,
+		start: values.rows[99_999][0].start,
+		end: values.rows[99_999][0].end,
+	});
 });
 
 test('a chain of joins in parentheses with an alias keeps the alias on its join', () => {
@@ -64,7 +69,9 @@ test('20,000 casts, parentheses and both mixed', () => {
 
 test('20,000 parentheses around a chain of || as pg_dump writes it', () => {
 	const count = 20_000;
-	let expression = targetOf(`SELECT ${'('.repeat(count)}a${Array.from({ length: count }, (_, index) => ` || 'x${index}')`).join('')}`);
+	let expression = targetOf(
+		`SELECT ${'('.repeat(count)}a${Array.from({ length: count }, (_, index) => ` || 'x${index}')`).join('')}`,
+	);
 	for (let index = count - 1; index >= 0; index--) {
 		assert.equal(expression.kind, 'binaryExpression');
 		if (expression.kind !== 'binaryExpression') return;
@@ -76,7 +83,9 @@ test('20,000 parentheses around a chain of || as pg_dump writes it', () => {
 
 test('20,000 parentheses around a chain of AND give one node', () => {
 	const count = 20_000;
-	const expression = targetOf(`SELECT ${'('.repeat(count)}a${Array.from({ length: count }, (_, index) => ` AND b${index})`).join('')}`);
+	const expression = targetOf(
+		`SELECT ${'('.repeat(count)}a${Array.from({ length: count }, (_, index) => ` AND b${index})`).join('')}`,
+	);
 	assert.equal(expression.kind, 'and');
 	if (expression.kind === 'and') assert.equal(expression.operands.length, count + 1);
 });

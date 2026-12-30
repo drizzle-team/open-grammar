@@ -1,7 +1,18 @@
-import { format, mysqlDialect, mysqlEditorDialect, type SchemaDescription, type SchemaRelation } from '../../../dialects/mysql/src/index.ts';
+import {
+	format,
+	mysqlDialect,
+	mysqlEditorDialect,
+	type SchemaDescription,
+	type SchemaRelation,
+} from '../../../dialects/mysql/src/index.ts';
 import type { DemoDialectFile } from './index.ts';
 
-const integer = (name: string, extra: Partial<SchemaRelation['columns'][number]> = {}) => ({ name, type: 'int', isNotNull: true, ...extra });
+const integer = (name: string, extra: Partial<SchemaRelation['columns'][number]> = {}) => ({
+	name,
+	type: 'int',
+	isNotNull: true,
+	...extra,
+});
 const text = (name: string, isNotNull = true) => ({ name, type: 'varchar(255)', isNotNull });
 
 /** The schema of the MySQL sample, as information_schema.columns describes it. The database `shop` is the current database. */
@@ -10,24 +21,50 @@ const schema: SchemaDescription = {
 		{
 			name: 'shop',
 			relations: [
-				{ name: 'categories', kind: 'table', columns: [integer('id', { isPrimaryKey: true }), text('name'), integer('parent_id', { isNotNull: false })], foreignKeys: [{ columns: ['parent_id'], references: { name: 'categories', columns: ['id'] } }] },
+				{
+					name: 'categories',
+					kind: 'table',
+					columns: [integer('id', { isPrimaryKey: true }), text('name'), integer('parent_id', { isNotNull: false })],
+					foreignKeys: [{ columns: ['parent_id'], references: { name: 'categories', columns: ['id'] } }],
+				},
 				{
 					name: 'products',
 					kind: 'table',
-					columns: [integer('id', { isPrimaryKey: true }), integer('category_id'), text('name'), { name: 'price', type: 'decimal(10,2)', isNotNull: true }, { name: 'created_at', type: 'datetime', isNotNull: true }],
+					columns: [integer('id', { isPrimaryKey: true }), integer('category_id'), text('name'), {
+						name: 'price',
+						type: 'decimal(10,2)',
+						isNotNull: true,
+					}, { name: 'created_at', type: 'datetime', isNotNull: true }],
 					foreignKeys: [{ columns: ['category_id'], references: { name: 'categories', columns: ['id'] } }],
 				},
-				{ name: 'users', kind: 'table', columns: [integer('id', { isPrimaryKey: true }), text('email'), text('name'), { name: 'created_at', type: 'datetime', isNotNull: true }] },
+				{
+					name: 'users',
+					kind: 'table',
+					columns: [integer('id', { isPrimaryKey: true }), text('email'), text('name'), {
+						name: 'created_at',
+						type: 'datetime',
+						isNotNull: true,
+					}],
+				},
 				{
 					name: 'orders',
 					kind: 'table',
-					columns: [integer('id', { isPrimaryKey: true }), integer('user_id'), text('status'), { name: 'created_at', type: 'datetime', isNotNull: true }],
+					columns: [integer('id', { isPrimaryKey: true }), integer('user_id'), text('status'), {
+						name: 'created_at',
+						type: 'datetime',
+						isNotNull: true,
+					}],
 					foreignKeys: [{ columns: ['user_id'], references: { name: 'users', columns: ['id'] } }],
 				},
 				{
 					name: 'order_items',
 					kind: 'table',
-					columns: [integer('order_id', { isPrimaryKey: true }), integer('product_id', { isPrimaryKey: true }), integer('quantity'), { name: 'value', type: 'decimal(10,2)', isNotNull: true }],
+					columns: [
+						integer('order_id', { isPrimaryKey: true }),
+						integer('product_id', { isPrimaryKey: true }),
+						integer('quantity'),
+						{ name: 'value', type: 'decimal(10,2)', isNotNull: true },
+					],
 					foreignKeys: [
 						{ columns: ['order_id'], references: { name: 'orders', columns: ['id'] } },
 						{ columns: ['product_id'], references: { name: 'products', columns: ['id'] } },

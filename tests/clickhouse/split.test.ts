@@ -5,7 +5,11 @@ import { parse } from '../../dialects/clickhouse/src/index.ts';
 const texts = (sql: string) => parse(sql).statements.map((statement) => sql.slice(statement.start, statement.end));
 
 test('a semicolon ends a statement, but not inside the rows of VALUES', () => {
-	assert.deepEqual(texts("SELECT 1; INSERT INTO t VALUES (';'), (2); SELECT 2"), ['SELECT 1', "INSERT INTO t VALUES (';'), (2)", 'SELECT 2']);
+	assert.deepEqual(texts("SELECT 1; INSERT INTO t VALUES (';'), (2); SELECT 2"), [
+		'SELECT 1',
+		"INSERT INTO t VALUES (';'), (2)",
+		'SELECT 2',
+	]);
 });
 
 test('the data of another format ends at an empty line, without a semicolon', () => {

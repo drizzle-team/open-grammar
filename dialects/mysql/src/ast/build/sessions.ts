@@ -1,8 +1,21 @@
+import { textOf } from '../../../../../shared/ast/cst-walk.ts';
+import { matchProduction } from '../../../../../shared/ast/cst.ts';
 import type { CstToken } from '../../../../../shared/parser/types.ts';
 import type { CstNodes } from '../../generated/cst.ts';
-import { matchProduction } from '../../../../../shared/ast/cst.ts';
-import { createNodeOf, createNodeOfAt, findNode, isNodePart, isTokenPart, nodeOf, nodePartsOf, partsOf, tokenOf, tokenPartsOf, wordsOf, type BuildContext } from '../cst.ts';
-import { textOf } from '../../../../../shared/ast/cst-walk.ts';
+import {
+	type BuildContext,
+	createNodeOf,
+	createNodeOfAt,
+	findNode,
+	isNodePart,
+	isTokenPart,
+	nodeOf,
+	nodePartsOf,
+	partsOf,
+	tokenOf,
+	tokenPartsOf,
+	wordsOf,
+} from '../cst.ts';
 import type { ColumnReference, Expression, UserVariable } from '../types/expressions.ts';
 import type { Target } from '../types/queries.ts';
 import type {
@@ -13,22 +26,32 @@ import type {
 	LoadData,
 	SessionStatement,
 	SetAssignment,
+	SettingVariable,
 	SetTransaction,
 	SetValue,
-	SettingVariable,
 	TableLock,
 	VariableSetting,
 	Xid,
 } from '../types/sessions.ts';
 import type { Statement } from '../types/statement.ts';
-import { aliasOf, buildBinaryValue, buildColumnReference, buildExpression, buildExpressionList, buildNumber, buildUserVariable } from './expressions.ts';
 import { buildSetClauses } from './dml.ts';
+import {
+	aliasOf,
+	buildBinaryValue,
+	buildColumnReference,
+	buildExpression,
+	buildExpressionList,
+	buildNumber,
+	buildUserVariable,
+} from './expressions.ts';
 import { buildStringConstant, buildStringToken, encodingNameOf, nameListOf, nameOf, qualifiedNameOf } from './names.ts';
 import { buildAlias, buildExportOptions, buildLimit } from './queries.ts';
 import { buildAccountName, buildSecuritySet } from './security.ts';
 
 /** The completion of COMMIT and ROLLBACK: `AND [NO] CHAIN` and `[NO] RELEASE`. */
-function completionOf(node: CstNodes['rollback_statement' | 'commit_statement']): { isChained: boolean | null; hasRelease: boolean | null } {
+function completionOf(
+	node: CstNodes['rollback_statement' | 'commit_statement'],
+): { isChained: boolean | null; hasRelease: boolean | null } {
 	const chain = findNode(node, 'transaction_chain');
 	const release = findNode(node, 'transaction_release');
 	return {
@@ -60,8 +83,17 @@ function buildLock(ctx: BuildContext, node: CstNodes['lock_statement']): Session
 	if (wordsOf(node).includes('INSTANCE')) return createNodeOf(node, { kind: 'lockInstance' });
 	const tables = nodePartsOf(node, 'table_lock').map((item): TableLock => {
 		const words = wordsOf(item);
-		const lock = words.includes('LOCAL') ? 'readLocal' : words.includes('LOW_PRIORITY') ? 'lowPriorityWrite' : lockKinds[words.find((word) => word in lockKinds) as string];
-		return createNodeOf(item, { kind: 'tableLock', table: qualifiedNameOf(ctx, nodeOf(item, 'qualified_name')), alias: buildAlias(ctx, findNode(item, 'alias_clause')), lock });
+		const lock = words.includes('LOCAL')
+			? 'readLocal'
+			: words.includes('LOW_PRIORITY')
+			? 'lowPriorityWrite'
+			: lockKinds[words.find((word) => word in lockKinds) as string];
+		return createNodeOf(item, {
+			kind: 'tableLock',
+			table: qualifiedNameOf(ctx, nodeOf(item, 'qualified_name')),
+			alias: buildAlias(ctx, findNode(item, 'alias_clause')),
+			lock,
+		});
 	});
 	return createNodeOf(node, { kind: 'lockTables', tables });
 }
@@ -76,8 +108,17 @@ function buildXid(ctx: BuildContext, node: CstNodes['xid']): Xid {
 	const parts = nodePartsOf(node, 'xid_part');
 	const format = tokenPartsOf(node).find((token) => token.kind === 'NUM' || token.kind === 'HEX_NUMBER');
 	let formatId: Xid['formatId'] = null;
-	if (format !== undefined) formatId = format.kind === 'NUM' ? (buildNumber(ctx, format, format, false) as Xid['formatId']) : buildBinaryValue(ctx, format, [format]) as Xid['formatId'];
-	return createNodeOf(node, { kind: 'xid', globalId: buildXidPart(ctx, parts[0]), branch: parts[1] === undefined ? null : buildXidPart(ctx, parts[1]), formatId });
+	if (format !== undefined) {
+		formatId = format.kind === 'NUM'
+			? (buildNumber(ctx, format, format, false) as Xid['formatId'])
+			: buildBinaryValue(ctx, format, [format]) as Xid['formatId'];
+	}
+	return createNodeOf(node, {
+		kind: 'xid',
+		globalId: buildXidPart(ctx, parts[0]),
+		branch: parts[1] === undefined ? null : buildXidPart(ctx, parts[1]),
+		formatId,
+	});
 }
 
 const xaActions: Readonly<Record<string, 'start' | 'end' | 'prepare' | 'commit' | 'rollback' | 'recover'>> = {
@@ -100,7 +141,12 @@ function buildXa(ctx: BuildContext, node: CstNodes['xa_statement']): SessionStat
 	else if (words.includes('SUSPEND')) option = 'suspend';
 	else if (words.includes('PHASE')) option = 'onePhase';
 	else if (words.includes('CONVERT')) option = 'convertXid';
-	return createNodeOf(node, { kind: 'xa', action: xaActions[words[1]], xid: xid === null ? null : buildXid(ctx, xid), option });
+	return createNodeOf(node, {
+		kind: 'xa',
+		action: xaActions[words[1]],
+		xid: xid === null ? null : buildXid(ctx, xid),
+		option,
+	});
 }
 
 function buildPrepare(ctx: BuildContext, node: CstNodes['prepare_statement']): SessionStatement {
@@ -113,7 +159,11 @@ function buildPrepare(ctx: BuildContext, node: CstNodes['prepare_statement']): S
 			return createNodeOf(node, { kind: 'prepare', name, text: buildUserVariable(ctx, matched.children[3]) });
 		case 'PREPARE identifier FROM PARAM_MARKER': {
 			const parameter = matched.children[3];
-			return createNodeOf(node, { kind: 'prepare', name, text: createNodeOf(parameter, { kind: 'parameter', number: ctx.parameters.get(parameter.start) ?? 0 }) });
+			return createNodeOf(node, {
+				kind: 'prepare',
+				name,
+				text: createNodeOf(parameter, { kind: 'parameter', number: ctx.parameters.get(parameter.start) ?? 0 }),
+			});
 		}
 	}
 }
@@ -128,7 +178,13 @@ function buildExecute(ctx: BuildContext, node: CstNodes['execute_statement']): S
 	});
 }
 
-const scopes: Readonly<Record<string, SettingVariable['scope']>> = { GLOBAL: 'global', SESSION: 'session', LOCAL: 'session', PERSIST: 'persist', PERSIST_ONLY: 'persistOnly' };
+const scopes: Readonly<Record<string, SettingVariable['scope']>> = {
+	GLOBAL: 'global',
+	SESSION: 'session',
+	LOCAL: 'session',
+	PERSIST: 'persist',
+	PERSIST_ONLY: 'persistOnly',
+};
 
 /** The value of SET: an expression, DEFAULT, or a reserved word such as ON, which is a name there. */
 function buildSetValue(ctx: BuildContext, node: CstNodes['expression' | 'set_value']): SetValue {
@@ -147,12 +203,27 @@ export function buildSettingName(ctx: BuildContext, node: CstNodes['variable_nam
 }
 
 /** The setting or the variable that `variable_name` names after an optional scope. */
-function buildNamedVariable(ctx: BuildContext, node: CstNodes['set_assignment'], scope: CstNodes['variable_scope'] | null, nameNode: CstNodes['variable_name']): VariableSetting['variable'] {
+function buildNamedVariable(
+	ctx: BuildContext,
+	node: CstNodes['set_assignment'],
+	scope: CstNodes['variable_scope'] | null,
+	nameNode: CstNodes['variable_name'],
+): VariableSetting['variable'] {
 	const name = buildSettingName(ctx, nameNode);
-	if (scope !== null) return createNodeOfAt(node, scope.start, nameNode.end, { kind: 'settingVariable', scope: scopes[scope.children[0].kind], name });
-	if (name.length === 1 && ctx.localNames.has(name[0].toLowerCase())) return createNodeOf(nameNode, { kind: 'localVariable', name: name[0] });
+	if (scope !== null) {
+		return createNodeOfAt(node, scope.start, nameNode.end, {
+			kind: 'settingVariable',
+			scope: scopes[scope.children[0].kind],
+			name,
+		});
+	}
+	if (name.length === 1 && ctx.localNames.has(name[0].toLowerCase())) {
+		return createNodeOf(nameNode, { kind: 'localVariable', name: name[0] });
+	}
 	// The manual page "Trigger Syntax and Examples": SET NEW.col = value changes the new row, and NEW and OLD ignore the case.
-	if (name.length === 2 && ctx.isTriggerBody && /^(new|old)$/i.test(name[0])) return createNodeOf(nameNode, { kind: 'columnReference', name });
+	if (name.length === 2 && ctx.isTriggerBody && /^(new|old)$/i.test(name[0])) {
+		return createNodeOf(nameNode, { kind: 'columnReference', name });
+	}
 	return createNodeOfAt(node, nameNode.start, nameNode.end, { kind: 'settingVariable', scope: null, name });
 }
 
@@ -164,7 +235,11 @@ function buildSetAssignment(ctx: BuildContext, node: CstNodes['set_assignment'])
 			return createNodeOf(node, { kind: 'setNames', characterSet: null, collation: null });
 		case 'NAMES encoding_name set_assignment_optional_COLLATE_encoding_name': {
 			const collation = matched.children[2].children[1];
-			return createNodeOf(node, { kind: 'setNames', characterSet: encodingNameOf(ctx, matched.children[1]), collation: collation === undefined ? null : encodingNameOf(ctx, collation) });
+			return createNodeOf(node, {
+				kind: 'setNames',
+				characterSet: encodingNameOf(ctx, matched.children[1]),
+				collation: collation === undefined ? null : encodingNameOf(ctx, collation),
+			});
 		}
 		case 'CHARACTER SET DEFAULT':
 		case 'CHAR SET DEFAULT':
@@ -177,24 +252,44 @@ function buildSetAssignment(ctx: BuildContext, node: CstNodes['set_assignment'])
 			return createNodeOf(node, { kind: 'setCharacterSet', characterSet: encodingNameOf(ctx, matched.children[1]) });
 		case 'USER_VARIABLE = expression':
 		case 'USER_VARIABLE ASSIGN expression':
-			return createNodeOf(node, { kind: 'variableSetting', variable: buildUserVariable(ctx, matched.children[0]), value: buildSetValue(ctx, matched.children[2]) });
+			return createNodeOf(node, {
+				kind: 'variableSetting',
+				variable: buildUserVariable(ctx, matched.children[0]),
+				value: buildSetValue(ctx, matched.children[2]),
+			});
 		case 'AT_SIGN = expression':
 		case 'AT_SIGN ASSIGN expression':
-			return createNodeOf(node, { kind: 'variableSetting', variable: createNodeOf(matched.children[0], { kind: 'userVariable', name: '' }), value: buildSetValue(ctx, matched.children[2]) });
+			return createNodeOf(node, {
+				kind: 'variableSetting',
+				variable: createNodeOf(matched.children[0], { kind: 'userVariable', name: '' }),
+				value: buildSetValue(ctx, matched.children[2]),
+			});
 		case 'AT_AT column_ref = set_value':
 		case 'AT_AT column_ref ASSIGN set_value': {
 			const [sign, name, , value] = matched.children;
 			const parts = qualifiedNameOf(ctx, name);
 			const scope = parts.length > 1 ? scopes[parts[0].toUpperCase()] : undefined;
-			const variable = createNodeOfAt(node, sign.start, name.end, { kind: 'settingVariable', scope: scope ?? null, name: scope === undefined ? parts : parts.slice(1) });
+			const variable = createNodeOfAt(node, sign.start, name.end, {
+				kind: 'settingVariable',
+				scope: scope ?? null,
+				name: scope === undefined ? parts : parts.slice(1),
+			});
 			return createNodeOf(node, { kind: 'variableSetting', variable, value: buildSetValue(ctx, value) });
 		}
 		case 'variable_name = set_value':
 		case 'variable_name ASSIGN set_value':
-			return createNodeOf(node, { kind: 'variableSetting', variable: buildNamedVariable(ctx, node, null, matched.children[0]), value: buildSetValue(ctx, matched.children[2]) });
+			return createNodeOf(node, {
+				kind: 'variableSetting',
+				variable: buildNamedVariable(ctx, node, null, matched.children[0]),
+				value: buildSetValue(ctx, matched.children[2]),
+			});
 		case 'variable_scope variable_name = set_value':
 		case 'variable_scope variable_name ASSIGN set_value':
-			return createNodeOf(node, { kind: 'variableSetting', variable: buildNamedVariable(ctx, node, matched.children[0], matched.children[1]), value: buildSetValue(ctx, matched.children[3]) });
+			return createNodeOf(node, {
+				kind: 'variableSetting',
+				variable: buildNamedVariable(ctx, node, matched.children[0], matched.children[1]),
+				value: buildSetValue(ctx, matched.children[3]),
+			});
 	}
 }
 
@@ -224,7 +319,12 @@ function buildSet(ctx: BuildContext, node: CstNodes['set_statement']): Statement
 			if (mode !== null) isReadOnly = wordsOf(mode).includes('ONLY');
 			else isolationLevel = isolationLevels[wordsOf(property).find((word) => word in isolationLevels) as string];
 		}
-		return createNodeOf(node, { kind: 'setTransaction', scope: scope === null ? null : scopes[tokenPartsOf(scope)[0].kind], isolationLevel, isReadOnly });
+		return createNodeOf(node, {
+			kind: 'setTransaction',
+			scope: scope === null ? null : scopes[tokenPartsOf(scope)[0].kind],
+			isolationLevel,
+			isReadOnly,
+		});
 	}
 	if (isTokenPart(parts[1], 'PASSWORD')) {
 		const password = nodeOf(node, 'new_password');
@@ -246,15 +346,27 @@ function buildSet(ctx: BuildContext, node: CstNodes['set_statement']): Statement
 
 function buildCall(ctx: BuildContext, node: CstNodes['call_statement']): SessionStatement {
 	const list = findNode(node, 'expression_list');
-	return createNodeOf(node, { kind: 'call', name: qualifiedNameOf(ctx, nodeOf(node, 'qualified_name')), arguments: list === null ? [] : buildExpressionList(ctx, list) });
+	return createNodeOf(node, {
+		kind: 'call',
+		name: qualifiedNameOf(ctx, nodeOf(node, 'qualified_name')),
+		arguments: list === null ? [] : buildExpressionList(ctx, list),
+	});
 }
 
-const comparisonPositions: Readonly<Record<string, '=' | '<=' | '>=' | '<' | '>'>> = { '=': '=', LESS_OR_EQUAL: '<=', GREATER_OR_EQUAL: '>=', '<': '<', '>': '>' };
+const comparisonPositions: Readonly<Record<string, '=' | '<=' | '>=' | '<' | '>'>> = {
+	'=': '=',
+	LESS_OR_EQUAL: '<=',
+	GREATER_OR_EQUAL: '>=',
+	'<': '<',
+	'>': '>',
+};
 
 function buildHandler(ctx: BuildContext, node: CstNodes['handler_statement']): SessionStatement {
 	const table = qualifiedNameOf(ctx, nodeOf(node, 'qualified_name'));
 	const words = wordsOf(node);
-	if (words.includes('OPEN')) return createNodeOf(node, { kind: 'handlerOpen', table, alias: buildAlias(ctx, findNode(node, 'alias_clause')) });
+	if (words.includes('OPEN')) {
+		return createNodeOf(node, { kind: 'handlerOpen', table, alias: buildAlias(ctx, findNode(node, 'alias_clause')) });
+	}
 	if (words.includes('CLOSE')) return createNodeOf(node, { kind: 'handlerClose', table });
 	const position = nodeOf(node, 'handler_position');
 	const index = findNode(position, 'identifier');
@@ -323,14 +435,13 @@ function buildLoad(ctx: BuildContext, node: CstNodes['load_statement']): LoadDat
 		characterSet: encoding === null ? null : encodingNameOf(ctx, encoding),
 		rowTag: rowTag === null ? null : buildStringConstant(ctx, rowTag),
 		options: buildExportOptions(ctx, node),
-		ignoreLines:
-			ignoreIndex < 0
-				? null
-				: createNodeOfAt(node, parts[ignoreIndex].start, parts[ignoreIndex + 2].end, {
-						kind: 'ignoreLines',
-						count: Number(textOf(ctx.source, parts[ignoreIndex + 1] as CstToken)),
-						unit: isTokenPart(parts[ignoreIndex + 2], 'ROWS') ? 'rows' : 'lines',
-					}),
+		ignoreLines: ignoreIndex < 0
+			? null
+			: createNodeOfAt(node, parts[ignoreIndex].start, parts[ignoreIndex + 2].end, {
+				kind: 'ignoreLines',
+				count: Number(textOf(ctx.source, parts[ignoreIndex + 1] as CstToken)),
+				unit: isTokenPart(parts[ignoreIndex + 2], 'ROWS') ? 'rows' : 'lines',
+			}),
 		columns: parts.flatMap((part): (ColumnReference | UserVariable)[] => {
 			if (isNodePart(part, 'column_ref')) return [buildColumnReference(ctx, part) as ColumnReference];
 			if (isTokenPart(part, 'USER_VARIABLE')) return [buildUserVariable(ctx, part)];
@@ -339,7 +450,11 @@ function buildLoad(ctx: BuildContext, node: CstNodes['load_statement']): LoadDat
 		assignments: set === null ? [] : buildSetClauses(ctx, set),
 		settings: nodePartsOf(node, 'bulk_load_setting').map((setting): BulkLoadSetting => {
 			const value = nodeOf(setting, 'replication_value');
-			return createNodeOf(setting, { kind: 'bulkLoadSetting', name: tokenPartsOf(setting)[0].kind.toLowerCase() as BulkLoadSetting['name'], value: buildReplicationScalar(ctx, value) });
+			return createNodeOf(setting, {
+				kind: 'bulkLoadSetting',
+				name: tokenPartsOf(setting)[0].kind.toLowerCase() as BulkLoadSetting['name'],
+				value: buildReplicationScalar(ctx, value),
+			});
 		}),
 	});
 }
@@ -352,7 +467,10 @@ function buildReplicationScalar(ctx: BuildContext, node: CstNodes['replication_v
 	if (isNodePart(part, 'account_name')) {
 		const account = partsOf(part)[0];
 		if (isTokenPart(account, 'STRING_LITERAL')) return buildStringToken(ctx, account);
-		return createNodeOf(node, { kind: 'columnReference', name: [account.type === 'token' ? textOf(ctx.source, account) : nameOf(ctx, account)] });
+		return createNodeOf(node, {
+			kind: 'columnReference',
+			name: [account.type === 'token' ? textOf(ctx.source, account) : nameOf(ctx, account)],
+		});
 	}
 	return createNodeOf(node, { kind: 'columnReference', name: [textOf(ctx.source, part)] });
 }
@@ -385,7 +503,10 @@ export function buildInlineSessionStatement(ctx: BuildContext, node: CstNodes['s
 		case 'DO statement_expression_optional_list':
 			return createNodeOf(node, { kind: 'doExpressions', expressions: buildDoItems(ctx, matched) });
 		case 'IMPORT TABLE FROM statement_string_constant_list':
-			return createNodeOf(node, { kind: 'importTable', files: nodePartsOf(matched, 'string_constant').map((item) => buildStringConstant(ctx, item)) });
+			return createNodeOf(node, {
+				kind: 'importTable',
+				files: nodePartsOf(matched, 'string_constant').map((item) => buildStringConstant(ctx, item)),
+			});
 		case 'USE identifier':
 			return createNodeOf(node, { kind: 'use', database: nameOf(ctx, matched.children[1]) });
 		case 'HELP string_constant':
@@ -409,19 +530,27 @@ function buildDoItems(ctx: BuildContext, node: CstNodes['statement']): Target[] 
 	const items: { expression: CstNodes['expression']; alias: CstNodes['target_alias'] | null }[] = [];
 	for (const part of partsOf(node)) {
 		if (isNodePart(part, 'expression')) items.push({ expression: part, alias: null });
-		else if (isNodePart(part, 'statement_expression_optional_list_optional_target_alias')) items[items.length - 1].alias = part.children[0] ?? null;
+		else if (isNodePart(part, 'statement_expression_optional_list_optional_target_alias')) {
+			items[items.length - 1].alias = part.children[0] ?? null;
+		}
 	}
 	return items.map(({ expression, alias }) =>
-		createNodeOfAt(expression, expression.start, alias?.end ?? expression.end, { kind: 'target', expression: buildExpression(ctx, expression), alias: alias === null ? null : aliasOf(ctx, alias) }),
+		createNodeOfAt(expression, expression.start, alias?.end ?? expression.end, {
+			kind: 'target',
+			expression: buildExpression(ctx, expression),
+			alias: alias === null ? null : aliasOf(ctx, alias),
+		})
 	);
 }
 
 export const sessionBuilders = {
 	start_transaction: buildStartTransaction,
-	commit_statement: (ctx: BuildContext, node: CstNodes['commit_statement']) => createNodeOf(node, { kind: 'commitTransaction', ...completionOf(node) }),
+	commit_statement: (ctx: BuildContext, node: CstNodes['commit_statement']) =>
+		createNodeOf(node, { kind: 'commitTransaction', ...completionOf(node) }),
 	rollback_statement: buildRollback,
 	lock_statement: buildLock,
-	unlock_statement: (ctx: BuildContext, node: CstNodes['unlock_statement']) => createNodeOf(node, { kind: 'unlock', target: wordsOf(node).includes('INSTANCE') ? 'instance' : 'tables' }),
+	unlock_statement: (ctx: BuildContext, node: CstNodes['unlock_statement']) =>
+		createNodeOf(node, { kind: 'unlock', target: wordsOf(node).includes('INSTANCE') ? 'instance' : 'tables' }),
 	xa_statement: buildXa,
 	prepare_statement: buildPrepare,
 	execute_statement: buildExecute,

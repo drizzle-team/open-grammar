@@ -1,13 +1,16 @@
-import type { CstNodes } from '../../generated/cst.ts';
-import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
 import { repeatedClause, setOnce } from '../../../../../shared/ast/clauses.ts';
-import { childOf, createNode, hasToken, matchProduction, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import {
+	childOf,
+	createNode,
+	hasToken,
+	matchProduction,
+	productionOf,
+	unexpectedNode,
+} from '../../../../../shared/ast/cst.ts';
+import type { CstNodes } from '../../generated/cst.ts';
+import { type BuildContext, childrenOfKind, wordOf } from '../cst.ts';
+import type { AlterExtensionMembers, AlterExtensionUpdate, CreateExtension } from '../types/routines.ts';
 import type { ObjectReference, ObjectType } from '../types/utility.ts';
-import type {
-	AlterExtensionMembers,
-	AlterExtensionUpdate,
-	CreateExtension,
-} from '../types/routines.ts';
 import { buildObjectTypeAnyName, buildObjectTypeName } from './object-types.ts';
 import { buildStatementOperatorClass } from './operators.ts';
 import { buildCastReference, buildTransformReference } from './routine-objects.ts';
@@ -18,7 +21,11 @@ import { buildObjectName } from './utility-objects.ts';
 
 /** Builds a CreateExtensionStmt. `WITH` adds nothing. */
 export function buildCreateExtension(ctx: BuildContext, node: CstNodes['CreateExtensionStmt']): CreateExtension {
-	const fields: { schema: string | null; version: string | null; hasCascade: true | null } = { schema: null, version: null, hasCascade: null };
+	const fields: { schema: string | null; version: string | null; hasCascade: true | null } = {
+		schema: null,
+		version: null,
+		hasCascade: null,
+	};
 	for (const item of childrenOfKind(childOf(node, 'create_extension_opt_list'), 'create_extension_opt_item')) {
 		const { text, matched } = matchProduction(ctx, item);
 		switch (text) {
@@ -55,10 +62,17 @@ export function buildAlterExtension(ctx: BuildContext, node: CstNodes['AlterExte
 	});
 }
 
-const routineObjectTypes: Record<string, ObjectType> = { FUNCTION: 'function', PROCEDURE: 'procedure', ROUTINE: 'routine' };
+const routineObjectTypes: Record<string, ObjectType> = {
+	FUNCTION: 'function',
+	PROCEDURE: 'procedure',
+	ROUTINE: 'routine',
+};
 
 /** Builds an AlterExtensionContentsStmt: `ALTER EXTENSION name ADD | DROP object`. */
-export function buildAlterExtensionMembers(ctx: BuildContext, node: CstNodes['AlterExtensionContentsStmt']): AlterExtensionMembers {
+export function buildAlterExtensionMembers(
+	ctx: BuildContext,
+	node: CstNodes['AlterExtensionContentsStmt'],
+): AlterExtensionMembers {
 	// The words after `ALTER EXTENSION name add_drop` name the object type and the object.
 	const tail = productionOf(ctx, node).slice('ALTER EXTENSION name add_drop '.length);
 	let objectType: ObjectType;

@@ -1,10 +1,32 @@
+import type { QualifiedName } from '../../../../../shared/ast/node.ts';
 import type { CstElement, CstToken } from '../../../../../shared/parser/types.ts';
 import type { CstNodes } from '../../generated/cst.ts';
-import type { QualifiedName } from '../../../../../shared/ast/node.ts';
-import { chainOf, createNodeOf, createNodeOfAt, findNode, isNodePart, nodePartsOf, onlyToken, type BuildContext } from '../cst.ts';
+import {
+	type BuildContext,
+	chainOf,
+	createNodeOf,
+	createNodeOfAt,
+	findNode,
+	isNodePart,
+	nodePartsOf,
+	onlyToken,
+} from '../cst.ts';
 import type { IntegerLiteral, NumericLiteral, StringLiteral } from '../types/expressions.ts';
 
-const escapes: Readonly<Record<string, string>> = { b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', '0': '\0', a: '\x07', v: '\v', '\\': '\\', "'": "'", '"': '"', '`': '`' };
+const escapes: Readonly<Record<string, string>> = {
+	b: '\b',
+	f: '\f',
+	n: '\n',
+	r: '\r',
+	t: '\t',
+	'0': '\0',
+	a: '\x07',
+	v: '\v',
+	'\\': '\\',
+	"'": "'",
+	'"': '"',
+	'`': '`',
+};
 
 /** Adds the UTF-8 bytes of a text. A lone surrogate is U+FFFD. */
 function pushUtf8(bytes: number[], text: string): void {
@@ -14,7 +36,12 @@ function pushUtf8(bytes: number[], text: string): void {
 		if (code < 0x80) bytes.push(code);
 		else if (code < 0x800) bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
 		else if (code < 0x10000) bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
-		else bytes.push(0xf0 | (code >> 18), 0x80 | ((code >> 12) & 0x3f), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+		else {bytes.push(
+				0xf0 | (code >> 18),
+				0x80 | ((code >> 12) & 0x3f),
+				0x80 | ((code >> 6) & 0x3f),
+				0x80 | (code & 0x3f),
+			);}
 	}
 }
 
@@ -31,9 +58,11 @@ function decodeUtf8(bytes: readonly number[]): string {
 		if (needed === 0) {
 			if (byte <= 0x7f) text += String.fromCharCode(byte);
 			else if (byte >= 0xc2 && byte <= 0xdf) [needed, code] = [1, byte & 0x1f];
-			else if (byte >= 0xe0 && byte <= 0xef) [needed, code, lower, upper] = [2, byte & 0xf, byte === 0xe0 ? 0xa0 : 0x80, byte === 0xed ? 0x9f : 0xbf];
-			else if (byte >= 0xf0 && byte <= 0xf4) [needed, code, lower, upper] = [3, byte & 0x7, byte === 0xf0 ? 0x90 : 0x80, byte === 0xf4 ? 0x8f : 0xbf];
-			else text += '\ufffd';
+			else if (byte >= 0xe0 && byte <= 0xef) {
+				[needed, code, lower, upper] = [2, byte & 0xf, byte === 0xe0 ? 0xa0 : 0x80, byte === 0xed ? 0x9f : 0xbf];
+			} else if (byte >= 0xf0 && byte <= 0xf4) {
+				[needed, code, lower, upper] = [3, byte & 0x7, byte === 0xf0 ? 0x90 : 0x80, byte === 0xf4 ? 0x8f : 0xbf];
+			} else text += '\ufffd';
 			continue;
 		}
 		if (byte < lower || byte > upper) {
@@ -96,7 +125,9 @@ function binaryStringValue(text: string): string {
 	const perByte = 8 / bits;
 	let result = '';
 	const padded = digits.padStart(Math.ceil(digits.length / perByte) * perByte, '0');
-	for (let index = 0; index < padded.length; index += perByte) result += String.fromCharCode(Number.parseInt(padded.slice(index, index + perByte), isHex ? 16 : 2));
+	for (let index = 0; index < padded.length; index += perByte) {
+		result += String.fromCharCode(Number.parseInt(padded.slice(index, index + perByte), isHex ? 16 : 2));
+	}
 	return result;
 }
 
@@ -129,12 +160,19 @@ function digitsOf(text: string): string {
  * A number: an integer that JavaScript holds exactly is an `integerLiteral`, also in hexadecimal and binary, and any
  * other number a `numericLiteral` with its digits, an integer in decimal. A minus before it folds into it.
  */
-export function buildNumber(ctx: BuildContext, token: CstToken, isNegative: boolean, start = token.start): IntegerLiteral | NumericLiteral {
+export function buildNumber(
+	ctx: BuildContext,
+	token: CstToken,
+	isNegative: boolean,
+	start = token.start,
+): IntegerLiteral | NumericLiteral {
 	const text = digitsOf(ctx.source.slice(token.start, token.end));
 	const isInteger = /^(0[xX][0-9a-fA-F]+|0[bB][01]+|\d+)$/.test(text);
 	if (isInteger) {
 		const value = (isNegative ? -1n : 1n) * BigInt(text);
-		if (value >= BigInt(Number.MIN_SAFE_INTEGER) && value <= BigInt(Number.MAX_SAFE_INTEGER)) return createNodeOfAt(token, start, token.end, { kind: 'integerLiteral', value: Number(value) });
+		if (value >= BigInt(Number.MIN_SAFE_INTEGER) && value <= BigInt(Number.MAX_SAFE_INTEGER)) {
+			return createNodeOfAt(token, start, token.end, { kind: 'integerLiteral', value: Number(value) });
+		}
 		return createNodeOfAt(token, start, token.end, { kind: 'numericLiteral', value: value.toString() });
 	}
 	return createNodeOfAt(token, start, token.end, { kind: 'numericLiteral', value: `${isNegative ? '-' : ''}${text}` });
@@ -182,7 +220,26 @@ export function nameListOf(ctx: BuildContext, node: CstNodes['name_list'] | null
 }
 
 /** The cluster of `ON CLUSTER name`, also a string, or null. */
-export function clusterOf(ctx: BuildContext, node: CstNodes['create_table_statement' | 'drop_tail' | 'alter_table_statement' | 'create_view_statement' | 'rename_statement' | 'optimize_statement' | 'create_dictionary_statement' | 'create_database_statement' | 'delete_statement' | 'kill_statement' | 'create_function_statement' | 'update_statement' | 'undrop_statement'] | null): string | null {
+export function clusterOf(
+	ctx: BuildContext,
+	node:
+		| CstNodes[
+			| 'create_table_statement'
+			| 'drop_tail'
+			| 'alter_table_statement'
+			| 'create_view_statement'
+			| 'rename_statement'
+			| 'optimize_statement'
+			| 'create_dictionary_statement'
+			| 'create_database_statement'
+			| 'delete_statement'
+			| 'kill_statement'
+			| 'create_function_statement'
+			| 'update_statement'
+			| 'undrop_statement'
+		]
+		| null,
+): string | null {
 	if (node === null) return null;
 	const cluster = findNode(node, 'on_cluster');
 	if (cluster === null) return null;

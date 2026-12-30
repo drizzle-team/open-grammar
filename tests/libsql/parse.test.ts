@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createDocument, parse } from '../../dialects/libsql/src/index.ts';
 import { parse as parseSqlite } from '../../dialects/sqlite/src/index.ts';
-import { readCorpus } from '../sqlite/conformance/oracle.ts';
 import { openDatabase } from '../sqlite/conformance/database.ts';
+import { readCorpus } from '../sqlite/conformance/oracle.ts';
 import { libsqlStatements } from './ast/helpers.ts';
 
 const sqlite = openDatabase();
@@ -24,14 +24,16 @@ test('libSQL parses each statement that it adds, and SQLite rejects each of them
 });
 
 test('the words that libSQL adds stay names, as in SQLite', () => {
-	for (const sql of [
-		'CREATE TABLE function (language, random, readonly)',
-		'SELECT random(), function.language FROM function WHERE readonly',
-		'CREATE INDEX random ON function (language)',
-		'BEGIN; COMMIT',
-		'ALTER TABLE t ALTER COLUMN language DROP NOT NULL',
-		'CREATE TABLE readonly (a) WITHOUT ROWID',
-	]) {
+	for (
+		const sql of [
+			'CREATE TABLE function (language, random, readonly)',
+			'SELECT random(), function.language FROM function WHERE readonly',
+			'CREATE INDEX random ON function (language)',
+			'BEGIN; COMMIT',
+			'ALTER TABLE t ALTER COLUMN language DROP NOT NULL',
+			'CREATE TABLE readonly (a) WITHOUT ROWID',
+		]
+	) {
 		assert.deepEqual(parse(sql).errors, [], sql);
 		assert.deepEqual(parseSqlite(sql).errors, [], sql);
 	}
@@ -40,7 +42,8 @@ test('the words that libSQL adds stay names, as in SQLite', () => {
 test('libSQL gives the errors of SQLite on each statement of the SQLite corpus', () => {
 	const differences: string[] = [];
 	for (const { sql } of readCorpus()) {
-		const errors = (result: ReturnType<typeof parse>) => result.errors.map(({ message, start, end }) => ({ message, start, end }));
+		const errors = (result: ReturnType<typeof parse>) =>
+			result.errors.map(({ message, start, end }) => ({ message, start, end }));
 		if (JSON.stringify(errors(parse(sql))) !== JSON.stringify(errors(parseSqlite(sql)))) differences.push(sql);
 	}
 	assert.deepEqual(differences, []);

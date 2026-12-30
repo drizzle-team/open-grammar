@@ -9,4 +9,10 @@ export const upstreamFiles = {
 } as const;
 
 /** The keywords of SQLite and the four keywords that libSQL adds, in lower case, with the token of each. */
-export const libsqlKeywordTokens: ReadonlyMap<string, string> = new Map([...keywordTokens, ['function', 'FUNCTION'], ['language', 'LANGUAGE'], ['random', 'RANDOM'], ['readonly', 'READONLY']]);
+export const libsqlKeywordTokens: ReadonlyMap<string, string> = new Map([
+	...keywordTokens,
+	['function', 'FUNCTION'],
+	['language', 'LANGUAGE'],
+	['random', 'RANDOM'],
+	['readonly', 'READONLY'],
+]);

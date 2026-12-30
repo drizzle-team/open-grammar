@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createDocument, format, utils, type DocumentOptions, type StatementSummary } from '../../dialects/mysql/src/index.ts';
+import {
+	createDocument,
+	type DocumentOptions,
+	format,
+	type StatementSummary,
+	utils,
+} from '../../dialects/mysql/src/index.ts';
 
 /** The summary of a text with one statement. */
 function summary(sql: string, options: DocumentOptions = { sqlMode: '', version: '9.7.4' }): StatementSummary {
@@ -15,7 +21,22 @@ function writes(sql: string, options?: DocumentOptions): string[] | undefined {
 }
 
 test('a query reads and gives rows, and SHOW, DESCRIBE, HELP, EXPLAIN and HANDLER ... READ read', () => {
-	for (const sql of ['SELECT a FROM t', 'VALUES ROW(1)', 'TABLE t', '(SELECT 1) UNION (SELECT 2) LIMIT 1', 'SHOW TABLES', 'SHOW CREATE TABLE t', 'SHOW GRANTS', 'DESCRIBE t', 'HELP \'x\'', 'EXPLAIN SELECT * FROM t', 'EXPLAIN FOR CONNECTION 1', 'HANDLER t READ FIRST']) {
+	for (
+		const sql of [
+			'SELECT a FROM t',
+			'VALUES ROW(1)',
+			'TABLE t',
+			'(SELECT 1) UNION (SELECT 2) LIMIT 1',
+			'SHOW TABLES',
+			'SHOW CREATE TABLE t',
+			'SHOW GRANTS',
+			'DESCRIBE t',
+			"HELP 'x'",
+			'EXPLAIN SELECT * FROM t',
+			'EXPLAIN FOR CONNECTION 1',
+			'HANDLER t READ FIRST',
+		]
+	) {
 		assert.deepEqual([writes(sql), summary(sql).returnsRows], [[], true], sql);
 	}
 	assert.equal(summary('SHOW TABLES').command, 'SHOW');
@@ -72,7 +93,20 @@ test('EXPLAIN of a change of rows is a write, EXPLAIN ANALYZE runs the query, an
 });
 
 test('SET is a write: of a session, a global or a persisted variable, of a user variable and of a password', () => {
-	for (const sql of ['SET sql_mode = \'\'', 'SET SESSION transaction_read_only = 0', 'SET GLOBAL max_connections = 10', 'SET PERSIST max_connections = 10', 'SET PERSIST_ONLY a = 1', 'SET @a = 1', "SET PASSWORD = 'x'", 'SET NAMES utf8mb4', 'SET TRANSACTION READ WRITE', 'SET ROLE ALL']) {
+	for (
+		const sql of [
+			"SET sql_mode = ''",
+			'SET SESSION transaction_read_only = 0',
+			'SET GLOBAL max_connections = 10',
+			'SET PERSIST max_connections = 10',
+			'SET PERSIST_ONLY a = 1',
+			'SET @a = 1',
+			"SET PASSWORD = 'x'",
+			'SET NAMES utf8mb4',
+			'SET TRANSACTION READ WRITE',
+			'SET ROLE ALL',
+		]
+	) {
 		assert.equal(writes(sql)?.length, 1, sql);
 	}
 });
@@ -105,9 +139,11 @@ test('transactions, locks and the statements of administration are writes', () =
 		['USE d', 'USE'],
 		["CLONE LOCAL DATA DIRECTORY '/d'", 'CLONE'],
 		["BINLOG 'x'", 'BINLOG'],
-		['SIGNAL SQLSTATE \'45000\'', 'SIGNAL'],
+		["SIGNAL SQLSTATE '45000'", 'SIGNAL'],
 	];
-	for (const [sql, command] of expected) assert.deepEqual([summary(sql).command, writes(sql)], [command, [command]], sql);
+	for (const [sql, command] of expected) {
+		assert.deepEqual([summary(sql).command, writes(sql)], [command, [command]], sql);
+	}
 });
 
 test('data definition and the creation of programs are writes with the command of the statement', () => {
@@ -129,10 +165,12 @@ test('data definition and the creation of programs are writes with the command o
 		['DROP ROLE r', 'DROP ROLE'],
 		['GRANT SELECT ON *.* TO u', 'GRANT'],
 		['REVOKE r FROM u', 'REVOKE'],
-		['CREATE SPATIAL REFERENCE SYSTEM 4000 NAME \'n\' DEFINITION \'d\'', 'CREATE SPATIAL REFERENCE SYSTEM'],
-		['ALTER PROCEDURE p COMMENT \'c\'', 'ALTER PROCEDURE'],
+		["CREATE SPATIAL REFERENCE SYSTEM 4000 NAME 'n' DEFINITION 'd'", 'CREATE SPATIAL REFERENCE SYSTEM'],
+		["ALTER PROCEDURE p COMMENT 'c'", 'ALTER PROCEDURE'],
 	];
-	for (const [sql, command] of expected) assert.deepEqual([summary(sql).command, writes(sql)], [command, [command]], sql);
+	for (const [sql, command] of expected) {
+		assert.deepEqual([summary(sql).command, writes(sql)], [command, [command]], sql);
+	}
 });
 
 test('a statement with an error has no writes, so it never looks like a read', () => {
@@ -145,7 +183,9 @@ test('a version comment that a server of the version reads as SQL counts, and on
 	assert.deepEqual(writes('/*!50000 DELETE FROM t */', { sqlMode: '', version: '8.0.46' }), ['DELETE']);
 	assert.deepEqual(writes('SELECT 1 /*!80413 FOR UPDATE */', { sqlMode: '', version: '8.4.13' }), ['lock FOR UPDATE']);
 	assert.deepEqual(writes('SELECT 1 /*!80414 FOR UPDATE */', { sqlMode: '', version: '8.4.13' }), []);
-	assert.deepEqual(writes('/*!80400 EXPLAIN */ SELECT * FROM t FOR UPDATE', { sqlMode: '', version: '8.0.46' }), ['lock FOR UPDATE']);
+	assert.deepEqual(writes('/*!80400 EXPLAIN */ SELECT * FROM t FOR UPDATE', { sqlMode: '', version: '8.0.46' }), [
+		'lock FOR UPDATE',
+	]);
 	assert.deepEqual(writes('/*!80400 EXPLAIN */ SELECT * FROM t FOR UPDATE', { sqlMode: '', version: '9.7.4' }), []);
 	// 8.0 reads five of the six digits, and 8.4 reads all six.
 	assert.deepEqual(writes('SELECT 1 /*!080000 FOR UPDATE */', { sqlMode: '', version: '8.4.13' }), ['lock FOR UPDATE']);
@@ -174,7 +214,9 @@ test('without the sql_mode option, the writes of a reading with NO_BACKSLASH_ESC
 /** The commands and the texts of the writes of each statement of a text. */
 function writeTexts(sql: string): string[][] {
 	const document = createDocument(sql, { sqlMode: '', version: '9.7.4' });
-	return document.statements.map((statement) => (document.summary(statement).writes ?? []).map((write) => `${write.command} ${sql.slice(write.start, write.end)}`));
+	return document.statements.map((statement) =>
+		(document.summary(statement).writes ?? []).map((write) => `${write.command} ${sql.slice(write.start, write.end)}`)
+	);
 }
 
 test('a call of a function that is not built into every supported version is a write, because a stored function can write', () => {
@@ -185,13 +227,27 @@ test('a call of a function that is not built into every supported version is a w
 	assert.deepEqual(writeTexts('EXPLAIN ANALYZE SELECT * FROM (SELECT fw()) AS d'), [['FUNCTION fw()']]);
 	// MD5 is no function of 9.7.
 	assert.deepEqual(writeTexts("SELECT MD5('a')"), [["FUNCTION MD5('a')"]]);
-	assert.deepEqual(writeTexts("SELECT ABS(-1), CONCAT('a', 'b'), COUNT(*), ROW_NUMBER() OVER (), CURRENT_DATE, IF(1, 2, 3), DATE_ADD(NOW(), INTERVAL 1 DAY), SLEEP(0), BENCHMARK(1, 1), LAST_INSERT_ID()"), [[]]);
+	assert.deepEqual(
+		writeTexts(
+			"SELECT ABS(-1), CONCAT('a', 'b'), COUNT(*), ROW_NUMBER() OVER (), CURRENT_DATE, IF(1, 2, 3), DATE_ADD(NOW(), INTERVAL 1 DAY), SLEEP(0), BENCHMARK(1, 1), LAST_INSERT_ID()",
+		),
+		[[]],
+	);
 });
 
 test('the built-in functions that change the session or the server are writes', () => {
-	assert.deepEqual(writeTexts("SELECT GET_LOCK('a', 1), RELEASE_LOCK('a'), RELEASE_ALL_LOCKS(), LAST_INSERT_ID(5), UUID_SHORT()"), [
-		["FUNCTION GET_LOCK('a', 1)", "FUNCTION RELEASE_LOCK('a')", 'FUNCTION RELEASE_ALL_LOCKS()', 'FUNCTION LAST_INSERT_ID(5)', 'FUNCTION UUID_SHORT()'],
-	]);
+	assert.deepEqual(
+		writeTexts("SELECT GET_LOCK('a', 1), RELEASE_LOCK('a'), RELEASE_ALL_LOCKS(), LAST_INSERT_ID(5), UUID_SHORT()"),
+		[
+			[
+				"FUNCTION GET_LOCK('a', 1)",
+				"FUNCTION RELEASE_LOCK('a')",
+				'FUNCTION RELEASE_ALL_LOCKS()',
+				'FUNCTION LAST_INSERT_ID(5)',
+				'FUNCTION UUID_SHORT()',
+			],
+		],
+	);
 });
 
 test('EXPLAIN without ANALYZE evaluates assignments and calls, but takes no lock', () => {
@@ -200,9 +256,20 @@ test('EXPLAIN without ANALYZE evaluates assignments and calls, but takes no lock
 });
 
 test('a query of a view that the text defines before it is a write when the view calls a function that can write', () => {
-	assert.deepEqual(writeTexts('CREATE VIEW v AS SELECT fw() AS x; SELECT * FROM V; SELECT * FROM w'), [['CREATE VIEW CREATE VIEW v AS SELECT fw() AS x'], ['FUNCTION V'], []]);
-	assert.deepEqual(writeTexts('CREATE VIEW v AS SELECT fw() AS x; CREATE VIEW w AS SELECT * FROM v; EXPLAIN SELECT * FROM db.w'), [['CREATE VIEW CREATE VIEW v AS SELECT fw() AS x'], ['CREATE VIEW CREATE VIEW w AS SELECT * FROM v'], ['FUNCTION db.w']]);
-	assert.deepEqual(writeTexts('SELECT * FROM v; CREATE VIEW v AS SELECT 1 AS x; SELECT * FROM v'), [[], ['CREATE VIEW CREATE VIEW v AS SELECT 1 AS x'], []]);
+	assert.deepEqual(writeTexts('CREATE VIEW v AS SELECT fw() AS x; SELECT * FROM V; SELECT * FROM w'), [
+		['CREATE VIEW CREATE VIEW v AS SELECT fw() AS x'],
+		['FUNCTION V'],
+		[],
+	]);
+	assert.deepEqual(
+		writeTexts('CREATE VIEW v AS SELECT fw() AS x; CREATE VIEW w AS SELECT * FROM v; EXPLAIN SELECT * FROM db.w'),
+		[['CREATE VIEW CREATE VIEW v AS SELECT fw() AS x'], ['CREATE VIEW CREATE VIEW w AS SELECT * FROM v'], [
+			'FUNCTION db.w',
+		]],
+	);
+	assert.deepEqual(writeTexts('SELECT * FROM v; CREATE VIEW v AS SELECT 1 AS x; SELECT * FROM v'), [[], [
+		'CREATE VIEW CREATE VIEW v AS SELECT 1 AS x',
+	], []]);
 });
 
 test('utils.ast.writesOf gives the nodes of the writes of the summary', () => {
@@ -224,7 +291,11 @@ test('a version comment that a later server reads is never lost for a caller tha
 	assert.deepEqual(textWrites('SELECT 1; /*!80400 DROP TABLE t */'), [[], ['VERSION COMMENT', 'DROP TABLE']]);
 	assert.deepEqual(textWrites('/*!99999 DROP TABLE t */ SELECT 1'), [['VERSION COMMENT']]);
 	assert.deepEqual(textWrites('SELECT 1; /*!99999 DROP TABLE t */ SELECT 2'), [[], ['VERSION COMMENT']]);
-	assert.deepEqual(textWrites('DELIMITER //\nSELECT 1 //\n/*!99999 DROP TABLE t */ //\n/*!99999 DROP TABLE u */\n'), [[], ['VERSION COMMENT'], ['VERSION COMMENT']]);
+	assert.deepEqual(textWrites('DELIMITER //\nSELECT 1 //\n/*!99999 DROP TABLE t */ //\n/*!99999 DROP TABLE u */\n'), [
+		[],
+		['VERSION COMMENT'],
+		['VERSION COMMENT'],
+	]);
 });
 
 test('a plain comment, a hint and a version comment that every supported server reads keep their statements', () => {
@@ -238,7 +309,12 @@ test('a plain comment, a hint and a version comment that every supported server 
 test('a statement of only a version comment keeps the text for the formatter, the name problems and the completion', () => {
 	const sql = 'SELECT a FROM t; /*!99999 DROP TABLE t */';
 	assert.equal(format(sql).includes('/*!99999 DROP TABLE t */'), true);
-	const document = createDocument(sql, { schema: { searchPath: ['d'], schemas: [{ name: 'd', relations: [{ name: 't', kind: 'table', columns: [{ name: 'a' }] }] }] } });
+	const document = createDocument(sql, {
+		schema: {
+			searchPath: ['d'],
+			schemas: [{ name: 'd', relations: [{ name: 't', kind: 'table', columns: [{ name: 'a' }] }] }],
+		},
+	});
 	assert.deepEqual(document.nameProblems(), []);
 	assert.equal(document.statements[1].start, sql.length);
 	assert.ok(document.suggest(sql.indexOf('a FROM')).suggestions.some((suggestion) => suggestion.label === 'a'));

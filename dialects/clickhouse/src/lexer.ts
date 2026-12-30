@@ -10,7 +10,8 @@ import { keywordTokens } from './keywords.ts';
 export const upstreamFiles = {
 	'src/Parsers/Lexer.cpp': '2ae32c1c9a671d0494c1d193a34f19e1b0d0d83f14a90198301055706c1dd22f',
 	'src/Parsers/ParserInsertQuery.cpp': 'ce2825ac3462628d463d5bcf80ee015f01a4da8ec2ac268518056dba9f6b4c49',
-	'src/Processors/Formats/Impl/ValuesBlockInputFormat.cpp': 'ebd95be0d423f3118fc0c60a31a52343afc073a1106c8096e118665e5cb3469a',
+	'src/Processors/Formats/Impl/ValuesBlockInputFormat.cpp':
+		'ebd95be0d423f3118fc0c60a31a52343afc073a1106c8096e118665e5cb3469a',
 	'src/IO/ReadHelpers.cpp': '991accab9e69df69d1bed3b4d087dc47deb9a3490159e029d8dfefb4a69e31e3',
 	'src/Client/ClientBase.cpp': '22ddb30fda2339668a3cefb49713af66281061d0d8cdb119e19ae107e4efc269',
 } as const;
@@ -45,17 +46,17 @@ function isWhiteSpace(code: number): boolean {
 /** The white space outside of ASCII that `skipWhitespacesUTF8` skips. */
 function isUnicodeWhiteSpace(code: number): boolean {
 	return (
-		code === 0x85 ||
-		code === 0xa0 ||
-		code === 0x180e ||
-		(code >= 0x2000 && code <= 0x200d) ||
-		code === 0x2028 ||
-		code === 0x2029 ||
-		code === 0x202f ||
-		code === 0x205f ||
-		code === 0x2060 ||
-		code === 0x3000 ||
-		code === 0xfeff
+		code === 0x85
+		|| code === 0xa0
+		|| code === 0x180e
+		|| (code >= 0x2000 && code <= 0x200d)
+		|| code === 0x2028
+		|| code === 0x2029
+		|| code === 0x202f
+		|| code === 0x205f
+		|| code === 0x2060
+		|| code === 0x3000
+		|| code === 0xfeff
 	);
 }
 
@@ -145,7 +146,13 @@ class Scanner {
 	}
 
 	pushTrivia(kind: 'whitespace' | 'line_comment' | 'block_comment', end: number): void {
-		this.tokens.push({ kind, start: this.position, end, tokenClass: kind === 'whitespace' ? 'whitespace' : 'comment', isTrivia: true });
+		this.tokens.push({
+			kind,
+			start: this.position,
+			end,
+			tokenClass: kind === 'whitespace' ? 'whitespace' : 'comment',
+			isTrivia: true,
+		});
 		this.position = end;
 	}
 
@@ -173,7 +180,10 @@ class Scanner {
 			this.pushTrivia('whitespace', end);
 			return;
 		}
-		if (source.startsWith('--', position) || source.startsWith('//', position) || (code === 35 && (source[position + 1] === ' ' || source[position + 1] === '!'))) {
+		if (
+			source.startsWith('--', position) || source.startsWith('//', position)
+			|| (code === 35 && (source[position + 1] === ' ' || source[position + 1] === '!'))
+		) {
 			const newline = source.indexOf('\n', position);
 			this.pushTrivia('line_comment', newline < 0 ? source.length : newline);
 			return;
@@ -191,9 +201,9 @@ class Scanner {
 			return;
 		}
 		if (code === 46) {
-			const isDot =
-				position > 0 &&
-				(!isDigit(this.code(position + 1)) || this.previous === 'closing' || this.previous === 'word' || this.previous === 'number');
+			const isDot = position > 0
+				&& (!isDigit(this.code(position + 1)) || this.previous === 'closing' || this.previous === 'word'
+					|| this.previous === 'number');
 			if (isDot) this.pushSignificant('.', position + 1, 'punctuation', 'dot');
 			else this.pushSignificant('NUMBER', this.fractionEnd(position + 1, true), 'number', 'number');
 			return;
@@ -212,11 +222,19 @@ class Scanner {
 			const close = source.indexOf(code === 0x2018 ? '’' : '”', position + 1);
 			const kind = code === 0x2018 ? 'STRING' : 'QUOTED_IDENT';
 			if (close < 0) this.invalid(code === 0x2018 ? quoteErrors["'"] : quoteErrors['"'], source.length);
-			else this.pushSignificant(kind, close + 1, code === 0x2018 ? 'string' : 'quoted_identifier', code === 0x2018 ? 'other' : 'word');
+			else {this.pushSignificant(
+					kind,
+					close + 1,
+					code === 0x2018 ? 'string' : 'quoted_identifier',
+					code === 0x2018 ? 'other' : 'word',
+				);}
 			return;
 		}
 		if (code === 36 && this.scanDollar()) return;
-		if ((code === 120 || code === 88 || code === 98 || code === 66) && source[position + 1] === "'" && position + 2 < source.length) {
+		if (
+			(code === 120 || code === 88 || code === 98 || code === 66) && source[position + 1] === "'"
+			&& position + 2 < source.length
+		) {
 			this.scanBinaryString(code === 120 || code === 88);
 			return;
 		}
@@ -284,8 +302,7 @@ class Scanner {
 		else if (phase === 'name') {
 			this.insertPhase = 'target';
 			this.afterSignificant(kind, end);
-		}
-		else if (phase === 'into') this.insertPhase = 'target';
+		} else if (phase === 'into') this.insertPhase = 'target';
 		else if (phase === 'function' && kind === ')' && this.depth === this.functionDepth) this.insertPhase = 'target';
 		else if (phase === 'target' && kind === '(' && this.depth === 1 && !this.isAfterReturning) {
 			const next = this.peekWord(end);
@@ -355,7 +372,10 @@ class Scanner {
 		const source = this.source;
 		for (;;) {
 			while (isWhiteSpace(this.code(index))) index++;
-			if (source.startsWith('--', index) || source.startsWith('//', index) || (source[index] === '#' && (source[index + 1] === ' ' || source[index + 1] === '!'))) {
+			if (
+				source.startsWith('--', index) || source.startsWith('//', index)
+				|| (source[index] === '#' && (source[index + 1] === ' ' || source[index + 1] === '!'))
+			) {
 				const newline = source.indexOf('\n', index);
 				index = newline < 0 ? source.length : newline;
 			} else if (source.startsWith('/*', index)) {
@@ -404,7 +424,11 @@ class Scanner {
 		const format = this.source.slice(name.start, name.end).replace(/^["`]|["`]$/g, '');
 		let start = this.position;
 		if (this.source[start] === ';') {
-			this.error("The INSERT has a ';' directly after the name of the format. Put white space between the name and the data.", start, start + 1);
+			this.error(
+				"The INSERT has a ';' directly after the name of the format. Put white space between the name and the data.",
+				start,
+				start + 1,
+			);
 			return;
 		}
 		while (start < this.source.length && ' \t\f'.includes(this.source[start])) start++;
@@ -483,7 +507,12 @@ class Scanner {
 					index++;
 					continue;
 				}
-				this.pushSignificant(quote === "'" ? 'STRING' : 'QUOTED_IDENT', index + 1, quote === "'" ? 'string' : 'quoted_identifier', quote === "'" ? 'other' : 'word');
+				this.pushSignificant(
+					quote === "'" ? 'STRING' : 'QUOTED_IDENT',
+					index + 1,
+					quote === "'" ? 'string' : 'quoted_identifier',
+					quote === "'" ? 'other' : 'word',
+				);
 				if (quote !== "'") this.afterWord('', this.position, this.position);
 				return;
 			}
@@ -494,7 +523,9 @@ class Scanner {
 	/** `x'..'` with hex digits or `b'..'` with binary digits. */
 	scanBinaryString(isHex: boolean): void {
 		let end = this.position + 2;
-		while (end < this.source.length && (isHex ? isHexDigit(this.code(end)) : this.code(end) === 48 || this.code(end) === 49)) end++;
+		while (
+			end < this.source.length && (isHex ? isHexDigit(this.code(end)) : this.code(end) === 48 || this.code(end) === 49)
+		) end++;
 		if (this.source[end] !== "'") {
 			this.invalid(quoteErrors["'"], this.source.length);
 			return;
@@ -539,8 +570,13 @@ class Scanner {
 			let isStartOfBlock = false;
 			let isHex = false;
 			const second = this.source[index + 1];
-			if (index + 2 < this.source.length && this.source[index] === '0' && (second === 'x' || second === 'X' || second === 'b' || second === 'B')) {
-				const isValid = second === 'x' || second === 'X' ? isHexDigit(this.code(index + 2)) : this.source[index + 2] === '0' || this.source[index + 2] === '1';
+			if (
+				index + 2 < this.source.length && this.source[index] === '0'
+				&& (second === 'x' || second === 'X' || second === 'b' || second === 'B')
+			) {
+				const isValid = second === 'x' || second === 'X'
+					? isHexDigit(this.code(index + 2))
+					: this.source[index + 2] === '0' || this.source[index + 2] === '1';
 				if (isValid) {
 					isHex = second === 'x' || second === 'X';
 					index += 2;
@@ -565,7 +601,10 @@ class Scanner {
 				}
 			}
 			const exponent = this.source[index];
-			if (index + 1 < this.source.length && (isHex ? exponent === 'p' || exponent === 'P' : exponent === 'e' || exponent === 'E')) {
+			if (
+				index + 1 < this.source.length
+				&& (isHex ? exponent === 'p' || exponent === 'P' : exponent === 'e' || exponent === 'E')
+			) {
 				index = this.exponentEnd(index + 1);
 			}
 		}

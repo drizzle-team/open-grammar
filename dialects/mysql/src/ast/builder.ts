@@ -1,5 +1,5 @@
-import type { CstElement, CstNode } from '../../../../shared/parser/types.ts';
 import { buildStatementWith } from '../../../../shared/ast/cst.ts';
+import type { CstElement, CstNode } from '../../../../shared/parser/types.ts';
 import type { BuildContext } from './cst.ts';
 import type { Statement } from './types/statement.ts';
 

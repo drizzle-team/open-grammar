@@ -1,5 +1,5 @@
 import type { LexResult, LexToken, ParseError, TokenClass } from '../../../shared/parser/types.ts';
-import { keywords, type Keyword } from './generated/keywords.ts';
+import { type Keyword, keywords } from './generated/keywords.ts';
 
 /** SHA-256 hashes of the upstream files that this lexer ports, after `normalizeSource` in generator/upstream-hash.ts. */
 export const upstreamFiles = {
@@ -360,7 +360,13 @@ class DecodedContent {
 	private readonly sourceStarts: number[];
 	private readonly verbatim: boolean[];
 
-	constructor(value: string, encodingError: string | undefined, contentStarts: number[], sourceStarts: number[], verbatim: boolean[]) {
+	constructor(
+		value: string,
+		encodingError: string | undefined,
+		contentStarts: number[],
+		sourceStarts: number[],
+		verbatim: boolean[],
+	) {
 		this.value = value;
 		this.encodingError = encodingError;
 		this.contentStarts = contentStarts;
@@ -395,7 +401,12 @@ function encodeUtf8(codePoint: number, bytes: number[]): void {
 	} else if (codePoint < 0x10000) {
 		bytes.push(0xe0 | (codePoint >> 12), 0x80 | ((codePoint >> 6) & 0x3f), 0x80 | (codePoint & 0x3f));
 	} else {
-		bytes.push(0xf0 | (codePoint >> 18), 0x80 | ((codePoint >> 12) & 0x3f), 0x80 | ((codePoint >> 6) & 0x3f), 0x80 | (codePoint & 0x3f));
+		bytes.push(
+			0xf0 | (codePoint >> 18),
+			0x80 | ((codePoint >> 12) & 0x3f),
+			0x80 | ((codePoint >> 6) & 0x3f),
+			0x80 | (codePoint & 0x3f),
+		);
 	}
 }
 
@@ -507,7 +518,14 @@ interface StringScan {
 }
 
 function createError(message: string, code: string, start: number, end: number, hint?: string): ParseError {
-	const error: { -readonly [K in keyof ParseError]: ParseError[K] } = { kind: 'lexical', message, code, start, end, statement: 0 };
+	const error: { -readonly [K in keyof ParseError]: ParseError[K] } = {
+		kind: 'lexical',
+		message,
+		code,
+		start,
+		end,
+		statement: 0,
+	};
 	if (hint !== undefined) {
 		error.hint = hint;
 	}
@@ -526,11 +544,20 @@ function scannerError(source: string, message: string, start: number, textEnd: n
  * Scans the body of a quoted string, from `position` after the opening quote, including continued parts.
  * `tokenStart` is the start of the token, where Postgres points errors about the whole string.
  */
-function scanString(source: string, tokenStart: number, position: number, mode: StringMode, builder: ContentBuilder | undefined): StringScan {
+function scanString(
+	source: string,
+	tokenStart: number,
+	position: number,
+	mode: StringMode,
+	builder: ContentBuilder | undefined,
+): StringScan {
 	const length = source.length;
 	const scan: StringScan = { end: length, error: undefined, sawNonAscii: false };
-	const unterminatedMessage =
-		mode === 'bit' ? 'unterminated bit string literal' : mode === 'hex' ? 'unterminated hexadecimal string literal' : 'unterminated quoted string';
+	const unterminatedMessage = mode === 'bit'
+		? 'unterminated bit string literal'
+		: mode === 'hex'
+		? 'unterminated hexadecimal string literal'
+		: 'unterminated quoted string';
 	let pendingSurrogate = -1;
 	for (;;) {
 		if (mode !== 'extended') {
@@ -568,7 +595,12 @@ function scanString(source: string, tokenStart: number, position: number, mode: 
 			const code = source.charCodeAt(position);
 			if (code !== singleQuote && code !== backslash) {
 				if (pendingSurrogate >= 0) {
-					scan.error ??= scannerError(source, 'invalid Unicode surrogate pair', position, position + (code >= 0xd800 && code <= 0xdbff ? 2 : 1));
+					scan.error ??= scannerError(
+						source,
+						'invalid Unicode surrogate pair',
+						position,
+						position + (code >= 0xd800 && code <= 0xdbff ? 2 : 1),
+					);
 					pendingSurrogate = -1;
 				}
 				position++;
@@ -600,7 +632,13 @@ function scanString(source: string, tokenStart: number, position: number, mode: 
 				const count = countHexDigits(source, position + 2, wanted);
 				const escapeEnd = position + 2 + count;
 				if (count < wanted) {
-					scan.error ??= createError('invalid Unicode escape', invalidEscapeCode, escapeStart, escapeEnd, unicodeEscapeHint);
+					scan.error ??= createError(
+						'invalid Unicode escape',
+						invalidEscapeCode,
+						escapeStart,
+						escapeEnd,
+						unicodeEscapeHint,
+					);
 					pendingSurrogate = -1;
 				} else {
 					const value = parseHex(source, position + 2, escapeEnd);
@@ -907,7 +945,10 @@ function operatorLength(source: string, start: number): number {
 		if (!hasNonSqlChar) {
 			do {
 				length--;
-			} while (length > 1 && (source.charCodeAt(start + length - 1) === plus || source.charCodeAt(start + length - 1) === minus));
+			} while (
+				length > 1
+				&& (source.charCodeAt(start + length - 1) === plus || source.charCodeAt(start + length - 1) === minus)
+			);
 		}
 	}
 	return length;
@@ -1015,7 +1056,11 @@ function tokenizeWith(keywordTable: KeywordTable, source: string): LexResult {
 				fail(scannerError(source, 'trailing junk after numeric literal', start, junkEnd), start, junkEnd);
 				return junkEnd;
 			}
-			const message = lower === 120 ? 'invalid hexadecimal integer' : lower === 111 ? 'invalid octal integer' : 'invalid binary integer';
+			const message = lower === 120
+				? 'invalid hexadecimal integer'
+				: lower === 111
+				? 'invalid octal integer'
+				: 'invalid binary integer';
 			fail(scannerError(source, message, start, failEnd), start, failEnd);
 			return failEnd;
 		}
@@ -1081,7 +1126,9 @@ function tokenizeWith(keywordTable: KeywordTable, source: string): LexResult {
 	};
 	const pushWord = (start: number): number => {
 		const end = scanIdentifierRest(source, start + 1);
-		const keyword = end - start <= maxKeywordLength ? findKeywordIn(keywordByName, maxKeywordLength, source.slice(start, end)) : undefined;
+		const keyword = end - start <= maxKeywordLength
+			? findKeywordIn(keywordByName, maxKeywordLength, source.slice(start, end))
+			: undefined;
 		if (keyword !== undefined) {
 			push(keyword.token, start, end, 'keyword');
 		} else {

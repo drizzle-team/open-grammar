@@ -1,5 +1,6 @@
 import { addAlternatives, choice, rule, sequence } from '../../../../generator/rules.ts';
 import {
+	a_expr,
 	ABORT,
 	ABSOLUTE,
 	ACCESS,
@@ -283,6 +284,7 @@ import {
 	TABLES,
 	TABLESPACE,
 	TARGET,
+	target_el,
 	TEMP,
 	TEMPLATE,
 	TEMPORARY,
@@ -341,8 +343,6 @@ import {
 	XMLTABLE,
 	YES,
 	ZONE,
-	a_expr,
-	target_el,
 } from '../duckdb.ts';
 import { CONNECT, DESTROY, DISCONNECT, REGISTER, RESOURCE, RESOURCES } from './external-resources.ts';
 import { APPROX, DISTANCE, EXACT, NEAREST, SIMILARITY } from './joins.ts';
@@ -354,7 +354,8 @@ import { SECURE } from './views.ts';
  * after `normalizeSource` in generator/upstream-hash.ts. The path is relative to `dialects/duckdb/upstream/`.
  */
 export const upstreamFiles = {
-	'duckdb-v2.0.1/src/parser/peg/grammar/keywords/bare_label_keyword.list': '6b1b5bf38190634153df5956dd033fcee41d1d63882aa798101fe76141590952',
+	'duckdb-v2.0.1/src/parser/peg/grammar/keywords/bare_label_keyword.list':
+		'6b1b5bf38190634153df5956dd033fcee41d1d63882aa798101fe76141590952',
 } as const;
 
 /**

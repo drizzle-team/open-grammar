@@ -8,7 +8,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parse, type ClickhouseOptions } from '../../../dialects/clickhouse/src/index.ts';
+import { type ClickhouseOptions, parse } from '../../../dialects/clickhouse/src/index.ts';
 
 export type Answer = { accepted: true } | { accepted: false; code: number; message: string; position: number | null };
 export interface Entry {
@@ -42,7 +42,10 @@ export function optionsOf(settings: Readonly<Record<string, string>> | undefined
  * The answer of the parser as the judge would give it: the judge parses one statement, so a second statement is an
  * error at its start.
  */
-export function parserAnswer(sql: string, settings?: Readonly<Record<string, string>>): { accepted: boolean; position: number } {
+export function parserAnswer(
+	sql: string,
+	settings?: Readonly<Record<string, string>>,
+): { accepted: boolean; position: number } {
 	const result = parse(sql, optionsOf(settings));
 	const statements = result.statements.filter((statement) => statement.start < statement.end);
 	if (result.errors.length > 0) return { accepted: false, position: result.errors[0].start };
@@ -54,9 +57,21 @@ export function compareEntry(entry: Entry, answer: Answer): Difference | null {
 	const ours = parserAnswer(entry.sql, entry.settings);
 	const settings = entry.settings === undefined ? {} : { settings: entry.settings };
 	if (answer.accepted && ours.accepted) return null;
-	if (answer.accepted) return { sql: entry.sql, ...settings, kind: 'accepted by the judge only', parser: ours.position };
-	if (ours.accepted) return { sql: entry.sql, ...settings, kind: 'accepted by the parser only', judge: answer.position, message: answer.message };
-	if (answer.position !== null && answer.position !== ours.position) return { sql: entry.sql, ...settings, kind: 'other error position', judge: answer.position, parser: ours.position };
+	if (answer.accepted) {
+		return { sql: entry.sql, ...settings, kind: 'accepted by the judge only', parser: ours.position };
+	}
+	if (ours.accepted) {
+		return {
+			sql: entry.sql,
+			...settings,
+			kind: 'accepted by the parser only',
+			judge: answer.position,
+			message: answer.message,
+		};
+	}
+	if (answer.position !== null && answer.position !== ours.position) {
+		return { sql: entry.sql, ...settings, kind: 'other error position', judge: answer.position, parser: ours.position };
+	}
 	return null;
 }
 
@@ -72,7 +87,11 @@ function leadingWords(sql: string): string {
 
 async function main() {
 	const directory = join(homedir(), '.cache', 'open-grammar-clickhouse-tests');
-	const [corpusPath = join(directory, 'corpus-full.json'), oraclePath = join(directory, 'corpus-full-oracle.json'), outputPath] = process.argv.slice(2);
+	const [
+		corpusPath = join(directory, 'corpus-full.json'),
+		oraclePath = join(directory, 'corpus-full-oracle.json'),
+		outputPath,
+	] = process.argv.slice(2);
 	const entries = readJson<Entry[]>(corpusPath);
 	const answers = readJson<Answer[]>(oraclePath);
 	const started = performance.now();
@@ -90,11 +109,20 @@ async function main() {
 	}
 	for (const [key, items] of [...groups].sort((left, right) => right[1].length - left[1].length).slice(0, 60)) {
 		console.log(`${items.length}\t${key}`);
-		for (const item of items.slice(0, 2)) console.log(`\t\t${item.sql.slice(0, 160).replace(/\s+/g, ' ')}${item.parser !== undefined ? ` @${item.parser}` : ''}${item.judge !== undefined ? ` judge @${item.judge}` : ''}`);
+		for (const item of items.slice(0, 2)) {
+			console.log(
+				`\t\t${item.sql.slice(0, 160).replace(/\s+/g, ' ')}${item.parser !== undefined ? ` @${item.parser}` : ''}${
+					item.judge !== undefined ? ` judge @${item.judge}` : ''
+				}`,
+			);
+		}
 	}
 	const byKind = new Map<string, number>();
 	for (const difference of differences) byKind.set(difference.kind, (byKind.get(difference.kind) ?? 0) + 1);
-	console.log(`${entries.length} statements, ${accepted} accepted by the judge, ${seconds.toFixed(1)} s.`, Object.fromEntries(byKind));
+	console.log(
+		`${entries.length} statements, ${accepted} accepted by the judge, ${seconds.toFixed(1)} s.`,
+		Object.fromEntries(byKind),
+	);
 	if (outputPath !== undefined) writeFileSync(outputPath, JSON.stringify(differences, null, '\t'));
 }
 

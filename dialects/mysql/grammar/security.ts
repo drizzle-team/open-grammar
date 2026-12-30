@@ -23,16 +23,14 @@ export const security_statements = continueRule(statement, () =>
 		revoke_statement,
 		sequence(k.CREATE, k.MASKING, k.POLICY, optional(if_not_exists), qualified_name, '(', identifier, ')', expression),
 		sequence(k.DROP, k.MASKING, k.POLICY, optional(if_exists), qualified_name),
-	),
-);
+	));
 
 export const security_set_statements = continueRule(set_statement, () =>
 	choice(
 		sequence(k.SET, k.ROLE, role_choice),
 		sequence(k.SET, k.DEFAULT, k.ROLE, choice(k.ALL, account_list), k.TO, account_list),
 		sequence(k.SET, k.RESOURCE, k.GROUP, identifier, optional(sequence(k.FOR, list(t.NUM, { separator: ',' })))),
-	),
-);
+	));
 
 export const account_list = rule(() => list(account_name, { separator: ',' }));
 
@@ -47,7 +45,7 @@ export const create_user = rule(() =>
 		list(user_specification, { separator: ',' }),
 		optional(sequence(k.DEFAULT, k.ROLE, account_list)),
 		optional(account_options),
-	),
+	)
 );
 
 /** A grammar check rejects the forms of ALTER USER in CREATE USER, and the order of the parts that the servers reject. */
@@ -61,7 +59,7 @@ export const alter_user = rule(() =>
 			sequence(k.USER, '(', ')', authentication_list),
 			sequence(account_name, k.DEFAULT, k.ROLE, choice(k.ALL, account_list)),
 		),
-	),
+	)
 );
 
 export const user_specification = rule(() => sequence(account_name, optional(authentication_list)));
@@ -77,8 +75,16 @@ export const authentication_part = rule(() =>
 		sequence(k.DISCARD, k.OLD, k.PASSWORD),
 		sequence(choice(k.ADD, k.MODIFY), t.NUM, k.FACTOR, identification),
 		sequence(k.DROP, t.NUM, k.FACTOR),
-		sequence(t.NUM, k.FACTOR, choice(sequence(k.INITIATE, k.REGISTRATION), sequence(k.FINISH, k.REGISTRATION, k.SET, k.CHALLENGE_RESPONSE, k.AS, string_constant), k.UNREGISTER)),
-	),
+		sequence(
+			t.NUM,
+			k.FACTOR,
+			choice(
+				sequence(k.INITIATE, k.REGISTRATION),
+				sequence(k.FINISH, k.REGISTRATION, k.SET, k.CHALLENGE_RESPONSE, k.AS, string_constant),
+				k.UNREGISTER,
+			),
+		),
+	)
 );
 
 export const identification = rule(() =>
@@ -90,7 +96,7 @@ export const identification = rule(() =>
 			sequence(k.WITH, authentication_plugin, k.BY, password_value),
 			sequence(k.WITH, authentication_plugin, k.AS, choice(string_constant, t.HEX_NUMBER)),
 		),
-	),
+	)
 );
 export const password_value = rule(() => choice(string_constant, sequence(k.RANDOM, k.PASSWORD)));
 export const authentication_plugin = rule(() => choice(identifier, t.STRING_LITERAL));
@@ -102,13 +108,23 @@ export const account_options = rule(() =>
 		sequence(resource_clause, optional(password_options), optional(account_attribute)),
 		sequence(password_options, optional(account_attribute)),
 		account_attribute,
-	),
+	)
 );
 /** SSL and X509 stand alone. CIPHER, ISSUER and SUBJECT can follow each other, with or without AND. */
-export const require_clause = rule(() => sequence(k.REQUIRE, choice(k.NONE, k.SSL, k.X509, list(tls_option, { separator: optional(k.AND) }))));
+export const require_clause = rule(() =>
+	sequence(k.REQUIRE, choice(k.NONE, k.SSL, k.X509, list(tls_option, { separator: optional(k.AND) })))
+);
 export const tls_option = rule(() => sequence(choice(k.CIPHER, k.ISSUER, k.SUBJECT), string_constant));
 export const resource_clause = rule(() =>
-	sequence(k.WITH, list(sequence(choice(k.MAX_QUERIES_PER_HOUR, k.MAX_UPDATES_PER_HOUR, k.MAX_CONNECTIONS_PER_HOUR, k.MAX_USER_CONNECTIONS), t.NUM))),
+	sequence(
+		k.WITH,
+		list(
+			sequence(
+				choice(k.MAX_QUERIES_PER_HOUR, k.MAX_UPDATES_PER_HOUR, k.MAX_CONNECTIONS_PER_HOUR, k.MAX_USER_CONNECTIONS),
+				t.NUM,
+			),
+		),
+	)
 );
 export const password_options = rule(() => list(password_option));
 export const password_option = rule(() =>
@@ -120,7 +136,7 @@ export const password_option = rule(() =>
 		sequence(k.FAILED_LOGIN_ATTEMPTS, t.NUM),
 		sequence(k.PASSWORD_LOCK_TIME, choice(t.NUM, k.UNBOUNDED)),
 		sequence(k.ACCOUNT, choice(k.LOCK, k.UNLOCK)),
-	),
+	)
 );
 export const current_password_requirement = rule(() => choice(k.DEFAULT, k.OPTIONAL));
 export const account_attribute = rule(() => sequence(choice(k.COMMENT, k.ATTRIBUTE), string_constant));
@@ -136,11 +152,18 @@ export const grant_statement = rule(() =>
 			k.GRANT,
 			grant_item_list,
 			choice(
-				sequence(k.ON, grant_target, k.TO, account_list, optional(sequence(k.WITH, k.GRANT, k.OPTION)), optional(grant_as)),
+				sequence(
+					k.ON,
+					grant_target,
+					k.TO,
+					account_list,
+					optional(sequence(k.WITH, k.GRANT, k.OPTION)),
+					optional(grant_as),
+				),
 				sequence(k.TO, account_list, optional(sequence(k.WITH, k.ADMIN, k.OPTION))),
 			),
 		),
-	),
+	)
 );
 
 /** Gives PROXY before ON the reading of GRANT PROXY ON an account, and not of a privilege named PROXY. */
@@ -155,7 +178,7 @@ export const revoke_statement = rule(() =>
 		k.FROM,
 		account_list,
 		optional(sequence(k.IGNORE, k.UNKNOWN, k.USER)),
-	),
+	)
 );
 
 export const grant_item_list = rule(() => list(grant_item, { separator: ',' }));
@@ -166,7 +189,10 @@ export const privilege = rule(() =>
 	choice(
 		sequence(k.ALL, optional(k.PRIVILEGES)),
 		sequence(k.ALTER, optional(k.ROUTINE)),
-		sequence(k.CREATE, optional(choice(k.ROUTINE, k.TABLESPACE, sequence(k.TEMPORARY, k.TABLES), k.USER, k.VIEW, k.ROLE))),
+		sequence(
+			k.CREATE,
+			optional(choice(k.ROUTINE, k.TABLESPACE, sequence(k.TEMPORARY, k.TABLES), k.USER, k.VIEW, k.ROLE)),
+		),
 		sequence(k.DROP, optional(k.ROLE)),
 		sequence(k.GRANT, k.OPTION),
 		sequence(k.LOCK, k.TABLES),
@@ -180,10 +206,18 @@ export const privilege = rule(() =>
 		k.TRIGGER,
 		k.UPDATE,
 		k.USAGE,
-	),
+	)
 );
 
 /** The object of a privilege: all objects, a schema, or a table or routine with or without its schema. */
 export const grant_target = rule(() => choice(privilege_level, sequence(grant_object_type, privilege_level)));
-export const privilege_level = rule(() => choice('*', sequence('*', '.', '*'), sequence(identifier, '.', '*'), identifier, sequence(identifier, '.', identifier)));
+export const privilege_level = rule(() =>
+	choice(
+		'*',
+		sequence('*', '.', '*'),
+		sequence(identifier, '.', '*'),
+		identifier,
+		sequence(identifier, '.', identifier),
+	)
+);
 export const grant_object_type = rule(() => choice(k.TABLE, k.FUNCTION, k.PROCEDURE, k.EVENT, k.LIBRARY));

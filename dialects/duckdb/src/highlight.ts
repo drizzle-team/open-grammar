@@ -17,11 +17,22 @@ const nameRules: ReadonlySet<string> = new Set([
 	'reserved_keyword',
 	'bare_label_keyword',
 ]);
-const typeRules: ReadonlySet<string> = new Set(['Typename', 'SimpleTypename', 'GenericType', 'ConstTypename', 'qualified_typename']);
+const typeRules: ReadonlySet<string> = new Set([
+	'Typename',
+	'SimpleTypename',
+	'GenericType',
+	'ConstTypename',
+	'qualified_typename',
+]);
 /** The rules in which TRUE, FALSE and NULL stand for a value. In the other rules they are part of a phrase, such as `NOT NULL`. */
 const literalRules: ReadonlySet<string> = new Set(['AexprConst', 'a_expr', 'generic_set']);
 /** Rules inside a type name that hold no part of the name, such as the modifiers in varchar(10). */
-const typeArgumentRules: ReadonlySet<string> = new Set(['opt_type_modifiers', 'expr_list', 'a_expr', 'opt_array_bounds']);
+const typeArgumentRules: ReadonlySet<string> = new Set([
+	'opt_type_modifiers',
+	'expr_list',
+	'a_expr',
+	'opt_array_bounds',
+]);
 
 export const highlightRules: HighlightRules = {
 	nameRules,

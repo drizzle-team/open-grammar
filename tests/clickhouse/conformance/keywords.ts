@@ -28,4 +28,7 @@ try {
 } finally {
 	running.stop();
 }
-writeFileSync(join(import.meta.dirname, 'keywords.json'), '[\n' + keywords.map((keyword) => JSON.stringify(keyword)).join(',\n') + '\n]\n');
+writeFileSync(
+	join(import.meta.dirname, 'keywords.json'),
+	'[\n' + keywords.map((keyword) => JSON.stringify(keyword)).join(',\n') + '\n]\n',
+);

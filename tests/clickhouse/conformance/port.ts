@@ -15,7 +15,17 @@ import { homedir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { upstreamHash } from '../../../generator/upstream-hash.ts';
-import { checkAll, parseSettings, printCounts, withJudge, writeJsonLines, type Answer, type ParseJudge, type Parse, type Statement, type Tree } from './oracle.ts';
+import {
+	type Answer,
+	checkAll,
+	type Parse,
+	type ParseJudge,
+	parseSettings,
+	printCounts,
+	type Tree,
+	withJudge,
+	writeJsonLines,
+} from './oracle.ts';
 import { server } from './servers.ts';
 
 /** SHA-256 hashes of the upstream files that the split ports, after `normalizeSource` in generator/upstream-hash.ts. */
@@ -25,27 +35,52 @@ const upstreamFiles = {
 	'src/Client/TestTags.cpp': '760b1dd80e4bc82cec091b9268abddfccc979981e2904cc0a269a0402cebc8c1',
 	'src/Parsers/Lexer.cpp': '2ae32c1c9a671d0494c1d193a34f19e1b0d0d83f14a90198301055706c1dd22f',
 	'src/Parsers/ParserInsertQuery.cpp': 'ce2825ac3462628d463d5bcf80ee015f01a4da8ec2ac268518056dba9f6b4c49',
-	'src/Processors/Formats/Impl/ValuesBlockInputFormat.cpp': 'ebd95be0d423f3118fc0c60a31a52343afc073a1106c8096e118665e5cb3469a',
+	'src/Processors/Formats/Impl/ValuesBlockInputFormat.cpp':
+		'ebd95be0d423f3118fc0c60a31a52343afc073a1106c8096e118665e5cb3469a',
 	'src/IO/ReadHelpers.cpp': '991accab9e69df69d1bed3b4d087dc47deb9a3490159e029d8dfefb4a69e31e3',
 };
 
 const testsPath = 'tests/queries/0_stateless';
 const repositoryDirectory = resolve(import.meta.dirname, '..', '..', '..');
 export function download(directory: string) {
-	if (!relative(repositoryDirectory, directory).startsWith('..')) throw new Error(`The download directory ${directory} is inside the repository.`);
+	if (!relative(repositoryDirectory, directory).startsWith('..')) {
+		throw new Error(`The download directory ${directory} is inside the repository.`);
+	}
 	const checkout = join(directory, 'ClickHouse');
 	if (existsSync(join(checkout, testsPath))) return checkout;
 	execFileSync('git', ['init', '-q', checkout]);
 	execFileSync('git', ['-C', checkout, 'remote', 'add', 'origin', 'https://github.com/ClickHouse/ClickHouse']);
-	execFileSync('git', ['-C', checkout, 'sparse-checkout', 'set', '--no-cone', `/${testsPath}/*.sql`, '/LICENSE', '/src/Parsers/CommonParsers.h', ...Object.keys(upstreamFiles).map((path) => `/${path}`)]);
-	execFileSync('git', ['-C', checkout, 'fetch', '-q', '--depth', '1', '--filter=blob:none', 'origin', server.commit], { stdio: 'inherit' });
+	execFileSync('git', [
+		'-C',
+		checkout,
+		'sparse-checkout',
+		'set',
+		'--no-cone',
+		`/${testsPath}/*.sql`,
+		'/LICENSE',
+		'/src/Parsers/CommonParsers.h',
+		...Object.keys(upstreamFiles).map((path) => `/${path}`),
+	]);
+	execFileSync('git', ['-C', checkout, 'fetch', '-q', '--depth', '1', '--filter=blob:none', 'origin', server.commit], {
+		stdio: 'inherit',
+	});
 	execFileSync('git', ['-C', checkout, 'checkout', '-q', 'FETCH_HEAD']);
 	return checkout;
 }
 
 // ---- The lexer of src/Parsers/Lexer.cpp, as far as the split needs it ----
 
-type TokenType = 'whitespace' | 'comment' | 'semicolon' | 'word' | 'string' | 'quoted' | 'open' | 'close' | 'error' | 'other';
+type TokenType =
+	| 'whitespace'
+	| 'comment'
+	| 'semicolon'
+	| 'word'
+	| 'string'
+	| 'quoted'
+	| 'open'
+	| 'close'
+	| 'error'
+	| 'other';
 
 interface Token {
 	readonly type: TokenType;
@@ -54,7 +89,8 @@ interface Token {
 }
 
 const isWordChar = (char: string | undefined) => char !== undefined && /[A-Za-z0-9_]/.test(char);
-const isAsciiWhitespace = (char: string | undefined) => char === ' ' || char === '\t' || char === '\n' || char === '\r' || char === '\f' || char === '\v';
+const isAsciiWhitespace = (char: string | undefined) =>
+	char === ' ' || char === '\t' || char === '\n' || char === '\r' || char === '\f' || char === '\v';
 
 function quotedEnd(text: string, start: number, quote: string): number {
 	for (let index = start + 1; index < text.length; index++) {
@@ -83,7 +119,9 @@ export function nextToken(text: string, start: number): Token {
 		const end = quotedEnd(text, start, char);
 		return end < 0 ? token('error', text.length) : token(char === "'" ? 'string' : 'quoted', end);
 	}
-	if ((char === '-' && text[start + 1] === '-') || (char === '/' && text[start + 1] === '/')) return token('comment', lineEnd());
+	if ((char === '-' && text[start + 1] === '-') || (char === '/' && text[start + 1] === '/')) {
+		return token('comment', lineEnd());
+	}
 	if (char === '#' && (text[start + 1] === ' ' || text[start + 1] === '!')) return token('comment', lineEnd());
 	if (char === '/' && text[start + 1] === '*') {
 		// Block comments nest.
@@ -129,7 +167,7 @@ export function nextToken(text: string, start: number): Token {
 
 function* tokens(text: string, start = 0, end = text.length): Generator<Token> {
 	const part = text.slice(0, end);
-	for (let index = start; index < end; ) {
+	for (let index = start; index < end;) {
 		const token = nextToken(part, index);
 		yield token;
 		index = token.end;
@@ -247,7 +285,9 @@ function insertData(text: string, start: number, end: number): { start: number; 
 	let previous: Token | null = null;
 	let hasSelect = false;
 	let isAfterInto = false;
-	const word = (token: Token | null) => (token?.type === 'word' ? text.slice(token.start, token.end).toUpperCase() : '');
+	const word = (
+		token: Token | null,
+	) => (token?.type === 'word' ? text.slice(token.start, token.end).toUpperCase() : '');
 	for (const token of tokens(text, start, end)) {
 		if (token.type === 'whitespace' || token.type === 'comment') continue;
 		if (token.type === 'open') depth++;
@@ -265,7 +305,10 @@ function insertData(text: string, start: number, end: number): { start: number; 
 				const next = nextSignificant(text, token.end);
 				return { start: next?.start ?? text.length, format: 'Values' };
 			}
-			if (current === 'SELECT' || current === 'WITH' || (current === 'FROM' && word(nextSignificant(text, token.end)) !== 'INFILE')) hasSelect = true;
+			if (
+				current === 'SELECT' || current === 'WITH'
+				|| (current === 'FROM' && word(nextSignificant(text, token.end)) !== 'INFILE')
+			) hasSelect = true;
 		}
 		if (depth === 0 && word(token) === 'INTO') isAfterInto = true;
 		previous = token;
@@ -318,7 +361,13 @@ const lineOf = (text: string, offset: number) => text.slice(0, offset).split('\n
 // semicolon, and a semicolon can only end a statement or stand in inline
 // data.
 export async function splitFile(text: string, judge: ParseJudge): Promise<SplitReport> {
-	const report: SplitReport = { statements: [], otherDialect: 0, inlineData: 0, inlineDataConfirmed: 0, unconfirmedInlineData: [] };
+	const report: SplitReport = {
+		statements: [],
+		otherDialect: 0,
+		inlineData: 0,
+		inlineDataConfirmed: 0,
+		unconfirmedInlineData: [],
+	};
 	const settings: Record<string, string> = {};
 	let dialect = 'clickhouse';
 	let begin = testTagsLength(text);
@@ -347,7 +396,12 @@ export async function splitFile(text: string, judge: ParseJudge): Promise<SplitR
 			const errorEnd = errorStart < candidateEnd ? nextToken(text, errorStart).end : errorStart;
 			const newline = text.indexOf('\n', errorEnd);
 			const lineEnd = newline < 0 ? text.length : newline;
-			report.statements.push({ line: lineOf(text, begin), sql: text.slice(begin, candidateEnd).trim(), settings: parseSettings(settings), hint: errorHint(text.slice(begin, lineEnd)) });
+			report.statements.push({
+				line: lineOf(text, begin),
+				sql: text.slice(begin, candidateEnd).trim(),
+				settings: parseSettings(settings),
+				hint: errorHint(text.slice(begin, lineEnd)),
+			});
 			begin = lineEnd;
 			continue;
 		}
@@ -387,13 +441,24 @@ export async function splitFile(text: string, judge: ParseJudge): Promise<SplitR
 // that holds it and the type of its parent, each enum value and each flag
 // that is true, each operator, and each keyword and symbol of the text with
 // the one before it. A rejected statement is a construct of its own.
-export function features(entry: SplitStatement, answer: Answer, tree: Tree | null, keywords: ReadonlySet<string>): Set<string> {
+export function features(
+	entry: SplitStatement,
+	answer: Answer,
+	tree: Tree | null,
+	keywords: ReadonlySet<string>,
+): Set<string> {
 	const result = new Set<string>();
 	const words: string[] = [];
 	for (const token of tokens(entry.sql)) {
 		if (token.type === 'whitespace' || token.type === 'comment') continue;
 		const text = entry.sql.slice(token.start, token.end).toUpperCase();
-		words.push(token.type === 'word' ? (keywords.has(text) ? text : 'name') : token.type === 'other' || token.type === 'semicolon' || token.type === 'open' || token.type === 'close' ? text : token.type);
+		words.push(
+			token.type === 'word'
+				? (keywords.has(text) ? text : 'name')
+				: token.type === 'other' || token.type === 'semicolon' || token.type === 'open' || token.type === 'close'
+				? text
+				: token.type,
+		);
 	}
 	const prefix = answer.accepted ? '' : 'rejected ';
 	words.forEach((word, index) => {
@@ -417,8 +482,9 @@ export function features(entry: SplitStatement, answer: Answer, tree: Tree | nul
 		if (type === 'Function' && object.is_operator === true) result.add(`operator ${object.name}`);
 		for (const [key, value] of Object.entries(object)) {
 			if (value === true) result.add(`flag ${type}.${key}`);
-			else if (typeof value === 'string' && key !== 'type' && /^[A-Z][A-Z_]+$/.test(value)) result.add(`enum ${type}.${key} ${value}`);
-			else if (typeof value === 'object') visit(value, type, key);
+			else if (typeof value === 'string' && key !== 'type' && /^[A-Z][A-Z_]+$/.test(value)) {
+				result.add(`enum ${type}.${key} ${value}`);
+			} else if (typeof value === 'object') visit(value, type, key);
 		}
 	};
 	if (tree) visit(tree, '', '');
@@ -428,7 +494,9 @@ export function features(entry: SplitStatement, answer: Answer, tree: Tree | nul
 // Keeps a statement if it has a construct that no statement before it has,
 // with the shortest statements first.
 export function choose<T extends { sql: string }>(items: readonly T[], featuresOf: (item: T) => Set<string>): T[] {
-	const order = items.map((item, index) => ({ item, index })).sort((left, right) => left.item.sql.length - right.item.sql.length || left.index - right.index);
+	const order = items.map((item, index) => ({ item, index })).sort((left, right) =>
+		left.item.sql.length - right.item.sql.length || left.index - right.index
+	);
 	const seen = new Set<string>();
 	const kept: Array<{ item: T; index: number }> = [];
 	for (const candidate of order) {
@@ -456,7 +524,11 @@ async function main() {
 	const checkout = download(directory);
 	for (const [path, hash] of Object.entries(upstreamFiles)) {
 		const actual = upstreamHash(readFileSync(join(checkout, path), 'utf8'));
-		if (actual !== hash) throw new Error(`The code of ${path} changed (${actual}). Check the port of its rules in port.ts, then update the hash.`);
+		if (actual !== hash) {
+			throw new Error(
+				`The code of ${path} changed (${actual}). Check the port of its rules in port.ts, then update the hash.`,
+			);
+		}
 	}
 	const files = readdirSync(join(checkout, testsPath)).filter((name) => name.endsWith('.sql')).sort();
 	const decoder = new TextDecoder('utf-8', { fatal: true });
@@ -464,7 +536,14 @@ async function main() {
 	await withJudge(async ({ judge }) => {
 		const entries: Entry[] = [];
 		const unconfirmed: string[] = [];
-		const totals = { files: files.length, notUtf8: 0, statements: 0, otherDialect: 0, inlineData: 0, inlineDataConfirmed: 0 };
+		const totals = {
+			files: files.length,
+			notUtf8: 0,
+			statements: 0,
+			otherDialect: 0,
+			inlineData: 0,
+			inlineDataConfirmed: 0,
+		};
 		let next = 0;
 		await Promise.all(
 			Array.from({ length: 16 }, async () => {
@@ -510,11 +589,16 @@ async function main() {
 			}),
 		);
 		for (const [key, value] of counts) judge.counts.set(key, value);
-		const expectsSyntaxError = (hint: string | undefined) => hint !== undefined && /\b(clientError|error)\b[^;]*\b(SYNTAX_ERROR|62)\b/.test(hint);
+		const expectsSyntaxError = (hint: string | undefined) =>
+			hint !== undefined && /\b(clientError|error)\b[^;]*\b(SYNTAX_ERROR|62)\b/.test(hint);
 		const mismatches = all.flatMap((entry, current) => {
 			const answer = answers[current];
-			if (!answer.accepted && answer.code === 62 && !expectsSyntaxError(entry.hint)) return [{ ...entry, answer, reason: 'rejected without a hint for a syntax error' }];
-			if (answer.accepted && expectsSyntaxError(entry.hint)) return [{ ...entry, reason: 'accepted with a hint for a syntax error' }];
+			if (!answer.accepted && answer.code === 62 && !expectsSyntaxError(entry.hint)) {
+				return [{ ...entry, answer, reason: 'rejected without a hint for a syntax error' }];
+			}
+			if (answer.accepted && expectsSyntaxError(entry.hint)) {
+				return [{ ...entry, reason: 'accepted with a hint for a syntax error' }];
+			}
 			return [];
 		});
 		writeJsonLines(join(directory, 'corpus-full.json'), all);

@@ -24,7 +24,10 @@ function printedGrouping(printed: string): string {
 		}
 		text = text.slice(0, start) + text.slice(end + 1);
 	}
-	return text.replace(/\b(left |straight_)?join\b/g, ' ').replace(/\s+/g, ' ').replace(/\( /g, '(').replace(/ \)/g, ')');
+	return text.replace(/\b(left |straight_)?join\b/g, ' ').replace(/\s+/g, ' ').replace(/\( /g, '(').replace(
+		/ \)/g,
+		')',
+	);
 }
 
 /** The grouping of a FROM item in the form of `printedGrouping`. The servers print a right join as a left join with its sides swapped. */
@@ -35,7 +38,9 @@ function astGrouping(item: FromItem): string {
 		case 'subquerySource':
 			return `\`${item.alias?.name}\``;
 		case 'join':
-			return item.joinType === 'right' ? `(${astGrouping(item.right)} ${astGrouping(item.left)})` : `(${astGrouping(item.left)} ${astGrouping(item.right)})`;
+			return item.joinType === 'right'
+				? `(${astGrouping(item.right)} ${astGrouping(item.left)})`
+				: `(${astGrouping(item.left)} ${astGrouping(item.right)})`;
 	}
 	throw new Error(`No grouping for ${item.kind}.`);
 }

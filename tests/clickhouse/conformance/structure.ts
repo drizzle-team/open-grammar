@@ -9,7 +9,7 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { withJudge, writeJsonLines, type Tree } from './oracle.ts';
+import { type Tree, withJudge, writeJsonLines } from './oracle.ts';
 
 interface StructureCase {
 	readonly expression: string;
@@ -50,13 +50,21 @@ export function printTree(node: Node): string {
 			text = printValue(node.value as { field_type: string; value: unknown });
 			break;
 		case 'Function': {
-			const parameters = node.parameters === undefined ? '' : `(${children(node.parameters).map(printTree).join(', ')})`;
+			const parameters = node.parameters === undefined
+				? ''
+				: `(${children(node.parameters).map(printTree).join(', ')})`;
 			text = `${node.name}${parameters}(${children(node.arguments).map(printTree).join(', ')})`;
-			if (node.is_window_function === true) text += typeof node.window_name === 'string' ? ` OVER ${node.window_name}` : ' OVER (<WindowDefinition>)';
+			if (node.is_window_function === true) {
+				text += typeof node.window_name === 'string'
+					? ` OVER ${node.window_name}`
+					: ' OVER (<WindowDefinition>)';
+			}
 			break;
 		}
 		case 'Asterisk':
-			text = node.transformers === undefined ? '*' : `* ${children(node.transformers).map((transformer) => `<${transformer.type}>`).join(' ')}`;
+			text = node.transformers === undefined
+				? '*'
+				: `* ${children(node.transformers).map((transformer) => `<${transformer.type}>`).join(' ')}`;
 			break;
 		case 'QueryParameter':
 			text = `{${node.name}:${node.param_type}}`;
@@ -81,8 +89,11 @@ async function main() {
 	await withJudge(async ({ judge }) => {
 		for (const structureCase of cases) {
 			const parse = await judge.parse(`SELECT ${structureCase.expression}`);
-			if (!parse.accepted) structureCase.tree = `error ${parse.code} at ${parse.position === null ? 'no position' : parse.position - 'SELECT '.length}`;
-			else if (parse.tree === null) throw new Error(`The server gave no tree for ${structureCase.expression}.`);
+			if (!parse.accepted) {
+				structureCase.tree = `error ${parse.code} at ${
+					parse.position === null ? 'no position' : parse.position - 'SELECT '.length
+				}`;
+			} else if (parse.tree === null) throw new Error(`The server gave no tree for ${structureCase.expression}.`);
 			else structureCase.tree = printTree(firstSelectItem(parse.tree));
 		}
 	});

@@ -1,5 +1,13 @@
-export type { BooleanLiteral, ColumnReference, IntegerLiteral, NullLiteral, NumericLiteral, StringLiteral, WindowReference } from '../../../../../shared/ast/expressions.ts';
-import type { KindsOf, NodeOf, intervalUnit } from '../schema.ts';
+export type {
+	BooleanLiteral,
+	ColumnReference,
+	IntegerLiteral,
+	NullLiteral,
+	NumericLiteral,
+	StringLiteral,
+	WindowReference,
+} from '../../../../../shared/ast/expressions.ts';
+import type { intervalUnit, KindsOf, NodeOf } from '../schema.ts';
 import type { ClickhouseNodes } from './nodes.ts';
 
 /** `*`, `t.*` and `COLUMNS(...)` take transformers: `* EXCEPT (a) APPLY f`. */

@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cstText, grammarOf, lineColumnAt, Parser, terminalOf, type CstElement, type CstNode, type CstToken } from '../../../shared/parser/index.ts';
 import { tables } from '../../../dialects/postgres/src/generated/tables.ts';
+import {
+	type CstElement,
+	type CstNode,
+	cstText,
+	type CstToken,
+	grammarOf,
+	lineColumnAt,
+	Parser,
+	terminalOf,
+} from '../../../shared/parser/index.ts';
 
 const grammar = grammarOf(tables);
 
@@ -17,9 +26,19 @@ function handInput(pairs: readonly (readonly [string, string])[]): HandInput {
 	const tokens: CstToken[] = [];
 	const terminals: number[] = [];
 	for (const [kind, text] of pairs) {
-		const leading = source.length === 0 ? [] : [{ kind: 'whitespace' as const, start: source.length, end: source.length + 1 }];
+		const leading = source.length === 0
+			? []
+			: [{ kind: 'whitespace' as const, start: source.length, end: source.length + 1 }];
 		if (source.length > 0) source += ' ';
-		tokens.push({ type: 'token', kind, tokenClass: 'keyword', start: source.length, end: source.length + text.length, leading, isMissing: false });
+		tokens.push({
+			type: 'token',
+			kind,
+			tokenClass: 'keyword',
+			start: source.length,
+			end: source.length + text.length,
+			leading,
+			isMissing: false,
+		});
 		terminals.push(terminalOf(grammar, kind));
 		source += text;
 	}

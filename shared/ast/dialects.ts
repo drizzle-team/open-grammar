@@ -1,9 +1,9 @@
-import type { PostgresNodes } from '../../dialects/postgres/src/ast/types/nodes.ts';
+import type { ClickhouseNodes } from '../../dialects/clickhouse/src/ast/types/nodes.ts';
+import type { DuckdbNodes } from '../../dialects/duckdb/src/ast/types/nodes.ts';
 import type { LibsqlNodes } from '../../dialects/libsql/src/ast/types/nodes.ts';
 import type { MysqlNodes } from '../../dialects/mysql/src/ast/types/nodes.ts';
-import type { ClickhouseNodes } from '../../dialects/clickhouse/src/ast/types/nodes.ts';
+import type { PostgresNodes } from '../../dialects/postgres/src/ast/types/nodes.ts';
 import type { SqliteNodes } from '../../dialects/sqlite/src/ast/types/nodes.ts';
-import type { DuckdbNodes } from '../../dialects/duckdb/src/ast/types/nodes.ts';
 import type { NodeOfKind } from './walk.ts';
 
 /**

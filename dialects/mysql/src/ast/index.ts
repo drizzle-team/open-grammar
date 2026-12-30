@@ -1,12 +1,12 @@
-import type { ParsedStatement } from '../../../../shared/parser/types.ts';
 import type { AstBuilder } from '../../../../shared/ast/builder.ts';
 import { assertBuildable, findChild, readProductionTexts } from '../../../../shared/ast/cst.ts';
 import { AstBuildError } from '../../../../shared/ast/errors.ts';
+import type { ParsedStatement } from '../../../../shared/parser/types.ts';
 import { lexicalModeOfOptions, type MysqlOptions } from '../dialect.ts';
-import type { LexicalMode } from '../lexer.ts';
 import { tables } from '../generated/tables.ts';
+import type { LexicalMode } from '../lexer.ts';
 import { buildStatementNode, numberParameters } from './builder.ts';
-import { createNodeOf, type BuildContext, type BuildersByKind } from './cst.ts';
+import { type BuildContext, type BuildersByKind, createNodeOf } from './cst.ts';
 import { administrationStatementBuilders } from './statements/administration.ts';
 import { definitionStatementBuilders } from './statements/definitions.ts';
 import { programStatementBuilders } from './statements/programs.ts';
@@ -39,11 +39,21 @@ const productionTexts = readProductionTexts(tables);
 function buildWith(source: string, statement: ParsedStatement, mode: LexicalMode): Statement {
 	assertBuildable(statement);
 	const root = statement.cst;
-	const ctx: BuildContext = { source, productionTexts, builders: mysqlBuilders as BuildContext['builders'], mode, parameters: numberParameters(root), localNames: new Set(), isTriggerBody: false };
+	const ctx: BuildContext = {
+		source,
+		productionTexts,
+		builders: mysqlBuilders as BuildContext['builders'],
+		mode,
+		parameters: numberParameters(root),
+		localNames: new Set(),
+		isTriggerBody: false,
+	};
 	const node = findChild(root, 'statement');
 	if (node !== null) return buildStatementNode(ctx, node);
 	// BEGIN [WORK] starts a transaction only at the top level, so it is a production of the start rule.
-	if (root.children.some((child) => child.type === 'token' && child.kind === 'BEGIN')) return createNodeOf(root, { kind: 'beginTransaction', hasConsistentSnapshot: false, isReadOnly: null });
+	if (root.children.some((child) => child.type === 'token' && child.kind === 'BEGIN')) {
+		return createNodeOf(root, { kind: 'beginTransaction', hasConsistentSnapshot: false, isReadOnly: null });
+	}
 	throw new AstBuildError('The statement is empty, so it has no AST.');
 }
 

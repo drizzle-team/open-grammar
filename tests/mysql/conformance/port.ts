@@ -33,7 +33,11 @@ const upstreams: readonly Upstream[] = [
 		commit: 'fab100f61921ebc64586b07dcf68a3384713e026',
 		path: 'go/vt/sqlparser/parse_test.go',
 		copyright: 'Copyright 2019 The Vitess Authors.',
-		sqlModes: { validAnsiQuotesSQL: 'ANSI_QUOTES', invalidAnsiQuotesSQL: 'ANSI_QUOTES', validPipesAsConcatSQL: 'PIPES_AS_CONCAT' },
+		sqlModes: {
+			validAnsiQuotesSQL: 'ANSI_QUOTES',
+			invalidAnsiQuotesSQL: 'ANSI_QUOTES',
+			validPipesAsConcatSQL: 'PIPES_AS_CONCAT',
+		},
 		statementLists: ['queries'],
 	},
 	{
@@ -61,7 +65,11 @@ const upstreams: readonly Upstream[] = [
 // come from one source, for example "select 1" or "drop table t1".
 const longestGenericStatement = 20;
 
-type Token = { kind: 'string'; value: string; line: number } | { kind: 'word' | 'punctuation'; value: string; line: number };
+type Token = { kind: 'string'; value: string; line: number } | {
+	kind: 'word' | 'punctuation';
+	value: string;
+	line: number;
+};
 
 // Scans Go source into identifiers, punctuation and string literals. The
 // value of a string literal is its decoded text. Comments, numbers and runes
@@ -100,7 +108,18 @@ export function scanGo(source: string): Token[] {
 					continue;
 				}
 				const escape = source[position + 1];
-				const simple: Record<string, number> = { a: 7, b: 8, f: 12, n: 10, r: 13, t: 9, v: 11, '\\': 92, "'": 39, '"': 34 };
+				const simple: Record<string, number> = {
+					a: 7,
+					b: 8,
+					f: 12,
+					n: 10,
+					r: 13,
+					t: 9,
+					v: 11,
+					'\\': 92,
+					"'": 39,
+					'"': 34,
+				};
 				if (escape in simple) {
 					bytes.push(simple[escape]);
 					position += 2;
@@ -109,7 +128,12 @@ export function scanGo(source: string): Token[] {
 					position += 4;
 				} else if (escape === 'u' || escape === 'U') {
 					const length = escape === 'u' ? 4 : 8;
-					bytes.push(...Buffer.from(String.fromCodePoint(parseInt(source.slice(position + 2, position + 2 + length), 16)), 'utf8'));
+					bytes.push(
+						...Buffer.from(
+							String.fromCodePoint(parseInt(source.slice(position + 2, position + 2 + length), 16)),
+							'utf8',
+						),
+					);
 					position += 2 + length;
 				} else {
 					bytes.push(parseInt(source.slice(position + 1, position + 4), 8));
@@ -172,7 +196,9 @@ export function extractCases(source: string, upstream: Upstream): PortedStatemen
 		if (!read) return;
 		const name = [...braceNames].reverse().find((brace) => brace.name !== null)?.name;
 		const sqlMode = name ? upstream.sqlModes[name] : undefined;
-		statements.push(sqlMode ? { line: tokens[start].line, sql: read.text, sqlMode } : { line: tokens[start].line, sql: read.text });
+		statements.push(
+			sqlMode ? { line: tokens[start].line, sql: read.text, sqlMode } : { line: tokens[start].line, sql: read.text },
+		);
 	};
 
 	for (let index = 0; index < tokens.length; index++) {
@@ -185,7 +211,10 @@ export function extractCases(source: string, upstream: Upstream): PortedStatemen
 				continue;
 			}
 			const isStringList = tokens[index - 1]?.value === 'string' && tokens[index - 2]?.value === ']';
-			braceNames.push({ name: assignedName, isStringList: isStringList && assignedName !== null && upstream.statementLists.includes(assignedName) });
+			braceNames.push({
+				name: assignedName,
+				isStringList: isStringList && assignedName !== null && upstream.statementLists.includes(assignedName),
+			});
 			assignedName = null;
 			if (upstream.suite === 'tidb' && next?.kind === 'string') {
 				const read = readString(index + 1);
@@ -198,12 +227,18 @@ export function extractCases(source: string, upstream: Upstream): PortedStatemen
 			braceNames.pop();
 			continue;
 		}
-		if (token.kind === 'word' && (token.value === 'input' || token.value === 'query') && next?.value === ':' && upstream.suite !== 'tidb') {
+		if (
+			token.kind === 'word' && (token.value === 'input' || token.value === 'query') && next?.value === ':'
+			&& upstream.suite !== 'tidb'
+		) {
 			add(index + 2);
 			continue;
 		}
 		const brace = braceNames.at(-1);
-		if (brace?.isStringList && token.kind === 'string' && (tokens[index - 1]?.value === '{' || tokens[index - 1]?.value === ',')) add(index);
+		if (
+			brace?.isStringList && token.kind === 'string'
+			&& (tokens[index - 1]?.value === '{' || tokens[index - 1]?.value === ',')
+		) add(index);
 	}
 	return statements;
 }
@@ -211,8 +246,12 @@ export function extractCases(source: string, upstream: Upstream): PortedStatemen
 async function download(upstream: Upstream, directory: string): Promise<string> {
 	const path = join(directory, upstream.repository.replace('/', '-'), upstream.commit, upstream.path);
 	if (!existsSync(path)) {
-		const response = await fetch(`https://raw.githubusercontent.com/${upstream.repository}/${upstream.commit}/${upstream.path}`);
-		if (!response.ok) throw new Error(`The download of ${upstream.repository}/${upstream.path} failed with HTTP ${response.status}.`);
+		const response = await fetch(
+			`https://raw.githubusercontent.com/${upstream.repository}/${upstream.commit}/${upstream.path}`,
+		);
+		if (!response.ok) {
+			throw new Error(`The download of ${upstream.repository}/${upstream.path} failed with HTTP ${response.status}.`);
+		}
 		mkdirSync(join(path, '..'), { recursive: true });
 		writeFileSync(path, Buffer.from(await response.arrayBuffer()));
 	}
@@ -221,7 +260,11 @@ async function download(upstream: Upstream, directory: string): Promise<string> 
 
 async function main() {
 	const directory = outsideRepository(process.argv[2] ?? join(homedir(), '.cache', 'open-grammar-mysql-test'));
-	const mysqlTest = new Set(readMysqlTestStatements(downloadMysqlTest(directory), ['.test', '.inc']).map((statement) => normalizeStatement(statement.sql)));
+	const mysqlTest = new Set(
+		readMysqlTestStatements(downloadMysqlTest(directory), ['.test', '.inc']).map((statement) =>
+			normalizeStatement(statement.sql)
+		),
+	);
 	const output = import.meta.dirname;
 	const sources: unknown[] = [];
 	const ported: unknown[] = [];
@@ -237,7 +280,9 @@ async function main() {
 			return true;
 		});
 		const inMysqlTest = distinct.filter((statement) => mysqlTest.has(normalizeStatement(statement.sql)));
-		const generic = inMysqlTest.filter((statement) => normalizeStatement(statement.sql).length <= longestGenericStatement);
+		const generic = inMysqlTest.filter((statement) =>
+			normalizeStatement(statement.sql).length <= longestGenericStatement
+		);
 		const kept = distinct.filter((statement) => !inMysqlTest.includes(statement) || generic.includes(statement));
 		for (const statement of kept) ported.push({ file, ...statement });
 		sources.push({
@@ -254,10 +299,15 @@ async function main() {
 			keptAsGeneric: generic.length,
 			kept: kept.length,
 		});
-		console.log(`${upstream.suite}: ${cases.length} cases, ${distinct.length} distinct, ${inMysqlTest.length} also in mysql-test, ${generic.length} of them kept as generic, ${kept.length} kept`);
+		console.log(
+			`${upstream.suite}: ${cases.length} cases, ${distinct.length} distinct, ${inMysqlTest.length} also in mysql-test, ${generic.length} of them kept as generic, ${kept.length} kept`,
+		);
 	}
 	writeFileSync(join(output, 'sources.json'), JSON.stringify(sources, null, '\t') + '\n');
-	writeFileSync(join(output, 'ported.json'), '[\n' + ported.map((statement) => JSON.stringify(statement)).join(',\n') + '\n]\n');
+	writeFileSync(
+		join(output, 'ported.json'),
+		'[\n' + ported.map((statement) => JSON.stringify(statement)).join(',\n') + '\n]\n',
+	);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) await main();

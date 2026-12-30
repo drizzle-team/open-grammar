@@ -11,28 +11,49 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { ClickhouseOptions } from '../../../dialects/clickhouse/src/dialect.ts';
 import { format } from '../../../dialects/clickhouse/src/format.ts';
-import { assertCommentsKept, assertFormatKeepsCorpus, corpusFormatOptions, standardComments } from '../../kit/format.ts';
+import {
+	assertCommentsKept,
+	assertFormatKeepsCorpus,
+	corpusFormatOptions,
+	standardComments,
+} from '../../kit/format.ts';
 import { corpusTexts, kit, treeOf } from '../kit.ts';
-import { readJson, type Entry } from './compare.ts';
+import { type Entry, readJson } from './compare.ts';
 import { withJudge } from './oracle.ts';
-
 
 const isJudge = process.argv.includes('--judge');
 const paths = process.argv.slice(2).filter((argument) => argument !== '--judge');
 const directory = isJudge ? import.meta.dirname : join(homedir(), '.cache', 'open-grammar-clickhouse-tests');
-const [corpusPath = join(directory, isJudge ? 'corpus.json' : 'corpus-full.json'), oraclePath = join(directory, isJudge ? 'corpus-oracle.json' : 'corpus-full-oracle.json')] = paths;
+const [
+	corpusPath = join(directory, isJudge ? 'corpus.json' : 'corpus-full.json'),
+	oraclePath = join(directory, isJudge ? 'corpus-oracle.json' : 'corpus-full-oracle.json'),
+] = paths;
 const entries = readJson<Entry[]>(corpusPath);
 const texts = corpusTexts(corpusPath, oraclePath);
-const accepted = texts.flatMap((text, index) => (text.isAccepted && kit.parse(text.sql, text.options).errors.length === 0 ? [{ ...text, settings: entries[index].settings }] : []));
+const accepted = texts.flatMap((
+	text,
+	index,
+) => (text.isAccepted && kit.parse(text.sql, text.options).errors.length === 0
+	? [{ ...text, settings: entries[index].settings }]
+	: [])
+);
 const started = performance.now();
 
 if (!isJudge) {
 	assertFormatKeepsCorpus(kit, accepted, { invariants: { tree: treeOf } });
 	assertCommentsKept(kit, accepted, { comments: [...standardComments, '# g\n', '#! h\n'], minimumChecked: 500 });
-	console.log(`${accepted.length} statements keep their tokens, their comments and their tree, ${((performance.now() - started) / 1000).toFixed(1)} s.`);
+	console.log(
+		`${accepted.length} statements keep their tokens, their comments and their tree, ${
+			((performance.now() - started) / 1000).toFixed(1)
+		} s.`,
+	);
 } else {
 	// The judge has no tree for an INSERT with inline data, so the tool compares the trees of the text before the data.
-	const head = (text: string, options: ClickhouseOptions): string => text.slice(0, kit.tokenize(text, options).tokens.find((token) => token.kind === 'INSERT_DATA')?.start ?? text.length);
+	const head = (text: string, options: ClickhouseOptions): string =>
+		text.slice(
+			0,
+			kit.tokenize(text, options).tokens.find((token) => token.kind === 'INSERT_DATA')?.start ?? text.length,
+		);
 	let withoutTree = 0;
 	const differences = await withJudge(async ({ judge }) => {
 		const found: string[] = [];
@@ -55,6 +76,10 @@ if (!isJudge) {
 		return found;
 	});
 	console.log(differences.join('\n----\n'));
-	console.log(`${accepted.length} statements compared with the judge, ${differences.length} differ, ${withoutTree} have no tree of the judge and are compared by the acceptance only, ${((performance.now() - started) / 1000).toFixed(1)} s.`);
+	console.log(
+		`${accepted.length} statements compared with the judge, ${differences.length} differ, ${withoutTree} have no tree of the judge and are compared by the acceptance only, ${
+			((performance.now() - started) / 1000).toFixed(1)
+		} s.`,
+	);
 	assert.deepEqual(differences, []);
 }

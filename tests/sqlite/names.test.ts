@@ -59,7 +59,10 @@ test('the same statements in upper case give the same problems', () => {
 test('rowid, oid and _rowid_ are columns of a table, except for a table WITHOUT ROWID', () => {
 	assert.deepEqual(messagesOf('select rowid, oid, _rowid_, users.ROWID from users'), []);
 	assert.deepEqual(messagesOf('select rowid from tags'), ['no such column: rowid']);
-	assert.deepEqual(messagesOf('create table w (a primary key) without rowid; select rowid from w; select oid from users'), ['no such column: rowid']);
+	assert.deepEqual(
+		messagesOf('create table w (a primary key) without rowid; select rowid from w; select oid from users'),
+		['no such column: rowid'],
+	);
 	assert.deepEqual(messagesOf('create table w (a primary key, b); select oid, b from w', null), []);
 });
 
@@ -77,7 +80,10 @@ test('an unqualified rowid of a join is the rowid of its one table, and ambiguou
 });
 
 test('the messages are the ones of SQLite, without a code and without a hint', () => {
-	const problems = createDocument('select nme, x.id from users; select * from userz; insert into users (nam) values (1); update users set nam = 1; select id from users, orders', { schema }).nameProblems();
+	const problems = createDocument(
+		'select nme, x.id from users; select * from userz; insert into users (nam) values (1); update users set nam = 1; select id from users, orders',
+		{ schema },
+	).nameProblems();
 	assert.deepEqual(
 		problems.map((problem) => [problem.kind, problem.message]),
 		[
@@ -95,8 +101,14 @@ test('the messages are the ones of SQLite, without a code and without a hint', (
 });
 
 test('a replacement quotes a name only where SQLite needs it', () => {
-	const description: SchemaDescription = { schemas: [{ name: 'main', relations: [{ name: 'Users', kind: 'table', columns: [{ name: 'Order' }, { name: 'first name' }] }] }, { name: 'temp', relations: [] }] };
-	const problems = createDocument('select ordr, first_nme from users; select * from userz', { schema: description }).nameProblems();
+	const description: SchemaDescription = {
+		schemas: [{
+			name: 'main',
+			relations: [{ name: 'Users', kind: 'table', columns: [{ name: 'Order' }, { name: 'first name' }] }],
+		}, { name: 'temp', relations: [] }],
+	};
+	const problems = createDocument('select ordr, first_nme from users; select * from userz', { schema: description })
+		.nameProblems();
 	assert.deepEqual(
 		problems.map((problem) => problem.replacements.map((replacement) => replacement.text)),
 		[['"Order"'], ['"first name"'], ['Users']],
@@ -112,7 +124,10 @@ test('a name that no column has is a value: a string in double quotes, and true 
 
 test('the rules of SQLite for names in queries', () => {
 	// An alias of the select list counts in WHERE, HAVING, ON and expressions of ORDER BY when no column has the name.
-	assert.deepEqual(messagesOf('select name as n, count(*) as c from users where n > 0 group by n having c > 1 order by n || 1'), []);
+	assert.deepEqual(
+		messagesOf('select name as n, count(*) as c from users where n > 0 group by n having c > 1 order by n || 1'),
+		[],
+	);
 	assert.deepEqual(messagesOf('select name as n from users where m > 0'), ['no such column: m']);
 	// Two output columns with the name: ORDER BY takes the first.
 	assert.deepEqual(messagesOf('select id as x, name as x from users order by x'), []);
@@ -132,16 +147,26 @@ test('the rules of SQLite for names in queries', () => {
 	// An expression column without an alias has the text of the expression as its name.
 	assert.deepEqual(messagesOf('select [count(*)], [ID + 1] from (select count(*), id + 1 from users)'), []);
 	assert.deepEqual(messagesOf('create table t2 as select count(*), name from users; select [count(*)] from t2'), []);
-	assert.deepEqual(messagesOf('select nickname from (select count(*) as c, name from users)'), ['no such column: nickname']);
+	assert.deepEqual(messagesOf('select nickname from (select count(*) as c, name from users)'), [
+		'no such column: nickname',
+	]);
 	// The columns of excluded need the qualifier.
-	assert.deepEqual(messagesOf('insert into orders (id) values (1) on conflict (id) do update set total = excluded.total + total'), []);
+	assert.deepEqual(
+		messagesOf('insert into orders (id) values (1) on conflict (id) do update set total = excluded.total + total'),
+		[],
+	);
 });
 
 test('the tables of the catalog exist in every schema, and a schema that the description does not hold proves nothing', () => {
-	assert.deepEqual(messagesOf('select * from sqlite_master, temp.sqlite_schema, main.sqlite_temp_master, pragma_table_list, json_each(\'[]\')'), []);
+	assert.deepEqual(
+		messagesOf(
+			"select * from sqlite_master, temp.sqlite_schema, main.sqlite_temp_master, pragma_table_list, json_each('[]')",
+		),
+		[],
+	);
 	assert.deepEqual(messagesOf('select * from aux.users'), []);
 	assert.deepEqual(messagesOf('select * from userz', { schemas: [{ name: 'main', relations: [] }] }), []);
-	assert.deepEqual(messagesOf('attach \'x.db\' as aux; select * from userz'), []);
+	assert.deepEqual(messagesOf("attach 'x.db' as aux; select * from userz"), []);
 	assert.deepEqual(messagesOf('create view v as select nickname from users; select * from v'), []);
 });
 
@@ -155,11 +180,16 @@ test('a definition with errors gives no problems in the text', () => {
 	assert.deepEqual(messagesOf('create table t (a,); select a from t'), []);
 	assert.deepEqual(messagesOf('alter table users add column; select nickname from users'), []);
 	assert.deepEqual(messagesOf('create table t (a); select a, b from t'), ['no such column: b']);
-	assert.deepEqual(messagesOf('create index i on users (name); select nickname from users'), ['no such column: nickname']);
+	assert.deepEqual(messagesOf('create index i on users (name); select nickname from users'), [
+		'no such column: nickname',
+	]);
 });
 
 test('DROP TABLE and DROP VIEW report a table that does not exist', () => {
-	assert.deepEqual(messagesOf('drop table userz; drop view if exists nosuch; drop view nosuch; drop table Users'), ['no such table: userz', 'no such view: nosuch']);
+	assert.deepEqual(messagesOf('drop table userz; drop view if exists nosuch; drop view nosuch; drop table Users'), [
+		'no such table: userz',
+		'no such view: nosuch',
+	]);
 });
 
 test('the document gives the problems of its current text and schema, and none for a statement with errors', () => {
@@ -167,21 +197,38 @@ test('the document gives the problems of its current text and schema, and none f
 	assert.deepEqual(document.nameProblems(), []);
 	document.setSchema(schema);
 	assert.equal(document.schema, schema);
-	assert.deepEqual(document.nameProblems().map((problem) => [problem.message, problem.start, problem.end, problem.statement]), [['no such column: nickname', 7, 15, 0]]);
+	assert.deepEqual(
+		document.nameProblems().map((problem) => [problem.message, problem.start, problem.end, problem.statement]),
+		[['no such column: nickname', 7, 15, 0]],
+	);
 	document.update('select 1; select nickname from users');
-	assert.deepEqual(document.nameProblems().map((problem) => [problem.message, problem.start, problem.statement]), [['no such column: nickname', 17, 1]]);
+	assert.deepEqual(document.nameProblems().map((problem) => [problem.message, problem.start, problem.statement]), [[
+		'no such column: nickname',
+		17,
+		1,
+	]]);
 	document.update('create index i on users (a); selec nickname from users');
 	assert.deepEqual(document.nameProblems().map((problem) => problem.message), ['no such column: a']);
 });
 
 test('CREATE INDEX checks its table and its columns, and CREATE TRIGGER its table, with the schema of the new object', () => {
 	assert.deepEqual(messagesOf('create index i on userz (name)'), ['no such table: main.userz']);
-	assert.deepEqual(messagesOf('create index i on users (nickname, Name collate nocase desc)'), ['no such column: nickname']);
+	assert.deepEqual(messagesOf('create index i on users (nickname, Name collate nocase desc)'), [
+		'no such column: nickname',
+	]);
 	assert.deepEqual(messagesOf('create index i on users (name) where nickname > 1'), ['no such column: nickname']);
-	assert.deepEqual(messagesOf('create index i on users (lower(nickname), orders.id, rowid)'), ['no such column: nickname', 'no such column: orders.id', 'no such column: rowid']);
+	assert.deepEqual(messagesOf('create index i on users (lower(nickname), orders.id, rowid)'), [
+		'no such column: nickname',
+		'no such column: orders.id',
+		'no such column: rowid',
+	]);
 	assert.deepEqual(messagesOf('create table pairs (a, b); create index i on pairs (a, b)'), []);
-	assert.deepEqual(messagesOf('create trigger t after insert on userz begin select 1; end'), ['no such table: main.userz']);
-	assert.deepEqual(messagesOf('create temp trigger t after insert on userz begin select 1; end'), ['no such table: userz']);
+	assert.deepEqual(messagesOf('create trigger t after insert on userz begin select 1; end'), [
+		'no such table: main.userz',
+	]);
+	assert.deepEqual(messagesOf('create temp trigger t after insert on userz begin select 1; end'), [
+		'no such table: userz',
+	]);
 	// SQLite checks the names of the body when the trigger runs.
 	assert.deepEqual(messagesOf('create trigger t after insert on users begin select nickname from userz; end'), []);
 });

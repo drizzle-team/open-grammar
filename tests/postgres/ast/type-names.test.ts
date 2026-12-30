@@ -39,7 +39,7 @@ test('type modifiers', () => {
 	assert.deepStrictEqual(typeData('national character(3)'), type(['bpchar'], { modifiers: [integer(3)] }));
 	assert.deepStrictEqual(typeData('timestamp(3) with time zone'), type(['timestamptz'], { modifiers: [integer(3)] }));
 	assert.deepStrictEqual(typeData('bit(8)'), type(['bit'], { modifiers: [integer(8)] }));
-	assert.deepStrictEqual(typeData('mytype(1, \'a\')'), type(['mytype'], { modifiers: [integer(1), string('a')] }));
+	assert.deepStrictEqual(typeData("mytype(1, 'a')"), type(['mytype'], { modifiers: [integer(1), string('a')] }));
 });
 
 test('char and bit without a length have the implied length 1', () => {
@@ -49,7 +49,11 @@ test('char and bit without a length have the implied length 1', () => {
 });
 
 test('a typed literal of char has no implied length', () => {
-	assert.deepStrictEqual(expressionData('char \'abc\''), { kind: 'cast', expression: string('abc'), type: type(['bpchar']) });
+	assert.deepStrictEqual(expressionData("char 'abc'"), {
+		kind: 'cast',
+		expression: string('abc'),
+		type: type(['bpchar']),
+	});
 });
 
 test('array bounds', () => {
@@ -62,9 +66,16 @@ test('array bounds', () => {
 test('interval fields and precision', () => {
 	assert.deepStrictEqual(typeData('interval'), type(['interval']));
 	assert.deepStrictEqual(typeData('interval year to month'), type(['interval'], { intervalFields: 'yearToMonth' }));
-	assert.deepStrictEqual(typeData('interval day to second(3)'), type(['interval'], { intervalFields: 'dayToSecond', modifiers: [integer(3)] }));
+	assert.deepStrictEqual(
+		typeData('interval day to second(3)'),
+		type(['interval'], { intervalFields: 'dayToSecond', modifiers: [integer(3)] }),
+	);
 	assert.deepStrictEqual(typeData('interval(2)'), type(['interval'], { modifiers: [integer(2)] }));
-	assert.deepStrictEqual(expressionData('interval \'1\' hour'), { kind: 'cast', expression: string('1'), type: type(['interval'], { intervalFields: 'hour' }) });
+	assert.deepStrictEqual(expressionData("interval '1' hour"), {
+		kind: 'cast',
+		expression: string('1'),
+		type: type(['interval'], { intervalFields: 'hour' }),
+	});
 });
 
 test('SETOF', () => {

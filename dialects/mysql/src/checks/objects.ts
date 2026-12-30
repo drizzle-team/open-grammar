@@ -1,9 +1,25 @@
+import { firstToken, tokensOf } from '../../../../shared/ast/cst.ts';
 import type { CheckError } from '../../../../shared/parser/dialect.ts';
 import type { CstElement, CstNode, CstToken } from '../../../../shared/parser/types.ts';
-import { checkError, isToken, stringValue, syntaxError } from './helpers.ts';
-import { firstToken, tokensOf } from '../../../../shared/ast/cst.ts';
 import { nodePartsOf, partsOf } from '../ast/cst.ts';
-import { alterDatabaseOptions, alterLogfileGroupOptions, alterTablespaceOptions, checkNoCommas, checkOptions, checkValue, createDatabaseOptions, createLogfileGroupOptions, createTablespaceOptions, engineValue, firstOf, itemsOf, optionKey, optionsOf, undoTablespaceOptions } from './options.ts';
+import { checkError, isToken, stringValue, syntaxError } from './helpers.ts';
+import {
+	alterDatabaseOptions,
+	alterLogfileGroupOptions,
+	alterTablespaceOptions,
+	checkNoCommas,
+	checkOptions,
+	checkValue,
+	createDatabaseOptions,
+	createLogfileGroupOptions,
+	createTablespaceOptions,
+	engineValue,
+	firstOf,
+	itemsOf,
+	optionKey,
+	optionsOf,
+	undoTablespaceOptions,
+} from './options.ts';
 
 // DROP.
 
@@ -21,7 +37,12 @@ const dropKinds: Readonly<Record<string, DropKind>> = {
 	DATABASE: { hasList: false, hasIfExists: true, isQualified: false, options: [] },
 	TABLESPACE: { hasList: false, hasIfExists: false, isQualified: false, options: ['ENGINE', 'STORAGE ENGINE', 'WAIT'] },
 	'UNDO TABLESPACE': { hasList: false, hasIfExists: false, isQualified: false, options: ['ENGINE', 'STORAGE ENGINE'] },
-	'LOGFILE GROUP': { hasList: false, hasIfExists: false, isQualified: false, options: ['ENGINE', 'STORAGE ENGINE', 'WAIT'] },
+	'LOGFILE GROUP': {
+		hasList: false,
+		hasIfExists: false,
+		isQualified: false,
+		options: ['ENGINE', 'STORAGE ENGINE', 'WAIT'],
+	},
 	'RESOURCE GROUP': { hasList: false, hasIfExists: false, isQualified: false, options: ['FORCE'] },
 };
 
@@ -34,7 +55,9 @@ export function checkDropObject(node: CstNode, source: string): CheckError | und
 	const ifExists = nodePartsOf(node, 'if_exists_clause')[0];
 	if (ifExists !== undefined && !kind.hasIfExists) return syntaxError(ifExists, source);
 	const names = nodePartsOf(node, 'qualified_name');
-	if (!kind.isQualified) for (const name of names) if (name.children.length > 1) return syntaxError(name.children[1], source);
+	if (!kind.isQualified) {
+		for (const name of names) if (name.children.length > 1) return syntaxError(name.children[1], source);
+	}
 	if (!kind.hasList && names.length > 1) return syntaxError(tokenAfter(node, names[0]), source);
 	const optionList = nodePartsOf(node, 'drop_option_list')[0];
 	if (optionList === undefined) return undefined;
@@ -59,13 +82,19 @@ export function tokenAfter(node: CstNode, element: CstElement): CstToken {
 // Databases and tablespaces.
 
 export function checkCreateDatabase(node: CstNode, source: string): CheckError | undefined {
-	return firstOf([checkNoCommas(nodePartsOf(node, 'definition_option_list'), source), checkOptions(optionsOf(node, () => false), createDatabaseOptions, source)]);
+	return firstOf([
+		checkNoCommas(nodePartsOf(node, 'definition_option_list'), source),
+		checkOptions(optionsOf(node, () => false), createDatabaseOptions, source),
+	]);
 }
 
 export function checkAlterDatabase(node: CstNode, source: string): CheckError | undefined {
 	const comma = partsOf(node).find((part) => isToken(part, ','));
 	if (comma !== undefined) return syntaxError(comma, source);
-	return firstOf([checkNoCommas(nodePartsOf(node, 'definition_option_list'), source), checkOptions(optionsOf(node, () => false), alterDatabaseOptions, source)]);
+	return firstOf([
+		checkNoCommas(nodePartsOf(node, 'definition_option_list'), source),
+		checkOptions(optionsOf(node, () => false), alterDatabaseOptions, source),
+	]);
 }
 
 export function checkCreateTablespace(node: CstNode, source: string): CheckError | undefined {
@@ -80,11 +109,14 @@ export function checkAlterTablespace(node: CstNode, source: string): CheckError 
 
 export function checkLogfileGroup(node: CstNode, source: string): CheckError | undefined {
 	const isCreate = tokensOf(node)[0].kind === 'CREATE';
-	return checkOptions(optionsOf(node, () => false), isCreate ? createLogfileGroupOptions : alterLogfileGroupOptions, source);
+	return checkOptions(
+		optionsOf(node, () => false),
+		isCreate ? createLogfileGroupOptions : alterLogfileGroupOptions,
+		source,
+	);
 }
 
 // Servers and spatial reference systems.
-
 
 /** PORT takes a number, and the other options take a string. */
 export function checkServerOptions(node: CstNode, source: string): CheckError | undefined {
@@ -131,14 +163,24 @@ export function checkCreateSpatialReferenceSystem(node: CstNode, source: string)
 		seen.add(word.kind);
 		if (word.kind === 'NAME') {
 			const name = stringValue(tokens[index + 1], source);
-			if (name === '' || name.trim() !== name) return checkError(3710, "The spatial reference system name can't be an empty string or start or end with whitespace.", tokens[index + 1]);
+			if (name === '' || name.trim() !== name) {
+				return checkError(
+					3710,
+					"The spatial reference system name can't be an empty string or start or end with whitespace.",
+					tokens[index + 1],
+				);
+			}
 		}
 		if (word.kind === 'ORGANIZATION') {
 			const identifier = tokens[index + 4];
-			if (numberValue(identifier, source) > sridLimit) return checkError(1690, `IDENTIFIED BY value is out of range in '${statement}'`, identifier);
+			if (numberValue(identifier, source) > sridLimit) {
+				return checkError(1690, `IDENTIFIED BY value is out of range in '${statement}'`, identifier);
+			}
 		}
 	}
-	for (const required of ['NAME', 'DEFINITION']) if (!seen.has(required)) return checkError(3708, `Missing mandatory attribute ${required}.`, node);
+	for (const required of ['NAME', 'DEFINITION']) {
+		if (!seen.has(required)) return checkError(3708, `Missing mandatory attribute ${required}.`, node);
+	}
 	return undefined;
 }
 

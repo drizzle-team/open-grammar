@@ -1,9 +1,9 @@
 import type { AstNode as AnyDialectNode, Statement as AnyDialectStatement } from '../../../shared/ast/dialects.ts';
-import type { DialectEffect, SummaryWords } from '../../../shared/summary.ts';
 import * as shared from '../../../shared/ast/walk.ts';
+import type { DialectEffect, SummaryWords } from '../../../shared/summary.ts';
 import { childFields } from './ast/schema.ts';
-import type { AstNode } from './ast/types/nodes.ts';
 import type { FunctionCall } from './ast/types/expressions.ts';
+import type { AstNode } from './ast/types/nodes.ts';
 import type { Statement } from './ast/types/statement.ts';
 import { caseInsensitiveFunctions, caseSensitiveFunctions, tableFunctions } from './completion/data.ts';
 
@@ -19,7 +19,16 @@ import { caseInsensitiveFunctions, caseSensitiveFunctions, tableFunctions } from
 // gives such a call as a write, so that a caller that runs only reads makes no requests to other systems.
 
 /** The queries and the other statements that only read, apart from the parts of a query that write. */
-const readKinds: ReadonlySet<string> = new Set(['select', 'setOperation', 'show', 'describe', 'existsObject', 'checkTable', 'checkGrant', 'explainTransaction']);
+const readKinds: ReadonlySet<string> = new Set([
+	'select',
+	'setOperation',
+	'show',
+	'describe',
+	'existsObject',
+	'checkTable',
+	'checkGrant',
+	'explainTransaction',
+]);
 
 /** The statements that give rows, besides the queries. */
 const rowKinds: ReadonlySet<string> = new Set([...readKinds, 'explain', 'kill', 'optimize', 'backup']);
@@ -29,9 +38,21 @@ const insensitiveNames: ReadonlySet<string> = new Set(caseInsensitiveFunctions.m
 
 /** The known functions that change a state or reach another system, in lower case. */
 const effectFunctions: ReadonlySet<string> = new Set(
-	['AIClassify', 'AIEmbed', 'AIExtract', 'AIFilter', 'AIGenerate', 'AIRedact', 'AISimilarity', 'AITranslate', 'generateSerialID', 'hasColumnInTable', 'logTrace', 'dictHas', 'dictIsIn'].map((name) =>
-		name.toLowerCase(),
-	),
+	[
+		'AIClassify',
+		'AIEmbed',
+		'AIExtract',
+		'AIFilter',
+		'AIGenerate',
+		'AIRedact',
+		'AISimilarity',
+		'AITranslate',
+		'generateSerialID',
+		'hasColumnInTable',
+		'logTrace',
+		'dictHas',
+		'dictIsIn',
+	].map((name) => name.toLowerCase()),
 );
 
 function hasEffect(name: string): boolean {
@@ -41,12 +62,62 @@ function hasEffect(name: string): boolean {
 
 /** The table functions that read from another system or run a program. The other table functions read the server. */
 const requestTableFunctions: ReadonlySet<string> = new Set([
-	'arrowFlight', 'arrowflight', 'azureBlobStorage', 'azureBlobStorageCluster', 'bigquery', 'cluster', 'clusterAllReplicas', 'cosn', 'deltaLake', 'deltaLakeAzure',
-	'deltaLakeAzureCluster', 'deltaLakeCluster', 'deltaLakeS3', 'deltaLakeS3Cluster', 'elasticsearch', 'executable', 'fileCluster', 'gcs', 'hdfs', 'hdfsCluster',
-	'hive', 'hudi', 'hudiCluster', 'iceberg', 'icebergAzure', 'icebergAzureCluster', 'icebergCluster', 'icebergHDFS', 'icebergHDFSCluster', 'icebergLocalCluster',
-	'icebergS3', 'icebergS3Cluster', 'jdbc', 'mongodb', 'mysql', 'odbc', 'oss', 'paimon', 'paimonAzure', 'paimonAzureCluster', 'paimonCluster', 'paimonHDFS',
-	'paimonHDFSCluster', 'paimonS3', 'paimonS3Cluster', 'postgresql', 'prometheusQuery', 'prometheusQueryRange', 'redis', 'remote', 'remoteSecure', 's3', 's3Cluster',
-	'url', 'urlCluster', 'ytsaurus',
+	'arrowFlight',
+	'arrowflight',
+	'azureBlobStorage',
+	'azureBlobStorageCluster',
+	'bigquery',
+	'cluster',
+	'clusterAllReplicas',
+	'cosn',
+	'deltaLake',
+	'deltaLakeAzure',
+	'deltaLakeAzureCluster',
+	'deltaLakeCluster',
+	'deltaLakeS3',
+	'deltaLakeS3Cluster',
+	'elasticsearch',
+	'executable',
+	'fileCluster',
+	'gcs',
+	'hdfs',
+	'hdfsCluster',
+	'hive',
+	'hudi',
+	'hudiCluster',
+	'iceberg',
+	'icebergAzure',
+	'icebergAzureCluster',
+	'icebergCluster',
+	'icebergHDFS',
+	'icebergHDFSCluster',
+	'icebergLocalCluster',
+	'icebergS3',
+	'icebergS3Cluster',
+	'jdbc',
+	'mongodb',
+	'mysql',
+	'odbc',
+	'oss',
+	'paimon',
+	'paimonAzure',
+	'paimonAzureCluster',
+	'paimonCluster',
+	'paimonHDFS',
+	'paimonHDFSCluster',
+	'paimonS3',
+	'paimonS3Cluster',
+	'postgresql',
+	'prometheusQuery',
+	'prometheusQueryRange',
+	'redis',
+	'remote',
+	'remoteSecure',
+	's3',
+	's3Cluster',
+	'url',
+	'urlCluster',
+	'ytsaurus',
 ]);
 const knownTableFunctions: ReadonlySet<string> = new Set(tableFunctions);
 
@@ -59,7 +130,11 @@ function isKnownFunction(name: string): boolean {
 function callCommand(call: FunctionCall, isTableFunction: boolean): string | null {
 	if (call.name.length !== 1) return 'FUNCTION';
 	const name = call.name[0];
-	if (isTableFunction) return !knownTableFunctions.has(name) || requestTableFunctions.has(name) ? 'TABLE FUNCTION' : null;
+	if (isTableFunction) {
+		return !knownTableFunctions.has(name) || requestTableFunctions.has(name)
+			? 'TABLE FUNCTION'
+			: null;
+	}
 	if (!isKnownFunction(name) || hasEffect(name)) return 'FUNCTION';
 	return null;
 }
@@ -87,8 +162,20 @@ function wordsOfKind(kind: string): string {
 	return kind.replace(/([A-Z])/g, ' $1').toUpperCase();
 }
 
-const accessWords: Readonly<Record<string, string>> = { user: 'USER', role: 'ROLE', quota: 'QUOTA', rowPolicy: 'ROW POLICY', settingsProfile: 'SETTINGS PROFILE', maskingPolicy: 'MASKING POLICY' };
-const namedObjectWords: Readonly<Record<string, string>> = { namedCollection: 'NAMED COLLECTION', workload: 'WORKLOAD', resource: 'RESOURCE', handler: 'HANDLER' };
+const accessWords: Readonly<Record<string, string>> = {
+	user: 'USER',
+	role: 'ROLE',
+	quota: 'QUOTA',
+	rowPolicy: 'ROW POLICY',
+	settingsProfile: 'SETTINGS PROFILE',
+	maskingPolicy: 'MASKING POLICY',
+};
+const namedObjectWords: Readonly<Record<string, string>> = {
+	namedCollection: 'NAMED COLLECTION',
+	workload: 'WORKLOAD',
+	resource: 'RESOURCE',
+	handler: 'HANDLER',
+};
 
 /** The command of a statement of the ClickHouse AST. */
 export function commandOf(statement: Statement): string {
@@ -105,10 +192,14 @@ export function commandOf(statement: Statement): string {
 		case 'createTableAs':
 			return `${statement.mode === 'attach' ? 'ATTACH' : statement.mode === 'replace' ? 'REPLACE' : 'CREATE'} TABLE`;
 		case 'createView':
-			return `${statement.mode === 'attach' ? 'ATTACH' : 'CREATE'} ${statement.isMaterialized ? 'MATERIALIZED VIEW' : 'VIEW'}`;
+			return `${statement.mode === 'attach' ? 'ATTACH' : 'CREATE'} ${
+				statement.isMaterialized ? 'MATERIALIZED VIEW' : 'VIEW'
+			}`;
 		case 'createDatabase':
 		case 'createDictionary':
-			return `${statement.mode === 'attach' ? 'ATTACH' : 'CREATE'} ${statement.kind === 'createDatabase' ? 'DATABASE' : 'DICTIONARY'}`;
+			return `${statement.mode === 'attach' ? 'ATTACH' : 'CREATE'} ${
+				statement.kind === 'createDatabase' ? 'DATABASE' : 'DICTIONARY'
+			}`;
 		case 'createSqlFunction':
 		case 'createWasmFunction':
 			return 'CREATE FUNCTION';
@@ -120,7 +211,9 @@ export function commandOf(statement: Statement): string {
 		case 'createNamedObject':
 		case 'alterNamedObject':
 		case 'dropNamedObject':
-			return `${statement.kind.slice(0, -'NamedObject'.length).toUpperCase()} ${namedObjectWords[statement.objectType]}`;
+			return `${statement.kind.slice(0, -'NamedObject'.length).toUpperCase()} ${
+				namedObjectWords[statement.objectType]
+			}`;
 		case 'drop':
 		case 'detach':
 			return `${statement.kind.toUpperCase()} ${statement.objectType.toUpperCase()}`;
@@ -171,7 +264,9 @@ function statementEffect(node: Statement): { writes: Write[]; returnsRows: boole
 	switch (node.kind) {
 		case 'queryOutput': {
 			const inner = statementEffect(node.statement);
-			const writes = node.outfile === null ? inner.writes : [...inner.writes, { node: node.outfile, command: 'INTO OUTFILE' }];
+			const writes = node.outfile === null
+				? inner.writes
+				: [...inner.writes, { node: node.outfile, command: 'INTO OUTFILE' }];
 			return { writes, returnsRows: inner.returnsRows && node.outfile === null };
 		}
 		case 'parallel': {
@@ -200,8 +295,41 @@ function effectOf(statement: AnyDialectStatement): DialectEffect {
 
 /** The words of the ClickHouse commands for a statement with an error, which has no AST, and the effect of each statement. */
 export const summaryWords: SummaryWords = {
-	objectWords: new Set(['TABLE', 'TABLES', 'VIEW', 'DATABASE', 'DICTIONARY', 'DICTIONARIES', 'FUNCTION', 'INDEX', 'PROJECTION', 'USER', 'ROLE', 'QUOTA', 'POLICY', 'PROFILE', 'COLLECTION', 'WORKLOAD', 'RESOURCE', 'HANDLER']),
-	modifiers: new Set(['OR', 'REPLACE', 'TEMPORARY', 'MATERIALIZED', 'IF', 'NOT', 'EXISTS', 'UNIQUE', 'HYPOTHETICAL', 'ROW', 'SETTINGS', 'MASKING', 'NAMED']),
+	objectWords: new Set([
+		'TABLE',
+		'TABLES',
+		'VIEW',
+		'DATABASE',
+		'DICTIONARY',
+		'DICTIONARIES',
+		'FUNCTION',
+		'INDEX',
+		'PROJECTION',
+		'USER',
+		'ROLE',
+		'QUOTA',
+		'POLICY',
+		'PROFILE',
+		'COLLECTION',
+		'WORKLOAD',
+		'RESOURCE',
+		'HANDLER',
+	]),
+	modifiers: new Set([
+		'OR',
+		'REPLACE',
+		'TEMPORARY',
+		'MATERIALIZED',
+		'IF',
+		'NOT',
+		'EXISTS',
+		'UNIQUE',
+		'HYPOTHETICAL',
+		'ROW',
+		'SETTINGS',
+		'MASKING',
+		'NAMED',
+	]),
 	aliases: { WITH: 'SELECT', FROM: 'SELECT', DESC: 'DESCRIBE', START: 'BEGIN TRANSACTION', BEGIN: 'BEGIN TRANSACTION' },
 	effectOf,
 };

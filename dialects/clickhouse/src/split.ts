@@ -17,7 +17,11 @@ export function splitStatements(tokens: readonly LexToken[]): StatementRange[] {
 		if (token.isTrivia) continue;
 		const isTerminator = token.kind === ';' || token.kind === 'VERTICAL_DELIMITER';
 		if (isTerminator) {
-			ranges.push(first < 0 ? { start: index, end: index, terminator: index } : { start: first, end: last + 1, terminator: index });
+			ranges.push(
+				first < 0
+					? { start: index, end: index, terminator: index }
+					: { start: first, end: last + 1, terminator: index },
+			);
 			first = -1;
 			hasData = false;
 			continue;

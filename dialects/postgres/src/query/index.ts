@@ -2,13 +2,15 @@ import { expression, indexElement } from './ast.ts';
 import { namesIn, type TextNames } from './names.ts';
 import { parse, parseAst } from './parse.ts';
 
+export { applyEdits, type TextEdit } from '../../../../shared/ast/edits.ts';
+export { AstBuildError } from '../../../../shared/ast/errors.ts';
 export type * from '../../../../shared/parser/types.ts';
+export type { CreatePolicy, RoleSpecification } from '../ast/types/access.ts';
 export type * from '../ast/types/expressions.ts';
 export type * from '../ast/types/node.ts';
 export type { AstNode } from '../ast/types/nodes.ts';
 export type * from '../ast/types/options.ts';
 export type * from '../ast/types/queries.ts';
-export type { CreatePolicy, RoleSpecification } from '../ast/types/access.ts';
 export type {
 	CheckConstraint,
 	ColumnCheck,
@@ -38,14 +40,26 @@ export type {
 	TableConstraint,
 	UniqueConstraint,
 } from '../ast/types/tables.ts';
-export { AstBuildError } from '../../../../shared/ast/errors.ts';
+export { tokenize, tokenValue } from '../lexer.ts';
+export {
+	type AstNodeKind,
+	childrenOf,
+	type KindVisitor,
+	nodeFrom,
+	type NodeLike,
+	type NodeOfKind,
+	type NodePath,
+	rewrite,
+	type RewriteRules,
+	type VisitFunction,
+	type Visitor,
+	type VisitResult,
+	walk,
+} from '../utils/ast.ts';
+export * as utils from '../utils/index.ts';
 export * as ast from './ast.ts';
 export type { AstDefinition } from './definition.ts';
 export { buildAst, parse, parseAst, type ParsedAst, type QueryStatement } from './parse.ts';
-export { tokenize, tokenValue } from '../lexer.ts';
-export { childrenOf, nodeFrom, rewrite, walk, type AstNodeKind, type KindVisitor, type NodeLike, type NodeOfKind, type NodePath, type RewriteRules, type VisitFunction, type VisitResult, type Visitor } from '../utils/ast.ts';
-export { applyEdits, type TextEdit } from '../../../../shared/ast/edits.ts';
-export * as utils from '../utils/index.ts';
 
 export type { TextNames } from './names.ts';
 
@@ -70,4 +84,9 @@ export function readNames(kind: 'query' | 'expression', source: string): TextNam
 	}
 }
 
-export type { SchemaColumn, SchemaDescription, SchemaNamespace, SchemaRelation } from '../../../../shared/names/index.ts';
+export type {
+	SchemaColumn,
+	SchemaDescription,
+	SchemaNamespace,
+	SchemaRelation,
+} from '../../../../shared/names/index.ts';

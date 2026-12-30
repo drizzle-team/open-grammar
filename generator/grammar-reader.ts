@@ -77,7 +77,17 @@ export interface Grammar {
 	readonly sourceName?: string;
 }
 
-type TokenKind = 'identifier' | 'character' | 'string' | 'directive' | 'tag' | 'code' | 'number' | 'punctuation' | 'separator' | 'end';
+type TokenKind =
+	| 'identifier'
+	| 'character'
+	| 'string'
+	| 'directive'
+	| 'tag'
+	| 'code'
+	| 'number'
+	| 'punctuation'
+	| 'separator'
+	| 'end';
 
 interface Token {
 	readonly kind: TokenKind;
@@ -324,7 +334,9 @@ export function readGrammar(source: string): Grammar {
 				}
 				advance();
 			}
-		} else if (directive === '%left' || directive === '%right' || directive === '%nonassoc' || directive === '%precedence') {
+		} else if (
+			directive === '%left' || directive === '%right' || directive === '%nonassoc' || directive === '%precedence'
+		) {
 			precedenceLevel++;
 			const associativity = directive.slice(1) as Associativity;
 			while (isArgument()) {
@@ -367,8 +379,13 @@ export function readGrammar(source: string): Grammar {
 				advance();
 			}
 			const [name, keywordToken, category, label] = parts;
-			if (parts.length !== 4 || !/^[a-z_]+$/.test(name) || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(keywordToken) || !/^[a-z_]+$/.test(category)) {
-				tokenizer.fail('A %keyword line must be "%keyword name TOKEN category bare-label|as-label", with the name and the category in lower case.');
+			if (
+				parts.length !== 4 || !/^[a-z_]+$/.test(name) || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(keywordToken)
+				|| !/^[a-z_]+$/.test(category)
+			) {
+				tokenizer.fail(
+					'A %keyword line must be "%keyword name TOKEN category bare-label|as-label", with the name and the category in lower case.',
+				);
 			}
 			if (label !== 'bare-label' && label !== 'as-label') {
 				tokenizer.fail(`The keyword label ${label} is unknown. Use bare-label or as-label.`);
@@ -442,7 +459,10 @@ export function readGrammar(source: string): Grammar {
 			let line = token.line;
 			let isEmptyMarked = false;
 			let isLineSet = false;
-			while (!(token.kind === 'punctuation' && (token.text === '|' || token.text === ';')) && token.kind !== 'separator' && token.kind !== 'end' && !token.isRuleStart) {
+			while (
+				!(token.kind === 'punctuation' && (token.text === '|' || token.text === ';')) && token.kind !== 'separator'
+				&& token.kind !== 'end' && !token.isRuleStart
+			) {
 				if (!isLineSet) {
 					line = token.line;
 					isLineSet = true;

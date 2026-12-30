@@ -24,6 +24,8 @@ jobs:
           cache: npm
 
       - run: npm ci
+      - run: npm run format:check
+      - run: npm run lint:check
       - run: npm run typecheck
       # The comparison of the tables with Bison needs Bison 3.8.2, which this runner image has.
       - run: npm test

@@ -1,8 +1,15 @@
+import { setOnce } from '../../../../../shared/ast/clauses.ts';
+import {
+	childOf,
+	createNode,
+	findChild,
+	hasToken,
+	productionOf,
+	unexpectedNode,
+} from '../../../../../shared/ast/cst.ts';
 import type { ProductionText } from '../../../../../shared/ast/typed-cst.ts';
 import type { CstNodes } from '../../generated/cst.ts';
-import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
-import { setOnce } from '../../../../../shared/ast/clauses.ts';
-import { childOf, createNode, findChild, hasToken, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import { type BuildContext, childrenOfKind, wordOf } from '../cst.ts';
 import type {
 	AlterDefaultPrivileges,
 	DefaultPrivilegesTarget,
@@ -32,7 +39,13 @@ export function buildPrivileges(ctx: BuildContext, node: CstNodes['privileges'])
 	const list = findChild(node, 'privilege_list');
 	if (list !== null) return buildPrivilegeList(ctx, list);
 	const columns = findChild(node, 'columnList');
-	return [createNode<Privilege>(node, { kind: 'privilege', name: null, columns: columns === null ? [] : buildNameList(ctx, columns) })];
+	return [
+		createNode<Privilege>(node, {
+			kind: 'privilege',
+			name: null,
+			columns: columns === null ? [] : buildNameList(ctx, columns),
+		}),
+	];
 }
 
 /** Builds a privilege_list, also as the granted roles of a role grant. */
@@ -45,7 +58,11 @@ export function buildPrivilegeList(ctx: BuildContext, node: CstNodes['privilege_
 		else name = first.kind.toLowerCase();
 		const columns = findChild(item, 'opt_column_list');
 		const list = columns === null ? null : findChild(columns, 'columnList');
-		return createNode<Privilege>(item, { kind: 'privilege', name, columns: list === null ? [] : buildNameList(ctx, list) });
+		return createNode<Privilege>(item, {
+			kind: 'privilege',
+			name,
+			columns: list === null ? [] : buildNameList(ctx, list),
+		});
 	});
 }
 
@@ -89,7 +106,11 @@ export function buildGrantTarget(ctx: BuildContext, node: CstNodes['privilege_ta
 	if (first.type !== 'token') throw unexpectedNode(node);
 	const routineType = routineTypes[first.kind];
 	if (routineType !== undefined) {
-		return createNode<GrantRoutines>(node, { kind: 'grantRoutines', routineType, routines: buildFunctionSignatureList(ctx, childOf(node, 'function_with_argtypes_list')) });
+		return createNode<GrantRoutines>(node, {
+			kind: 'grantRoutines',
+			routineType,
+			routines: buildFunctionSignatureList(ctx, childOf(node, 'function_with_argtypes_list')),
+		});
 	}
 	if (first.kind === 'LARGE_P') {
 		return createNode<GrantLargeObjects>(node, {
@@ -99,7 +120,11 @@ export function buildGrantTarget(ctx: BuildContext, node: CstNodes['privilege_ta
 	}
 	const second = node.children[1];
 	if (first.kind === 'ALL' && second?.type === 'token' && schemaObjectTypes[second.kind] !== undefined) {
-		return createNode<GrantAllInSchemas>(node, { kind: 'grantAllInSchemas', objectType: schemaObjectTypes[second.kind], schemas: buildNameList(ctx, childOf(node, 'name_list')) });
+		return createNode<GrantAllInSchemas>(node, {
+			kind: 'grantAllInSchemas',
+			objectType: schemaObjectTypes[second.kind],
+			schemas: buildNameList(ctx, childOf(node, 'name_list')),
+		});
 	}
 	throw unexpectedNode(node);
 }
@@ -109,7 +134,9 @@ function buildTargetNames(ctx: BuildContext, node: CstNodes['privilege_target'])
 	if (qualified !== null) return buildQualifiedNameList(ctx, qualified);
 	const parameters = findChild(node, 'parameter_name_list');
 	if (parameters !== null) {
-		return childrenOfKind(parameters, 'parameter_name').map((item) => childrenOfKind(item, 'ColId').map((part) => wordOf(ctx.source, part)));
+		return childrenOfKind(parameters, 'parameter_name').map((item) =>
+			childrenOfKind(item, 'ColId').map((part) => wordOf(ctx.source, part))
+		);
 	}
 	return buildNameList(ctx, childOf(node, 'name_list')).map((name) => [name]);
 }
@@ -145,7 +172,9 @@ export function buildGrantedBy(ctx: BuildContext, node: CstNodes['opt_granted_by
 
 function buildTarget(ctx: BuildContext, node: CstNodes['GrantStmt' | 'RevokeStmt' | 'DefACLAction']): GrantTarget {
 	const target = findChild(node, 'privilege_target');
-	return target === null ? buildDefaultPrivilegesTarget(childOf(node, 'defacl_privilege_target')) : buildGrantTarget(ctx, target);
+	return target === null
+		? buildDefaultPrivilegesTarget(childOf(node, 'defacl_privilege_target'))
+		: buildGrantTarget(ctx, target);
 }
 
 /** Builds a GrantStmt, or the GRANT form of DefACLAction. */
@@ -182,16 +211,15 @@ export function buildGrantRole(ctx: BuildContext, node: CstNodes['GrantRoleStmt'
 		kind: 'grantRole',
 		roles: buildPrivilegeList(ctx, childOf(node, 'privilege_list')),
 		grantees: buildRoleList(ctx, childOf(node, 'role_list')),
-		options:
-			options === null
-				? []
-				: childrenOfKind(options, 'grant_role_opt').map((item) =>
-						createNode<RoleGrantOption>(item, {
-							kind: 'roleGrantOption',
-							name: wordOf(ctx.source, childOf(item, 'ColLabel')),
-							isEnabled: !hasToken(childOf(item, 'grant_role_opt_value'), 'FALSE_P'),
-						}),
-					),
+		options: options === null
+			? []
+			: childrenOfKind(options, 'grant_role_opt').map((item) =>
+				createNode<RoleGrantOption>(item, {
+					kind: 'roleGrantOption',
+					name: wordOf(ctx.source, childOf(item, 'ColLabel')),
+					isEnabled: !hasToken(childOf(item, 'grant_role_opt_value'), 'FALSE_P'),
+				})
+			),
 		grantedBy: buildGrantedBy(ctx, childOf(node, 'opt_granted_by')),
 	});
 }
@@ -203,14 +231,25 @@ export function buildRevokeRole(ctx: BuildContext, node: CstNodes['RevokeRoleStm
 		kind: 'revokeRole',
 		roles: buildPrivilegeList(ctx, childOf(node, 'privilege_list')),
 		grantees: buildRoleList(ctx, childOf(node, 'role_list')),
-		options: option === null ? [] : [createNode<RoleGrantOption>(option, { kind: 'roleGrantOption', name: wordOf(ctx.source, option), isEnabled: false })],
+		options: option === null
+			? []
+			: [
+				createNode<RoleGrantOption>(option, {
+					kind: 'roleGrantOption',
+					name: wordOf(ctx.source, option),
+					isEnabled: false,
+				}),
+			],
 		grantedBy: buildGrantedBy(ctx, childOf(node, 'opt_granted_by')),
 		behavior: buildDropBehavior(ctx, childOf(node, 'opt_drop_behavior')),
 	});
 }
 
 /** Builds an AlterDefaultPrivilegesStmt. `FOR USER` is `FOR ROLE`. */
-export function buildAlterDefaultPrivileges(ctx: BuildContext, node: CstNodes['AlterDefaultPrivilegesStmt']): AlterDefaultPrivileges {
+export function buildAlterDefaultPrivileges(
+	ctx: BuildContext,
+	node: CstNodes['AlterDefaultPrivilegesStmt'],
+): AlterDefaultPrivileges {
 	const action = childOf(node, 'DefACLAction');
 	const fields: { roles: RoleSpecification[] | null; schemas: string[] | null } = { roles: null, schemas: null };
 	for (const item of childrenOfKind(childOf(node, 'DefACLOptionList'), 'DefACLOption')) {
@@ -225,4 +264,3 @@ export function buildAlterDefaultPrivileges(ctx: BuildContext, node: CstNodes['A
 		action: hasToken(action, 'REVOKE') ? buildRevoke(ctx, action) : buildGrant(ctx, action),
 	});
 }
-

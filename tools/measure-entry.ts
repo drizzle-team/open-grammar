@@ -15,22 +15,39 @@ import { dialects } from '../dialects/index.ts';
 
 const repositoryDir = resolve(fileURLToPath(import.meta.url), '..', '..');
 /** The entry points of the dialects, by package path, with the example query of their dialect. */
-const entries = dialects.flatMap((dialect) => dialect.entryPoints.map((entry) => ({ ...entry, example: dialect.example })));
+const entries = dialects.flatMap((dialect) =>
+	dialect.entryPoints.map((entry) => ({ ...entry, example: dialect.example }))
+);
 
-const parts = ['tables', 'lexer', 'core runtime', 'checks', 'AST builders', 'completion and highlighting', 'other'] as const;
+const parts = [
+	'tables',
+	'lexer',
+	'core runtime',
+	'checks',
+	'AST builders',
+	'completion and highlighting',
+	'other',
+] as const;
 type Part = (typeof parts)[number];
 
 function partOf(path: string): Part {
-	if (/generated\/tables\.ts$/.test(path)) return 'tables';
-	if (/^dialects\/[a-z]+\/src\/(lexer|token-filter|keywords|split)\.ts$|generated\/keywords\.ts$/.test(path)) return 'lexer';
+	if (path.endsWith('generated/tables.ts')) return 'tables';
+	if (/^dialects\/[a-z]+\/src\/(lexer|token-filter|keywords|split)\.ts$|generated\/keywords\.ts$/.test(path)) {
+		return 'lexer';
+	}
 	if (path.startsWith('shared/parser/')) return 'core runtime';
 	if (/^dialects\/[a-z]+\/src\/checks\//.test(path)) return 'checks';
 	if (/^dialects\/[a-z]+\/src\/ast\//.test(path)) return 'AST builders';
-	if (/^(dialects\/[a-z]+\/src|shared)\/(completion\/|highlight\.ts$)|^shared\/knowledge\/|^dialects\/[a-z]+\/src\/document\.ts$|^shared\/document\/sql-document\.ts$/.test(path)) return 'completion and highlighting';
+	if (
+		/^(dialects\/[a-z]+\/src|shared)\/(completion\/|highlight\.ts$)|^shared\/knowledge\/|^dialects\/[a-z]+\/src\/document\.ts$|^shared\/document\/sql-document\.ts$/
+			.test(path)
+	) return 'completion and highlighting';
 	return 'other';
 }
 
-const base64Digits = new Map([...'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'].map((digit, value) => [digit, value]));
+const base64Digits = new Map(
+	[...'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'].map((digit, value) => [digit, value]),
+);
 
 /** The values of one segment of a source map: base64 VLQ, five bits per digit, the sign in the lowest bit. */
 function decodeSegment(segment: string): number[] {
@@ -85,7 +102,11 @@ interface Sizes {
 
 function sizesOf(text: string): Sizes {
 	const bytes = Buffer.from(text);
-	return { raw: bytes.length, gzip: gzipSync(bytes, { level: 9 }).length, brotli: brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }).length };
+	return {
+		raw: bytes.length,
+		gzip: gzipSync(bytes, { level: 9 }).length,
+		brotli: brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }).length,
+	};
 }
 
 interface Bundle {
@@ -99,7 +120,19 @@ interface Bundle {
 function bundle(entry: string, dir: string): Bundle {
 	const outfile = join(dir, `${entry.replaceAll('/', '-')}.js`);
 	const metafile = `${outfile}.meta.json`;
-	execFileSync('npx', ['--yes', 'esbuild', join(repositoryDir, entry), '--bundle', '--minify', '--format=esm', '--target=es2022', '--sourcemap', `--metafile=${metafile}`, `--outfile=${outfile}`, '--log-level=warning'], {
+	execFileSync('npx', [
+		'--yes',
+		'esbuild',
+		join(repositoryDir, entry),
+		'--bundle',
+		'--minify',
+		'--format=esm',
+		'--target=es2022',
+		'--sourcemap',
+		`--metafile=${metafile}`,
+		`--outfile=${outfile}`,
+		'--log-level=warning',
+	], {
 		stdio: ['ignore', 'ignore', 'inherit'],
 	});
 	const output = readFileSync(outfile, 'utf8').replace(/\n\/\/# sourceMappingURL=.*\n?$/, '\n');
@@ -110,13 +143,20 @@ function bundle(entry: string, dir: string): Bundle {
 		const part = partOf(path);
 		partTexts.set(part, (partTexts.get(part) ?? '') + text);
 	}
-	const meta = JSON.parse(readFileSync(metafile, 'utf8')) as { outputs: Record<string, { inputs: Record<string, { bytesInOutput: number }> }> };
+	const meta = JSON.parse(readFileSync(metafile, 'utf8')) as {
+		outputs: Record<string, { inputs: Record<string, { bytesInOutput: number }> }>;
+	};
 	const inputs = Object.values(meta.outputs).find((item) => Object.keys(item.inputs).length > 0)!.inputs;
 	const files = Object.entries(inputs)
 		.filter(([, input]) => input.bytesInOutput > 0)
 		.map(([path]) => relative(repositoryDir, resolve(process.cwd(), path)))
 		.sort();
-	return { path: outfile, total: sizesOf(output), parts: new Map(parts.map((part) => [part, sizesOf(partTexts.get(part) ?? '')])), files };
+	return {
+		path: outfile,
+		total: sizesOf(output),
+		parts: new Map(parts.map((part) => [part, sizesOf(partTexts.get(part) ?? '')])),
+		files,
+	};
 }
 
 /** The files that the query entry point must not hold. */
@@ -137,8 +177,15 @@ function median(values: number[]): number {
 }
 
 function loadTime(path: string): number {
-	const script = `const start = performance.now(); await import(${JSON.stringify(pathToFileURL(path).href)}); console.log(performance.now() - start);`;
-	return median(Array.from({ length: 5 }, () => Number(execFileSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' }))));
+	const script = `const start = performance.now(); await import(${
+		JSON.stringify(pathToFileURL(path).href)
+	}); console.log(performance.now() - start);`;
+	return median(
+		Array.from(
+			{ length: 5 },
+			() => Number(execFileSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' })),
+		),
+	);
 }
 
 interface Timing {
@@ -154,12 +201,18 @@ function parseTime(path: string, example: string): Timing {
 		const first = run();
 		const times = Array.from({ length: 200 }, run).sort((left, right) => left - right);
 		console.log(JSON.stringify({ first, median: times[100] }));`;
-	const runs = Array.from({ length: 5 }, () => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' })) as Timing);
+	const runs = Array.from(
+		{ length: 5 },
+		() =>
+			JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' })) as Timing,
+	);
 	return { first: median(runs.map((run) => run.first)), median: median(runs.map((run) => run.median)) };
 }
 
 function row(name: string, sizes: Sizes): string {
-	return `| ${name} | ${sizes.raw.toLocaleString('en-US')} | ${sizes.gzip.toLocaleString('en-US')} | ${sizes.brotli.toLocaleString('en-US')} |`;
+	return `| ${name} | ${sizes.raw.toLocaleString('en-US')} | ${sizes.gzip.toLocaleString('en-US')} | ${
+		sizes.brotli.toLocaleString('en-US')
+	} |`;
 }
 
 if (import.meta.main) {
@@ -178,11 +231,21 @@ if (import.meta.main) {
 			console.log('\nThe parts are compressed one by one, so their sum is above the total.');
 			const time = parseTime(result.path, entry.example);
 			console.log(`Module load: ${loadTime(result.path).toFixed(1)} ms (median of 5 processes).`);
-			console.log(`Parse and AST of the 30-line example query: first call ${time.first.toFixed(2)} ms, then ${time.median.toFixed(3)} ms (medians).`);
+			console.log(
+				`Parse and AST of the 30-line example query: first call ${time.first.toFixed(2)} ms, then ${
+					time.median.toFixed(3)
+				} ms (medians).`,
+			);
 			if (entry.packagePath === './postgres/query') {
 				const forbidden = result.files.filter((file) => forbiddenFiles.some((pattern) => pattern.test(file)));
-				console.log(forbidden.length === 0 ? 'The bundle holds no completion, knowledge, name problem, highlight, recovery, expected-set, full-tables or statement-family file.' : `Forbidden files: ${forbidden.join(', ')}`);
-				if (process.argv.includes('--list')) console.log(`\nSource files (${result.files.length}):\n${result.files.join('\n')}`);
+				console.log(
+					forbidden.length === 0
+						? 'The bundle holds no completion, knowledge, name problem, highlight, recovery, expected-set, full-tables or statement-family file.'
+						: `Forbidden files: ${forbidden.join(', ')}`,
+				);
+				if (process.argv.includes('--list')) {
+					console.log(`\nSource files (${result.files.length}):\n${result.files.join('\n')}`);
+				}
 			}
 		}
 	} finally {

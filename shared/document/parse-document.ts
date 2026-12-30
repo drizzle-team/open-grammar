@@ -47,13 +47,19 @@ class ParseDocumentInstance<S> implements ParseDocument<S> {
 		const index = typeof statement === 'number' ? statement : statement.index;
 		const current = this.#result.statements[index];
 		if (current === undefined || (typeof statement !== 'number' && current !== statement)) {
-			throw new RangeError('The statement is not part of the current text. Take the statement from `statements` after the last update.');
+			throw new RangeError(
+				'The statement is not part of the current text. Take the statement from `statements` after the last update.',
+			);
 		}
 		return (this.#asts[index] ??= this.#buildAst(this.#result.source, current));
 	}
 }
 
 /** Creates a document that parses the whole text on each update and builds the AST of a statement on request. */
-export function createParseDocument<S>(parser: ParseRunner, buildAst: (source: string, statement: ParsedStatement) => S, source: string): ParseDocument<S> {
+export function createParseDocument<S>(
+	parser: ParseRunner,
+	buildAst: (source: string, statement: ParsedStatement) => S,
+	source: string,
+): ParseDocument<S> {
 	return new ParseDocumentInstance(parser, buildAst, source);
 }

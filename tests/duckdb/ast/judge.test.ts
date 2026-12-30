@@ -19,8 +19,11 @@ test('the AST of each query of the corpus, also inside CREATE TABLE AS, CREATE V
 		found,
 		file: new URL('../conformance/tree-differences.json', import.meta.url),
 		key: (item: { sql: string; ours: string }) => `${item.ours} ${item.sql}`,
-		newText: 'The AST of these queries differs from the tree of DuckDB. Fix the builder or the mapping of tests/duckdb/conformance/trees.ts',
+		newText:
+			'The AST of these queries differs from the tree of DuckDB. Fix the builder or the mapping of tests/duckdb/conformance/trees.ts',
 		goneText: 'These known differences are gone',
 	});
-	context.diagnostic(`${compared} queries, ${inner} of them inside other statements, ${known.length} known differences.`);
+	context.diagnostic(
+		`${compared} queries, ${inner} of them inside other statements, ${known.length} known differences.`,
+	);
 });

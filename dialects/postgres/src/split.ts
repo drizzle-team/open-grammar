@@ -86,7 +86,11 @@ export function splitStatements(tokens: readonly LexToken[]): StatementRange[] {
 				continue;
 			}
 			if (state.parenthesisDepth === 0) {
-				ranges.push(first < 0 ? { start: index, end: index, terminator: index } : { start: first, end: last + 1, terminator: index });
+				ranges.push(
+					first < 0
+						? { start: index, end: index, terminator: index }
+						: { start: first, end: last + 1, terminator: index },
+				);
 				first = -1;
 				last = -1;
 				state = createState();

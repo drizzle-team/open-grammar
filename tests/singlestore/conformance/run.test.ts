@@ -21,8 +21,16 @@ function findDifferences(): Difference[] {
 	for (const entry of readEntries()) {
 		if (entry.sqlMode !== undefined || entry.delimiter !== undefined) continue;
 		const isAccepted = parse(entry.sql).errors.length === 0;
-		const isMysqlAccepted = !parseMysql(entry.sql, { version: '5.7.32' }).errors.some((error) => error.kind !== 'check');
-		if (isAccepted !== isMysqlAccepted) found.push({ sql: entry.sql, mysql: isMysqlAccepted ? 'accepted' : 'rejected', singlestore: isAccepted ? 'accepted' : 'rejected' });
+		const isMysqlAccepted = !parseMysql(entry.sql, { version: '5.7.32' }).errors.some((error) =>
+			error.kind !== 'check'
+		);
+		if (isAccepted !== isMysqlAccepted) {
+			found.push({
+				sql: entry.sql,
+				mysql: isMysqlAccepted ? 'accepted' : 'rejected',
+				singlestore: isAccepted ? 'accepted' : 'rejected',
+			});
+		}
 	}
 	return found;
 }

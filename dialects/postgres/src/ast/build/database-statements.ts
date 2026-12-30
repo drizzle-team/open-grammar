@@ -1,6 +1,13 @@
+import {
+	childOf,
+	createNode,
+	findChild,
+	findFilledChild,
+	hasToken,
+	unexpectedNode,
+} from '../../../../../shared/ast/cst.ts';
 import type { CstNodes } from '../../generated/cst.ts';
-import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
-import { childOf, createNode, findChild, findFilledChild, hasToken, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import { type BuildContext, childrenOfKind, wordOf } from '../cst.ts';
 import type {
 	AlterDatabase,
 	AlterDatabaseRefreshCollation,
@@ -17,7 +24,17 @@ import { buildNumericOnly, buildRelationOptions } from './options.ts';
 import { buildRoleSpecification } from './roles.ts';
 import { buildBooleanOrString, buildSetResetClause } from './settings.ts';
 
-function nameOf(ctx: BuildContext, node: CstNodes['CreatedbStmt' | 'DropdbStmt' | 'CreateTableSpaceStmt' | 'DropTableSpaceStmt' | 'AlterTblSpcStmt' | 'AlterDatabaseSetStmt']): string {
+function nameOf(
+	ctx: BuildContext,
+	node: CstNodes[
+		| 'CreatedbStmt'
+		| 'DropdbStmt'
+		| 'CreateTableSpaceStmt'
+		| 'DropTableSpaceStmt'
+		| 'AlterTblSpcStmt'
+		| 'AlterDatabaseSetStmt'
+	],
+): string {
 	return wordOf(ctx.source, childOf(node, 'name'));
 }
 
@@ -39,14 +56,26 @@ function buildDatabaseOptions(ctx: BuildContext, node: CstNodes['createdb_opt_li
 }
 
 export function buildCreateDatabase(ctx: BuildContext, node: CstNodes['CreatedbStmt']): CreateDatabase {
-	return createNode<CreateDatabase>(node, { kind: 'createDatabase', name: nameOf(ctx, node), options: buildDatabaseOptions(ctx, childOf(node, 'createdb_opt_list')) });
+	return createNode<CreateDatabase>(node, {
+		kind: 'createDatabase',
+		name: nameOf(ctx, node),
+		options: buildDatabaseOptions(ctx, childOf(node, 'createdb_opt_list')),
+	});
 }
 
 /** Builds an AlterDatabaseStmt. `SET TABLESPACE t` is the option `tablespace` with the string `t`, as in Postgres. */
-export function buildAlterDatabase(ctx: BuildContext, node: CstNodes['AlterDatabaseStmt']): AlterDatabase | AlterDatabaseRefreshCollation {
+export function buildAlterDatabase(
+	ctx: BuildContext,
+	node: CstNodes['AlterDatabaseStmt'],
+): AlterDatabase | AlterDatabaseRefreshCollation {
 	const [name, tablespace] = childrenOfKind(node, 'name');
 	const databaseName = wordOf(ctx.source, name);
-	if (hasToken(node, 'REFRESH')) return createNode<AlterDatabaseRefreshCollation>(node, { kind: 'alterDatabaseRefreshCollation', name: databaseName });
+	if (hasToken(node, 'REFRESH')) {
+		return createNode<AlterDatabaseRefreshCollation>(node, {
+			kind: 'alterDatabaseRefreshCollation',
+			name: databaseName,
+		});
+	}
 	if (tablespace !== undefined) {
 		const option = createNode<DatabaseOption>(tablespace, {
 			kind: 'databaseOption',
@@ -55,16 +84,32 @@ export function buildAlterDatabase(ctx: BuildContext, node: CstNodes['AlterDatab
 		});
 		return createNode<AlterDatabase>(node, { kind: 'alterDatabase', name: databaseName, options: [option] });
 	}
-	return createNode<AlterDatabase>(node, { kind: 'alterDatabase', name: databaseName, options: buildDatabaseOptions(ctx, childOf(node, 'createdb_opt_list')) });
+	return createNode<AlterDatabase>(node, {
+		kind: 'alterDatabase',
+		name: databaseName,
+		options: buildDatabaseOptions(ctx, childOf(node, 'createdb_opt_list')),
+	});
 }
 
-export function buildAlterDatabaseSetting(ctx: BuildContext, node: CstNodes['AlterDatabaseSetStmt']): AlterDatabaseSetting {
-	return createNode<AlterDatabaseSetting>(node, { kind: 'alterDatabaseSetting', name: nameOf(ctx, node), setting: buildSetResetClause(ctx, childOf(node, 'SetResetClause')) });
+export function buildAlterDatabaseSetting(
+	ctx: BuildContext,
+	node: CstNodes['AlterDatabaseSetStmt'],
+): AlterDatabaseSetting {
+	return createNode<AlterDatabaseSetting>(node, {
+		kind: 'alterDatabaseSetting',
+		name: nameOf(ctx, node),
+		setting: buildSetResetClause(ctx, childOf(node, 'SetResetClause')),
+	});
 }
 
 /** Builds a DropdbStmt. `WITH` adds nothing, and FORCE is the only option of the grammar. */
 export function buildDropDatabase(ctx: BuildContext, node: CstNodes['DropdbStmt']): DropDatabase {
-	return createNode<DropDatabase>(node, { kind: 'dropDatabase', name: nameOf(ctx, node), hasIfExists: hasToken(node, 'IF_P'), isForced: findChild(node, 'drop_option_list') !== null });
+	return createNode<DropDatabase>(node, {
+		kind: 'dropDatabase',
+		name: nameOf(ctx, node),
+		hasIfExists: hasToken(node, 'IF_P'),
+		isForced: findChild(node, 'drop_option_list') !== null,
+	});
 }
 
 export function buildCreateTablespace(ctx: BuildContext, node: CstNodes['CreateTableSpaceStmt']): CreateTablespace {
@@ -89,5 +134,9 @@ export function buildAlterTablespace(ctx: BuildContext, node: CstNodes['AlterTbl
 }
 
 export function buildDropTablespace(ctx: BuildContext, node: CstNodes['DropTableSpaceStmt']): DropTablespace {
-	return createNode<DropTablespace>(node, { kind: 'dropTablespace', name: nameOf(ctx, node), hasIfExists: hasToken(node, 'IF_P') });
+	return createNode<DropTablespace>(node, {
+		kind: 'dropTablespace',
+		name: nameOf(ctx, node),
+		hasIfExists: hasToken(node, 'IF_P'),
+	});
 }

@@ -11,7 +11,9 @@ test('the libSQL AST of the stored statements keeps every value and keyword and 
 test('the stored statements and the SQLite corpus reach every production of libSQL that SQLite does not have', () => {
 	const sqliteUnreached = new Set(unreachedProductions(sqlite, sqlite.corpus()));
 	assert.deepEqual(
-		unreachedProductions(kit, [...kit.corpus(), ...sqlite.corpus()]).filter((production) => !sqliteUnreached.has(production)),
+		unreachedProductions(kit, [...kit.corpus(), ...sqlite.corpus()]).filter((production) =>
+			!sqliteUnreached.has(production)
+		),
 		[],
 	);
 });

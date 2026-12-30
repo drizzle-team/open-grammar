@@ -77,13 +77,20 @@ export function searchedSchemasOf(rules: NameRules, schema: SchemaDescription | 
 	return catalog === null || path.some((name) => isSameName(rules, name, catalog)) ? path : [catalog, ...path];
 }
 
-const relationMaps = new WeakMap<NameRules, WeakMap<readonly SchemaRelation[], { readonly length: number; readonly map: Map<string, SchemaRelation> }>>();
+const relationMaps = new WeakMap<
+	NameRules,
+	WeakMap<readonly SchemaRelation[], { readonly length: number; readonly map: Map<string, SchemaRelation> }>
+>();
 
 /**
  * The relation of the list with the key, or undefined. The map of the keys of a list is built on its first lookup, and again
  * when the length of the list changes. The lists of a description are read-only, so the map stays correct.
  */
-function relationByKey(rules: NameRules, relations: readonly SchemaRelation[], key: string): SchemaRelation | undefined {
+function relationByKey(
+	rules: NameRules,
+	relations: readonly SchemaRelation[],
+	key: string,
+): SchemaRelation | undefined {
 	let maps = relationMaps.get(rules);
 	if (maps === undefined) {
 		maps = new WeakMap();
@@ -107,21 +114,32 @@ function relationByKey(rules: NameRules, relations: readonly SchemaRelation[], k
  * The result is `missing` only when the description proves it: every schema that the lookup searches is described and complete.
  * A schema that the description does not hold is not proof, and neither is a name with a database, such as `db.public.users`.
  */
-export function findRelation(rules: NameRules, name: QualifiedName, schema: SchemaDescription | undefined): RelationResolution & { readonly kind: 'relation' } {
+export function findRelation(
+	rules: NameRules,
+	name: QualifiedName,
+	schema: SchemaDescription | undefined,
+): RelationResolution & { readonly kind: 'relation' } {
 	const relationName = name[name.length - 1];
 	const schemaName = name.length >= 2 ? name[name.length - 2] : null;
-	const result = (status: 'found' | 'missing' | 'unknown', resultSchema: string | null, relation: SchemaRelation | null = null) => ({ kind: 'relation' as const, status, schema: resultSchema, name: relationName, relation });
+	const result = (
+		status: 'found' | 'missing' | 'unknown',
+		resultSchema: string | null,
+		relation: SchemaRelation | null = null,
+	) => ({ kind: 'relation' as const, status, schema: resultSchema, name: relationName, relation });
 	if (schema === undefined || name.length > 2) return result('unknown', schemaName);
 	const relationKey = rules.nameKey(relationName);
-	const relationIn = (namespace: SchemaNamespace): SchemaRelation | undefined => relationByKey(rules, namespace.relations, relationKey);
-	const namespaceOf = (name: string): SchemaNamespace | undefined => schema.schemas.find((item) => isSameName(rules, item.name, name));
+	const relationIn = (namespace: SchemaNamespace): SchemaRelation | undefined =>
+		relationByKey(rules, namespace.relations, relationKey);
+	const namespaceOf = (name: string): SchemaNamespace | undefined =>
+		schema.schemas.find((item) => isSameName(rules, item.name, name));
 	const { catalogSchema } = rules;
 	const isCatalogName = rules.catalogRelationName.test(relationKey);
 	if (schemaName !== null) {
 		const namespace = namespaceOf(schemaName);
 		const relation = namespace === undefined ? undefined : relationIn(namespace);
 		if (relation !== undefined) return result('found', schemaName, relation);
-		const isCovered = namespace !== undefined && namespace.isPartial !== true && !(isCatalogName && catalogSchema === null);
+		const isCovered = namespace !== undefined && namespace.isPartial !== true
+			&& !(isCatalogName && catalogSchema === null);
 		return result(isCovered ? 'missing' : 'unknown', schemaName);
 	}
 	// The catalog schema is searched first. Its relation names have a pattern, so a description without it covers the other names.
@@ -129,7 +147,8 @@ export function findRelation(rules: NameRules, name: QualifiedName, schema: Sche
 	if (schema.isSearchPathKnown === false) {
 		const found = schema.schemas.filter((namespace) => relationIn(namespace) !== undefined);
 		if (found.length === 1) return result('found', found[0].name, relationIn(found[0]) as SchemaRelation);
-		const isComplete = found.length === 0 && isCatalogCovered && schema.isPartial !== true && schema.schemas.every((namespace) => namespace.isPartial !== true);
+		const isComplete = found.length === 0 && isCatalogCovered && schema.isPartial !== true
+			&& schema.schemas.every((namespace) => namespace.isPartial !== true);
 		return result(isComplete ? 'missing' : 'unknown', null);
 	}
 	let isCovered = isCatalogCovered;

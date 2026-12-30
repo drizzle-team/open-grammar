@@ -11,7 +11,9 @@ export function cursor(text: string): [string, number] {
 
 /** The labels of the suggestions, of one kind when `kind` is given. */
 export function labels(list: SuggestionList, kind?: string): string[] {
-	return list.suggestions.filter((suggestion) => kind === undefined || suggestion.kind === kind).map((suggestion) => suggestion.label);
+	return list.suggestions.filter((suggestion) => kind === undefined || suggestion.kind === kind).map((suggestion) =>
+		suggestion.label
+	);
 }
 
 /** Each relation of a scope as `kind:alias`, or `kind:name` without an alias. */
@@ -20,9 +22,13 @@ export function relationNames(relations: readonly ScopeRelation[]): string[] {
 }
 
 export function includesAll(found: readonly string[], expected: readonly string[]): void {
-	for (const item of expected) assert.ok(found.includes(item), `${item} is missing from ${JSON.stringify(found.slice(0, 60))}`);
+	for (const item of expected) {
+		assert.ok(found.includes(item), `${item} is missing from ${JSON.stringify(found.slice(0, 60))}`);
+	}
 }
 
 export function includesNone(found: readonly string[], unexpected: readonly string[]): void {
-	for (const item of unexpected) assert.ok(!found.includes(item), `${item} must not be in ${JSON.stringify(found.slice(0, 60))}`);
+	for (const item of unexpected) {
+		assert.ok(!found.includes(item), `${item} must not be in ${JSON.stringify(found.slice(0, 60))}`);
+	}
 }

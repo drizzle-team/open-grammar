@@ -1,11 +1,16 @@
 import type { SchemaDescription } from '../../../../shared/names/index.ts';
 import * as shared from '../../../../shared/names/index.ts';
 import type { Expression } from '../ast/types/expressions.ts';
-import type { AstNode } from '../ast/types/nodes.ts';
 import type { QualifiedName } from '../ast/types/node.ts';
+import type { AstNode } from '../ast/types/nodes.ts';
 import { nameRules } from '../names.ts';
 
-export type { AnalyzeOptions, RelationAccess, VisibleRelationKind, VisibleRelationRole } from '../../../../shared/names/index.ts';
+export type {
+	AnalyzeOptions,
+	RelationAccess,
+	VisibleRelationKind,
+	VisibleRelationRole,
+} from '../../../../shared/names/index.ts';
 
 /** A node that is one level of name lookup. */
 export type QueryNode = shared.QueryNode<AstNode>;
@@ -29,7 +34,10 @@ export type NameAnalysis = shared.NameAnalysis<AstNode>;
  * The result is `missing` only when the description proves it: every schema that the lookup searches is described and complete.
  * A schema that the description does not hold is not proof, and neither is a name with a database, such as `db.public.users`.
  */
-export function findRelation(name: QualifiedName, schema: SchemaDescription | undefined): RelationResolution & { readonly kind: 'relation' } {
+export function findRelation(
+	name: QualifiedName,
+	schema: SchemaDescription | undefined,
+): RelationResolution & { readonly kind: 'relation' } {
 	return shared.findRelation(nameRules, name, schema);
 }
 
@@ -45,7 +53,8 @@ export function analyze(statement: AstNode, options: shared.AnalyzeOptions = {})
 
 /** The name that Postgres gives to a select list column without an alias: null for `?column?`, and undefined when the name depends on the columns of a table. */
 export function outputColumnName(expression: Expression): string | null | undefined {
-	const isStar = expression.kind === 'allColumns' || (expression.kind === 'indirection' && expression.path.at(-1)?.kind === 'allFieldsSelection');
+	const isStar = expression.kind === 'allColumns'
+		|| (expression.kind === 'indirection' && expression.path.at(-1)?.kind === 'allFieldsSelection');
 	if (isStar) return undefined;
 	const name = shared.outputName(nameRules, expression);
 	return name === '?column?' ? null : name;

@@ -3,18 +3,43 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { dialects } from '../../dialects/index.ts';
-import { createDocument as createPostgresDocument, utils, type NameProblem as PostgresNameProblem, type Statement as PostgresStatement } from '../../dialects/postgres/src/index.ts';
-import { createDocument as createLibsqlDocument, type Statement as LibsqlStatement } from '../../dialects/libsql/src/index.ts';
-import { createDocument as createSqliteDocument, utils as sqliteUtils, type NameProblem as SqliteNameProblem, type Statement as SqliteStatement } from '../../dialects/sqlite/src/index.ts';
-import { createDocument as createMysqlDocument, utils as mysqlUtils, type Statement as MysqlStatement } from '../../dialects/mysql/src/index.ts';
-import type * as Mysql from '../../dialects/mysql/src/index.ts';
-import type * as Postgres from '../../dialects/postgres/src/index.ts';
-import type * as Sqlite from '../../dialects/sqlite/src/index.ts';
-import { createDocument as createDuckdbDocument, utils as duckdbUtils, type Statement as DuckdbStatement } from '../../dialects/duckdb/src/index.ts';
-import type * as Duckdb from '../../dialects/duckdb/src/index.ts';
-import { createDocument as createClickhouseDocument, utils as clickhouseUtils, type Statement as ClickhouseStatement } from '../../dialects/clickhouse/src/index.ts';
+import {
+	createDocument as createClickhouseDocument,
+	type Statement as ClickhouseStatement,
+	utils as clickhouseUtils,
+} from '../../dialects/clickhouse/src/index.ts';
 import type * as Clickhouse from '../../dialects/clickhouse/src/index.ts';
+import {
+	createDocument as createDuckdbDocument,
+	type Statement as DuckdbStatement,
+	utils as duckdbUtils,
+} from '../../dialects/duckdb/src/index.ts';
+import type * as Duckdb from '../../dialects/duckdb/src/index.ts';
+import { dialects } from '../../dialects/index.ts';
+import {
+	createDocument as createLibsqlDocument,
+	type Statement as LibsqlStatement,
+} from '../../dialects/libsql/src/index.ts';
+import {
+	createDocument as createMysqlDocument,
+	type Statement as MysqlStatement,
+	utils as mysqlUtils,
+} from '../../dialects/mysql/src/index.ts';
+import type * as Mysql from '../../dialects/mysql/src/index.ts';
+import {
+	createDocument as createPostgresDocument,
+	type NameProblem as PostgresNameProblem,
+	type Statement as PostgresStatement,
+	utils,
+} from '../../dialects/postgres/src/index.ts';
+import type * as Postgres from '../../dialects/postgres/src/index.ts';
+import {
+	createDocument as createSqliteDocument,
+	type NameProblem as SqliteNameProblem,
+	type Statement as SqliteStatement,
+	utils as sqliteUtils,
+} from '../../dialects/sqlite/src/index.ts';
+import type * as Sqlite from '../../dialects/sqlite/src/index.ts';
 
 test('the AST of each entry point has the nodes of its dialect only', () => {
 	const postgres = createPostgresDocument('select a from t for update').ast(0);
@@ -138,10 +163,69 @@ test('Postgres and SQLite keep the fields that MySQL lacks, with their exact typ
 		Equal<Sqlite.CreateTrigger['when'], Sqlite.Expression | null>,
 		Equal<Sqlite.Update['returning'], Sqlite.ReturningClause | null>,
 		Equal<Sqlite.Delete['returning'], Sqlite.ReturningClause | null>,
-	] = [true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true];
+	] = [
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+		true,
+	];
 	assert.equal(fields.length, 53);
-	const insert = createSqliteDocument('with q as materialized (select 1) insert into t as x select * from q returning a').ast(0);
-	assert.deepEqual(insert.kind === 'insert' && [insert.with?.queries[0].materialized, insert.alias, insert.returning?.targets.length], ['materialized', 'x', 1]);
+	const insert = createSqliteDocument(
+		'with q as materialized (select 1) insert into t as x select * from q returning a',
+	).ast(0);
+	assert.deepEqual(
+		insert.kind === 'insert' && [insert.with?.queries[0].materialized, insert.alias, insert.returning?.targets.length],
+		['materialized', 'x', 1],
+	);
 });
 
 test('the AST of ./mysql has the MySQL nodes only, and its types have no field that MySQL cannot express', () => {
@@ -271,20 +355,39 @@ test('the AST of ./clickhouse has the ClickHouse nodes only, and its types have 
 test('the main entry point of each dialect of the list exports the same names, and its AST of the example query is a select', async () => {
 	const repositoryDir = join(import.meta.dirname, '..', '..');
 	for (const dialect of dialects) {
-		const library = (await import(pathToFileURL(join(repositoryDir, dialect.entryPoints[0].file)).href)) as Record<string, unknown>;
+		const library = (await import(pathToFileURL(join(repositoryDir, dialect.entryPoints[0].file)).href)) as Record<
+			string,
+			unknown
+		>;
 		if (dialect.kit === null) {
 			const parseNames = ['parse', 'tokenize', `${dialect.name}Dialect`];
 			assert.deepEqual(parseNames.filter((name) => library[name] === undefined), [], dialect.name);
-			assert.deepEqual((library.parse as (source: string) => { errors: readonly unknown[] })(dialect.example).errors, [], dialect.name);
+			assert.deepEqual(
+				(library.parse as (source: string) => { errors: readonly unknown[] })(dialect.example).errors,
+				[],
+				dialect.name,
+			);
 			continue;
 		}
-		const names = ['createDocument', 'format', 'parse', 'tokenize', 'utils', `${dialect.name}Dialect`, ...(dialect.hasEditor ? [`${dialect.name}EditorDialect`] : []), 'AstBuildError', 'AstNotImplementedError'];
+		const names = [
+			'createDocument',
+			'format',
+			'parse',
+			'tokenize',
+			'utils',
+			`${dialect.name}Dialect`,
+			...(dialect.hasEditor ? [`${dialect.name}EditorDialect`] : []),
+			'AstBuildError',
+			'AstNotImplementedError',
+		];
 		assert.deepEqual(
 			names.filter((name) => library[name] === undefined),
 			[],
 			dialect.name,
 		);
-		const createDocument = library.createDocument as (source: string) => { ast(index: number): { kind: string }; errors: readonly unknown[] };
+		const createDocument = library.createDocument as (
+			source: string,
+		) => { ast(index: number): { kind: string }; errors: readonly unknown[] };
 		const document = createDocument(dialect.example);
 		assert.deepEqual(document.errors, [], dialect.name);
 		assert.equal(document.ast(0).kind, 'select', dialect.name);

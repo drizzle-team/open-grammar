@@ -148,7 +148,10 @@ export interface Report {
 }
 
 function decodeEntities(text: string): string {
-	return text.replace(/&(lt|gt|amp|quot|apos);/g, (_, name: string) => ({ lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" })[name]!);
+	return text.replace(
+		/&(lt|gt|amp|quot|apos);/g,
+		(_, name: string) => ({ lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" })[name]!,
+	);
 }
 
 export function readReport(xml: string): Report {
@@ -196,7 +199,9 @@ export function readReport(xml: string): Report {
 		const reductions: [number, number][] = [];
 		let defaultReduction = 0;
 		let isAccepting = false;
-		for (const match of actions.matchAll(/<reduction symbol="([^"]*)" rule="(\d+|accept)" enabled="(true|false)"\/>/g)) {
+		for (
+			const match of actions.matchAll(/<reduction symbol="([^"]*)" rule="(\d+|accept)" enabled="(true|false)"\/>/g)
+		) {
 			if (match[3] === 'false') {
 				continue;
 			}

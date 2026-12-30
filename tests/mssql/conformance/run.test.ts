@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { parse, type CstElement, type CstNode } from '../../../dialects/mssql/src/index.ts';
+import { type CstElement, type CstNode, parse } from '../../../dialects/mssql/src/index.ts';
 import { assertKnownDifferences } from '../../kit/known.ts';
-import { compareEntry, readJson, type Difference, type Entry, type OracleEntry, type ServerEntry } from './compare.ts';
+import { compareEntry, type Difference, type Entry, type OracleEntry, readJson, type ServerEntry } from './compare.ts';
 
 const directory = import.meta.dirname;
 
@@ -15,7 +15,8 @@ test('the parser agrees with the deciding judge on the stored corpus, except for
 	const known = assertKnownDifferences<Difference>({
 		found,
 		file: new URL('differences.json', import.meta.url),
-		key: (item) => JSON.stringify([item.sql, item.quotedIdentifier ?? true, item.kind, item.judge ?? null, item.parser ?? null]),
+		key: (item) =>
+			JSON.stringify([item.sql, item.quotedIdentifier ?? true, item.kind, item.judge ?? null, item.parser ?? null]),
 		newText: 'These texts differ from the deciding judge. Fix the parser',
 		goneText: 'These known differences are gone',
 	});
@@ -24,7 +25,9 @@ test('the parser agrees with the deciding judge on the stored corpus, except for
 
 test('each statement of an accepted text parses alone into the tree that it has in its batch', () => {
 	const entries = readJson<Entry[]>(join(directory, 'corpus.json'));
-	const shape = (element: CstElement): string => (element.type === 'token' ? element.kind : `${element.kind}(${element.children.map(shape).join(' ')})`);
+	const shape = (
+		element: CstElement,
+	): string => (element.type === 'token' ? element.kind : `${element.kind}(${element.children.map(shape).join(' ')})`);
 	const differences: string[] = [];
 	for (const entry of entries) {
 		if (/quoted_identifier/i.test(entry.sql)) continue;
@@ -34,7 +37,8 @@ test('each statement of an accepted text parses alone into the tree that it has 
 			if (statement.start === statement.end) continue;
 			const text = entry.sql.slice(statement.start, statement.terminator?.end ?? statement.end);
 			const alone = parse(text);
-			const isSame = alone.statements.length === 1 && alone.errors.length === 0 && shape(alone.statements[0].cst) === shape(statement.cst);
+			const isSame = alone.statements.length === 1 && alone.errors.length === 0
+				&& shape(alone.statements[0].cst) === shape(statement.cst);
 			if (!isSame) differences.push(text.slice(0, 120));
 		}
 	}
@@ -73,8 +77,28 @@ const endErrors: Readonly<Record<string, string>> = {
 };
 
 const binaryTokens: Readonly<Record<string, string>> = {
-	'+': '+', '-': '-', '*': '*', '/': '/', '%': '%', AMPERSAND: '&', VERTICAL_LINE: '|', '^': '^', LEFT_SHIFT: '<<', RIGHT_SHIFT: '>>', CONCAT: '||',
-	'=': '=', NOT_EQUALS_ANSI: '<>', NOT_EQUALS: '!=', '<': '<', '>': '>', LESS_OR_EQUALS: '<=', GREATER_OR_EQUALS: '>=', NOT_LESS: '!<', NOT_GREATER: '!>', OR: 'OR', AND: 'AND',
+	'+': '+',
+	'-': '-',
+	'*': '*',
+	'/': '/',
+	'%': '%',
+	AMPERSAND: '&',
+	VERTICAL_LINE: '|',
+	'^': '^',
+	LEFT_SHIFT: '<<',
+	RIGHT_SHIFT: '>>',
+	CONCAT: '||',
+	'=': '=',
+	NOT_EQUALS_ANSI: '<>',
+	NOT_EQUALS: '!=',
+	'<': '<',
+	'>': '>',
+	LESS_OR_EQUALS: '<=',
+	GREATER_OR_EQUALS: '>=',
+	NOT_LESS: '!<',
+	NOT_GREATER: '!>',
+	OR: 'OR',
+	AND: 'AND',
 };
 
 /** Prints the CST of an expression as structure.ts prints the tree of ScriptDOM. */
@@ -99,14 +123,15 @@ class TreePrinter {
 	print(element: CstElement): string {
 		if (element.type === 'token') return this.text(element);
 		const children = element.children;
-		const nodes = this.nodes(element);
 		switch (element.kind) {
 			case 'expression':
 			case 'condition':
 			case 'predicate':
 				return this.operation(element);
 			case 'collated_operand':
-				return children.length === 1 ? this.print(children[0]) : `(${this.print(children[0])} COLLATE ${this.text(children[2])})`;
+				return children.length === 1
+					? this.print(children[0])
+					: `(${this.print(children[0])} COLLATE ${this.text(children[2])})`;
 			case 'operand':
 				return this.operand(element);
 			case 'qualified_name':
@@ -127,7 +152,9 @@ class TreePrinter {
 				return this.member(element);
 			case 'static_member': {
 				const [type, , name, ...rest] = children;
-				return rest.length === 0 ? `${this.text(type)}::${this.text(name)}` : `${this.text(type)}::${this.text(name)}(${this.arguments(rest[0])})`;
+				return rest.length === 0
+					? `${this.text(type)}::${this.text(name)}`
+					: `${this.text(type)}::${this.text(name)}(${this.arguments(rest[0])})`;
 			}
 		}
 		if (children.length === 1) return this.print(children[0]);
@@ -147,26 +174,48 @@ class TreePrinter {
 		}
 		const middle = children[1];
 		const rest = children.slice(2);
-		if (middle.type === 'token' && binaryTokens[middle.kind] !== undefined) return `(${this.print(first)} ${binaryTokens[middle.kind]} ${this.print(rest[0])})`;
-		if (middle.type === 'token' && middle.kind === 'AT_TIME_ZONE') return `(${this.print(first)} AT TIME ZONE ${this.print(rest[0])})`;
+		if (middle.type === 'token' && binaryTokens[middle.kind] !== undefined) {
+			return `(${this.print(first)} ${binaryTokens[middle.kind]} ${this.print(rest[0])})`;
+		}
+		if (middle.type === 'token' && middle.kind === 'AT_TIME_ZONE') {
+			return `(${this.print(first)} AT TIME ZONE ${this.print(rest[0])})`;
+		}
 		if (middle.type === 'node' && middle.kind === 'comparison_operator') {
 			const operator = this.text(middle).replace(/\s+/g, '');
-			if (rest.length === 2) return `(${this.print(first)} ${operator} ${this.text(rest[0]).toUpperCase().replace('SOME', 'ANY')} (subquery))`;
+			if (rest.length === 2) {
+				return `(${this.print(first)} ${operator} ${
+					this.text(rest[0]).toUpperCase().replace('SOME', 'ANY')
+				} (subquery))`;
+			}
 			return `(${this.print(first)} ${operator} ${this.print(rest[0])})`;
 		}
 		const words = this.words(node);
-		const operands = this.nodes(node).filter((child) => !child.kind.endsWith('_optional_NOT') && child.kind !== 'comparison_operator');
-		const not = this.nodes(node).some((child) => child.kind.endsWith('_optional_NOT') && child.children.length > 0) ? 'NOT ' : '';
-		if (words.includes('BETWEEN')) return `(${this.print(operands[0])} ${not}BETWEEN ${this.print(operands[1])} AND ${this.print(operands[2])})`;
+		const operands = this.nodes(node).filter((child) =>
+			!child.kind.endsWith('_optional_NOT') && child.kind !== 'comparison_operator'
+		);
+		const not = this.nodes(node).some((child) => child.kind.endsWith('_optional_NOT') && child.children.length > 0)
+			? 'NOT '
+			: '';
+		if (words.includes('BETWEEN')) {
+			return `(${this.print(operands[0])} ${not}BETWEEN ${this.print(operands[1])} AND ${this.print(operands[2])})`;
+		}
 		if (words.includes('LIKE')) {
-			const escape = operands.length > 2 && operands[2].children.length > 0 ? ` ESCAPE ${this.print(this.nodes(operands[2])[0])}` : '';
+			const escape = operands.length > 2 && operands[2].children.length > 0
+				? ` ESCAPE ${this.print(this.nodes(operands[2])[0])}`
+				: '';
 			return `(${this.print(operands[0])} ${not}LIKE ${this.print(operands[1])}${escape})`;
 		}
 		if (words.includes('IN')) {
-			const set = operands[1].kind === 'select_with_parens' ? '(subquery)' : `(${this.nodes(operands[1]).map((item) => this.print(item)).join(', ')})`;
+			const set = operands[1].kind === 'select_with_parens'
+				? '(subquery)'
+				: `(${this.nodes(operands[1]).map((item) => this.print(item)).join(', ')})`;
 			return `(${this.print(operands[0])} ${not}IN ${set})`;
 		}
-		if (words.includes('DISTINCT')) return `(${this.print(operands[0])} ${not === '' ? 'IS DISTINCT FROM' : 'IS NOT DISTINCT FROM'} ${this.print(operands[1])})`;
+		if (words.includes('DISTINCT')) {
+			return `(${this.print(operands[0])} ${not === '' ? 'IS DISTINCT FROM' : 'IS NOT DISTINCT FROM'} ${
+				this.print(operands[1])
+			})`;
+		}
 		if (words[0] === 'IS') return `(${this.print(operands[0])} ${not === '' ? 'IS NULL' : 'IS NOT NULL'})`;
 		return `<${node.kind}>`;
 	}
@@ -203,7 +252,9 @@ class TreePrinter {
 	member(node: CstNode): string {
 		const [target, , name, call] = node.children;
 		const base = this.print(target);
-		if (call === undefined || (call.type === 'node' && call.children.length === 0)) return `property(${base}.${this.text(name)})`;
+		if (call === undefined || (call.type === 'node' && call.children.length === 0)) {
+			return `property(${base}.${this.text(name)})`;
+		}
 		return `${base}.${this.text(name)}(${this.arguments(call)})`;
 	}
 }

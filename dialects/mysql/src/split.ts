@@ -1,5 +1,5 @@
 import type { FilterResult, StatementRange } from '../../../shared/parser/dialect.ts';
-import { advanceStates, grammarOf, terminalOf, wouldShift, type Grammar } from '../../../shared/parser/parser.ts';
+import { advanceStates, type Grammar, grammarOf, terminalOf, wouldShift } from '../../../shared/parser/parser.ts';
 import { endSymbol, type Tables } from '../../../shared/parser/tables.ts';
 import type { LexToken } from '../../../shared/parser/types.ts';
 
@@ -14,12 +14,70 @@ const blockWords = new Set(['IF', 'LOOP', 'WHILE', 'REPEAT', 'CASE']);
  * keywords that an expression can follow.
  */
 const expressionStarts = new Set([
-	'(', ',', '=', '<', '>', '+', '-', '*', '/', '%', '^', 'NULL_SAFE_EQUAL', 'NOT_EQUAL', 'LESS_OR_EQUAL', 'GREATER_OR_EQUAL',
-	'SHIFT_LEFT', 'SHIFT_RIGHT', 'ASSIGN', 'AND_OPERATOR', 'OR_OPERATOR', 'CONCAT_OPERATOR', 'NOT_OPERATOR', 'AMPERSAND',
-	'VERTICAL_BAR', 'TILDE', 'JSON_EXTRACT_OPERATOR', 'JSON_UNQUOTE_OPERATOR', 'SELECT', 'WHERE', 'HAVING', 'ON', 'AND', 'OR',
-	'XOR', 'NOT', 'NOT_HIGH_PRECEDENCE', 'BY', 'RETURN', 'DEFAULT', 'WHEN', 'IN', 'VALUES', 'VALUE', 'INTERVAL', 'IS', 'LIKE', 'BETWEEN',
-	'DIV', 'MOD', 'EXISTS', 'ALL', 'DISTINCT', 'DISTINCTROW', 'ANY', 'SOME', 'REGEXP', 'RLIKE', 'ESCAPE', 'LIMIT', 'OFFSET',
-	'UNTIL', 'ELSEIF', 'WHILE', 'BINARY',
+	'(',
+	',',
+	'=',
+	'<',
+	'>',
+	'+',
+	'-',
+	'*',
+	'/',
+	'%',
+	'^',
+	'NULL_SAFE_EQUAL',
+	'NOT_EQUAL',
+	'LESS_OR_EQUAL',
+	'GREATER_OR_EQUAL',
+	'SHIFT_LEFT',
+	'SHIFT_RIGHT',
+	'ASSIGN',
+	'AND_OPERATOR',
+	'OR_OPERATOR',
+	'CONCAT_OPERATOR',
+	'NOT_OPERATOR',
+	'AMPERSAND',
+	'VERTICAL_BAR',
+	'TILDE',
+	'JSON_EXTRACT_OPERATOR',
+	'JSON_UNQUOTE_OPERATOR',
+	'SELECT',
+	'WHERE',
+	'HAVING',
+	'ON',
+	'AND',
+	'OR',
+	'XOR',
+	'NOT',
+	'NOT_HIGH_PRECEDENCE',
+	'BY',
+	'RETURN',
+	'DEFAULT',
+	'WHEN',
+	'IN',
+	'VALUES',
+	'VALUE',
+	'INTERVAL',
+	'IS',
+	'LIKE',
+	'BETWEEN',
+	'DIV',
+	'MOD',
+	'EXISTS',
+	'ALL',
+	'DISTINCT',
+	'DISTINCTROW',
+	'ANY',
+	'SOME',
+	'REGEXP',
+	'RLIKE',
+	'ESCAPE',
+	'LIMIT',
+	'OFFSET',
+	'UNTIL',
+	'ELSEIF',
+	'WHILE',
+	'BINARY',
 ]);
 /** The tokens after which a statement starts. IF EXISTS and IF NOT EXISTS after another word belong to that statement. */
 const statementStarts = new Set([';', ':', 'BEGIN', 'THEN', 'ELSE', 'LOOP', 'REPEAT', 'DO', ')']);
@@ -58,7 +116,14 @@ interface SplitInput {
 export function createSplitter(rules: SplitRules): (tokens: readonly LexToken[], source: string) => StatementRange[] {
 	let grammar: Grammar | undefined;
 	const grammarOfRules = () => (grammar ??= grammarOf(rules.tables));
-	return (tokens, source) => splitStatements({ rules, grammar: grammarOfRules, tokens, source, isInVersionComment: versionCommentMarks(rules, tokens, source) });
+	return (tokens, source) =>
+		splitStatements({
+			rules,
+			grammar: grammarOfRules,
+			tokens,
+			source,
+			isInVersionComment: versionCommentMarks(rules, tokens, source),
+		});
 }
 
 function splitStatements(input: SplitInput): StatementRange[] {
@@ -71,7 +136,9 @@ function splitStatements(input: SplitInput): StatementRange[] {
 		if (index >= tokens.length) {
 			// A later server reads a version comment that the lexer skips as SQL, so the comments after the last
 			// statement that hold one are an empty statement of their own.
-			if (tokens.slice(triviaStart).some((token) => isSkippedVersionComment(rules, token, source))) ranges.push({ start: tokens.length, end: tokens.length });
+			if (tokens.slice(triviaStart).some((token) => isSkippedVersionComment(rules, token, source))) {
+				ranges.push({ start: tokens.length, end: tokens.length });
+			}
 			break;
 		}
 		const first = index;
@@ -81,7 +148,11 @@ function splitStatements(input: SplitInput): StatementRange[] {
 			continue;
 		}
 		const end = (rules.startsProgram(tokens, first) ? programEnd(input, first) : null) ?? statementEnd(input, first);
-		ranges.push(end.terminator < 0 ? { start: first, end: end.last + 1 } : { start: first, end: end.last + 1, terminator: end.terminator });
+		ranges.push(
+			end.terminator < 0
+				? { start: first, end: end.last + 1 }
+				: { start: first, end: end.last + 1, terminator: end.terminator },
+		);
 		if (end.terminator < 0) break;
 		index = end.terminator + 1;
 	}
@@ -97,7 +168,8 @@ function isTerminator(kind: string): boolean {
  * version comment that it reads, such as `/*!80000`, and its end `*\/` as tokens of their own.
  */
 function isSkippedVersionComment(rules: SplitRules, token: LexToken, source: string): boolean {
-	return token.kind === 'block_comment' && rules.isVersionCommentStart(source, token.start) && (source.startsWith('*/', token.end - 2) || token.end === source.length);
+	return token.kind === 'block_comment' && rules.isVersionCommentStart(source, token.start)
+		&& (source.startsWith('*/', token.end - 2) || token.end === source.length);
 }
 
 function versionCommentMarks(rules: SplitRules, tokens: readonly LexToken[], source: string): boolean[] {
@@ -105,8 +177,9 @@ function versionCommentMarks(rules: SplitRules, tokens: readonly LexToken[], sou
 	let isInside = false;
 	for (const token of tokens) {
 		if (token.kind === 'block_comment') {
-			if (rules.isVersionCommentStart(source, token.start) && !isSkippedVersionComment(rules, token, source)) isInside = true;
-			else if (isInside && token.end - token.start === 2) isInside = false;
+			if (rules.isVersionCommentStart(source, token.start) && !isSkippedVersionComment(rules, token, source)) {
+				isInside = true;
+			} else if (isInside && token.end - token.start === 2) isInside = false;
 		}
 		marks.push(isInside);
 	}
@@ -131,7 +204,9 @@ function programEnd(input: SplitInput, first: number): { last: number; terminato
 		const terminal = input.terminals[index];
 		if (terminal === partOfTerminal) continue;
 		if (token.kind === ';' && !wouldShift(tables, states, depth, terminal)) {
-			return wouldShift(tables, states, depth, endSymbol) && !input.isInVersionComment[index] ? { last, terminator: index } : null;
+			return wouldShift(tables, states, depth, endSymbol) && !input.isInVersionComment[index]
+				? { last, terminator: index }
+				: null;
 		}
 		depth = advanceStates(tables, states, depth, terminal);
 		if (depth < 0) return null;
@@ -174,14 +249,17 @@ function statementEnd(input: SplitInput, first: number): { last: number; termina
 		const token = tokens[index];
 		if (token.isTrivia) continue;
 		const kind = token.kind;
-		if (kind === 'CLIENT_DELIMITER' || (kind === ';' && blocks.length === 0 && !input.isInVersionComment[index])) return { last, terminator: index };
+		if (kind === 'CLIENT_DELIMITER' || (kind === ';' && blocks.length === 0 && !input.isInVersionComment[index])) {
+			return { last, terminator: index };
+		}
 		last = index;
 		if (isProgram) {
 			const next = nextToken(tokens, index);
 			// END ends a block after the `;` of its last statement, directly after BEGIN, or before the word of its block, as in
 			// UNTIL x END REPEAT, and ends a CASE expression after its last value. Elsewhere END is a name, such as a
 			// parameter named end.
-			const endsBlock = previous === ';' || previous === 'BEGIN' || blocks[blocks.length - 1] === 'expression' || (next >= 0 && blockWords.has(tokens[next].kind));
+			const endsBlock = previous === ';' || previous === 'BEGIN' || blocks[blocks.length - 1] === 'expression'
+				|| (next >= 0 && blockWords.has(tokens[next].kind));
 			if (kind === 'END' && endsBlock) {
 				blocks.pop();
 				if (next >= 0 && blockWords.has(tokens[next].kind)) {
@@ -189,7 +267,9 @@ function statementEnd(input: SplitInput, first: number): { last: number; termina
 					previous = tokens[next].kind;
 					continue;
 				}
-			} else if (kind === 'DECLARE' && (previous === 'AS' || previous === 'DO') && blocks[blocks.length - 1] !== 'declarations') {
+			} else if (
+				kind === 'DECLARE' && (previous === 'AS' || previous === 'DO') && blocks[blocks.length - 1] !== 'declarations'
+			) {
 				blocks.push('declarations');
 			} else if (kind === 'BEGIN' && previous !== 'XA') {
 				if (blocks[blocks.length - 1] === 'declarations') blocks.pop();
@@ -198,7 +278,9 @@ function statementEnd(input: SplitInput, first: number): { last: number; termina
 				blocks.push(startsStatement(previous, blocks) ? 'block' : 'expression');
 			} else if (kind === 'LOOP' || kind === 'WHILE') {
 				blocks.push('block');
-			} else if ((kind === 'IF' || kind === 'REPEAT') && opensBlock(previous, next < 0 ? '' : tokens[next].kind, blocks)) {
+			} else if (
+				(kind === 'IF' || kind === 'REPEAT') && opensBlock(previous, next < 0 ? '' : tokens[next].kind, blocks)
+			) {
 				blocks.push('block');
 			}
 		}
@@ -228,10 +310,17 @@ function opensBlock(previous: string, next: string, blocks: readonly string[]): 
  * CREATE or ALTER, an optional `DEFINER = account` and AGGREGATE, then one of the kinds, by default PROCEDURE, FUNCTION,
  * TRIGGER or EVENT. With `hasOrReplace`, OR REPLACE can follow CREATE.
  */
-export function startsStoredProgram(tokens: readonly LexToken[], first: number, kinds: ReadonlySet<string> = programKinds, hasOrReplace = false): boolean {
+export function startsStoredProgram(
+	tokens: readonly LexToken[],
+	first: number,
+	kinds: ReadonlySet<string> = programKinds,
+	hasOrReplace = false,
+): boolean {
 	if (tokens[first].kind !== 'CREATE' && tokens[first].kind !== 'ALTER') return false;
 	let index = nextToken(tokens, first);
-	if (hasOrReplace && index >= 0 && tokens[index].kind === 'OR' && tokens[nextToken(tokens, index)]?.kind === 'REPLACE') index = nextToken(tokens, nextToken(tokens, index));
+	if (
+		hasOrReplace && index >= 0 && tokens[index].kind === 'OR' && tokens[nextToken(tokens, index)]?.kind === 'REPLACE'
+	) index = nextToken(tokens, nextToken(tokens, index));
 	if (index >= 0 && tokens[index].kind === 'DEFINER') {
 		index = nextToken(tokens, index);
 		if (index >= 0 && tokens[index].kind === '=') index = nextToken(tokens, index);

@@ -1,9 +1,9 @@
-import type { DialectParser } from '../parser/parse.ts';
-import type { CstElement, CstNode, CstToken } from '../parser/types.ts';
 import { findChild } from '../ast/cst.ts';
 import type { TextRange } from '../ast/node.ts';
-import type { ScopeRelation } from '../names/index.ts';
 import { placeholder } from '../knowledge/index.ts';
+import type { ScopeRelation } from '../names/index.ts';
+import type { DialectParser } from '../parser/parse.ts';
+import type { CstElement, CstNode, CstToken } from '../parser/types.ts';
 import type { CompletionDialect } from './engine.ts';
 import type { ScopeCompletion } from './types.ts';
 
@@ -73,7 +73,11 @@ export function hasMissingToken(root: CstElement): boolean {
  * The relation as a reference to a CTE, when its name is one of a visible CTE. `isSameName` compares two names by the rule
  * of the dialect.
  */
-export function resolvedRelation(relation: ScopeRelation, expressions: readonly ScopeRelation[], isSameName: (left: string, right: string) => boolean): ScopeRelation {
+export function resolvedRelation(
+	relation: ScopeRelation,
+	expressions: readonly ScopeRelation[],
+	isSameName: (left: string, right: string) => boolean,
+): ScopeRelation {
 	if (relation.kind !== 'table' || relation.schema !== undefined || relation.name === undefined) return relation;
 	const name = relation.name;
 	const expression = expressions.find((candidate) => candidate.name !== undefined && isSameName(candidate.name, name));
@@ -100,9 +104,27 @@ function findPlaceholder(root: CstElement, start: number, identifierKind: string
  * Parses the statement at the cursor with the placeholder in place of the word at the cursor, and reads its scope.
  * The ranges of the relations are offsets of `source`.
  */
-export function scopeOf(dialect: CompletionDialect, parser: DialectParser, source: string, replace: TextRange, statement: TextRange): Pick<ScopeCompletion, 'relations' | 'commonTableExpressions' | 'selectAliases' | 'usingJoins' | 'joinSides' | 'usingSides' | 'hiddenRelations' | 'localNames'> {
+export function scopeOf(
+	dialect: CompletionDialect,
+	parser: DialectParser,
+	source: string,
+	replace: TextRange,
+	statement: TextRange,
+): Pick<
+	ScopeCompletion,
+	| 'relations'
+	| 'commonTableExpressions'
+	| 'selectAliases'
+	| 'usingJoins'
+	| 'joinSides'
+	| 'usingSides'
+	| 'hiddenRelations'
+	| 'localNames'
+> {
 	// The spaces keep the placeholder apart from a number or a word next to it.
-	const text = `${source.slice(statement.start, replace.start)} ${placeholder} ${source.slice(replace.end, statement.end)}`;
+	const text = `${source.slice(statement.start, replace.start)} ${placeholder} ${
+		source.slice(replace.end, statement.end)
+	}`;
 	const before = replace.start - statement.start;
 	const after = before + placeholder.length + 2;
 	// An offset inside the placeholder and its spaces stands for the word at the cursor.
@@ -111,7 +133,10 @@ export function scopeOf(dialect: CompletionDialect, parser: DialectParser, sourc
 		if (offset >= after) return replace.end + offset - after;
 		return isEnd ? replace.end : replace.start;
 	};
-	const rangeToSource = (range: TextRange): TextRange => ({ start: toSource(range.start, false), end: toSource(range.end, true) });
+	const rangeToSource = (range: TextRange): TextRange => ({
+		start: toSource(range.start, false),
+		end: toSource(range.end, true),
+	});
 	const placed = (relation: ScopeRelation): ScopeRelation => {
 		const range = relation.nameRange;
 		const starRelations = relation.starRelations;
@@ -128,7 +153,10 @@ export function scopeOf(dialect: CompletionDialect, parser: DialectParser, sourc
 		if (token === undefined) continue;
 		const scope = dialect.scopeAt(text, statement.cst, token);
 		const usingJoins = scope.usingJoins.map((join) => ({ ...join, ...rangeToSource(join) }));
-		const selectAliases = scope.selectAliases.map((alias) => ({ ...alias, expression: rangeToSource(alias.expression) }));
+		const selectAliases = scope.selectAliases.map((alias) => ({
+			...alias,
+			expression: rangeToSource(alias.expression),
+		}));
 		const { joinSides: sides, usingSides } = scope;
 		return {
 			relations: scope.relations.map(placed),
@@ -136,7 +164,9 @@ export function scopeOf(dialect: CompletionDialect, parser: DialectParser, sourc
 			selectAliases,
 			usingJoins,
 			...(sides !== undefined ? { joinSides: { left: sides.left.map(placed), right: sides.right.map(placed) } } : {}),
-			...(usingSides !== undefined ? { usingSides: { left: usingSides.left.map(placed), right: usingSides.right.map(placed) } } : {}),
+			...(usingSides !== undefined
+				? { usingSides: { left: usingSides.left.map(placed), right: usingSides.right.map(placed) } }
+				: {}),
 			...(scope.hiddenRelations !== undefined ? { hiddenRelations: scope.hiddenRelations.map(placed) } : {}),
 			...(scope.localNames !== undefined ? { localNames: scope.localNames } : {}),
 		};

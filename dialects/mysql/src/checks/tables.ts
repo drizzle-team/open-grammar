@@ -1,12 +1,29 @@
+import { firstToken, tokensOf } from '../../../../shared/ast/cst.ts';
+import { lastToken } from '../../../../shared/highlight.ts';
 import type { CheckError } from '../../../../shared/parser/dialect.ts';
 import type { CstElement, CstNode, CstToken } from '../../../../shared/parser/types.ts';
-import { checkError, findNodes, isNode, isToken, nameOf, stringValue, syntaxError } from './helpers.ts';
-import { firstToken, tokensOf } from '../../../../shared/ast/cst.ts';
 import { nodePartsOf, partsOf } from '../ast/cst.ts';
 import { characterSets } from '../keywords.ts';
-import { lastToken } from '../../../../shared/highlight.ts';
+import { checkError, findNodes, isNode, isToken, nameOf, stringValue, syntaxError } from './helpers.ts';
 import { tokenAfter } from './objects.ts';
-import { alterTableOptions, boundaryOf, canonicalCharacterSet, canonicalCollation, checkNoCommas, checkOptions, collationCharacterSet, firstOf, indexChangeOptions, indexOptions, innerOption, optionKey, optionsOf, partitionOptions, syntaxErrorAtEnd, tableOptions } from './options.ts';
+import {
+	alterTableOptions,
+	boundaryOf,
+	canonicalCharacterSet,
+	canonicalCollation,
+	checkNoCommas,
+	checkOptions,
+	collationCharacterSet,
+	firstOf,
+	indexChangeOptions,
+	indexOptions,
+	innerOption,
+	optionKey,
+	optionsOf,
+	partitionOptions,
+	syntaxErrorAtEnd,
+	tableOptions,
+} from './options.ts';
 
 // Tables.
 
@@ -16,21 +33,27 @@ export function checkCreateTable(node: CstNode, source: string): CheckError | un
 	const error = firstOf([checkOptions(options, tableOptions, source), checkTableQuery(node, source)]);
 	if (error !== undefined) return error;
 	const isExternal = tokensOf(node)[1].kind === 'EXTERNAL';
-	if (isExternal && !options.some((option) => optionKey(option) === 'ENGINE')) return checkError(6513, 'External storage engine is not specified', node);
+	if (isExternal && !options.some((option) => optionKey(option) === 'ENGINE')) {
+		return checkError(6513, 'External storage engine is not specified', node);
+	}
 	return undefined;
 }
 
 /** ALLOW_MISSING_FILES and STRICT_LOAD of a file take 0, 1 or DEFAULT. */
 export function checkFileAttribute(node: CstNode, source: string): CheckError | undefined {
 	const value = tokensOf(node).at(-1)!;
-	return value.kind === 'NUM' && !['0', '1'].includes(source.slice(value.start, value.end)) ? syntaxError(value, source) : undefined;
+	return value.kind === 'NUM' && !['0', '1'].includes(source.slice(value.start, value.end))
+		? syntaxError(value, source)
+		: undefined;
 }
 
 /** The query of CREATE TABLE ... SELECT cannot have INTO after it, only INTO after its select list. */
 function checkTableQuery(node: CstNode, source: string): CheckError | undefined {
 	const query = findNodes(node, 'table_query', () => false)[0];
 	if (query === undefined) return undefined;
-	const tailInto = findNodes(query, 'select_tail_part', () => false).find((part) => isNode(part.children[0], 'select_into'));
+	const tailInto = findNodes(query, 'select_tail_part', () => false).find((part) =>
+		isNode(part.children[0], 'select_into')
+	);
 	return tailInto === undefined ? undefined : syntaxError(tailInto, source);
 }
 
@@ -38,7 +61,10 @@ function checkTableQuery(node: CstNode, source: string): CheckError | undefined 
 export function checkAlterTable(node: CstNode, source: string): CheckError | undefined {
 	const actions = nodePartsOf(node, 'alter_table_actions')[0];
 	if (actions === undefined) return undefined;
-	const options = optionsOf(actions, boundaryOf('alter_table_command', 'partition_change', 'alter_table_single_command', 'order_by_command'));
+	const options = optionsOf(
+		actions,
+		boundaryOf('alter_table_command', 'partition_change', 'alter_table_single_command', 'order_by_command'),
+	);
 	const optionError = checkOptions(options, alterTableOptions, source);
 	if (optionError !== undefined) return optionError;
 	const single = nodePartsOf(actions, 'alter_table_single_command')[0];
@@ -47,7 +73,8 @@ export function checkAlterTable(node: CstNode, source: string): CheckError | und
 	if (list === undefined) return undefined;
 	const isModifier = (option: CstNode) => ['ALGORITHM', 'LOCK'].includes(optionKey(option));
 	const commands = findNodes(list, 'alter_table_command', boundaryOf('alter_table_command'));
-	const hasOther = options.some((option) => !isModifier(option)) || commands.some((command) => firstToken(command)?.kind !== 'WITH' && firstToken(command)?.kind !== 'WITHOUT');
+	const hasOther = options.some((option) => !isModifier(option))
+		|| commands.some((command) => firstToken(command)?.kind !== 'WITH' && firstToken(command)?.kind !== 'WITHOUT');
 	if (!hasOther) return undefined;
 	const tokens = tokensOf(single);
 	return syntaxError(tokens[0].kind === 'ADD' || tokens[0].kind === 'DROP' ? tokens[1] : tokens[0], source);
@@ -67,8 +94,29 @@ export function checkPartitionTarget(node: CstNode, source: string): CheckError 
 
 /** The types that take CURRENT_TIMESTAMP as a default and in ON UPDATE. */
 const currentTimestampTypes = new Set(['TIMESTAMP', 'DATETIME']);
-const blobTypes = new Set(['BLOB', 'TINYBLOB', 'MEDIUMBLOB', 'LONGBLOB', 'TEXT', 'TINYTEXT', 'MEDIUMTEXT', 'LONGTEXT', 'JSON', 'LONG']);
-const spatialTypes = new Set(['GEOMETRY', 'POINT', 'LINESTRING', 'POLYGON', 'MULTIPOINT', 'MULTILINESTRING', 'MULTIPOLYGON', 'GEOMETRYCOLLECTION', 'GEOMCOLLECTION']);
+const blobTypes = new Set([
+	'BLOB',
+	'TINYBLOB',
+	'MEDIUMBLOB',
+	'LONGBLOB',
+	'TEXT',
+	'TINYTEXT',
+	'MEDIUMTEXT',
+	'LONGTEXT',
+	'JSON',
+	'LONG',
+]);
+const spatialTypes = new Set([
+	'GEOMETRY',
+	'POINT',
+	'LINESTRING',
+	'POLYGON',
+	'MULTIPOINT',
+	'MULTILINESTRING',
+	'MULTIPOLYGON',
+	'GEOMETRYCOLLECTION',
+	'GEOMCOLLECTION',
+]);
 /** The types with fractional seconds. */
 export const fractionalTypes: ReadonlySet<string> = new Set(['TIME', 'DATETIME', 'TIMESTAMP']);
 const dateTypes = new Set(['DATE', 'TIME', 'DATETIME', 'TIMESTAMP', 'YEAR']);
@@ -81,7 +129,9 @@ function attributeKind(attribute: CstNode): string {
 	const tokens = tokensOf(attribute);
 	if (tokens[0].kind === 'CONSTRAINT' || tokens[0].kind === 'CHECK') return 'CHECK';
 	if (tokens[0].kind === 'GENERATED' || tokens[0].kind === 'AS') return 'AS';
-	if ((tokens[0].kind === 'NOT' || tokens[0].kind === 'NOT_HIGH_PRECEDENCE') && tokens[1]?.kind === 'ENFORCED') return 'ENFORCED';
+	if ((tokens[0].kind === 'NOT' || tokens[0].kind === 'NOT_HIGH_PRECEDENCE') && tokens[1]?.kind === 'ENFORCED') {
+		return 'ENFORCED';
+	}
 	return tokens[0].kind;
 }
 
@@ -110,7 +160,10 @@ export function checkColumnDefinition(node: CstNode, source: string): CheckError
 		if ((kind === 'VIRTUAL' || kind === 'STORED') && previous !== 'AS') return syntaxError(tokens[0], source);
 		if (kind === 'ENFORCED' && previous !== 'CHECK' && previous !== 'ENFORCED') return syntaxError(tokens[0], source);
 		if (kind === 'COLLATE' && ++collations > 1) return syntaxError(tokens[0], source);
-		if (kind === 'SRID' && tokens[1].kind === 'NUM' && BigInt(source.slice(tokens[1].start, tokens[1].end)) > 18446744073709551615n) return syntaxError(tokens[1], source);
+		if (
+			kind === 'SRID' && tokens[1].kind === 'NUM'
+			&& BigInt(source.slice(tokens[1].start, tokens[1].end)) > 18446744073709551615n
+		) return syntaxError(tokens[1], source);
 		if (hasReference && !['ON', 'CHECK', 'ENFORCED'].includes(kind)) return syntaxError(tokens[0], source);
 		if (kind === 'REFERENCES') {
 			inReference = true;
@@ -136,13 +189,18 @@ export function checkColumnDefinition(node: CstNode, source: string): CheckError
 	for (const attribute of attributes) {
 		const kind = attributeKind(attribute);
 		const tokens = tokensOf(attribute);
-		if (generated !== undefined && (kind === 'DEFAULT' || kind === 'AUTO_INCREMENT' || (kind === 'ON' && !referenceActions.has(tokens[2].kind)))) {
+		if (
+			generated !== undefined
+			&& (kind === 'DEFAULT' || kind === 'AUTO_INCREMENT' || (kind === 'ON' && !referenceActions.has(tokens[2].kind)))
+		) {
 			const word = kind === 'ON' ? 'ON UPDATE' : kind;
 			return checkError(1221, `Incorrect usage of ${word} and generated column`, attribute);
 		}
-		if (kind === 'SRID' && !spatialTypes.has(typeWord)) return checkError(1221, 'Incorrect usage of SRID and non-geometry column', attribute);
+		if (kind === 'SRID' && !spatialTypes.has(typeWord)) {
+			return checkError(1221, 'Incorrect usage of SRID and non-geometry column', attribute);
+		}
 		if (kind === 'DEFAULT') {
-			const error = checkDefault(attribute, typeWord, name, source);
+			const error = checkDefault(attribute, typeWord, name);
 			if (error !== undefined) return error;
 		}
 		if (kind === 'AUTO_INCREMENT' && hasDefault) return checkError(1067, `Invalid default value for '${name}'`, node);
@@ -156,15 +214,20 @@ export function checkColumnDefinition(node: CstNode, source: string): CheckError
 }
 
 /** A BLOB, TEXT, GEOMETRY or JSON column takes only an expression as its default, and only TIMESTAMP and DATETIME take the current time. */
-function checkDefault(attribute: CstNode, typeWord: string, name: string, source: string): CheckError | undefined {
-	const value = findNodes(attribute, 'default_value', () => false)[0] ?? findNodes(attribute, 'literal_default', () => false)[0];
+function checkDefault(attribute: CstNode, typeWord: string, name: string): CheckError | undefined {
+	const value = findNodes(attribute, 'default_value', () => false)[0]
+		?? findNodes(attribute, 'literal_default', () => false)[0];
 	if (value === undefined) return undefined;
 	const isExpression = firstToken(value)?.kind === '(';
 	const isCurrentTime = findNodes(value, 'current_time_value', () => false).length > 0;
 	if (isExpression) return checkDefaultExpression(value, name);
 	if (firstToken(value)?.kind === 'NULL') return undefined;
-	if (blobTypes.has(typeWord) || spatialTypes.has(typeWord)) return checkError(1101, `BLOB, TEXT, GEOMETRY or JSON column '${name}' can't have a default value`, attribute);
-	if (isCurrentTime && !currentTimestampTypes.has(typeWord)) return checkError(1067, `Invalid default value for '${name}'`, attribute);
+	if (blobTypes.has(typeWord) || spatialTypes.has(typeWord)) {
+		return checkError(1101, `BLOB, TEXT, GEOMETRY or JSON column '${name}' can't have a default value`, attribute);
+	}
+	if (isCurrentTime && !currentTimestampTypes.has(typeWord)) {
+		return checkError(1067, `Invalid default value for '${name}'`, attribute);
+	}
 	const literal = tokensOf(value)[0];
 	if (['DATE', 'TIME', 'TIMESTAMP'].includes(literal.kind) && !dateTypes.has(typeWord)) {
 		return checkError(1067, `Invalid default value for '${name}'`, attribute);
@@ -175,7 +238,9 @@ function checkDefault(attribute: CstNode, typeWord: string, name: string, source
 /** An expression default cannot call a stored function, which has the name of its database before it. */
 function checkDefaultExpression(value: CstNode, name: string): CheckError | undefined {
 	for (const call of findNodes(value, 'function_call', () => false)) {
-		if (isToken(call.children[1], '.')) return checkError(3770, `Default value expression of column '${name}' contains a disallowed function.`, call);
+		if (isToken(call.children[1], '.')) {
+			return checkError(3770, `Default value expression of column '${name}' contains a disallowed function.`, call);
+		}
 	}
 	return undefined;
 }
@@ -205,7 +270,11 @@ function checkColumnCollation(type: CstNode, attributes: readonly CstNode[], sou
 		const collation = token.kind === 'STRING_LITERAL' ? stringValue(token, source) : nameOf(name, source);
 		const owner = collationCharacterSet(collation);
 		if (characterSets.has(owner) && canonicalCharacterSet(owner) !== characterSet) {
-			return checkError(1253, `COLLATION '${canonicalCollation(collation)}' is not valid for CHARACTER SET '${characterSet}'`, attribute);
+			return checkError(
+				1253,
+				`COLLATION '${canonicalCollation(collation)}' is not valid for CHARACTER SET '${characterSet}'`,
+				attribute,
+			);
 		}
 	}
 	return undefined;
@@ -217,8 +286,12 @@ function checkDataType(type: CstNode, name: string, source: string): CheckError 
 	const size = tokens[1]?.kind === '(' ? tokens[2] : undefined;
 	if (size === undefined) return undefined;
 	const value = Math.floor(Number(source.slice(size.start, size.end)));
-	if (fractionalTypes.has(word) && value > 6) return checkError(1426, `Too-big precision ${value} specified for '${name}'. Maximum is 6.`, type);
-	if (['CHAR', 'CHARACTER', 'NCHAR'].includes(word) && value > 255) return checkError(1074, `Column length too big for column '${name}' (max = 255); use BLOB or TEXT instead`, type);
+	if (fractionalTypes.has(word) && value > 6) {
+		return checkError(1426, `Too-big precision ${value} specified for '${name}'. Maximum is 6.`, type);
+	}
+	if (['CHAR', 'CHARACTER', 'NCHAR'].includes(word) && value > 255) {
+		return checkError(1074, `Column length too big for column '${name}' (max = 255); use BLOB or TEXT instead`, type);
+	}
 	if (word === 'YEAR' && value !== 4) return checkError(1818, 'Invalid display width. Use YEAR instead.', type);
 	return undefined;
 }
@@ -226,7 +299,13 @@ function checkDataType(type: CstNode, name: string, source: string): CheckError 
 // Indexes.
 
 /** The options of an index, and the order of its key parts for a FULLTEXT, SPATIAL or HASH index. */
-function checkIndex(node: CstNode, isFulltext: boolean, isOrderless: boolean, options: readonly CstNode[], source: string): CheckError | undefined {
+function checkIndex(
+	node: CstNode,
+	isFulltext: boolean,
+	isOrderless: boolean,
+	options: readonly CstNode[],
+	source: string,
+): CheckError | undefined {
 	const isTextIndex = isFulltext || firstToken(node)?.kind === 'SPATIAL' || tokensOf(node)[1]?.kind === 'SPATIAL';
 	for (const option of options) {
 		const key = optionKey(innerOption(option));
@@ -246,7 +325,9 @@ function checkKeyParts(node: CstNode, isOrderless: boolean, source: string): Che
 	for (const part of findNodes(node, 'key_part', boundaryOf('key_part'))) {
 		const tokens = tokensOf(part);
 		const last = tokens[tokens.length - 1];
-		if (isOrderless && (last.kind === 'ASC' || last.kind === 'DESC')) return checkError(1221, 'Incorrect usage of spatial/fulltext/hash index and explicit index order', part);
+		if (isOrderless && (last.kind === 'ASC' || last.kind === 'DESC')) {
+			return checkError(1221, 'Incorrect usage of spatial/fulltext/hash index and explicit index order', part);
+		}
 		if (tokens[1]?.kind === '(' && tokens[0].type === 'token' && source.slice(tokens[2].start, tokens[2].end) === '0') {
 			return checkError(1391, `Key part '${nameOf(part.children[0], source)}' length cannot be 0`, part);
 		}
@@ -272,9 +353,13 @@ export function checkTableConstraint(node: CstNode, source: string): CheckError 
 	const first = firstToken(node)?.kind;
 	const kinds = tokensOf(node).map((token) => token.kind);
 	const isFulltext = first === 'FULLTEXT';
-	const isOrderless = first === 'FULLTEXT' || first === 'SPATIAL' || /\bHASH\b/.test(kinds.slice(0, kinds.indexOf('(')).join(' '));
+	const isOrderless = first === 'FULLTEXT' || first === 'SPATIAL'
+		|| /\bHASH\b/.test(kinds.slice(0, kinds.indexOf('(')).join(' '));
 	const options = optionsOf(node, boundaryOf('key_part_list', 'references_clause'));
-	if (first === 'CONSTRAINT' || first === 'PRIMARY' || first === 'UNIQUE' || first === 'INDEX' || first === 'KEY' || isFulltext || first === 'SPATIAL') {
+	if (
+		first === 'CONSTRAINT' || first === 'PRIMARY' || first === 'UNIQUE' || first === 'INDEX' || first === 'KEY'
+		|| isFulltext || first === 'SPATIAL'
+	) {
 		return checkIndex(node, isFulltext, isOrderless, options, source);
 	}
 	return undefined;
@@ -283,7 +368,8 @@ export function checkTableConstraint(node: CstNode, source: string): CheckError 
 export function checkCreateIndex(node: CstNode, source: string): CheckError | undefined {
 	const kinds = tokensOf(node).map((token) => token.kind);
 	const isFulltext = kinds[1] === 'FULLTEXT';
-	const isOrderless = isFulltext || kinds[1] === 'SPATIAL' || /\bHASH\b/.test(kinds.slice(0, kinds.indexOf('ON')).join(' '));
+	const isOrderless = isFulltext || kinds[1] === 'SPATIAL'
+		|| /\bHASH\b/.test(kinds.slice(0, kinds.indexOf('ON')).join(' '));
 	const options = optionsOf(node, boundaryOf('key_part_list'));
 	const firstChange = options.findIndex((option) => indexChangeOptions.has(optionKey(innerOption(option))));
 	const indexPart = firstChange < 0 ? options : options.slice(0, firstChange);
@@ -294,7 +380,10 @@ export function checkCreateIndex(node: CstNode, source: string): CheckError | un
 }
 
 export function checkDropIndex(node: CstNode, source: string): CheckError | undefined {
-	return firstOf([checkNoCommas(nodePartsOf(node, 'definition_option_list'), source), checkOptions(optionsOf(node, () => false), indexChangeOptions, source)]);
+	return firstOf([
+		checkNoCommas(nodePartsOf(node, 'definition_option_list'), source),
+		checkOptions(optionsOf(node, () => false), indexChangeOptions, source),
+	]);
 }
 
 // Partitions.
@@ -310,7 +399,10 @@ function methodOf(clause: CstNode): PartitionMethod {
 	const kind = kinds.find((item) => ['HASH', 'KEY', 'RANGE', 'LIST'].includes(item))!;
 	const isColumns = kinds.includes('COLUMNS') || kinds.includes('FIELDS');
 	const names = isColumns ? findNodes(method, 'name_list', () => false)[0] : undefined;
-	return { kind, columns: names === undefined ? undefined : findNodes(names, 'identifier', boundaryOf('identifier')).length };
+	return {
+		kind,
+		columns: names === undefined ? undefined : findNodes(names, 'identifier', boundaryOf('identifier')).length,
+	};
 }
 
 /** The number after PARTITIONS or SUBPARTITIONS of the clause. */
@@ -337,25 +429,39 @@ export function checkPartitionClause(node: CstNode, source: string): CheckError 
 		}
 	}
 	const partitions = countOf(node, 'PARTITIONS');
-	if (partitions !== undefined && Number(source.slice(partitions.start, partitions.end)) === 0) return checkError(1504, 'Number of partitions = 0 is not an allowed value', partitions);
+	if (partitions !== undefined && Number(source.slice(partitions.start, partitions.end)) === 0) {
+		return checkError(1504, 'Number of partitions = 0 is not an allowed value', partitions);
+	}
 	const subpartitions = countOf(node, 'SUBPARTITIONS');
-	if (subpartitions !== undefined && Number(source.slice(subpartitions.start, subpartitions.end)) === 0) return checkError(1504, 'Number of subpartitions = 0 is not an allowed value', subpartitions);
+	if (subpartitions !== undefined && Number(source.slice(subpartitions.start, subpartitions.end)) === 0) {
+		return checkError(1504, 'Number of subpartitions = 0 is not an allowed value', subpartitions);
+	}
 	const list = nodePartsOf(node, 'partition_definition_list')[0];
-	const definitions = list === undefined ? [] : findNodes(list, 'partition_definition', boundaryOf('partition_definition'));
+	const definitions = list === undefined
+		? []
+		: findNodes(list, 'partition_definition', boundaryOf('partition_definition'));
 	if (definitions.length === 0) {
-		if (method.kind === 'RANGE' || method.kind === 'LIST') return checkError(1492, `For ${method.kind} partitions each partition must be defined`, node);
+		if (method.kind === 'RANGE' || method.kind === 'LIST') {
+			return checkError(1492, `For ${method.kind} partitions each partition must be defined`, node);
+		}
 		return undefined;
 	}
-	if (partitions !== undefined && Number(source.slice(partitions.start, partitions.end)) !== definitions.length) return syntaxError(firstToken(list)!, source);
+	if (partitions !== undefined && Number(source.slice(partitions.start, partitions.end)) !== definitions.length) {
+		return syntaxError(firstToken(list)!, source);
+	}
 	const counts = definitions.map((definition) => findNodes(definition, 'subpartition_definition', () => false).length);
-	const expected = subpartitions === undefined ? counts[0] : Number(source.slice(subpartitions.start, subpartitions.end));
+	const expected = subpartitions === undefined
+		? counts[0]
+		: Number(source.slice(subpartitions.start, subpartitions.end));
 	for (const [index, definition] of definitions.entries()) {
 		const error = checkPartitionValues(definition, method, source);
 		if (error === 'missing') return syntaxError(firstToken(list)!, source);
 		if (error !== undefined) return error;
 		if (!counts.some((count) => count > 0) || counts[index] === expected) continue;
 		if (counts[index] === 0) return syntaxError(tokenAfter(node, definition), source);
-		const subpartitionList = tokensOf(definition).find((token, place, all) => token.kind === '(' && all[place + 1]?.kind === 'SUBPARTITION')!;
+		const subpartitionList = tokensOf(definition).find((token, place, all) =>
+			token.kind === '(' && all[place + 1]?.kind === 'SUBPARTITION'
+		)!;
 		return syntaxError(subpartitionList, source);
 	}
 	return undefined;
@@ -364,15 +470,29 @@ export function checkPartitionClause(node: CstNode, source: string): CheckError 
 export function checkPartitionDefinition(node: CstNode, source: string): CheckError | undefined {
 	const values = nodePartsOf(node, 'partition_values')[0];
 	const column = values === undefined ? undefined : findNodes(values, 'column_ref', () => false)[0];
-	if (column !== undefined) return checkError(1054, `Unknown column '${source.slice(column.start, column.end)}' in 'partition function'`, column);
-	return checkOptions(optionsOf(node, boundaryOf('partition_values', 'subpartition_definition')), partitionOptions, source);
+	if (column !== undefined) {
+		return checkError(
+			1054,
+			`Unknown column '${source.slice(column.start, column.end)}' in 'partition function'`,
+			column,
+		);
+	}
+	return checkOptions(
+		optionsOf(node, boundaryOf('partition_values', 'subpartition_definition')),
+		partitionOptions,
+		source,
+	);
 }
 
 /**
  * The values of a partition must fit the method of the partition clause. A RANGE or LIST partition without values is
  * `missing`, which the clause reports at the list of the partitions, where the servers stop.
  */
-function checkPartitionValues(node: CstNode, method: PartitionMethod, source: string): CheckError | 'missing' | undefined {
+function checkPartitionValues(
+	node: CstNode,
+	method: PartitionMethod,
+	source: string,
+): CheckError | 'missing' | undefined {
 	const values = nodePartsOf(node, 'partition_values')[0];
 	if (values === undefined) {
 		if (method.kind === 'RANGE' || method.kind === 'LIST') return 'missing';
@@ -380,14 +500,32 @@ function checkPartitionValues(node: CstNode, method: PartitionMethod, source: st
 	}
 	const isLessThan = tokensOf(values)[1].kind === 'LESS';
 	if (method.kind === 'HASH' || method.kind === 'KEY' || (method.kind === 'RANGE') !== isLessThan) {
-		return checkError(1480, isLessThan ? 'Only RANGE PARTITIONING can use VALUES LESS THAN in partition definition' : 'Only LIST PARTITIONING can use VALUES IN in partition definition', values);
+		return checkError(
+			1480,
+			isLessThan
+				? 'Only RANGE PARTITIONING can use VALUES LESS THAN in partition definition'
+				: 'Only LIST PARTITIONING can use VALUES IN in partition definition',
+			values,
+		);
 	}
 	const items = findNodes(values, 'partition_value', boundaryOf('partition_value'));
 	const close = lastToken(values) ?? values;
 	if (isLessThan) {
-		if (items.length === 0) return method.columns !== undefined && method.columns > 1 ? syntaxError(values, source) : undefined;
-		if (method.columns === undefined) return items.length > 1 ? checkError(1657, 'Cannot have more than one value for this type of RANGE partitioning', values) : undefined;
-		if (items.length !== method.columns) return method.columns === 1 ? checkError(1653, 'Inconsistency in usage of column lists for partitioning', values) : syntaxError(close, source);
+		if (items.length === 0) {
+			return method.columns !== undefined && method.columns > 1
+				? syntaxError(values, source)
+				: undefined;
+		}
+		if (method.columns === undefined) {
+			return items.length > 1
+				? checkError(1657, 'Cannot have more than one value for this type of RANGE partitioning', values)
+				: undefined;
+		}
+		if (items.length !== method.columns) {
+			return method.columns === 1
+				? checkError(1653, 'Inconsistency in usage of column lists for partitioning', values)
+				: syntaxError(close, source);
+		}
 		return undefined;
 	}
 	const widths = items.map(rowWidth);
@@ -396,9 +534,13 @@ function checkPartitionValues(node: CstNode, method: PartitionMethod, source: st
 		if (method.columns === undefined || method.columns === 1) {
 			if (widths[index] !== undefined) return syntaxError(close, source);
 		} else if (widths[0] === undefined) {
-			return widths.some((width) => width !== undefined) ? checkError(1564, 'This partition function is not allowed', values) : syntaxError(tokensOf(values)[2], source);
+			return widths.some((width) => width !== undefined)
+				? checkError(1564, 'This partition function is not allowed', values)
+				: syntaxError(tokensOf(values)[2], source);
 		} else if (widths[index] === undefined) return syntaxError(item, source);
-		else if (widths[index] !== method.columns) return checkError(1653, 'Inconsistency in usage of column lists for partitioning', values);
+		else if (widths[index] !== method.columns) {
+			return checkError(1653, 'Inconsistency in usage of column lists for partitioning', values);
+		}
 	}
 	return undefined;
 }

@@ -18,11 +18,11 @@ export interface CorpusEntry {
 export type OracleEntry =
 	| { readonly accepted: true }
 	| {
-			readonly accepted: false;
-			readonly message: string;
-			readonly code: string | null;
-			readonly position: number | null;
-	  };
+		readonly accepted: false;
+		readonly message: string;
+		readonly code: string | null;
+		readonly position: number | null;
+	};
 
 export interface OurResult {
 	readonly accepted: boolean;
@@ -64,9 +64,18 @@ function isPlainSyntaxError(message: string): boolean {
 
 export function compare(entries: readonly CorpusEntry[], oracle: readonly OracleEntry[]): Comparison {
 	if (entries.length !== oracle.length) {
-		throw new Error(`The corpus has ${entries.length} entries and the oracle has ${oracle.length}. Regenerate the oracle.`);
+		throw new Error(
+			`The corpus has ${entries.length} entries and the oracle has ${oracle.length}. Regenerate the oracle.`,
+		);
 	}
-	const comparison: Comparison = { total: entries.length, agree: 0, weAcceptSyntax: [], weAcceptOther: new Map(), weReject: [], bothRejectDiffer: [] };
+	const comparison: Comparison = {
+		total: entries.length,
+		agree: 0,
+		weAcceptSyntax: [],
+		weAcceptOther: new Map(),
+		weReject: [],
+		bothRejectDiffer: [],
+	};
 	let agree = 0;
 	for (let index = 0; index < entries.length; index++) {
 		const entry = entries[index];
@@ -107,7 +116,9 @@ function describe(example: Example): string {
 	const place = example.entry.file !== undefined ? `${example.entry.file}:${example.entry.line}` : `#${example.index}`;
 	const oracle = example.oracle.accepted ? 'accepted' : `${example.oracle.message} @${example.oracle.position}`;
 	const ours = example.ours.accepted ? 'accepted' : `${example.ours.message} @${example.ours.position}`;
-	return `    ${place}\n      sql:      ${shorten(example.entry.sql)}\n      postgres: ${oracle}\n      ours:     ${ours}`;
+	return `    ${place}\n      sql:      ${
+		shorten(example.entry.sql)
+	}\n      postgres: ${oracle}\n      ours:     ${ours}`;
 }
 
 function countBy(examples: readonly Example[], key: (example: Example) => string): [string, number][] {
@@ -121,12 +132,21 @@ const exampleCount = 15;
 export function formatReport(title: string, comparison: Comparison): string {
 	const lines: string[] = [];
 	const percent = comparison.total === 0 ? 0 : (comparison.agree / comparison.total) * 100;
-	lines.push(`${title}: ${comparison.agree} of ${comparison.total} agree (${percent.toFixed(2)}%), ${comparison.total - comparison.agree} disagree`);
+	lines.push(
+		`${title}: ${comparison.agree} of ${comparison.total} agree (${percent.toFixed(2)}%), ${
+			comparison.total - comparison.agree
+		} disagree`,
+	);
 
 	const section = (name: string, examples: readonly Example[], isByMessage: boolean): void => {
 		lines.push(`  ${name}: ${examples.length}`);
 		if (isByMessage) {
-			for (const [message, count] of countBy(examples, (example) => (example.oracle.accepted ? '' : example.oracle.message.replace(/"[^"]*"/g, '"..."'))).slice(0, 10)) {
+			for (
+				const [message, count] of countBy(
+					examples,
+					(example) => (example.oracle.accepted ? '' : example.oracle.message.replace(/"[^"]*"/g, '"..."')),
+				).slice(0, 10)
+			) {
 				lines.push(`    ${count}  ${shorten(message, 100)}`);
 			}
 		}
@@ -135,8 +155,12 @@ export function formatReport(title: string, comparison: Comparison): string {
 
 	section('We accept, Postgres rejects with a syntax error', comparison.weAcceptSyntax, false);
 	const otherTotal = [...comparison.weAcceptOther.values()].reduce((sum, list) => sum + list.length, 0);
-	lines.push(`  We accept, Postgres rejects with another error (grammar checks and lexer checks, not ported yet): ${otherTotal}`);
-	for (const [code, examples] of [...comparison.weAcceptOther].sort((left, right) => right[1].length - left[1].length)) {
+	lines.push(
+		`  We accept, Postgres rejects with another error (grammar checks and lexer checks, not ported yet): ${otherTotal}`,
+	);
+	for (
+		const [code, examples] of [...comparison.weAcceptOther].sort((left, right) => right[1].length - left[1].length)
+	) {
 		section(`SQLSTATE ${code}`, examples, true);
 	}
 	section('We reject, Postgres accepts', comparison.weReject, false);
@@ -158,9 +182,9 @@ function main(): void {
 	const pairs: [string, string, string][] = process.argv[2] !== undefined
 		? [[resolve(process.argv[2]), resolve(process.argv[3] ?? oraclePath), 'corpus']]
 		: [
-				[corpusPath, oraclePath, 'corpus'],
-				[extraCorpusPath, extraOraclePath, 'extra'],
-			];
+			[corpusPath, oraclePath, 'corpus'],
+			[extraCorpusPath, extraOraclePath, 'extra'],
+		];
 	for (const [inputPath, outputPath, title] of pairs) {
 		if (!existsSync(inputPath) || !existsSync(outputPath)) {
 			console.log(`${title}: ${inputPath} or ${outputPath} does not exist.`);

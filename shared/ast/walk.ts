@@ -35,15 +35,23 @@ export interface NodePath<T extends NodeLike = AstNode, N extends NodeLike = Ast
 /** `'skip'` does not visit the children of the node. `'stop'` ends the walk. */
 export type VisitResult = 'skip' | 'stop' | undefined | void;
 
-export type VisitFunction<T extends NodeLike, N extends NodeLike = AstNode> = (node: T, path: NodePath<T, N>) => VisitResult;
+export type VisitFunction<T extends NodeLike, N extends NodeLike = AstNode> = (
+	node: T,
+	path: NodePath<T, N>,
+) => VisitResult;
 
-export type KindVisitor<T extends NodeLike, N extends NodeLike = AstNode> = VisitFunction<T, N> | { readonly enter?: VisitFunction<T, N>; readonly exit?: VisitFunction<T, N> };
+export type KindVisitor<T extends NodeLike, N extends NodeLike = AstNode> = VisitFunction<T, N> | {
+	readonly enter?: VisitFunction<T, N>;
+	readonly exit?: VisitFunction<T, N>;
+};
 
 /** A function per node kind of the nodes `N`, called on enter, or `{ enter, exit }`. `enter` and `exit` are called for every node. */
-export type Visitor<N extends NodeLike = AstNode> = { readonly [K in Exclude<N['kind'], 'enter' | 'exit'>]?: KindVisitor<NodeOfKind<K, N>, N> } & {
-	readonly enter?: VisitFunction<N, N>;
-	readonly exit?: VisitFunction<N, N>;
-};
+export type Visitor<N extends NodeLike = AstNode> =
+	& { readonly [K in Exclude<N['kind'], 'enter' | 'exit'>]?: KindVisitor<NodeOfKind<K, N>, N> }
+	& {
+		readonly enter?: VisitFunction<N, N>;
+		readonly exit?: VisitFunction<N, N>;
+	};
 
 /** The fields of each node kind of a dialect that can hold nodes. */
 export type ChildFields = ReadonlyMap<string, readonly string[]>;
@@ -102,7 +110,8 @@ interface ChildEntry<N> {
 /** The fields of the node that can hold nodes. */
 export function childFieldsOfNode(childFields: ChildFields, node: NodeLike): readonly string[] {
 	// A node of a kind that the dialect does not have, such as a node that a caller made, is walked by all its fields.
-	return childFields.get(node.kind) ?? Object.keys(node).filter((field) => field !== 'kind' && field !== 'start' && field !== 'end');
+	return childFields.get(node.kind)
+		?? Object.keys(node).filter((field) => field !== 'kind' && field !== 'start' && field !== 'end');
 }
 
 /**
@@ -126,7 +135,9 @@ function childEntries<N extends NodeLike>(childFields: ChildFields, node: NodeLi
 		}
 	}
 	for (let index = 1; index < entries.length; index++) {
-		if (entries[index].node.start < entries[index - 1].node.start) return entries.sort((left, right) => left.node.start - right.node.start);
+		if (entries[index].node.start < entries[index - 1].node.start) {
+			return entries.sort((left, right) => left.node.start - right.node.start);
+		}
 	}
 	return entries;
 }
@@ -136,7 +147,10 @@ export function childrenOf<N extends NodeLike = AstNode>(childFields: ChildField
 	return childEntries<N>(childFields, node).map((entry) => entry.node);
 }
 
-function handlersOf<N extends NodeLike>(visitor: Visitor<N>, kind: string): { enter?: VisitFunction<N, N>; exit?: VisitFunction<N, N> } | undefined {
+function handlersOf<N extends NodeLike>(
+	visitor: Visitor<N>,
+	kind: string,
+): { enter?: VisitFunction<N, N>; exit?: VisitFunction<N, N> } | undefined {
 	const handler = (visitor as Record<string, KindVisitor<N, N> | undefined>)[kind];
 	if (handler === undefined || kind === 'enter' || kind === 'exit') return undefined;
 	return typeof handler === 'function' ? { enter: handler } : handler;
@@ -151,7 +165,11 @@ interface Frame<N extends NodeLike> {
  * Visits the node and its descendants depth-first in source order. A skipped node still gets its exit calls.
  * The walk uses its own stack, so a deep tree, such as a chain of 10,000 `UNION` items, does not overflow.
  */
-export function walk<N extends NodeLike = AstNode>(childFields: ChildFields, node: NodeLike, visitor: Visitor<N>): void {
+export function walk<N extends NodeLike = AstNode>(
+	childFields: ChildFields,
+	node: NodeLike,
+	visitor: Visitor<N>,
+): void {
 	const stack: Frame<N>[] = [{ path: new PathInstance(node as N, null, null, null), isExit: false }];
 	while (stack.length > 0) {
 		const { path, isExit } = stack.pop() as Frame<N>;
@@ -177,7 +195,11 @@ export function walk<N extends NodeLike = AstNode>(childFields: ChildFields, nod
 }
 
 /** The node itself and its descendants of the kind, in source order. */
-export function findAll<N extends NodeLike = AstNode, K extends N['kind'] = N['kind']>(childFields: ChildFields, node: NodeLike, kind: K): NodeOfKind<K, N>[];
+export function findAll<N extends NodeLike = AstNode, K extends N['kind'] = N['kind']>(
+	childFields: ChildFields,
+	node: NodeLike,
+	kind: K,
+): NodeOfKind<K, N>[];
 export function findAll(childFields: ChildFields, node: NodeLike, kind: string): NodeLike[];
 export function findAll(childFields: ChildFields, node: NodeLike, kind: string): NodeLike[] {
 	const found: NodeLike[] = [];
@@ -190,7 +212,11 @@ export function findAll(childFields: ChildFields, node: NodeLike, kind: string):
 }
 
 /** The first node of the kind in source order, the node itself included, or null. */
-export function find<N extends NodeLike = AstNode, K extends N['kind'] = N['kind']>(childFields: ChildFields, node: NodeLike, kind: K): NodeOfKind<K, N> | null;
+export function find<N extends NodeLike = AstNode, K extends N['kind'] = N['kind']>(
+	childFields: ChildFields,
+	node: NodeLike,
+	kind: K,
+): NodeOfKind<K, N> | null;
 export function find(childFields: ChildFields, node: NodeLike, kind: string): NodeLike | null;
 export function find(childFields: ChildFields, node: NodeLike, kind: string): NodeLike | null {
 	let found: NodeLike | null = null;
@@ -205,7 +231,11 @@ export function find(childFields: ChildFields, node: NodeLike, kind: string): No
 }
 
 /** True when the test is true for the node or one of its descendants. */
-export function some<N extends NodeLike = AstNode>(childFields: ChildFields, node: NodeLike, test: (node: N, path: NodePath<N, N>) => boolean): boolean {
+export function some<N extends NodeLike = AstNode>(
+	childFields: ChildFields,
+	node: NodeLike,
+	test: (node: N, path: NodePath<N, N>) => boolean,
+): boolean {
 	let isFound = false;
 	walk<N>(childFields, node, {
 		enter(current, path) {
@@ -221,7 +251,11 @@ export function some<N extends NodeLike = AstNode>(childFields: ChildFields, nod
  * The deepest node that holds the offset, with its path, or null when the node does not hold it.
  * A node holds the offsets from its start to its end. When two children touch at the offset, the one that starts there wins.
  */
-export function nodeAt<N extends NodeLike = AstNode>(childFields: ChildFields, node: NodeLike, offset: number): { readonly node: N; readonly path: NodePath<N, N> } | null {
+export function nodeAt<N extends NodeLike = AstNode>(
+	childFields: ChildFields,
+	node: NodeLike,
+	offset: number,
+): { readonly node: N; readonly path: NodePath<N, N> } | null {
 	if (offset < node.start || offset > node.end) return null;
 	let path = new PathInstance(node as N, null, null, null);
 	for (;;) {

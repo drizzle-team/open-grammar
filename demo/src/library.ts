@@ -1,18 +1,32 @@
 // All imports from the parser library live in this file and in the files of the dialects, which load when a dialect is chosen.
 
 import { AstBuildError, AstNotImplementedError } from '../../shared/ast/errors.ts';
-import type { CstElement, ParsedStatement } from '../../shared/parser/types.ts';
 import type { SqlDocument } from '../../shared/document/sql-document.ts';
+import type { CstElement, ParsedStatement } from '../../shared/parser/types.ts';
 
-export { cstText, lineColumnAt, rightSideOfRule } from '../../shared/parser/index.ts';
-export { nameDiagnosticsOf, parseStatusOf, replacementSpec, sqlDocumentOf, sqlEditor, updateEditorOptions, type NameDiagnostic } from '../../codemirror/index.ts';
-export type { Dialect } from '../../shared/parser/dialect.ts';
-export type { CstElement, CstNode, CstToken, ParsedStatement, ParseError } from '../../shared/parser/types.ts';
+export {
+	type NameDiagnostic,
+	nameDiagnosticsOf,
+	parseStatusOf,
+	replacementSpec,
+	sqlDocumentOf,
+	sqlEditor,
+	updateEditorOptions,
+} from '../../codemirror/index.ts';
 export type { ArrangeSuggestions, KeywordCase, Suggestion, SuggestionContext } from '../../shared/completion/index.ts';
-export type { DocumentKnowledge, KnownRelation } from '../../shared/knowledge/index.ts';
-export type { SchemaColumn, SchemaDescription, SchemaForeignKey, SchemaNamespace, SchemaRelation } from '../../shared/names/index.ts';
-export type { NameProblem } from '../../shared/problems/name-problems.ts';
 export type { EditorDialect, SqlDocument } from '../../shared/document/sql-document.ts';
+export type { DocumentKnowledge, KnownRelation } from '../../shared/knowledge/index.ts';
+export type {
+	SchemaColumn,
+	SchemaDescription,
+	SchemaForeignKey,
+	SchemaNamespace,
+	SchemaRelation,
+} from '../../shared/names/index.ts';
+export type { Dialect } from '../../shared/parser/dialect.ts';
+export { cstText, lineColumnAt, rightSideOfRule } from '../../shared/parser/index.ts';
+export type { CstElement, CstNode, CstToken, ParsedStatement, ParseError } from '../../shared/parser/types.ts';
+export type { NameProblem } from '../../shared/problems/name-problems.ts';
 
 /** The trace code. It is a separate chunk, which loads when the Trace tab opens. */
 export const loadTrace = () => import('../../shared/parser/trace.ts');
@@ -54,7 +68,9 @@ export function astOf(document: SqlDocument, statement: ParsedStatement): AstOut
 	try {
 		return { kind: 'tree', tree: document.ast(statement) };
 	} catch (error) {
-		if (error instanceof AstNotImplementedError || error instanceof AstBuildError) return { kind: 'message', message: error.message };
+		if (error instanceof AstNotImplementedError || error instanceof AstBuildError) {
+			return { kind: 'message', message: error.message };
+		}
 		throw error;
 	}
 }

@@ -1,5 +1,5 @@
 import type { StatementRange } from '../../../shared/parser/dialect.ts';
-import { advanceStates, grammarOf, terminalOf, wouldShift, type Grammar } from '../../../shared/parser/parser.ts';
+import { advanceStates, type Grammar, grammarOf, terminalOf, wouldShift } from '../../../shared/parser/parser.ts';
 import { endSymbol } from '../../../shared/parser/tables.ts';
 import type { LexToken } from '../../../shared/parser/types.ts';
 import { tables } from './generated/tables.ts';
@@ -9,8 +9,30 @@ export const mssqlGrammar: Grammar = grammarOf(tables);
 
 /** The kinds that start a statement after a syntax error, where the splitter starts the next statement. */
 const restartKinds: ReadonlySet<string> = new Set([
-	'SELECT', 'INSERT', 'UPDATE', 'DELETE', 'MERGE', 'CREATE', 'ALTER', 'DROP', 'DECLARE', 'SET', 'EXEC', 'EXECUTE', 'IF', 'WHILE', 'BEGIN', 'PRINT', 'RETURN',
-	'USE', 'GRANT', 'REVOKE', 'DENY', 'TRUNCATE', 'WITH_CTE', 'GO',
+	'SELECT',
+	'INSERT',
+	'UPDATE',
+	'DELETE',
+	'MERGE',
+	'CREATE',
+	'ALTER',
+	'DROP',
+	'DECLARE',
+	'SET',
+	'EXEC',
+	'EXECUTE',
+	'IF',
+	'WHILE',
+	'BEGIN',
+	'PRINT',
+	'RETURN',
+	'USE',
+	'GRANT',
+	'REVOKE',
+	'DENY',
+	'TRUNCATE',
+	'WITH_CTE',
+	'GO',
 ]);
 
 /**
@@ -39,7 +61,10 @@ export function splitStatements(tokens: readonly LexToken[], source: string): St
 		flush();
 		let end = index + 1;
 		let count = end;
-		while (count < tokens.length && tokens[count].kind === 'whitespace' && !/[\r\n]/.test(source.slice(tokens[count].start, tokens[count].end))) count++;
+		while (
+			count < tokens.length && tokens[count].kind === 'whitespace'
+			&& !/[\r\n]/.test(source.slice(tokens[count].start, tokens[count].end))
+		) count++;
 		if (count < tokens.length && tokens[count].kind === 'INTEGER') end = count + 1;
 		ranges.push({ start: index, end });
 		index = end - 1;
@@ -49,7 +74,12 @@ export function splitStatements(tokens: readonly LexToken[], source: string): St
 }
 
 /** Splits the tokens of one batch, given as their indexes into `tokens`. */
-function splitBatch(source: string, tokens: readonly LexToken[], indexes: readonly number[], ranges: StatementRange[]): void {
+function splitBatch(
+	source: string,
+	tokens: readonly LexToken[],
+	indexes: readonly number[],
+	ranges: StatementRange[],
+): void {
 	const batchTokens = indexes.map((index) => tokens[index]);
 	const grammarTokens = filterTokens(source, batchTokens).tokens;
 	const terminals = grammarTokens.map((token) => terminalOf(mssqlGrammar, token.kind));
@@ -65,18 +95,27 @@ function splitBatch(source: string, tokens: readonly LexToken[], indexes: readon
 		return indexes[token.tokenIndex + token.tokenCount - 1] + 1;
 	};
 	const close = (end: number, terminator?: number): void => {
-		if (end > first) ranges.push(terminator === undefined ? { start: lexStart(first), end: lexEnd(end - 1) } : { start: lexStart(first), end: lexEnd(end - 1), terminator: lexStart(terminator) });
-		else if (terminator !== undefined) ranges.push({ start: lexStart(terminator), end: lexStart(terminator), terminator: lexStart(terminator) });
+		if (end > first) {
+			ranges.push(
+				terminator === undefined
+					? { start: lexStart(first), end: lexEnd(end - 1) }
+					: { start: lexStart(first), end: lexEnd(end - 1), terminator: lexStart(terminator) },
+			);
+		} else if (terminator !== undefined) {
+			ranges.push({ start: lexStart(terminator), end: lexStart(terminator), terminator: lexStart(terminator) });
+		}
 		states.length = 1;
 		depth = 1;
 	};
-	const isTerminator = (position: number) => grammarTokens[position].kind === ';' || grammarTokens[position].kind === 'PROCEDURE_SEMICOLON';
+	const isTerminator = (position: number) =>
+		grammarTokens[position].kind === ';' || grammarTokens[position].kind === 'PROCEDURE_SEMICOLON';
 	const kindAt = (position: number): string | undefined => grammarTokens[position]?.kind;
 	/** A procedure and a trigger take the rest of the batch as their body. */
 	const isModuleWithBody = (start: number): boolean => {
 		let position = start;
-		if (kindAt(position) === 'CREATE' && kindAt(position + 1) === 'OR' && kindAt(position + 2) === 'ALTER') position += 3;
-		else if (kindAt(position) === 'CREATE' || kindAt(position) === 'ALTER') position++;
+		if (kindAt(position) === 'CREATE' && kindAt(position + 1) === 'OR' && kindAt(position + 2) === 'ALTER') {
+			position += 3;
+		} else if (kindAt(position) === 'CREATE' || kindAt(position) === 'ALTER') position++;
 		else return false;
 		const kind = kindAt(position);
 		return kind === 'PROC' || kind === 'PROCEDURE' || kind === 'TRIGGER';
@@ -88,7 +127,10 @@ function splitBatch(source: string, tokens: readonly LexToken[], indexes: readon
 		if (kind === 'END') return -1;
 		if (kind !== 'BEGIN') return 0;
 		const next = kindAt(position + 1);
-		return next === 'TRAN' || next === 'TRANSACTION' || next === 'DISTRIBUTED' || next === 'DIALOG' || next === 'CONVERSATION' ? 0 : 1;
+		return next === 'TRAN' || next === 'TRANSACTION' || next === 'DISTRIBUTED' || next === 'DIALOG'
+				|| next === 'CONVERSATION'
+			? 0
+			: 1;
 	};
 	/**
 	 * Where a statement with a syntax error at `position` ends when the error stands inside a block: after the END that

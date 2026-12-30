@@ -18,13 +18,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { type Answer, type Entry, optionsOf } from '../../../tests/clickhouse/conformance/compare.ts';
+import { type RunningServer, startServer } from '../../../tests/clickhouse/conformance/servers.ts';
 import { createDocument } from '../src/document.ts';
-import { optionsOf, type Answer, type Entry } from '../../../tests/clickhouse/conformance/compare.ts';
-import { startServer, type RunningServer } from '../../../tests/clickhouse/conformance/servers.ts';
 
 const repositoryDir = resolve(fileURLToPath(import.meta.url), '..', '..', '..', '..');
 const conformance = join(repositoryDir, 'tests/clickhouse/conformance');
-const limits = 'max_execution_time = 5, max_rows_to_read = 100000000, max_memory_usage = 2000000000, max_result_rows = 10000, max_result_bytes = 1000000, result_overflow_mode = \'break\'';
+const limits =
+	"max_execution_time = 5, max_rows_to_read = 100000000, max_memory_usage = 2000000000, max_result_rows = 10000, max_result_bytes = 1000000, result_overflow_mode = 'break'";
 const readonlyRefusal = 'Cannot execute query in readonly mode';
 
 function readJson<T>(name: string): T {
@@ -68,11 +69,17 @@ async function runAll(running: RunningServer, statements: readonly { sql: string
 const running = await startServer();
 try {
 	for (const [user, readonly] of [['sql_oracle_readonly_1', 1], ['sql_oracle_readonly_2', 2]] as const) {
-		await run(running, `CREATE USER OR REPLACE ${user} IDENTIFIED WITH no_password SETTINGS readonly = ${readonly}, ${limits}`);
+		await run(
+			running,
+			`CREATE USER OR REPLACE ${user} IDENTIFIED WITH no_password SETTINGS readonly = ${readonly}, ${limits}`,
+		);
 		await run(running, `GRANT CURRENT GRANTS ON *.* TO ${user}`);
 	}
 	const catalog = readJson<{ tableFunctions: string[] }>('catalog.json');
-	const probes = await runAll(running, catalog.tableFunctions.map((name) => ({ sql: `SELECT * FROM ${name}()`, user: 'sql_oracle_readonly_1' })));
+	const probes = await runAll(
+		running,
+		catalog.tableFunctions.map((name) => ({ sql: `SELECT * FROM ${name}()`, user: 'sql_oracle_readonly_1' })),
+	);
 	const refusedFunctions = catalog.tableFunctions.filter((_, index) => probes[index].includes(readonlyRefusal));
 	console.log(`table functions that readonly = 1 refuses (${refusedFunctions.length}): ${refusedFunctions.join(', ')}`);
 	for (const user of ['sql_oracle_readonly_1', 'sql_oracle_readonly_2']) {
@@ -104,8 +111,18 @@ try {
 	}
 	const readOutcomes = await runAll(running, reads);
 	const refusedReads = reads.filter((_, index) => readOutcomes[index].includes(readonlyRefusal));
-	console.log(`reads: ${reads.length} runs, ${readOutcomes.filter((outcome) => outcome === 'ok').length} ok, ${refusedReads.length} refused as writes`);
-	for (const read of refusedReads) console.log(`  REFUSED (${read.user}${read.hasTableFunction ? ', table function' : ''}): ${read.sql.replace(/\s+/g, ' ').slice(0, 200)}`);
+	console.log(
+		`reads: ${reads.length} runs, ${
+			readOutcomes.filter((outcome) => outcome === 'ok').length
+		} ok, ${refusedReads.length} refused as writes`,
+	);
+	for (const read of refusedReads) {
+		console.log(
+			`  REFUSED (${read.user}${read.hasTableFunction ? ', table function' : ''}): ${
+				read.sql.replace(/\s+/g, ' ').slice(0, 200)
+			}`,
+		);
+	}
 	const writeOutcomes = await runAll(running, writes);
 	const byCommand = new Map<string, { refused: number; other: number; ok: number }>();
 	for (const [index, write] of writes.entries()) {
@@ -116,8 +133,14 @@ try {
 		else counts.other++;
 		byCommand.set(write.command, counts);
 	}
-	console.log(`writes: ${writes.length} runs with readonly = 2 (command: refused as writes / other errors first / ran)`);
-	for (const [command, counts] of [...byCommand].sort((left, right) => right[1].refused + right[1].other + right[1].ok - (left[1].refused + left[1].other + left[1].ok))) {
+	console.log(
+		`writes: ${writes.length} runs with readonly = 2 (command: refused as writes / other errors first / ran)`,
+	);
+	for (
+		const [command, counts] of [...byCommand].sort((left, right) =>
+			right[1].refused + right[1].other + right[1].ok - (left[1].refused + left[1].other + left[1].ok)
+		)
+	) {
 		console.log(`  ${command}: ${counts.refused} / ${counts.other} / ${counts.ok}`);
 	}
 	const broken = reads.filter((_, index) => readOutcomes[index].startsWith('connection'));

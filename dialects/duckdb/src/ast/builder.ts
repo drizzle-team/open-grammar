@@ -1,8 +1,14 @@
+import type { AstBuilder } from '../../../../shared/ast/builder.ts';
+import {
+	assertBuildable,
+	buildStatementWith,
+	childOf,
+	firstToken,
+	readProductionTexts,
+} from '../../../../shared/ast/cst.ts';
+import { AstBuildError } from '../../../../shared/ast/errors.ts';
 import type { Tables } from '../../../../shared/parser/tables.ts';
 import type { CstElement, CstNode, ParsedStatement } from '../../../../shared/parser/types.ts';
-import type { AstBuilder } from '../../../../shared/ast/builder.ts';
-import { assertBuildable, buildStatementWith, childOf, firstToken, readProductionTexts } from '../../../../shared/ast/cst.ts';
-import { AstBuildError } from '../../../../shared/ast/errors.ts';
 import { tokenValue } from '../lexer.ts';
 import type { BuildContext, BuildersByKind, ParameterNumber } from './cst.ts';
 import type { Statement } from './types/statement.ts';
@@ -51,8 +57,16 @@ export function createAstBuilder(tables: Tables, builders: BuildersByKind): AstB
 		build(source, statement: ParsedStatement) {
 			assertBuildable(statement);
 			const node = childOf(childOf(statement.cst, 'stmtmulti'), 'stmt').children[0];
-			if (node === undefined || node.type !== 'node') throw new AstBuildError('The statement is empty, so it has no AST.');
-			const ctx: BuildContext = { source, productionTexts, builders: builders as BuildContext['builders'], parameters: numberParameters(source, node), overrides: new Map() };
+			if (node === undefined || node.type !== 'node') {
+				throw new AstBuildError('The statement is empty, so it has no AST.');
+			}
+			const ctx: BuildContext = {
+				source,
+				productionTexts,
+				builders: builders as BuildContext['builders'],
+				parameters: numberParameters(source, node),
+				overrides: new Map(),
+			};
 			return buildStatementWith<BuildContext, Statement>(ctx, node.kind, node);
 		},
 		hasBuilder(kind) {

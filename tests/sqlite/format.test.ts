@@ -2,11 +2,17 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { format as formatLibsql } from '../../dialects/libsql/src/index.ts';
-import { createDocument, format, parse, type FormatOptions } from '../../dialects/sqlite/src/index.ts';
+import { createDocument, format, type FormatOptions, parse } from '../../dialects/sqlite/src/index.ts';
 import { acceptedTexts } from '../kit/dialect.ts';
-import { assertCommentsKept, assertFormatKeepsCorpus, assertLongStatementsFormat, longFormatCases, standardComments } from '../kit/format.ts';
+import {
+	assertCommentsKept,
+	assertFormatKeepsCorpus,
+	assertLongStatementsFormat,
+	longFormatCases,
+	standardComments,
+} from '../kit/format.ts';
+import { type Database, openDatabase } from './conformance/database.ts';
 import { isSameSqliteAst, kit } from './kit.ts';
-import { openDatabase, type Database } from './conformance/database.ts';
 
 /** Checks the result, and that a second run changes nothing. */
 function formatsTo(source: string, expected: string, options?: FormatOptions): void {
@@ -141,7 +147,10 @@ test('sqlite format: PRAGMA, VALUES lists and statements without clauses', () =>
 		attach database 'x.db' as y
 		`,
 	);
-	assert.equal(format('create virtual table v using fts5(from,  to,key=Value)', { keywordCase: 'upper' }), 'CREATE VIRTUAL TABLE v USING fts5(from,  to,key=Value)');
+	assert.equal(
+		format('create virtual table v using fts5(from,  to,key=Value)', { keywordCase: 'upper' }),
+		'CREATE VIRTUAL TABLE v USING fts5(from,  to,key=Value)',
+	);
 	formatsTo(
 		'values (1, 2), (3, 4), (5, 6)',
 		`
@@ -155,18 +164,32 @@ test('sqlite format: PRAGMA, VALUES lists and statements without clauses', () =>
 });
 
 test('sqlite format: the keyword case leaves names alone, also keywords that are names', () => {
-	assert.equal(format('select key, replace(x, 1), Upper(y) from T where x is not null', { keywordCase: 'upper' }), 'SELECT key, replace(x, 1), Upper(y)\nFROM T\nWHERE x IS NOT NULL');
-	assert.equal(format('create table t(a Text, left int, indexed default indexed)', { keywordCase: 'upper' }), 'CREATE TABLE t (\n  a Text,\n  left int,\n  indexed DEFAULT indexed\n)');
-	assert.equal(format('select filter, over, window from a left outer join b natural left join c', { keywordCase: 'upper' }), 'SELECT filter, over, window\nFROM a\nLEFT OUTER JOIN b\nNATURAL LEFT JOIN c');
+	assert.equal(
+		format('select key, replace(x, 1), Upper(y) from T where x is not null', { keywordCase: 'upper' }),
+		'SELECT key, replace(x, 1), Upper(y)\nFROM T\nWHERE x IS NOT NULL',
+	);
+	assert.equal(
+		format('create table t(a Text, left int, indexed default indexed)', { keywordCase: 'upper' }),
+		'CREATE TABLE t (\n  a Text,\n  left int,\n  indexed DEFAULT indexed\n)',
+	);
+	assert.equal(
+		format('select filter, over, window from a left outer join b natural left join c', { keywordCase: 'upper' }),
+		'SELECT filter, over, window\nFROM a\nLEFT OUTER JOIN b\nNATURAL LEFT JOIN c',
+	);
 	assert.equal(format('SELECT Name FROM T', { keywordCase: 'lower' }), 'select Name\nfrom T');
 });
 
 test('sqlite format: the keyword case changes the words that read as keywords, and LIMIT with a comma stays on one line', () => {
 	assert.equal(
-		format('create table t (a int generated always as (1) stored, b as (2) virtual) strict, without rowid', { keywordCase: 'upper' }),
+		format('create table t (a int generated always as (1) stored, b as (2) virtual) strict, without rowid', {
+			keywordCase: 'upper',
+		}),
 		'CREATE TABLE t (\n  a int GENERATED ALWAYS AS (1) STORED,\n  b AS (2) VIRTUAL\n) STRICT, WITHOUT ROWID',
 	);
-	assert.equal(format('SELECT TRUE, False, rowid FROM t', { keywordCase: 'lower' }), 'select true, false, rowid\nfrom t');
+	assert.equal(
+		format('SELECT TRUE, False, rowid FROM t', { keywordCase: 'lower' }),
+		'select true, false, rowid\nfrom t',
+	);
 	assert.equal(format('select a from t limit 5, 10'), 'select a\nfrom t\nlimit 5, 10');
 });
 
@@ -180,7 +203,10 @@ test('sqlite format: a result expression without an alias keeps its text where i
 		`,
 		{ keywordCase: 'upper' },
 	);
-	formatsTo('create table c as select a+1 from (select a*2 a from t)', 'create table c as\nselect a+1\nfrom (select a * 2 a from t)');
+	formatsTo(
+		'create table c as select a+1 from (select a*2 a from t)',
+		'create table c as\nselect a+1\nfrom (select a * 2 a from t)',
+	);
 	formatsTo('select a+1, cast(a as text) from t', 'SELECT a + 1, CAST(a AS text)\nFROM t', { keywordCase: 'upper' });
 });
 
@@ -193,10 +219,16 @@ test('sqlite format: a result expression without an alias keeps its text where a
 });
 
 test('sqlite format: a statement with an error keeps its text, and a text that is an expression is formatted as one', () => {
-	assert.equal(format('select  1;\nselect  from where  x;\nselect  2 from t'), 'select 1;\nselect  from where  x;\n\nselect 2\nfrom t');
+	assert.equal(
+		format('select  1;\nselect  from where  x;\nselect  2 from t'),
+		'select 1;\nselect  from where  x;\n\nselect 2\nfrom t',
+	);
 	assert.equal(format(''), '');
 	assert.equal(format("((a=1)  AND(b = 'x  y'))"), "((a = 1) AND (b = 'x  y'))");
-	assert.equal(format('first_column = 1 and second_column = 2', { lineWidth: 24 }), 'first_column = 1\nand second_column = 2');
+	assert.equal(
+		format('first_column = 1 and second_column = 2', { lineWidth: 24 }),
+		'first_column = 1\nand second_column = 2',
+	);
 	assert.equal(format('a  = from'), 'a  = from');
 });
 
@@ -219,7 +251,10 @@ test('sqlite format: comments between the tokens of corpus statements are never 
 });
 
 test('sqlite format: the views and the tables of a query in the corpus keep the column names that SQLite gives them', (context) => {
-	const corpus = JSON.parse(readFileSync(new URL('conformance/corpus.json', import.meta.url), 'utf8')) as Record<string, [number, string, true | string][]>;
+	const corpus = JSON.parse(readFileSync(new URL('conformance/corpus.json', import.meta.url), 'utf8')) as Record<
+		string,
+		[number, string, true | string][]
+	>;
 	const quoted = (name: string): string => `"${name.replaceAll('"', '""')}"`;
 	/** The column names of the view or table that the statement creates, or the error of SQLite after `error: `. The database stays as it was. */
 	function createdColumns(database: Database, sql: string, schema: string, name: string): string {
@@ -236,7 +271,9 @@ test('sqlite format: the views and the tables of a query in the corpus keep the 
 		try {
 			database.exec(sql);
 			// SQLite adds a number to a name that is already in the list, and from the fourth copy on the number is random.
-			columns = (database.rows(`pragma ${quoted(schema)}.table_xinfo(${quoted(name)})`) as { name: string }[]).map((column) => column.name.replace(/:\d+$/, '')).join(', ');
+			columns = (database.rows(`pragma ${quoted(schema)}.table_xinfo(${quoted(name)})`) as { name: string }[]).map((
+				column,
+			) => column.name.replace(/:\d+$/, '')).join(', ');
 		} catch (error) {
 			columns = `error: ${(error as Error).message}`;
 		}
@@ -258,8 +295,15 @@ test('sqlite format: the views and the tables of a query in the corpus keep the 
 				try {
 					const original = createdColumns(database, sql, schema, statement.name[statement.name.length - 1]);
 					for (const options of [{}, { keywordCase: 'upper' }, { keywordCase: 'lower', lineWidth: 20 }] as const) {
-						const formatted = createdColumns(database, format(sql, options), schema, statement.name[statement.name.length - 1]);
-						if (formatted !== original) changed.push(`${sql.slice(0, 200)}\n  ${original.slice(0, 200)}\n  ${formatted.slice(0, 200)}`);
+						const formatted = createdColumns(
+							database,
+							format(sql, options),
+							schema,
+							statement.name[statement.name.length - 1],
+						);
+						if (formatted !== original) {
+							changed.push(`${sql.slice(0, 200)}\n  ${original.slice(0, 200)}\n  ${formatted.slice(0, 200)}`);
+						}
 					}
 					if (!original.startsWith('error: ')) compared++;
 				} catch {
@@ -280,7 +324,9 @@ test('sqlite format: the views and the tables of a query in the corpus keep the 
 		}
 		if (isOpen) database.close();
 	}
-	context.diagnostic(`${compared} statements create their view or table, ${brokenFiles} files stopped at a damaged schema`);
+	context.diagnostic(
+		`${compared} statements create their view or table, ${brokenFiles} files stopped at a damaged schema`,
+	);
 	assert.ok(compared > 250, `only ${compared} statements create their view or table`);
 	assert.deepEqual(changed.slice(0, 20), []);
 });

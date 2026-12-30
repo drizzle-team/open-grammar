@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ast, assertSameAst, expressionData } from './helpers.ts';
+import { assertSameAst, ast, expressionData } from './helpers.ts';
 
 test('keyword case and white space do not change the AST', () => {
-	assertSameAst(['SELECT a FROM t WHERE b IS NOT NULL', 'select A from T where B is not null', 'SeLeCt  a\n FROM\tt /* c */ WHERE b IS NOT NULL -- d']);
+	assertSameAst([
+		'SELECT a FROM t WHERE b IS NOT NULL',
+		'select A from T where B is not null',
+		'SeLeCt  a\n FROM\tt /* c */ WHERE b IS NOT NULL -- d',
+	]);
 });
 
 test('int, integer and int4 give the same type', () => {

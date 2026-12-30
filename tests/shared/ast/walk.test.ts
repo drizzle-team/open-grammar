@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { buildAst } from '../../../dialects/postgres/src/ast/index.ts';
 import type { Statement } from '../../../dialects/postgres/src/ast/types/statement.ts';
 import { parse } from '../../../dialects/postgres/src/dialect.ts';
-import { AstBuildError, utils, type AstNode, type ColumnReference, type FunctionCall } from '../../../dialects/postgres/src/index.ts';
-import { corpusPath, readJson, type CorpusEntry, type OracleEntry } from '../../postgres/conformance/report.ts';
+import {
+	AstBuildError,
+	type AstNode,
+	type ColumnReference,
+	type FunctionCall,
+	utils,
+} from '../../../dialects/postgres/src/index.ts';
+import { type CorpusEntry, corpusPath, type OracleEntry, readJson } from '../../postgres/conformance/report.ts';
 
 const { walk, find, findAll, some, nodeAt, childrenOf } = utils.ast;
 
@@ -21,7 +26,9 @@ function textOf(sql: string, node: { readonly start: number; readonly end: numbe
 
 /** The node types in the enumerable fields of a type, without the hidden `cst` link. */
 type ChildTypes<T> = T extends unknown ? { [K in keyof T]-?: K extends 'cst' ? never : NodesIn<T[K]> }[keyof T] : never;
-type NodesIn<V> = V extends readonly (infer Item)[] ? NodesIn<Item> : V extends { readonly kind: string; readonly start: number; readonly cst: unknown } ? V : never;
+type NodesIn<V> = V extends readonly (infer Item)[] ? NodesIn<Item>
+	: V extends { readonly kind: string; readonly start: number; readonly cst: unknown } ? V
+	: never;
 
 // A type-level test: the union holds every statement and every node type that a node of the union holds.
 // So the union is closed, and a node type that is reachable from a statement cannot be missing.
@@ -89,10 +96,22 @@ test('skip leaves out the children, and stop ends the walk', () => {
 test('the path gives the parent, the field, the index, the ancestors and the nearest ancestor of a kind', () => {
 	const sql = 'select 1 from t where exists (select x from u where u.a in (1, 2))';
 	const ast = astOf(sql);
-	const paths: { text: string; field: string | null; index: number | null; ancestors: string; closest: string | undefined }[] = [];
+	const paths: {
+		text: string;
+		field: string | null;
+		index: number | null;
+		ancestors: string;
+		closest: string | undefined;
+	}[] = [];
 	walk(ast, {
 		integerLiteral(node, path) {
-			paths.push({ text: textOf(sql, node), field: path.field, index: path.index, ancestors: path.ancestors.map((item) => item.kind).join('>'), closest: path.closest('select')?.kind });
+			paths.push({
+				text: textOf(sql, node),
+				field: path.field,
+				index: path.index,
+				ancestors: path.ancestors.map((item) => item.kind).join('>'),
+				closest: path.closest('select')?.kind,
+			});
 		},
 	});
 	assert.deepEqual(paths, [
@@ -157,7 +176,13 @@ test('find, findAll, some and nodeAt', () => {
 });
 
 test('nodes of a derived dialect are walked by their fields', () => {
-	const custom = { kind: 'pipeline', start: 0, end: 20, steps: [{ kind: 'step', start: 10, end: 20, name: 'b' }, { kind: 'step', start: 0, end: 9, name: 'a' }], note: 'x' };
+	const custom = {
+		kind: 'pipeline',
+		start: 0,
+		end: 20,
+		steps: [{ kind: 'step', start: 10, end: 20, name: 'b' }, { kind: 'step', start: 0, end: 9, name: 'a' }],
+		note: 'x',
+	};
 	const seen: string[] = [];
 	walk(custom, {
 		enter(node, path) {
@@ -227,37 +252,47 @@ test('walk and analyze accept the AST of every corpus statement that Postgres ac
 });
 
 test('writesOf gives nothing for a statement that only reads', () => {
-	for (const sql of [
-		'select 1',
-		'values (1)',
-		'table users',
-		'(select 1) union select 2',
-		'show search_path',
-		"select e'\\' ; delete from t --'",
-		'select "update", \'delete\' from "insert"',
-		'with x as (select * from t) select * from x',
-		'explain delete from t',
-		'explain (analyze false) delete from t',
-		'explain (analyze, verbose) select * from t',
-	])
+	for (
+		const sql of [
+			'select 1',
+			'values (1)',
+			'table users',
+			'(select 1) union select 2',
+			'show search_path',
+			"select e'\\' ; delete from t --'",
+			'select "update", \'delete\' from "insert"',
+			'with x as (select * from t) select * from x',
+			'explain delete from t',
+			'explain (analyze false) delete from t',
+			'explain (analyze, verbose) select * from t',
+		]
+	) {
 		assert.deepEqual(utils.ast.writesOf(astOf(sql)), [], sql);
+	}
 });
 
 test('writesOf gives the nodes that change rows, create a table or lock', () => {
-	for (const [sql, expected] of [
-		['with x as (delete from t returning *) select * from x', ['delete from t returning *']],
-		['select * from (with x as (insert into t values (1) returning *) table x) s', ['insert into t values (1) returning *']],
-		['select * into copy from t', ['into copy']],
-		['select 1 union select a from t for update', ['for update']],
-		['select (select a from t for share) from u', ['for share']],
-		['with x as (update t set a = 1 returning a) delete from u', ['with x as (update t set a = 1 returning a) delete from u']],
-		['explain analyze with x as (delete from t) select 1', ['delete from t']],
-		['explain (analyze off, analyze) update t set a = 1', ['update t set a = 1']],
-		['explain analyze create table c as select 1', ['create table c as select 1']],
-		['set x = 1', ['set x = 1']],
-		['begin', ['begin']],
-		['copy t to stdout', ['copy t to stdout']],
-		['do $$ begin end $$', ['do $$ begin end $$']],
-	] as const)
+	for (
+		const [sql, expected] of [
+			['with x as (delete from t returning *) select * from x', ['delete from t returning *']],
+			['select * from (with x as (insert into t values (1) returning *) table x) s', [
+				'insert into t values (1) returning *',
+			]],
+			['select * into copy from t', ['into copy']],
+			['select 1 union select a from t for update', ['for update']],
+			['select (select a from t for share) from u', ['for share']],
+			['with x as (update t set a = 1 returning a) delete from u', [
+				'with x as (update t set a = 1 returning a) delete from u',
+			]],
+			['explain analyze with x as (delete from t) select 1', ['delete from t']],
+			['explain (analyze off, analyze) update t set a = 1', ['update t set a = 1']],
+			['explain analyze create table c as select 1', ['create table c as select 1']],
+			['set x = 1', ['set x = 1']],
+			['begin', ['begin']],
+			['copy t to stdout', ['copy t to stdout']],
+			['do $$ begin end $$', ['do $$ begin end $$']],
+		] as const
+	) {
 		assert.deepEqual(utils.ast.writesOf(astOf(sql)).map((node) => textOf(sql, node)), expected, sql);
+	}
 });

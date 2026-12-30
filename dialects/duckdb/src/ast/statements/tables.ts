@@ -1,4 +1,3 @@
-import type { BuildersByKind } from '../cst.ts';
 import { buildDelete, buildInsert, buildMerge, buildUpdate } from '../build/dml.ts';
 import {
 	buildAlterDatabase,
@@ -22,6 +21,7 @@ import {
 	buildDropSecret,
 	buildRename,
 } from '../build/tables.ts';
+import type { BuildersByKind } from '../cst.ts';
 
 /** The builders of the statements that define and change the objects of the catalog. */
 export const tableBuilders: BuildersByKind = {
@@ -58,4 +58,3 @@ export const tableBuilders: BuildersByKind = {
 	AlterDatabaseStmt: buildAlterDatabase,
 	CommentOnStmt: buildComment,
 };
-

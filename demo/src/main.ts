@@ -1,31 +1,53 @@
-import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, startCompletion } from '@codemirror/autocomplete';
+import {
+	autocompletion,
+	closeBrackets,
+	closeBracketsKeymap,
+	completionKeymap,
+	startCompletion,
+} from '@codemirror/autocomplete';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { lintKeymap } from '@codemirror/lint';
-import { Compartment, EditorSelection, Prec, StateEffect, StateField, type Extension } from '@codemirror/state';
-import { Decoration, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, type DecorationSet } from '@codemirror/view';
-import { dialectChoices, isDialectName, loadDialect, type DemoDatabase, type DemoDialect, type DialectName } from './dialects/index.ts';
+import { Compartment, EditorSelection, type Extension, Prec, StateEffect, StateField } from '@codemirror/state';
+import {
+	Decoration,
+	type DecorationSet,
+	drawSelection,
+	EditorView,
+	highlightActiveLine,
+	highlightActiveLineGutter,
+	keymap,
+	lineNumbers,
+} from '@codemirror/view';
+import {
+	type DemoDatabase,
+	type DemoDialect,
+	dialectChoices,
+	type DialectName,
+	isDialectName,
+	loadDialect,
+} from './dialects/index.ts';
 import {
 	astOf,
 	countCst,
-	lineColumnAt,
-	nameDiagnosticsOf,
-	parseStatusOf,
-	replacementSpec,
-	sqlDocumentOf,
-	sqlEditor,
-	updateEditorOptions,
 	type DocumentKnowledge,
 	type KeywordCase,
 	type KnownRelation,
+	lineColumnAt,
 	type NameDiagnostic,
+	nameDiagnosticsOf,
 	type NameProblem,
 	type ParsedStatement,
 	type ParseError,
+	parseStatusOf,
+	replacementSpec,
 	type SchemaDescription,
 	type SqlDocument,
+	sqlDocumentOf,
+	sqlEditor,
+	updateEditorOptions,
 } from './library.ts';
 import type { TextRange, TraceView } from './trace-view.ts';
-import { deepestRowAt, renderAst, renderCst, showRow, type CollapsedPaths, type TreeRow } from './tree.ts';
+import { type CollapsedPaths, deepestRowAt, renderAst, renderCst, showRow, type TreeRow } from './tree.ts';
 import './style.css';
 
 /** The dialect of the editor. The first one loads before the editor starts. */
@@ -64,7 +86,9 @@ const hoverField = StateField.define<DecorationSet>({
 		for (const effect of transaction.effects) {
 			if (!effect.is(setHoverRange)) continue;
 			const range = effect.value;
-			value = range && range.to > range.from ? Decoration.set([hoverMark.range(range.from, range.to)]) : Decoration.none;
+			value = range && range.to > range.from
+				? Decoration.set([hoverMark.range(range.from, range.to)])
+				: Decoration.none;
 		}
 		return value;
 	},
@@ -93,7 +117,11 @@ const editorTheme = EditorView.theme({
 	'&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground': {
 		backgroundColor: 'var(--selection)',
 	},
-	'.cm-gutters': { backgroundColor: 'var(--background)', color: 'var(--muted)', borderRight: '1px solid var(--border)' },
+	'.cm-gutters': {
+		backgroundColor: 'var(--background)',
+		color: 'var(--muted)',
+		borderRight: '1px solid var(--border)',
+	},
 	'.cm-activeLine': { backgroundColor: 'color-mix(in srgb, var(--accent) 6%, transparent)' },
 	'.cm-activeLineGutter': { backgroundColor: 'color-mix(in srgb, var(--accent) 12%, transparent)' },
 	'.cm-tooltip': { backgroundColor: 'var(--surface)', color: 'var(--text)', border: '1px solid var(--border)' },
@@ -106,7 +134,11 @@ const sqlCompartment = new Compartment();
 
 /** The extensions of the parser for the dialect and the options of the page. */
 function sqlExtensions(): Extension {
-	const sql = sqlEditor(dialect.editor, { schema: completionSchema(), keywordCase, ...(dialect.arrangeSuggestions !== undefined ? { arrangeSuggestions: dialect.arrangeSuggestions } : {}) });
+	const sql = sqlEditor(dialect.editor, {
+		schema: completionSchema(),
+		keywordCase,
+		...(dialect.arrangeSuggestions !== undefined ? { arrangeSuggestions: dialect.arrangeSuggestions } : {}),
+	});
 	return [sql.highlighting, sql.diagnostics, sql.nameDiagnostics, sql.completion, sql.inlineSuggestions, sql.keymap];
 }
 
@@ -184,7 +216,9 @@ function renderStats(): void {
 	}
 	const result = currentDocument();
 	const counts = countCst(result.statements);
-	element('stats').textContent = `Parse: ${parseMilliseconds.toFixed(2)} ms. Statements: ${result.statements.length}. Tokens: ${counts.tokens}. CST nodes: ${counts.nodes}.`;
+	element('stats').textContent = `Parse: ${
+		parseMilliseconds.toFixed(2)
+	} ms. Statements: ${result.statements.length}. Tokens: ${counts.tokens}. CST nodes: ${counts.nodes}.`;
 }
 
 // Errors panel
@@ -205,7 +239,9 @@ function warningItem(source: string, diagnostic: NameDiagnostic): HTMLElement {
 	const facts = document.createElement('span');
 	facts.className = 'error-facts';
 	const { line, column } = lineColumnAt(source, problem.start);
-	facts.textContent = `Name warning, ${codeText(problem.code)}line ${line}, column ${column}${problem.hint ? `. ${problem.hint}` : ''}`;
+	facts.textContent = `Name warning, ${codeText(problem.code)}line ${line}, column ${column}${
+		problem.hint ? `. ${problem.hint}` : ''
+	}`;
 	button.append(message, facts);
 	button.addEventListener('click', () => {
 		view.dispatch({ selection: EditorSelection.cursor(diagnostic.from), scrollIntoView: true });
@@ -230,14 +266,22 @@ function renderErrors(): void {
 	const result = currentDocument();
 	const source = result.source;
 	const warnings = nameDiagnosticsOf(view.state);
-	const key = JSON.stringify([source, result.errors.length, warnings.map(({ from, to, problem }) => [from, to, problem.message, problem.hint])]);
+	const key = JSON.stringify([
+		source,
+		result.errors.length,
+		warnings.map(({ from, to, problem }) => [from, to, problem.message, problem.hint]),
+	]);
 	if (key === shownProblems) return;
 	shownProblems = key;
 	const list = element('error-list');
 	const errorCount = result.errors.length;
-	element('error-count').textContent = `${errorCount} ${errorCount === 1 ? 'error' : 'errors'}, ${warnings.length} ${warnings.length === 1 ? 'name warning' : 'name warnings'}`;
+	element('error-count').textContent = `${errorCount} ${errorCount === 1 ? 'error' : 'errors'}, ${warnings.length} ${
+		warnings.length === 1 ? 'name warning' : 'name warnings'
+	}`;
 	if (errorCount === 0 && warnings.length === 0) {
-		list.replaceChildren(Object.assign(document.createElement('li'), { className: 'empty', textContent: 'No errors.' }));
+		list.replaceChildren(
+			Object.assign(document.createElement('li'), { className: 'empty', textContent: 'No errors.' }),
+		);
 		return;
 	}
 	list.replaceChildren(
@@ -286,7 +330,9 @@ function renderStatementPicker(): void {
 	const picker = element<HTMLSelectElement>('statement-picker');
 	selectedStatement = Math.min(selectedStatement, Math.max(0, result.statements.length - 1));
 	picker.replaceChildren(
-		...result.statements.map((statement) => new Option(statementLabel(result.source, statement), String(statement.index))),
+		...result.statements.map((statement) =>
+			new Option(statementLabel(result.source, statement), String(statement.index))
+		),
 	);
 	picker.value = String(selectedStatement);
 	picker.disabled = result.statements.length < 2;
@@ -310,11 +356,17 @@ function renderTrace(container: HTMLElement, source: string, statement: ParsedSt
 	const traceDialect = dialect;
 	traceLoad ??= import('./trace-view.ts')
 		.then(async (module) => {
-			const created = await module.createTraceView(container, traceDialect.parseDialect, traceDialect.terminalTexts, setHover, () => {
-				if (treeTab !== 'trace') return;
-				renderTree();
-				syncTreeToCursor();
-			});
+			const created = await module.createTraceView(
+				container,
+				traceDialect.parseDialect,
+				traceDialect.terminalTexts,
+				setHover,
+				() => {
+					if (treeTab !== 'trace') return;
+					renderTree();
+					syncTreeToCursor();
+				},
+			);
 			// A switch of the dialect during the load makes this trace view an old one.
 			if (traceDialect !== dialect) return;
 			traceView = created;
@@ -325,7 +377,12 @@ function renderTrace(container: HTMLElement, source: string, statement: ParsedSt
 		})
 		.catch((error: unknown) => {
 			traceLoad = undefined;
-			container.replaceChildren(message('tree-message', `The trace code did not load: ${error instanceof Error ? error.message : String(error)}`));
+			container.replaceChildren(
+				message(
+					'tree-message',
+					`The trace code did not load: ${error instanceof Error ? error.message : String(error)}`,
+				),
+			);
 		});
 }
 
@@ -338,7 +395,9 @@ function renderTree(): void {
 	element('show-empty-label').hidden = !isCst;
 	container.classList.toggle('is-trace', treeTab === 'trace');
 	if (!statement) {
-		container.replaceChildren(Object.assign(document.createElement('p'), { className: 'empty', textContent: 'There is no statement.' }));
+		container.replaceChildren(
+			Object.assign(document.createElement('p'), { className: 'empty', textContent: 'There is no statement.' }),
+		);
 		treeRows = [];
 		treeJson = () => null;
 		return;
@@ -364,7 +423,9 @@ function renderTree(): void {
 	}
 	const outcome = astOf(result, statement);
 	if (outcome.kind === 'message') {
-		container.replaceChildren(Object.assign(document.createElement('p'), { className: 'tree-message', textContent: outcome.message }));
+		container.replaceChildren(
+			Object.assign(document.createElement('p'), { className: 'tree-message', textContent: outcome.message }),
+		);
 		treeRows = [];
 		treeJson = () => null;
 		return;
@@ -395,7 +456,11 @@ function syncTreeToCursor(): void {
 }
 
 function setupTreeViewer(): void {
-	const tabs: Record<TreeTab, HTMLElement> = { ast: element('tab-ast'), cst: element('tab-cst'), trace: element('tab-trace') };
+	const tabs: Record<TreeTab, HTMLElement> = {
+		ast: element('tab-ast'),
+		cst: element('tab-cst'),
+		trace: element('tab-trace'),
+	};
 	const selectTab = (tab: TreeTab) => {
 		treeTab = tab;
 		for (const [name, button] of Object.entries(tabs)) {
@@ -435,7 +500,8 @@ function setupTreeViewer(): void {
 		},
 		true,
 	);
-	const hoverRowOf = (target: EventTarget | null) => (target as HTMLElement | null)?.closest<HTMLElement>('[data-start]');
+	const hoverRowOf = (target: EventTarget | null) =>
+		(target as HTMLElement | null)?.closest<HTMLElement>('[data-start]');
 	const showHover = (event: Event) => {
 		const row = hoverRowOf(event.target);
 		setHover(row ? { from: Number(row.dataset.start), to: Number(row.dataset.end) } : null);
@@ -456,7 +522,9 @@ function setupTreeViewer(): void {
 		try {
 			await navigator.clipboard.writeText(JSON.stringify(copied.value, null, '\t'));
 			const name = treeTab === 'trace' ? 'trace' : treeTab.toUpperCase();
-			status.textContent = copied.isPartial ? `The JSON of the shown ${name} steps is copied.` : `The ${name} JSON is copied.`;
+			status.textContent = copied.isPartial
+				? `The JSON of the shown ${name} steps is copied.`
+				: `The ${name} JSON is copied.`;
 		} catch {
 			status.textContent = 'The browser did not allow access to the clipboard.';
 		}
@@ -467,7 +535,9 @@ function setupTreeViewer(): void {
 
 function renderChoiceLabel(): void {
 	// The style sheet shows this value as the first line of the completion popup.
-	const label = usesSchema ? (isSchemaLoaded ? 'With schema' : 'With schema (the database is starting)') : 'Without schema';
+	const label = usesSchema
+		? (isSchemaLoaded ? 'With schema' : 'With schema (the database is starting)')
+		: 'Without schema';
 	document.documentElement.style.setProperty('--completion-choice-label', JSON.stringify(label));
 }
 
@@ -483,7 +553,12 @@ function addFact(list: HTMLElement, term: string, value: string): void {
 function relationLine(relation: KnownRelation): string {
 	const name = relation.schema ? `${relation.schema}.${relation.name}` : relation.name;
 	const origin = relation.origin === 'definition' ? 'defined' : 'used';
-	const columns = relation.columns.map((column) => (column.origin === relation.origin ? column.name : `${column.name} (${column.origin === 'definition' ? 'defined' : 'used'})`));
+	const columns = relation.columns.map((
+		column,
+	) => (column.origin === relation.origin
+		? column.name
+		: `${column.name} (${column.origin === 'definition' ? 'defined' : 'used'})`)
+	);
 	return `${name} (${origin})${columns.length > 0 ? `: ${columns.join(', ')}` : ''}`;
 }
 
@@ -502,8 +577,13 @@ function addKnownRelations(list: HTMLElement, relations: readonly KnownRelation[
 		const details = document.createElement('details');
 		details.className = 'known-relations';
 		const summary = document.createElement('summary');
-		summary.textContent = `${lines.length} relations: ${relations.slice(0, SHOWN_RELATIONS).map((relation) => relation.name).join(', ')}, ...`;
-		details.append(summary, ...lines.map((line) => Object.assign(document.createElement('div'), { textContent: line })));
+		summary.textContent = `${lines.length} relations: ${
+			relations.slice(0, SHOWN_RELATIONS).map((relation) => relation.name).join(', ')
+		}, ...`;
+		details.append(
+			summary,
+			...lines.map((line) => Object.assign(document.createElement('div'), { textContent: line })),
+		);
 		details.open = isKnownListOpen;
 		details.addEventListener('toggle', () => (isKnownListOpen = details.open));
 		value.append(details);
@@ -521,7 +601,9 @@ function addSessionNames(list: HTMLElement, knowledge: DocumentKnowledge): void 
 		['savepoints', knowledge.savepoints],
 		['channels', knowledge.channels],
 	];
-	const parts = groups.filter(([, names]) => names.length > 0).map(([label, names]) => `${label}: ${names.map((name) => name.name).join(', ')}`);
+	const parts = groups.filter(([, names]) => names.length > 0).map(([label, names]) =>
+		`${label}: ${names.map((name) => name.name).join(', ')}`
+	);
 	if (parts.length > 0) addFact(list, 'Session names', parts.join('; '));
 }
 
@@ -640,13 +722,21 @@ function renderTable(rows: Record<string, unknown>[], fields: { name: string }[]
 				cell.className = 'null';
 				cell.textContent = 'null';
 			} else {
-				cell.textContent = value instanceof Date ? value.toISOString() : typeof value === 'object' ? JSON.stringify(value) : String(value);
+				cell.textContent = value instanceof Date
+					? value.toISOString()
+					: typeof value === 'object'
+					? JSON.stringify(value)
+					: String(value);
 			}
 		}
 	}
 	wrapper.append(table);
 	if (rows.length > MAX_ROWS) {
-		wrapper.append(Object.assign(document.createElement('p'), { textContent: `The table shows the first ${MAX_ROWS} of ${rows.length} rows.` }));
+		wrapper.append(
+			Object.assign(document.createElement('p'), {
+				textContent: `The table shows the first ${MAX_ROWS} of ${rows.length} rows.`,
+			}),
+		);
 	}
 	return wrapper;
 }
@@ -672,7 +762,9 @@ async function runOne(source: string, statement: ParsedStatement): Promise<HTMLE
 			block.append(Object.assign(document.createElement('p'), { textContent: `${last.rows.length} rows.` }));
 			block.append(renderTable(last.rows as Record<string, unknown>[], last.fields));
 		} else {
-			block.append(Object.assign(document.createElement('p'), { textContent: `Done. Rows changed: ${last?.affectedRows ?? 0}.` }));
+			block.append(
+				Object.assign(document.createElement('p'), { textContent: `Done. Rows changed: ${last?.affectedRows ?? 0}.` }),
+			);
 		}
 	} catch (caught) {
 		const error = caught as DatabaseErrorLike;
@@ -685,7 +777,11 @@ async function runOne(source: string, statement: ParsedStatement): Promise<HTMLE
 		if (error.code === '42601' || parserError) {
 			const parserLine = document.createElement('p');
 			parserLine.innerHTML = '<strong>Parser:</strong> ';
-			parserLine.append(parserError ? `${parserError.message} (SQLSTATE ${parserError.code ?? 'none'})` : 'The parser found no error in this statement.');
+			parserLine.append(
+				parserError
+					? `${parserError.message} (SQLSTATE ${parserError.code ?? 'none'})`
+					: 'The parser found no error in this statement.',
+			);
 			block.append(parserLine);
 			const isEqual = parserError?.message === error.message;
 			block.append(
@@ -706,16 +802,21 @@ async function runStatements(target: 'cursor' | 'all'): Promise<void> {
 		return;
 	}
 	if (!currentDatabase()) {
-		output.replaceChildren(Object.assign(document.createElement('p'), { textContent: 'The database is still starting. Try again in a moment.' }));
+		output.replaceChildren(
+			Object.assign(document.createElement('p'), {
+				textContent: 'The database is still starting. Try again in a moment.',
+			}),
+		);
 		return;
 	}
 	const result = currentDocument();
-	const statements =
-		target === 'all'
-			? result.statements.filter((statement) => statement.end > statement.start)
-			: [result.statements[statementIndexAt(result, view.state.selection.main.head)]].filter(Boolean);
+	const statements = target === 'all'
+		? result.statements.filter((statement) => statement.end > statement.start)
+		: [result.statements[statementIndexAt(result, view.state.selection.main.head)]].filter(Boolean);
 	if (statements.length === 0) {
-		output.replaceChildren(Object.assign(document.createElement('p'), { textContent: 'There is no statement to run.' }));
+		output.replaceChildren(
+			Object.assign(document.createElement('p'), { textContent: 'There is no statement to run.' }),
+		);
 		return;
 	}
 	output.replaceChildren(Object.assign(document.createElement('p'), { textContent: 'Running.' }));
@@ -738,7 +839,8 @@ function renderDatabase(): void {
 	element<HTMLButtonElement>('run-all').disabled = !isRunnable;
 	status.classList.remove('is-failed', 'is-loading');
 	status.title = '';
-	const say = (text: string) => element('results').replaceChildren(Object.assign(document.createElement('p'), { textContent: text }));
+	const say = (text: string) =>
+		element('results').replaceChildren(Object.assign(document.createElement('p'), { textContent: text }));
 	if (dialect.startDatabase === undefined) {
 		status.textContent = `${dialect.title}, without a database`;
 		say(noDatabaseText());
@@ -827,7 +929,13 @@ function renderDialectChoices(): void {
 	const fieldset = document.querySelector<HTMLFieldSetElement>('fieldset[aria-label="Dialect"]')!;
 	for (const choice of dialectChoices) {
 		const input = document.createElement('input');
-		Object.assign(input, { type: 'radio', name: 'dialect', id: `dialect-${choice.name}`, value: choice.name, checked: choice.name === checked });
+		Object.assign(input, {
+			type: 'radio',
+			name: 'dialect',
+			id: `dialect-${choice.name}`,
+			value: choice.name,
+			checked: choice.name === checked,
+		});
 		const label = document.createElement('label');
 		label.htmlFor = input.id;
 		label.textContent = choice.title;
@@ -837,7 +945,8 @@ function renderDialectChoices(): void {
 
 /** The dialect of the checked input. */
 function checkedDialect(): DialectName {
-	const checked = document.querySelector<HTMLInputElement>('input[name="dialect"]:checked')?.value ?? dialectChoices[0].name;
+	const checked = document.querySelector<HTMLInputElement>('input[name="dialect"]:checked')?.value
+		?? dialectChoices[0].name;
 	return isDialectName(checked) ? checked : dialectChoices[0].name;
 }
 
@@ -846,7 +955,9 @@ function setupDialectSwitch(): void {
 		sessionStorage.setItem(dialectKey, checkedDialect());
 		void switchDialect(checkedDialect());
 	};
-	for (const input of document.querySelectorAll<HTMLInputElement>('input[name="dialect"]')) input.addEventListener('change', readCheckedChoice);
+	for (const input of document.querySelectorAll<HTMLInputElement>('input[name="dialect"]')) {
+		input.addEventListener('change', readCheckedChoice);
+	}
 	window.addEventListener('pageshow', readCheckedChoice);
 }
 
@@ -865,7 +976,9 @@ element('run-all').addEventListener('click', () => runStatements('all'));
 element('format').addEventListener('click', () => {
 	const source = view.state.doc.toString();
 	const formatted = dialect.format(source, { keywordCase: keywordCase === 'typed' ? 'preserve' : keywordCase });
-	if (formatted !== source) view.dispatch({ changes: { from: 0, to: source.length, insert: formatted }, userEvent: 'input.format' });
+	if (formatted !== source) {
+		view.dispatch({ changes: { from: 0, to: source.length, insert: formatted }, userEvent: 'input.format' });
+	}
 	view.focus();
 });
 renderStats();

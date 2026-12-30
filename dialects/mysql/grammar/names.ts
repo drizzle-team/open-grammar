@@ -9,16 +9,22 @@ import { IDENT, STRING_LITERAL } from './tokens.ts';
  * after `.` an identifier, so `t.select` names a column. ADDDATE, SESSION_USER, SUBDATE, SYSTEM_USER and ST_COLLECT
  * are tokens only directly before `(`, and the servers take them as names there, as in `CREATE TABLE subdate(a INT)`.
  */
-export const identifier = rule(() => choice(IDENT, non_reserved_keyword, t.ADDDATE, t.SESSION_USER, t.SUBDATE, t.SYSTEM_USER, t.ST_COLLECT));
+export const identifier = rule(() =>
+	choice(IDENT, non_reserved_keyword, t.ADDDATE, t.SESSION_USER, t.SUBDATE, t.SYSTEM_USER, t.ST_COLLECT)
+);
 
 /** `column`, `table.column` or `schema.table.column`. */
-export const column_ref = rule(() => choice(identifier, sequence(identifier, '.', identifier), sequence(identifier, '.', identifier, '.', identifier)));
+export const column_ref = rule(() =>
+	choice(identifier, sequence(identifier, '.', identifier), sequence(identifier, '.', identifier, '.', identifier))
+);
 
 /** A table, view or other schema object: `name` or `schema.name`. */
 export const qualified_name = rule(() => choice(identifier, sequence(identifier, '.', identifier)));
 
 /** The alias of a result column. A string can be one, and without AS it cannot be MEMBER or SOUNDS. */
-export const target_alias = rule(() => choice(IDENT, alias_keyword, STRING_LITERAL, sequence(AS, identifier), sequence(AS, STRING_LITERAL)));
+export const target_alias = rule(() =>
+	choice(IDENT, alias_keyword, STRING_LITERAL, sequence(AS, identifier), sequence(AS, STRING_LITERAL))
+);
 
 /** The alias of a table. It cannot be a string. */
 export const alias_clause = rule(() => choice(IDENT, alias_keyword, sequence(AS, identifier)));

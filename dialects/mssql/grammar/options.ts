@@ -2,9 +2,9 @@
 // takes them all: an option is a sequence of words, values and brackets, and the grammar checks read the names from data.
 // Inside brackets, any word can stand, because the closing bracket ends the list.
 import { bindsLike, choice, list, rule, sequence, type Token } from '../../../generator/rules.ts';
-import { STATEMENT_END } from './statements.ts';
 import * as k from './keywords.ts';
 import { name } from './names.ts';
+import { STATEMENT_END } from './statements.ts';
 import * as t from './tokens.ts';
 
 const reservedWords = (Object.values(k) as Token[]).filter((token) => token.keyword?.category === 'reserved');
@@ -16,10 +16,56 @@ const reservedWords = (Object.values(k) as Token[]).filter((token) => token.keyw
  * `ALTER ROLE r DROP MEMBER u`.
  */
 const phraseEnds: ReadonlySet<string> = new Set([
-	'ALTER', 'BACKUP', 'BEGIN', 'BREAK', 'BULK', 'CHECKPOINT', 'CLOSE', 'COMMIT', 'ROLLBACK', 'CONTINUE', 'CREATE', 'DBCC', 'DEALLOCATE', 'DECLARE', 'DELETE', 'DENY',
-	'DROP', 'ELSE', 'END', 'EXEC', 'EXECUTE', 'FETCH', 'GOTO', 'GRANT', 'IF', 'INSERT', 'KILL', 'LINENO', 'MERGE', 'OPEN', 'PRINT', 'RAISERROR', 'READTEXT',
-	'RECONFIGURE', 'RESTORE', 'RETURN', 'REVERT', 'REVOKE', 'SAVE', 'SELECT', 'SET', 'SETUSER', 'SHUTDOWN', 'TRUNCATE', 'UPDATE', 'UPDATETEXT',
-	'USE', 'WAITFOR', 'WHILE', 'WRITETEXT',
+	'ALTER',
+	'BACKUP',
+	'BEGIN',
+	'BREAK',
+	'BULK',
+	'CHECKPOINT',
+	'CLOSE',
+	'COMMIT',
+	'ROLLBACK',
+	'CONTINUE',
+	'CREATE',
+	'DBCC',
+	'DEALLOCATE',
+	'DECLARE',
+	'DELETE',
+	'DENY',
+	'DROP',
+	'ELSE',
+	'END',
+	'EXEC',
+	'EXECUTE',
+	'FETCH',
+	'GOTO',
+	'GRANT',
+	'IF',
+	'INSERT',
+	'KILL',
+	'LINENO',
+	'MERGE',
+	'OPEN',
+	'PRINT',
+	'RAISERROR',
+	'READTEXT',
+	'RECONFIGURE',
+	'RESTORE',
+	'RETURN',
+	'REVERT',
+	'REVOKE',
+	'SAVE',
+	'SELECT',
+	'SET',
+	'SETUSER',
+	'SHUTDOWN',
+	'TRUNCATE',
+	'UPDATE',
+	'UPDATETEXT',
+	'USE',
+	'WAITFOR',
+	'WHILE',
+	'WRITETEXT',
 ]);
 const phraseWords = reservedWords.filter((token) => !phraseEnds.has(token.name));
 
@@ -63,7 +109,7 @@ export const phrase_word = rule(() =>
 		k.DISABLE,
 		sequence(t.QUERY_PARENTHESIS, option_list, ')'),
 		sequence(t.WITH_CTE, k.XMLNAMESPACES, '(', option_list, ')'),
-	),
+	)
 );
 export const option_item = rule(() => list(option_word));
 export const option_word = rule(() =>
@@ -124,5 +170,5 @@ export const option_word = rule(() =>
 		sequence('(', ')'),
 		sequence('(', option_list, ')'),
 		sequence(t.QUERY_PARENTHESIS, option_list, ')'),
-	),
+	)
 );

@@ -1,9 +1,31 @@
-import type { CstNodes } from '../../generated/cst.ts';
+import {
+	clausesOfKind,
+	firstClause,
+	repeatedClause,
+	setOnce,
+	singleClause,
+} from '../../../../../shared/ast/clauses.ts';
+import { AstBuildError } from '../../../../../shared/ast/errors.ts';
 import type { NodeBase, QualifiedName } from '../../../../../shared/ast/node.ts';
 import type { ReferentialAction } from '../../../../../shared/ast/tables.ts';
-import { clausesOfKind, firstClause, repeatedClause, setOnce, singleClause } from '../../../../../shared/ast/clauses.ts';
-import { AstBuildError } from '../../../../../shared/ast/errors.ts';
-import { type BuildContext, childOf, childrenOfKind, createNode, createNodeAt, findChild, findFilledChild, hasToken, isFilled, matchProduction, nodeAt, productionOf, unexpectedNode, withRange, wordOf } from '../cst.ts';
+import type { CstNodes } from '../../generated/cst.ts';
+import {
+	type BuildContext,
+	childOf,
+	childrenOfKind,
+	createNode,
+	createNodeAt,
+	findChild,
+	findFilledChild,
+	hasToken,
+	isFilled,
+	matchProduction,
+	nodeAt,
+	productionOf,
+	unexpectedNode,
+	withRange,
+	wordOf,
+} from '../cst.ts';
 import type { Expression, Type } from '../types/expressions.ts';
 import type {
 	AlterTableAction,
@@ -11,19 +33,22 @@ import type {
 	ColumnDefinition,
 	ColumnGenerated,
 	ColumnIdentity,
+	Comment,
 	ConstraintAttribute,
+	CreateTrigger,
+	DropObjectType,
 	Persistence,
 	SequenceOptions,
 	TableConstraint,
 	TableLike,
 	TableOptions,
 } from '../types/tables.ts';
-import { buildExpression, buildExpressionList, buildOptionalExpression, buildSignedNumber } from './expressions.ts';
 import { buildIndexElement } from './dml.ts';
+import { buildExpression, buildExpressionList, buildOptionalExpression, buildSignedNumber } from './expressions.ts';
 import { buildSortList } from './functions.ts';
 import { attributeNames, buildColumnList, buildQualifiedName } from './names.ts';
-import { buildOptionalType, buildSimpleType, buildType } from './types.ts';
 import { buildSelectStatement } from './queries.ts';
+import { buildOptionalType, buildSimpleType, buildType } from './types.ts';
 import { buildExecute } from './utility.ts';
 import { buildDefinitionOptions, buildRelationOptions, option, wordValue } from './utility.ts';
 
@@ -63,7 +88,16 @@ function matchOf(node: CstNodes['key_match']): 'full' | 'partial' | 'simple' {
 }
 
 /** `REFERENCES table [(columns)] [MATCH ...] [ON UPDATE ...] [ON DELETE ...]`. */
-function foreignKeyParts(ctx: BuildContext, node: CstNodes['ColConstraintElem' | 'ConstraintElem']): { referencedTable: QualifiedName; referencedColumns: string[]; match: 'full' | 'partial' | 'simple'; onUpdate: ReferentialAction; onDelete: ReferentialAction } {
+function foreignKeyParts(
+	ctx: BuildContext,
+	node: CstNodes['ColConstraintElem' | 'ConstraintElem'],
+): {
+	referencedTable: QualifiedName;
+	referencedColumns: string[];
+	match: 'full' | 'partial' | 'simple';
+	onUpdate: ReferentialAction;
+	onDelete: ReferentialAction;
+} {
 	const actions = childOf(node, 'key_actions');
 	return {
 		referencedTable: buildQualifiedName(ctx, childOf(node, 'qualified_name')),
@@ -74,10 +108,23 @@ function foreignKeyParts(ctx: BuildContext, node: CstNodes['ColConstraintElem' |
 	};
 }
 
-type SequenceOptionFields = { -readonly [Name in Exclude<keyof SequenceOptions, keyof NodeBase | 'kind'>]: SequenceOptions[Name] };
+type SequenceOptionFields = {
+	-readonly [Name in Exclude<keyof SequenceOptions, keyof NodeBase | 'kind'>]: SequenceOptions[Name];
+};
 
 function createSequenceOptionFields(): SequenceOptionFields {
-	return { dataType: null, startValue: null, restart: null, increment: null, minValue: null, maxValue: null, cache: null, isCyclic: null, ownedBy: null, sequenceName: null };
+	return {
+		dataType: null,
+		startValue: null,
+		restart: null,
+		increment: null,
+		minValue: null,
+		maxValue: null,
+		cache: null,
+		isCyclic: null,
+		ownedBy: null,
+		sequenceName: null,
+	};
 }
 
 /** Sets the field of a `SeqOptElem`. DuckDB rejects each repeated option. */
@@ -124,13 +171,21 @@ function buildSequenceOptions(ctx: BuildContext, node: CstNodes['SeqOptList']): 
 }
 
 /** `OptSeqOptList` and `OptParenthesizedSeqOptList`. The result is null without options. */
-function buildOptionalSequenceOptions(ctx: BuildContext, node: CstNodes['OptSeqOptList' | 'OptParenthesizedSeqOptList']): SequenceOptions | null {
+function buildOptionalSequenceOptions(
+	ctx: BuildContext,
+	node: CstNodes['OptSeqOptList' | 'OptParenthesizedSeqOptList'],
+): SequenceOptions | null {
 	const list = findChild(node, 'SeqOptList');
 	return list === null ? null : buildSequenceOptions(ctx, list);
 }
 
 /** `ColConstraintElem` with the name of `CONSTRAINT name`, but not `USING COMPRESSION`. */
-function buildColumnClause(ctx: BuildContext, node: CstNodes['ColConstraintElem'], name: string | null, attributes: readonly ConstraintAttribute[]): ColumnClause {
+function buildColumnClause(
+	ctx: BuildContext,
+	node: CstNodes['ColConstraintElem'],
+	name: string | null,
+	attributes: readonly ConstraintAttribute[],
+): ColumnClause {
 	const { text, matched } = matchProduction(ctx, node);
 	switch (text) {
 		case 'NOT NULL_P':
@@ -138,16 +193,36 @@ function buildColumnClause(ctx: BuildContext, node: CstNodes['ColConstraintElem'
 		case 'NULL_P':
 			return createNode(node, 'columnNull', { name });
 		case 'UNIQUE opt_definition':
-			return createNode(node, 'columnUnique', { name, options: buildDefinitionOptions(ctx, childOf(matched, 'opt_definition')), attributes });
+			return createNode(node, 'columnUnique', {
+				name,
+				options: buildDefinitionOptions(ctx, childOf(matched, 'opt_definition')),
+				attributes,
+			});
 		case 'PRIMARY KEY opt_definition':
-			return createNode(node, 'columnPrimaryKey', { name, options: buildDefinitionOptions(ctx, childOf(matched, 'opt_definition')), attributes });
+			return createNode(node, 'columnPrimaryKey', {
+				name,
+				options: buildDefinitionOptions(ctx, childOf(matched, 'opt_definition')),
+				attributes,
+			});
 		case 'CHECK_P ( a_expr ) opt_no_inherit':
-			return createNode(node, 'columnCheck', { name, expression: buildExpression(ctx, childOf(matched, 'a_expr')), isInheritable: !isFilled(childOf(matched, 'opt_no_inherit')) });
+			return createNode(node, 'columnCheck', {
+				name,
+				expression: buildExpression(ctx, childOf(matched, 'a_expr')),
+				isInheritable: !isFilled(childOf(matched, 'opt_no_inherit')),
+			});
 		case 'DEFAULT b_expr':
 			return createNode(node, 'columnDefault', { name, expression: buildExpression(ctx, childOf(matched, 'b_expr')) });
 		case 'REFERENCES qualified_name opt_column_list key_match key_actions': {
 			const parts = foreignKeyParts(ctx, node);
-			return createNode(node, 'columnForeignKey', { name, table: parts.referencedTable, columns: parts.referencedColumns, match: parts.match, onUpdate: parts.onUpdate, onDelete: parts.onDelete, attributes });
+			return createNode(node, 'columnForeignKey', {
+				name,
+				table: parts.referencedTable,
+				columns: parts.referencedColumns,
+				match: parts.match,
+				onUpdate: parts.onUpdate,
+				onDelete: parts.onDelete,
+				attributes,
+			});
 		}
 		default:
 			throw unexpectedNode(node);
@@ -155,20 +230,34 @@ function buildColumnClause(ctx: BuildContext, node: CstNodes['ColConstraintElem'
 }
 
 /** `GeneratedConstraintElem`. `GENERATED BY DEFAULT AS (expression)` is the same column as `GENERATED ALWAYS`. */
-function buildGenerated(ctx: BuildContext, node: CstNodes['GeneratedConstraintElem']): ColumnGenerated | ColumnIdentity {
+function buildGenerated(
+	ctx: BuildContext,
+	node: CstNodes['GeneratedConstraintElem'],
+): ColumnGenerated | ColumnIdentity {
 	const expression = findChild(node, 'a_expr');
 	if (expression === null) {
-		return createNode(node, 'columnIdentity', { name: null, generation: hasToken(childOf(node, 'generated_when'), 'ALWAYS') ? 'always' : 'byDefault', options: buildOptionalSequenceOptions(ctx, childOf(node, 'OptParenthesizedSeqOptList')) });
+		return createNode(node, 'columnIdentity', {
+			name: null,
+			generation: hasToken(childOf(node, 'generated_when'), 'ALWAYS') ? 'always' : 'byDefault',
+			options: buildOptionalSequenceOptions(ctx, childOf(node, 'OptParenthesizedSeqOptList')),
+		});
 	}
 	const storage = findChild(childOf(node, 'opt_GeneratedColumnType'), 'GeneratedColumnType');
-	return createNode(node, 'columnGenerated', { name: null, expression: buildExpression(ctx, expression), storage: storage !== null && hasToken(storage, 'STORED') ? 'stored' : 'virtual' });
+	return createNode(node, 'columnGenerated', {
+		name: null,
+		expression: buildExpression(ctx, expression),
+		storage: storage !== null && hasToken(storage, 'STORED') ? 'stored' : 'virtual',
+	});
 }
 
 /**
  * The clauses of a column with its collation and its compression, of which the last one counts. An attribute such as `DEFERRABLE` is part of the clause
  * that it follows. Only the legacy parser reads attributes.
  */
-function buildColumnClauses(ctx: BuildContext, nodes: readonly CstNodes['ColConstraint'][]): { clauses: ColumnClause[]; collation: QualifiedName | null; compression: string | null } {
+function buildColumnClauses(
+	ctx: BuildContext,
+	nodes: readonly CstNodes['ColConstraint'][],
+): { clauses: ColumnClause[]; collation: QualifiedName | null; compression: string | null } {
 	const clauses: ColumnClause[] = [];
 	let collation: QualifiedName | null = null;
 	let compression: string | null = null;
@@ -188,15 +277,29 @@ function buildColumnClauses(ctx: BuildContext, nodes: readonly CstNodes['ColCons
 				attributes.push(attribute);
 			}
 			const name = findChild(node, 'name');
-			const clause = buildColumnClause(ctx, element, name === null ? null : wordOf(ctx, name), attributes.map(attributeOf));
-			clauses.push(name === null && attributes.length === 0 ? clause : withRange(clause, name === null ? clause.start : node.start, attributes.at(-1)?.end ?? clause.end));
+			const clause = buildColumnClause(
+				ctx,
+				element,
+				name === null ? null : wordOf(ctx, name),
+				attributes.map(attributeOf),
+			);
+			clauses.push(
+				name === null && attributes.length === 0
+					? clause
+					: withRange(clause, name === null ? clause.start : node.start, attributes.at(-1)?.end ?? clause.end),
+			);
 		}
 	}
 	return { clauses, collation, compression };
 }
 
 /** `ColId regularColumnDef`, `ColId generatedColumnDef` and `ColId ColConstraint ColQualList`, with the name already read. */
-function buildColumnBody(ctx: BuildContext, node: CstNodes['columnDef' | 'qualifiedColumnDef'], name: string, definition: CstNodes['regularColumnDef' | 'generatedColumnDef' | 'ColConstraint']): ColumnDefinition {
+function buildColumnBody(
+	ctx: BuildContext,
+	node: CstNodes['columnDef' | 'qualifiedColumnDef'],
+	name: string,
+	definition: CstNodes['regularColumnDef' | 'generatedColumnDef' | 'ColConstraint'],
+): ColumnDefinition {
 	const parts: CstNodes['ColConstraint'][] = [];
 	let type: Type | null = null;
 	let generated: ColumnGenerated | ColumnIdentity | null = null;
@@ -240,13 +343,25 @@ export function buildTableConstraint(ctx: BuildContext, node: CstNodes['TableCon
 	const index = findChild(element, 'ExistingIndex');
 	const indexName = index === null ? null : wordOf(ctx, childOf(index, 'index_name'));
 	const options = buildDefinitionOptions(ctx, findChild(element, 'opt_definition'));
-	if (hasToken(element, 'CHECK_P')) return createNode(node, 'checkConstraint', { name, expression: buildExpression(ctx, childOf(element, 'a_expr')), attributes });
-	if (hasToken(element, 'UNIQUE')) return createNode(node, 'uniqueConstraint', { name, columns, index: indexName, options, attributes });
-	if (hasToken(element, 'PRIMARY')) return createNode(node, 'primaryKeyConstraint', { name, columns, index: indexName, options, attributes });
+	if (hasToken(element, 'CHECK_P')) {
+		return createNode(node, 'checkConstraint', {
+			name,
+			expression: buildExpression(ctx, childOf(element, 'a_expr')),
+			attributes,
+		});
+	}
+	if (hasToken(element, 'UNIQUE')) {
+		return createNode(node, 'uniqueConstraint', { name, columns, index: indexName, options, attributes });
+	}
+	if (hasToken(element, 'PRIMARY')) {
+		return createNode(node, 'primaryKeyConstraint', { name, columns, index: indexName, options, attributes });
+	}
 	return createNode(node, 'foreignKeyConstraint', { name, columns, ...foreignKeyParts(ctx, element), attributes });
 }
 
-const likeOptions: Readonly<Record<string, 'comments' | 'constraints' | 'defaults' | 'identity' | 'indexes' | 'statistics' | 'storage' | 'all'>> = {
+const likeOptions: Readonly<
+	Record<string, 'comments' | 'constraints' | 'defaults' | 'identity' | 'indexes' | 'statistics' | 'storage' | 'all'>
+> = {
 	COMMENTS: 'comments',
 	CONSTRAINTS: 'constraints',
 	DEFAULTS: 'defaults',
@@ -266,13 +381,21 @@ function buildTableLike(ctx: BuildContext, node: CstNodes['TableLikeClause']): T
 		if (child.type !== 'node' || child.kind !== 'TableLikeOption') continue;
 		const word = children[index - 1];
 		const token = child.children[0];
-		options.push(createNodeAt(child, word.start, child.end, 'tableLikeOption', { isIncluded: word.type === 'token' && word.kind === 'INCLUDING', option: likeOptions[token.type === 'token' ? token.kind : ''] ?? 'all' }));
+		options.push(
+			createNodeAt(child, word.start, child.end, 'tableLikeOption', {
+				isIncluded: word.type === 'token' && word.kind === 'INCLUDING',
+				option: likeOptions[token.type === 'token' ? token.kind : ''] ?? 'all',
+			}),
+		);
 	}
 	return createNode(node, 'tableLike', { table: buildQualifiedName(ctx, childOf(node, 'qualified_name')), options });
 }
 
 /** `OptTableElementList`. */
-function buildTableElements(ctx: BuildContext, node: CstNodes['OptTableElementList']): { columns: ColumnDefinition[]; constraints: TableConstraint[]; likes: TableLike[] } {
+function buildTableElements(
+	ctx: BuildContext,
+	node: CstNodes['OptTableElementList'],
+): { columns: ColumnDefinition[]; constraints: TableConstraint[]; likes: TableLike[] } {
 	const columns: ColumnDefinition[] = [];
 	const constraints: TableConstraint[] = [];
 	const likes: TableLike[] = [];
@@ -287,12 +410,20 @@ function buildTableElements(ctx: BuildContext, node: CstNodes['OptTableElementLi
 }
 
 /** The options of a created table: persistence, OR REPLACE, PARTITIONED BY, SORTED BY, WITH (...) and ON COMMIT. */
-function tableOptions(ctx: BuildContext, statement: CstNodes['CreateAsStmt' | 'CreateStmt' | 'ExecuteStmt'], target: CstNodes['create_as_target' | 'CreateStmt']): TableOptions {
+function tableOptions(
+	ctx: BuildContext,
+	statement: CstNodes['CreateAsStmt' | 'CreateStmt' | 'ExecuteStmt'],
+	target: CstNodes['create_as_target' | 'CreateStmt'],
+): TableOptions {
 	const partitioned: Expression[] = [];
 	const sorted: Expression[] = [];
 	const extra = findChild(target, 'OptPartitionSortedOptions');
 	if (extra !== null) {
-		for (const item of childrenOfKind(extra, 'OptPartitionSortedOption')) (hasToken(item, 'PARTITIONED') ? partitioned : sorted).push(...buildExpressionList(ctx, childOf(item, 'expr_list_opt_comma')));
+		for (const item of childrenOfKind(extra, 'OptPartitionSortedOption')) {
+			(hasToken(item, 'PARTITIONED') ? partitioned : sorted).push(
+				...buildExpressionList(ctx, childOf(item, 'expr_list_opt_comma')),
+			);
+		}
 	}
 	const withNode = findChild(target, 'OptWith');
 	const commit = findChild(target, 'OnCommitOption');
@@ -302,7 +433,13 @@ function tableOptions(ctx: BuildContext, statement: CstNodes['CreateAsStmt' | 'C
 		partitionedBy: partitioned,
 		sortedBy: sorted,
 		options: withNode === null ? [] : buildRelationOptions(ctx, findChild(withNode, 'reloptions')),
-		onCommit: commit === null || commit.children.length === 0 ? null : hasToken(commit, 'DROP') ? 'drop' : hasToken(commit, 'DELETE_P') ? 'deleteRows' : 'preserveRows',
+		onCommit: commit === null || commit.children.length === 0
+			? null
+			: hasToken(commit, 'DROP')
+			? 'drop'
+			: hasToken(commit, 'DELETE_P')
+			? 'deleteRows'
+			: 'preserveRows',
 	};
 }
 
@@ -332,7 +469,11 @@ export function buildCreateTableAs(ctx: BuildContext, node: CstNodes['CreateAsSt
 	});
 }
 
-export function buildCreateTableAsExecute(ctx: BuildContext, node: CstNodes['ExecuteStmt'], execute: CstNodes['ExecuteStmt']) {
+export function buildCreateTableAsExecute(
+	ctx: BuildContext,
+	node: CstNodes['ExecuteStmt'],
+	execute: CstNodes['ExecuteStmt'],
+) {
 	const target = childOf(node, 'create_as_target');
 	return createNode(node, 'createTableAsExecute', {
 		name: buildQualifiedName(ctx, childOf(target, 'qualified_name')),
@@ -361,7 +502,6 @@ export function buildCreateView(ctx: BuildContext, node: CstNodes['ViewStmt']) {
 		checkOption: check.children.length === 0 ? null : hasToken(check, 'LOCAL') ? 'local' : 'cascaded',
 	});
 }
-
 
 /** `IndexStmt`. */
 export function buildCreateIndex(ctx: BuildContext, node: CstNodes['IndexStmt']) {
@@ -392,13 +532,18 @@ export function buildCreateSequence(ctx: BuildContext, node: CstNodes['CreateSeq
 }
 
 export function buildAlterSequence(ctx: BuildContext, node: CstNodes['AlterSeqStmt']) {
-	return createNode(node, 'alterSequence', { name: buildQualifiedName(ctx, childOf(node, 'qualified_name')), hasIfExists: hasToken(node, 'EXISTS'), options: buildSequenceOptions(ctx, childOf(node, 'SeqOptList')) });
+	return createNode(node, 'alterSequence', {
+		name: buildQualifiedName(ctx, childOf(node, 'qualified_name')),
+		hasIfExists: hasToken(node, 'EXISTS'),
+		options: buildSequenceOptions(ctx, childOf(node, 'SeqOptList')),
+	});
 }
 
 /** `CreateSchemaStmt`. The name can have a catalog: `catalog.schema`. */
 export function buildCreateSchema(ctx: BuildContext, node: CstNodes['CreateSchemaStmt']) {
 	const name = buildQualifiedName(ctx, childOf(node, 'qualified_name'));
-	const options = findChild(node, 'SchemaOptions') ?? findChild(findChild(node, 'CreateSchemaStmt_optional_SchemaOptions') ?? node, 'SchemaOptions');
+	const options = findChild(node, 'SchemaOptions')
+		?? findChild(findChild(node, 'CreateSchemaStmt_optional_SchemaOptions') ?? node, 'SchemaOptions');
 	const elements = findChild(node, 'OptSchemaEltList');
 	return createNode(node, 'createSchema', {
 		name: name[name.length - 1],
@@ -407,22 +552,21 @@ export function buildCreateSchema(ctx: BuildContext, node: CstNodes['CreateSchem
 		hasOrReplace: hasToken(node, 'REPLACE'),
 		isTemporary: findChild(node, 'SchemaTemporary') !== null,
 		options: options === null ? [] : buildRelationOptions(ctx, childOf(options, 'reloptions')),
-		elements:
-			elements === null
-				? []
-				: childrenOfKind(elements, 'schema_stmt').map((item) => {
-						const statement = nodeAt(item, 0);
-						switch (statement.kind) {
-							case 'CreateStmt':
-								return buildCreateTable(ctx, statement);
-							case 'IndexStmt':
-								return buildCreateIndex(ctx, statement);
-							case 'CreateSeqStmt':
-								return buildCreateSequence(ctx, statement);
-							default:
-								return buildCreateView(ctx, statement);
-						}
-					}),
+		elements: elements === null
+			? []
+			: childrenOfKind(elements, 'schema_stmt').map((item) => {
+				const statement = nodeAt(item, 0);
+				switch (statement.kind) {
+					case 'CreateStmt':
+						return buildCreateTable(ctx, statement);
+					case 'IndexStmt':
+						return buildCreateIndex(ctx, statement);
+					case 'CreateSeqStmt':
+						return buildCreateSequence(ctx, statement);
+					default:
+						return buildCreateView(ctx, statement);
+				}
+			}),
 	});
 }
 
@@ -435,21 +579,32 @@ function buildMacroParameters(ctx: BuildContext, node: CstNodes['param_list']) {
 			name: wordOf(ctx, childOf(item, 'param_name')),
 			type: buildOptionalType(ctx, childOf(item, 'opt_Typename')),
 			defaultValue: buildOptionalExpression(ctx, item),
-		}),
+		})
 	);
 }
 
 /** `CreateFunctionStmt`: a macro with one or more definitions. `FUNCTION` is `MACRO`. */
 export function buildCreateMacro(ctx: BuildContext, node: CstNodes['CreateFunctionStmt']) {
 	const tableList = findChild(node, 'table_macro_list');
-	const definitions =
-		tableList !== null
-			? [...childrenOfKind(tableList, 'table_macro_definition'), ...childrenOfKind(findChild(tableList, 'table_macro_list_internal') ?? tableList, 'table_macro_definition_parens')].map((item) =>
-					createNode(item, 'macroDefinition', { parameters: buildMacroParameters(ctx, childOf(item, 'param_list')), body: buildSelectStatement(ctx, findChild(item, 'select_no_parens') ?? childOf(item, 'select_with_parens')) }),
-				)
-			: childrenOfKind(childOf(node, 'macro_definition_list'), 'macro_definition').map((item) =>
-					createNode(item, 'macroDefinition', { parameters: buildMacroParameters(ctx, childOf(item, 'param_list')), body: buildExpression(ctx, childOf(item, 'a_expr')) }),
-				);
+	const definitions = tableList !== null
+		? [
+			...childrenOfKind(tableList, 'table_macro_definition'),
+			...childrenOfKind(
+				findChild(tableList, 'table_macro_list_internal') ?? tableList,
+				'table_macro_definition_parens',
+			),
+		].map((item) =>
+			createNode(item, 'macroDefinition', {
+				parameters: buildMacroParameters(ctx, childOf(item, 'param_list')),
+				body: buildSelectStatement(ctx, findChild(item, 'select_no_parens') ?? childOf(item, 'select_with_parens')),
+			})
+		)
+		: childrenOfKind(childOf(node, 'macro_definition_list'), 'macro_definition').map((item) =>
+			createNode(item, 'macroDefinition', {
+				parameters: buildMacroParameters(ctx, childOf(item, 'param_list')),
+				body: buildExpression(ctx, childOf(item, 'a_expr')),
+			})
+		);
 	return createNode(node, 'createMacro', {
 		name: buildQualifiedName(ctx, childOf(node, 'qualified_name')),
 		persistence: persistenceOf(childOf(node, 'OptTemp')),
@@ -461,14 +616,27 @@ export function buildCreateMacro(ctx: BuildContext, node: CstNodes['CreateFuncti
 }
 
 /** `EnumArrayBounds` around an enum type, which nest once per bound. */
-function withEnumBounds(ctx: BuildContext, element: Type, node: CstNodes['create_type_value_optional_EnumArrayBounds'] | null): Type {
+function withEnumBounds(
+	ctx: BuildContext,
+	element: Type,
+	node: CstNodes['create_type_value_optional_EnumArrayBounds'] | null,
+): Type {
 	if (node === null || node.children.length === 0) return element;
 	const levels: CstNodes['EnumArrayBounds'][] = [];
-	for (let current: CstNodes['EnumArrayBounds'] | null = childOf(node, 'EnumArrayBounds'); current !== null; current = findChild(current, 'EnumArrayBounds')) levels.unshift(current);
+	for (
+		let current: CstNodes['EnumArrayBounds'] | null = childOf(node, 'EnumArrayBounds');
+		current !== null;
+		current = findChild(current, 'EnumArrayBounds')
+	) levels.unshift(current);
 	let result = element;
 	for (const level of levels) {
 		const size = findChild(level, 'a_expr');
-		result = size === null ? createNodeAt(level, element.start, level.end, 'listType', { elementType: result }) : createNodeAt(level, element.start, level.end, 'arrayType', { elementType: result, size: buildExpression(ctx, size) });
+		result = size === null
+			? createNodeAt(level, element.start, level.end, 'listType', { elementType: result })
+			: createNodeAt(level, element.start, level.end, 'arrayType', {
+				elementType: result,
+				size: buildExpression(ctx, size),
+			});
 	}
 	return result;
 }
@@ -515,8 +683,14 @@ export function buildCreateSecret(ctx: BuildContext, node: CstNodes['CreateSecre
 		hasOrReplace: hasToken(node, 'REPLACE'),
 		hasIfNotExists: hasToken(node, 'EXISTS'),
 		storage: storage.children.length === 0 ? null : wordOf(ctx, childOf(storage, 'ColId')),
-		options: childrenOfKind(childOf(node, 'create_secret_generic_opt_list'), 'create_secret_generic_opt_elem').map((item) =>
-			option(item, wordOf(ctx, childOf(item, 'ColLabel')), buildExpression(ctx, childOf(childOf(item, 'create_secret_generic_opt_arg'), 'a_expr'))),
+		options: childrenOfKind(childOf(node, 'create_secret_generic_opt_list'), 'create_secret_generic_opt_elem').map((
+			item,
+		) =>
+			option(
+				item,
+				wordOf(ctx, childOf(item, 'ColLabel')),
+				buildExpression(ctx, childOf(childOf(item, 'create_secret_generic_opt_arg'), 'a_expr')),
+			)
 		),
 	});
 }
@@ -534,12 +708,21 @@ export function buildDropSecret(ctx: BuildContext, node: CstNodes['DropSecretStm
 }
 
 /** `CreateTriggerStmt`. */
-export function buildCreateTrigger(ctx: BuildContext, node: CstNodes['CreateTriggerStmt'], buildBody: (node: CstNodes['InsertStmt' | 'UpdateStmt' | 'DeleteStmt' | 'MergeIntoStmt']) => import('../types/tables.ts').CreateTrigger['body']) {
+export function buildCreateTrigger(
+	ctx: BuildContext,
+	node: CstNodes['CreateTriggerStmt'],
+	buildBody: (
+		node: CstNodes['InsertStmt' | 'UpdateStmt' | 'DeleteStmt' | 'MergeIntoStmt'],
+	) => CreateTrigger['body'],
+) {
 	const definition = childOf(node, 'TriggerDefinition');
 	const timing = childOf(definition, 'TriggerTiming');
 	const event = childOf(definition, 'TriggerEvent');
 	const columns = findChild(event, 'TriggerEvent_ColId_list');
-	const referencing = findFilledChild(childOf(definition, 'TriggerDefinition_optional_TriggerReferencing'), 'TriggerReferencing');
+	const referencing = findFilledChild(
+		childOf(definition, 'TriggerDefinition_optional_TriggerReferencing'),
+		'TriggerReferencing',
+	);
 	const forEach = findFilledChild(childOf(definition, 'TriggerDefinition_optional_TriggerForEach'), 'TriggerForEach');
 	return createNode(node, 'createTrigger', {
 		table: buildQualifiedName(ctx, childOf(definition, 'qualified_name')),
@@ -550,18 +733,21 @@ export function buildCreateTrigger(ctx: BuildContext, node: CstNodes['CreateTrig
 		timing: hasToken(timing, 'BEFORE') ? 'before' : hasToken(timing, 'AFTER') ? 'after' : 'insteadOf',
 		event: hasToken(event, 'INSERT') ? 'insert' : hasToken(event, 'DELETE_P') ? 'delete' : 'update',
 		columns: columns === null ? [] : childrenOfKind(columns, 'ColId').map((item) => wordOf(ctx, item)),
-		referencing:
-			referencing === null
-				? []
-				: childrenOfKind(childOf(referencing, 'TriggerReferencing_TriggerReferencingItem_list'), 'TriggerReferencingItem').map((item) =>
-						createNode(item, 'triggerReference', { isNew: hasToken(item, 'NEW'), name: wordOf(ctx, childOf(item, 'ColId')) }),
-					),
+		referencing: referencing === null
+			? []
+			: childrenOfKind(childOf(referencing, 'TriggerReferencing_TriggerReferencingItem_list'), 'TriggerReferencingItem')
+				.map((item) =>
+					createNode(item, 'triggerReference', {
+						isNew: hasToken(item, 'NEW'),
+						name: wordOf(ctx, childOf(item, 'ColId')),
+					})
+				),
 		forEach: forEach === null ? null : hasToken(forEach, 'ROW') ? 'row' : 'statement',
 		body: buildBody(nodeAt(childOf(definition, 'TriggerBody'), 0)),
 	});
 }
 
-const dropTypes: Readonly<Record<string, import('../types/tables.ts').DropObjectType>> = {
+const dropTypes: Readonly<Record<string, DropObjectType>> = {
 	TABLE: 'table',
 	SEQUENCE: 'sequence',
 	FUNCTION: 'function',
@@ -598,26 +784,45 @@ function behaviorOf(node: CstNodes['opt_drop_behavior'] | null): 'cascade' | 're
 
 /** `DropStmt`. */
 export function buildDrop(ctx: BuildContext, node: CstNodes['DropStmt']) {
-	const typeNode = findChild(node, 'drop_type_any_name') ?? findChild(node, 'drop_type_name') ?? childOf(node, 'drop_type_name_on_any_name');
+	const typeNode = findChild(node, 'drop_type_any_name') ?? findChild(node, 'drop_type_name')
+		?? childOf(node, 'drop_type_name_on_any_name');
 	const objectType = dropTypes[productionOf(ctx, typeNode)];
 	if (objectType === undefined) throw unexpectedNode(typeNode);
 	const anyNames = findChild(node, 'any_name_list');
 	const names = findChild(node, 'name_list');
 	const onName = findChild(node, 'any_name');
 	let objects;
-	if (anyNames !== null) objects = childrenOfKind(anyNames, 'any_name').map((item) => createNode(item, 'objectName', { name: buildQualifiedName(ctx, item) }));
-	else if (names !== null) objects = childrenOfKind(names, 'name').map((item) => createNode(item, 'objectName', { name: [wordOf(ctx, item)] }));
-	else {
+	if (anyNames !== null) {
+		objects = childrenOfKind(anyNames, 'any_name').map((item) =>
+			createNode(item, 'objectName', { name: buildQualifiedName(ctx, item) })
+		);
+	} else if (names !== null) {
+		objects = childrenOfKind(names, 'name').map((item) =>
+			createNode(item, 'objectName', { name: [wordOf(ctx, item)] })
+		);
+	} else {
 		const name = childOf(node, 'name');
 		objects = [createNode(name, 'objectName', { name: [wordOf(ctx, name)] })];
 	}
-	return createNode(node, 'drop', { hasIfExists: hasToken(node, 'EXISTS'), objectType, objects, table: names === null && anyNames === null && onName !== null ? buildQualifiedName(ctx, onName) : null, behavior: behaviorOf(findChild(node, 'opt_drop_behavior')) });
+	return createNode(node, 'drop', {
+		hasIfExists: hasToken(node, 'EXISTS'),
+		objectType,
+		objects,
+		table: names === null && anyNames === null && onName !== null ? buildQualifiedName(ctx, onName) : null,
+		behavior: behaviorOf(findChild(node, 'opt_drop_behavior')),
+	});
 }
 
 /** `DropExtensionRepositoryStmt` as a DROP of the object type `extensionRepository`. */
 export function buildDropExtensionRepository(ctx: BuildContext, node: CstNodes['DropExtensionRepositoryStmt']) {
 	const name = childOf(node, 'ExtensionRepositoryName');
-	return createNode(node, 'drop', { hasIfExists: hasToken(node, 'EXISTS'), objectType: 'extensionRepository', objects: [createNode(name, 'objectName', { name: [extensionRepositoryName(ctx, name)] })], table: null, behavior: null });
+	return createNode(node, 'drop', {
+		hasIfExists: hasToken(node, 'EXISTS'),
+		objectType: 'extensionRepository',
+		objects: [createNode(name, 'objectName', { name: [extensionRepositoryName(ctx, name)] })],
+		table: null,
+		behavior: null,
+	});
 }
 
 /** `ExtensionRepositoryName`: a dotted name as its text, or a word. */
@@ -629,13 +834,21 @@ export function extensionRepositoryName(ctx: BuildContext, node: CstNodes['Exten
 /** `qualified_column` of ALTER TABLE: the column and the fields of a struct column after it. */
 function qualifiedColumn(ctx: BuildContext, node: CstNodes['qualified_column']): { column: string; path: string[] } {
 	const list = findChild(node, 'qualify_list');
-	return { column: wordOf(ctx, childOf(node, 'ColId')), path: list === null ? [] : childrenOfKind(list, 'qualify_el').map((item) => wordOf(ctx, childOf(item, 'attr_name'))) };
+	return {
+		column: wordOf(ctx, childOf(node, 'ColId')),
+		path: list === null
+			? []
+			: childrenOfKind(list, 'qualify_el').map((item) => wordOf(ctx, childOf(item, 'attr_name'))),
+	};
 }
 
 /** The column of `ALTER [COLUMN] name [indirection]`. */
 function alteredColumn(ctx: BuildContext, node: CstNodes['alter_table_cmd']): { column: string; path: string[] } {
 	const indirection = findChild(node, 'indirection');
-	return { column: wordOf(ctx, childOf(node, 'ColId')), path: indirection === null ? [] : attributeNames(ctx, indirection) };
+	return {
+		column: wordOf(ctx, childOf(node, 'ColId')),
+		path: indirection === null ? [] : attributeNames(ctx, indirection),
+	};
 }
 
 /** `alter_generic_options`. */
@@ -643,8 +856,18 @@ function genericOptionChanges(ctx: BuildContext, node: CstNodes['alter_generic_o
 	return childrenOfKind(childOf(node, 'alter_generic_option_list'), 'alter_generic_option_elem').map((item) => {
 		const element = findChild(item, 'generic_option_elem');
 		const action = hasToken(item, 'SET') ? 'set' : hasToken(item, 'DROP') ? 'drop' : 'add';
-		if (element === null) return createNode(item, 'genericOptionChange', { action, name: wordOf(ctx, childOf(item, 'generic_option_name')), value: null });
-		return createNode(item, 'genericOptionChange', { action, name: wordOf(ctx, childOf(element, 'generic_option_name')), value: wordOf(ctx, childOf(element, 'generic_option_arg')) });
+		if (element === null) {
+			return createNode(item, 'genericOptionChange', {
+				action,
+				name: wordOf(ctx, childOf(item, 'generic_option_name')),
+				value: null,
+			});
+		}
+		return createNode(item, 'genericOptionChange', {
+			action,
+			name: wordOf(ctx, childOf(element, 'generic_option_name')),
+			value: wordOf(ctx, childOf(element, 'generic_option_arg')),
+		});
 	});
 }
 
@@ -655,20 +878,34 @@ function buildAlterTableAction(ctx: BuildContext, node: CstNodes['alter_table_cm
 	if (definition !== null) {
 		const { column, path } = qualifiedColumn(ctx, childOf(definition, 'qualified_column'));
 		const name = path.length === 0 ? column : path[path.length - 1];
-		return createNode(node, 'addColumn', { column: buildColumnBody(ctx, definition, name, nodeAt(definition, 1)), path: path.length === 0 ? [] : [column, ...path.slice(0, -1)], hasIfNotExists: hasToken(node, 'EXISTS') });
+		return createNode(node, 'addColumn', {
+			column: buildColumnBody(ctx, definition, name, nodeAt(definition, 1)),
+			path: path.length === 0 ? [] : [column, ...path.slice(0, -1)],
+			hasIfNotExists: hasToken(node, 'EXISTS'),
+		});
 	}
 	switch (text) {
 		case 'SET PARTITIONED BY ( expr_list_opt_comma )':
 		case 'RESET PARTITIONED BY':
-			return createNode(node, 'setPartitionedBy', { expressions: text.startsWith('SET') ? buildExpressionList(ctx, childOf(matched, 'expr_list_opt_comma')) : [] });
+			return createNode(node, 'setPartitionedBy', {
+				expressions: text.startsWith('SET') ? buildExpressionList(ctx, childOf(matched, 'expr_list_opt_comma')) : [],
+			});
 		case 'SET SORTED BY ( sortby_list )':
 		case 'RESET SORTED BY':
-			return createNode(node, 'setSortedBy', { items: text.startsWith('SET') ? buildSortList(ctx, childOf(matched, 'sortby_list')) : [] });
+			return createNode(node, 'setSortedBy', {
+				items: text.startsWith('SET') ? buildSortList(ctx, childOf(matched, 'sortby_list')) : [],
+			});
 		case 'DROP opt_column IF_P EXISTS qualified_column opt_drop_behavior':
 		case 'DROP opt_column qualified_column opt_drop_behavior':
-			return createNode(node, 'dropColumn', { ...qualifiedColumn(ctx, childOf(matched, 'qualified_column')), hasIfExists: hasToken(matched, 'EXISTS'), behavior: behaviorOf(childOf(matched, 'opt_drop_behavior')) });
+			return createNode(node, 'dropColumn', {
+				...qualifiedColumn(ctx, childOf(matched, 'qualified_column')),
+				hasIfExists: hasToken(matched, 'EXISTS'),
+				behavior: behaviorOf(childOf(matched, 'opt_drop_behavior')),
+			});
 		case 'ADD_P TableConstraint':
-			return createNode(node, 'addConstraint', { constraint: buildTableConstraint(ctx, childOf(matched, 'TableConstraint')) });
+			return createNode(node, 'addConstraint', {
+				constraint: buildTableConstraint(ctx, childOf(matched, 'TableConstraint')),
+			});
 		case 'ALTER CONSTRAINT name ConstraintAttributeSpec':
 		case 'VALIDATE CONSTRAINT name':
 		case 'DROP CONSTRAINT IF_P EXISTS name opt_drop_behavior':
@@ -682,35 +919,79 @@ function buildAlterTableAction(ctx: BuildContext, node: CstNodes['alter_table_cm
 			});
 		case 'SET LOGGED':
 		case 'SET UNLOGGED':
-			return createNode(node, 'setTableOption', { action: hasToken(matched, 'LOGGED') ? 'logged' : 'unlogged', options: [] });
+			return createNode(node, 'setTableOption', {
+				action: hasToken(matched, 'LOGGED') ? 'logged' : 'unlogged',
+				options: [],
+			});
 		case 'SET reloptions':
 		case 'RESET reloptions':
-			return createNode(node, 'setTableOption', { action: hasToken(matched, 'SET') ? 'set' : 'reset', options: buildRelationOptions(ctx, childOf(matched, 'reloptions')) });
+			return createNode(node, 'setTableOption', {
+				action: hasToken(matched, 'SET') ? 'set' : 'reset',
+				options: buildRelationOptions(ctx, childOf(matched, 'reloptions')),
+			});
 		case 'alter_generic_options':
-			return createNode(node, 'alterGenericOptions', { column: null, options: genericOptionChanges(ctx, nodeAt(matched, 0)) });
+			return createNode(node, 'alterGenericOptions', {
+				column: null,
+				options: genericOptionChanges(ctx, nodeAt(matched, 0)),
+			});
 	}
 	const { column, path } = alteredColumn(ctx, node);
 	const defaultNode = findChild(node, 'alter_column_default');
-	if (defaultNode !== null) return createNode(node, 'alterColumnDefault', { column, path, expression: buildOptionalExpression(ctx, defaultNode) });
-	if (text.endsWith('DROP NOT NULL_P') || text.endsWith('SET NOT NULL_P')) return createNode(node, 'alterColumnNotNull', { column, path, isNotNull: text.endsWith('SET NOT NULL_P') });
+	if (defaultNode !== null) {
+		return createNode(node, 'alterColumnDefault', {
+			column,
+			path,
+			expression: buildOptionalExpression(ctx, defaultNode),
+		});
+	}
+	if (text.endsWith('DROP NOT NULL_P') || text.endsWith('SET NOT NULL_P')) {
+		return createNode(node, 'alterColumnNotNull', { column, path, isNotNull: text.endsWith('SET NOT NULL_P') });
+	}
 	if (text.includes('TYPE_P opt_Typename')) {
 		const type = buildOptionalType(ctx, childOf(node, 'opt_Typename'));
 		const collation = childOf(node, 'opt_collate_clause');
 		const using = childOf(node, 'alter_using');
-		return createNode(node, 'alterColumnType', { column, path, type, collation: collation.children.length === 0 ? null : buildQualifiedName(ctx, childOf(collation, 'any_name')), using: buildOptionalExpression(ctx, using) });
+		return createNode(node, 'alterColumnType', {
+			column,
+			path,
+			type,
+			collation: collation.children.length === 0 ? null : buildQualifiedName(ctx, childOf(collation, 'any_name')),
+			using: buildOptionalExpression(ctx, using),
+		});
 	}
 	switch (text) {
 		case 'ALTER opt_column ColId SET STATISTICS SignedIconst':
-			return createNode(node, 'alterColumnSetting', { column, setting: 'statistics', value: buildSignedNumber(ctx, childOf(matched, 'SignedIconst')), options: [] });
+			return createNode(node, 'alterColumnSetting', {
+				column,
+				setting: 'statistics',
+				value: buildSignedNumber(ctx, childOf(matched, 'SignedIconst')),
+				options: [],
+			});
 		case 'ALTER opt_column ColId SET STORAGE ColId': {
 			const word = childrenOfKind(matched, 'ColId')[1];
-			return createNode(node, 'alterColumnSetting', { column, setting: 'storage', value: wordValue(ctx, word), options: [] });
+			return createNode(node, 'alterColumnSetting', {
+				column,
+				setting: 'storage',
+				value: wordValue(ctx, word),
+				options: [],
+			});
 		}
 		case 'ALTER opt_column ColId SET reloptions':
 		case 'ALTER opt_column ColId RESET reloptions':
-			return createNode(node, 'alterColumnSetting', { column, setting: hasToken(matched, 'SET') ? 'options' : 'resetOptions', value: null, options: buildRelationOptions(ctx, childOf(matched, 'reloptions')) });
+			return createNode(node, 'alterColumnSetting', {
+				column,
+				setting: hasToken(matched, 'SET') ? 'options' : 'resetOptions',
+				value: null,
+				options: buildRelationOptions(ctx, childOf(matched, 'reloptions')),
+			});
 		case 'ALTER opt_column ColId ADD_P GENERATED generated_when AS IDENTITY_P OptParenthesizedSeqOptList':
-			return createNode(node, 'alterColumnIdentity', { column, action: 'add', generation: hasToken(childOf(matched, 'generated_when'), 'ALWAYS') ? 'always' : 'byDefault', options: buildOptionalSequenceOptions(ctx, childOf(matched, 'OptParenthesizedSeqOptList')), hasIfExists: false });
+			return createNode(node, 'alterColumnIdentity', {
+				column,
+				action: 'add',
+				generation: hasToken(childOf(matched, 'generated_when'), 'ALWAYS') ? 'always' : 'byDefault',
+				options: buildOptionalSequenceOptions(ctx, childOf(matched, 'OptParenthesizedSeqOptList')),
+				hasIfExists: false,
+			});
 		case 'ALTER opt_column ColId alter_identity_column_option_list': {
 			const list = childOf(matched, 'alter_identity_column_option_list');
 			const fields = createSequenceOptionFields();
@@ -727,37 +1008,76 @@ function buildAlterTableAction(ctx: BuildContext, node: CstNodes['alter_table_cm
 					setOnce(fields, 'restart', numeric === null ? 'start' : buildSignedNumber(ctx, numeric), 'RESTART');
 				}
 			}
-			return createNode(node, 'alterColumnIdentity', { column, action: 'set', generation, options: createNode(list, 'sequenceOptions', fields), hasIfExists: false });
+			return createNode(node, 'alterColumnIdentity', {
+				column,
+				action: 'set',
+				generation,
+				options: createNode(list, 'sequenceOptions', fields),
+				hasIfExists: false,
+			});
 		}
 		case 'ALTER opt_column ColId DROP IDENTITY_P':
 		case 'ALTER opt_column ColId DROP IDENTITY_P IF_P EXISTS':
-			return createNode(node, 'alterColumnIdentity', { column, action: 'drop', generation: null, options: null, hasIfExists: hasToken(matched, 'EXISTS') });
+			return createNode(node, 'alterColumnIdentity', {
+				column,
+				action: 'drop',
+				generation: null,
+				options: null,
+				hasIfExists: hasToken(matched, 'EXISTS'),
+			});
 		case 'ALTER opt_column ColId alter_generic_options':
-			return createNode(node, 'alterGenericOptions', { column, options: genericOptionChanges(ctx, childOf(matched, 'alter_generic_options')) });
+			return createNode(node, 'alterGenericOptions', {
+				column,
+				options: genericOptionChanges(ctx, childOf(matched, 'alter_generic_options')),
+			});
 		default:
 			throw unexpectedNode(node);
 	}
 }
 
-const alterObjectTypes: Readonly<Record<string, 'table' | 'view' | 'sequence' | 'index'>> = { TABLE: 'table', VIEW: 'view', SEQUENCE: 'sequence', INDEX: 'index' };
+const alterObjectTypes: Readonly<Record<string, 'table' | 'view' | 'sequence' | 'index'>> = {
+	TABLE: 'table',
+	VIEW: 'view',
+	SEQUENCE: 'sequence',
+	INDEX: 'index',
+};
 
-function alterTarget(ctx: BuildContext, node: CstNodes['AlterTableStmt' | 'RenameStmt' | 'AlterObjectSchemaStmt']): { objectType: 'table' | 'view' | 'sequence' | 'index'; name: QualifiedName; hasIfExists: boolean } {
+function alterTarget(
+	ctx: BuildContext,
+	node: CstNodes['AlterTableStmt' | 'RenameStmt' | 'AlterObjectSchemaStmt'],
+): { objectType: 'table' | 'view' | 'sequence' | 'index'; name: QualifiedName; hasIfExists: boolean } {
 	const word = node.children[1];
 	const objectType = word.type === 'token' ? alterObjectTypes[word.kind] : undefined;
 	if (objectType === undefined) throw unexpectedNode(node);
 	const relation = findChild(node, 'relation_expr');
-	return { objectType, name: buildQualifiedName(ctx, childOf(relation ?? node, 'qualified_name')), hasIfExists: hasToken(node, 'EXISTS') && productionOf(ctx, node).includes('IF_P EXISTS') };
+	return {
+		objectType,
+		name: buildQualifiedName(ctx, childOf(relation ?? node, 'qualified_name')),
+		hasIfExists: hasToken(node, 'EXISTS') && productionOf(ctx, node).includes('IF_P EXISTS'),
+	};
 }
 
 /** `AlterTableStmt`. */
 export function buildAlterTable(ctx: BuildContext, node: CstNodes['AlterTableStmt']) {
-	return createNode(node, 'alterTable', { ...alterTarget(ctx, node), actions: childrenOfKind(childOf(node, 'alter_table_cmds'), 'alter_table_cmd').map((item) => buildAlterTableAction(ctx, item)) });
+	return createNode(node, 'alterTable', {
+		...alterTarget(ctx, node),
+		actions: childrenOfKind(childOf(node, 'alter_table_cmds'), 'alter_table_cmd').map((item) =>
+			buildAlterTableAction(ctx, item)
+		),
+	});
 }
 
 /** `AlterObjectSchemaStmt`: `ALTER ... SET SCHEMA name`. */
 export function buildAlterObjectSchema(ctx: BuildContext, node: CstNodes['AlterObjectSchemaStmt']) {
 	const schema = childOf(node, 'name');
-	return createNode(node, 'alterTable', { ...alterTarget(ctx, node), actions: [createNodeAt(node, node.children[node.children.length - 3].start, node.end, 'setSchema', { schema: wordOf(ctx, schema) })] });
+	return createNode(node, 'alterTable', {
+		...alterTarget(ctx, node),
+		actions: [
+			createNodeAt(node, node.children[node.children.length - 3].start, node.end, 'setSchema', {
+				schema: wordOf(ctx, schema),
+			}),
+		],
+	});
 }
 
 /** `RenameStmt` of a table, a view, a sequence or an index, and `ALTER SCHEMA name RENAME TO new`. */
@@ -768,28 +1088,42 @@ export function buildRename(ctx: BuildContext, node: CstNodes['RenameStmt']) {
 	const start = node.children[renameStart].start;
 	if (hasToken(node, 'SCHEMA')) {
 		const schema = names[0];
-		return createNode(node, 'alterSchema', { name: [wordOf(ctx, schema)], hasIfExists: false, action: createNodeAt(node, start, node.end, 'renameTable', { newName }) });
+		return createNode(node, 'alterSchema', {
+			name: [wordOf(ctx, schema)],
+			hasIfExists: false,
+			action: createNodeAt(node, start, node.end, 'renameTable', { newName }),
+		});
 	}
 	const target = alterTarget(ctx, node);
 	const column = findChild(node, 'qualified_column');
 	let action: AlterTableAction;
-	if (column !== null) action = createNodeAt(node, start, node.end, 'renameColumn', { ...qualifiedColumn(ctx, column), newName });
-	else if (hasToken(node, 'CONSTRAINT')) action = createNodeAt(node, start, node.end, 'renameConstraint', { name: wordOf(ctx, names[0]), newName });
-	else action = createNodeAt(node, start, node.end, 'renameTable', { newName });
+	if (column !== null) {
+		action = createNodeAt(node, start, node.end, 'renameColumn', { ...qualifiedColumn(ctx, column), newName });
+	} else if (hasToken(node, 'CONSTRAINT')) {
+		action = createNodeAt(node, start, node.end, 'renameConstraint', { name: wordOf(ctx, names[0]), newName });
+	} else action = createNodeAt(node, start, node.end, 'renameTable', { newName });
 	return createNode(node, 'alterTable', { ...target, actions: [action] });
 }
 
 /** `AlterSchemaStmt`. */
 export function buildAlterSchema(ctx: BuildContext, node: CstNodes['AlterSchemaStmt']) {
 	const qualified = findChild(node, 'qualified_name');
-	const name = qualified !== null ? buildQualifiedName(ctx, qualified) : [wordOf(ctx, childOf(node, 'ColId')), ...attributeNames(ctx, childOf(node, 'indirection'))];
+	const name = qualified !== null
+		? buildQualifiedName(ctx, qualified)
+		: [wordOf(ctx, childOf(node, 'ColId')), ...attributeNames(ctx, childOf(node, 'indirection'))];
 	const options = findChild(node, 'reloptions');
-	const renameIndex = node.children.findIndex((child) => child.type === 'token' && (child.kind === 'RENAME' || child.kind === 'SET' || child.kind === 'RESET'));
+	const renameIndex = node.children.findIndex((child) =>
+		child.type === 'token' && (child.kind === 'RENAME' || child.kind === 'SET' || child.kind === 'RESET')
+	);
 	const start = node.children[renameIndex].start;
-	const action =
-		options !== null
-			? createNodeAt(node, start, node.end, 'setTableOption', { action: hasToken(node, 'RESET') ? 'reset' : 'set', options: buildRelationOptions(ctx, options) })
-			: createNodeAt(node, start, node.end, 'renameTable', { newName: wordOf(ctx, findChild(node, 'name') ?? childOf(node, 'ColIdOrString')) });
+	const action = options !== null
+		? createNodeAt(node, start, node.end, 'setTableOption', {
+			action: hasToken(node, 'RESET') ? 'reset' : 'set',
+			options: buildRelationOptions(ctx, options),
+		})
+		: createNodeAt(node, start, node.end, 'renameTable', {
+			newName: wordOf(ctx, findChild(node, 'name') ?? childOf(node, 'ColIdOrString')),
+		});
 	return createNode(node, 'alterSchema', { name, hasIfExists: hasToken(node, 'EXISTS'), action });
 }
 
@@ -798,10 +1132,15 @@ export function buildAlterDatabase(ctx: BuildContext, node: CstNodes['AlterDatab
 	const names = childrenOfKind(node, 'ColId');
 	const option = node.children.find((child) => child.type === 'token' && child.kind === 'IDENT');
 	if (option === undefined) throw unexpectedNode(node);
-	return createNode(node, 'alterDatabase', { name: wordOf(ctx, names[0]), hasIfExists: hasToken(node, 'EXISTS'), option: wordOf(ctx, option), value: wordOf(ctx, names[1]) });
+	return createNode(node, 'alterDatabase', {
+		name: wordOf(ctx, names[0]),
+		hasIfExists: hasToken(node, 'EXISTS'),
+		option: wordOf(ctx, option),
+		value: wordOf(ctx, names[1]),
+	});
 }
 
-const commentTypes: Readonly<Record<string, import('../types/tables.ts').Comment['objectType']>> = {
+const commentTypes: Readonly<Record<string, Comment['objectType']>> = {
 	TABLE: 'table',
 	SEQUENCE: 'sequence',
 	FUNCTION: 'function',
@@ -821,9 +1160,17 @@ export function buildComment(ctx: BuildContext, node: CstNodes['CommentOnStmt'])
 	const typeNode = findChild(node, 'comment_on_type_any_name');
 	if (typeNode !== null) {
 		const name = childOf(node, 'qualified_name');
-		return createNode(node, 'comment', { objectType: commentTypes[productionOf(ctx, typeNode)] ?? 'table', object: createNode(name, 'objectName', { name: buildQualifiedName(ctx, name) }), comment: text });
+		return createNode(node, 'comment', {
+			objectType: commentTypes[productionOf(ctx, typeNode)] ?? 'table',
+			object: createNode(name, 'objectName', { name: buildQualifiedName(ctx, name) }),
+			comment: text,
+		});
 	}
 	const column = buildExpression(ctx, childOf(node, 'a_expr'));
 	if (column.kind !== 'columnReference') throw new AstBuildError('COMMENT ON COLUMN needs a column name.');
-	return createNode(node, 'comment', { objectType: 'column', object: createNode(column.cst, 'objectName', { name: column.name }), comment: text });
+	return createNode(node, 'comment', {
+		objectType: 'column',
+		object: createNode(column.cst, 'objectName', { name: column.name }),
+		comment: text,
+	});
 }

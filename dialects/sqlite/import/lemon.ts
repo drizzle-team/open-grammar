@@ -28,7 +28,9 @@ try {
 	const report = readFileSync(join(dir, 'parse.out'), 'utf8');
 	const symbolPart = report.slice(report.indexOf('\nSymbols:\n'), report.indexOf('\nRules:\n'));
 	const symbols = [...symbolPart.matchAll(/^\s*(\d+): (\S+?):?(?:\s|$)/gm)].map((match) => `${match[1]} ${match[2]}`);
-	const rules = [...report.slice(report.indexOf('\nRules:\n')).matchAll(/^\s*\d+: (.*?\.)(?: \[(\w+) precedence=\d+\])?$/gm)].map((match) => (match[2] === undefined ? match[1] : `${match[1]} [${match[2]}]`));
+	const rules = [
+		...report.slice(report.indexOf('\nRules:\n')).matchAll(/^\s*\d+: (.*?\.)(?: \[(\w+) precedence=\d+\])?$/gm),
+	].map((match) => (match[2] === undefined ? match[1] : `${match[1]} [${match[2]}]`));
 	const lines = [
 		`# What Lemon reports for ${sqliteUpstreamName}/parse.y without -D options. Written by node dialects/sqlite/import/lemon.ts. Do not edit it.`,
 		'',

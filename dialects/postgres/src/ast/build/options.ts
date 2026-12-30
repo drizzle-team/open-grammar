@@ -1,6 +1,6 @@
-import type { CstNodes } from '../../generated/cst.ts';
-import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
 import { childOf, createNode, findChild, hasToken, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import type { CstNodes } from '../../generated/cst.ts';
+import { type BuildContext, childrenOfKind, wordOf } from '../cst.ts';
 import type { IntegerLiteral, NumericLiteral } from '../types/expressions.ts';
 import type { DefinitionArgument, DefinitionElement, KeywordArgument, OperatorArgument } from '../types/options.ts';
 import { buildIntegerLiteral, buildNumericLiteral, buildStringLiteral } from './expressions.ts';
@@ -9,7 +9,9 @@ import { buildFunctionType } from './type-names.ts';
 
 /** Builds `reloptions`: `( reloption_list )`. */
 export function buildRelationOptions(ctx: BuildContext, node: CstNodes['reloptions']): DefinitionElement[] {
-	return childrenOfKind(childOf(node, 'reloption_list'), 'reloption_elem').map((item) => buildDefinitionElement(ctx, item));
+	return childrenOfKind(childOf(node, 'reloption_list'), 'reloption_elem').map((item) =>
+		buildDefinitionElement(ctx, item)
+	);
 }
 
 /** Builds `definition`: `( def_list )`. */
@@ -18,7 +20,10 @@ export function buildDefinition(ctx: BuildContext, node: CstNodes['definition'])
 }
 
 /** Builds a def_elem or reloption_elem: `name [= value]` or `namespace.name [= value]`. */
-export function buildDefinitionElement(ctx: BuildContext, node: CstNodes['reloption_elem' | 'def_elem']): DefinitionElement {
+export function buildDefinitionElement(
+	ctx: BuildContext,
+	node: CstNodes['reloption_elem' | 'def_elem'],
+): DefinitionElement {
 	const labels = childrenOfKind(node, 'ColLabel');
 	const value = findChild(node, 'def_arg');
 	return createNode<DefinitionElement>(node, {
@@ -30,7 +35,10 @@ export function buildDefinitionElement(ctx: BuildContext, node: CstNodes['relopt
 }
 
 /** Builds a def_arg. */
-export function buildDefinitionArgument(ctx: BuildContext, node: CstNodes['def_arg' | 'operator_def_arg']): DefinitionArgument {
+export function buildDefinitionArgument(
+	ctx: BuildContext,
+	node: CstNodes['def_arg' | 'operator_def_arg'],
+): DefinitionArgument {
 	const child = node.children[0];
 	if (child.type === 'token') {
 		if (child.kind !== 'NONE') throw unexpectedNode(node);
@@ -58,10 +66,15 @@ export function buildNumericOnly(ctx: BuildContext, node: CstNodes['NumericOnly'
 		// SignedIconst: Iconst, + Iconst or - Iconst.
 		const constant = childOf(first, 'Iconst');
 		const literal = buildIntegerLiteral(ctx, constant);
-		return createNode<IntegerLiteral>(node, { kind: 'integerLiteral', value: hasToken(first, '-') ? -literal.value : literal.value });
+		return createNode<IntegerLiteral>(node, {
+			kind: 'integerLiteral',
+			value: hasToken(first, '-') ? -literal.value : literal.value,
+		});
 	}
 	const token = node.children[node.children.length - 1];
 	const literal = buildNumericLiteral(ctx, token);
-	return createNode<NumericLiteral>(node, { kind: 'numericLiteral', value: hasToken(node, '-') ? `-${literal.value}` : literal.value });
+	return createNode<NumericLiteral>(node, {
+		kind: 'numericLiteral',
+		value: hasToken(node, '-') ? `-${literal.value}` : literal.value,
+	});
 }
-

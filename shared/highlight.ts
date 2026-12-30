@@ -1,5 +1,13 @@
 import type { Tables } from './parser/tables.ts';
-import type { CstElement, CstNode, CstToken, ParsedStatement, ParseResult, TokenClass, Trivia } from './parser/types.ts';
+import type {
+	CstElement,
+	CstNode,
+	CstToken,
+	ParsedStatement,
+	ParseResult,
+	TokenClass,
+	Trivia,
+} from './parser/types.ts';
 
 /**
  * `boolean` and `null` are TRUE, FALSE and NULL where they stand for a value. In other phrases they are keywords. `data` is
@@ -43,7 +51,11 @@ export interface HighlightRules {
 	 * name of a called function, such as `count` in `expr ::= ID LP ... RP` of SQLite. The name is a name token, or the last
 	 * token of a node of `names`. Empty nodes between the name and the opening token count as nothing.
 	 */
-	readonly callRules?: { readonly rules: ReadonlySet<string>; readonly opening: string; readonly names: ReadonlySet<string> };
+	readonly callRules?: {
+		readonly rules: ReadonlySet<string>;
+		readonly opening: string;
+		readonly names: ReadonlySet<string>;
+	};
 	/**
 	 * The rules whose names are keywords for the reader, such as STRICT and WITHOUT ROWID of a SQLite table, which the grammar
 	 * reads as names. The names count in the rule itself and in its rules of `nameRules`.
@@ -96,7 +108,8 @@ function isFallbackName(rules: HighlightRules, token: CstToken, parent: CstNode 
 
 /** True when the token is a name in its node: an identifier, or a keyword that a rule makes a name. */
 function isNameToken(rules: HighlightRules, token: CstToken, parent: CstNode, index: number): boolean {
-	return token.tokenClass === 'identifier' || token.tokenClass === 'quoted_identifier' || rules.nameTokens?.[parent.kind]?.has(token.kind) === true || isFallbackName(rules, token, parent, index);
+	return token.tokenClass === 'identifier' || token.tokenClass === 'quoted_identifier'
+		|| rules.nameTokens?.[parent.kind]?.has(token.kind) === true || isFallbackName(rules, token, parent, index);
 }
 
 /** The name before the opening token of a call in a node of `callRules`: its last token, or null. */
@@ -116,33 +129,63 @@ function calledName(rules: HighlightRules, node: CstNode): CstToken | null {
  * "identifier", the name of a called function gets "function", and the words of a type name get "type".
  * `source` is the text of the offsets of the statement.
  */
-export function highlightStatement(rules: HighlightRules, source: string, statement: ParsedStatement, output: HighlightToken[]): void {
+export function highlightStatement(
+	rules: HighlightRules,
+	source: string,
+	statement: ParsedStatement,
+	output: HighlightToken[],
+): void {
 	const functionNames = new Set<CstToken>();
 	const wordNames = new Set<CstToken>();
 	const emit = (token: CstToken, tokenClass: HighlightClass): void => {
-		for (const trivia of token.leading) output.push({ start: trivia.start, end: trivia.end, class: triviaClass(trivia) });
+		for (const trivia of token.leading) {
+			output.push({ start: trivia.start, end: trivia.end, class: triviaClass(trivia) });
+		}
 		// A token without text, such as one that the recovery or the token filter inserted, gets no entry.
-		if (!token.isMissing && token.end > token.start) output.push({ start: token.start, end: token.end, class: tokenClass });
+		if (!token.isMissing && token.end > token.start) {
+			output.push({ start: token.start, end: token.end, class: tokenClass });
+		}
 	};
 	// The walk uses its own stack, because some rules nest once per list item.
-	const pending: Frame[] = [{ element: statement.cst, parent: null, index: 0, isInType: false, isInKeywords: false, isInWords: false }];
+	const pending: Frame[] = [{
+		element: statement.cst,
+		parent: null,
+		index: 0,
+		isInType: false,
+		isInKeywords: false,
+		isInWords: false,
+	}];
 	while (pending.length > 0) {
 		const { element, parent, index: place, isInType, isInKeywords, isInWords } = pending.pop() as Frame;
 		const parentKind = parent?.kind ?? '';
 		if (element.type === 'token') {
 			let tokenClass: HighlightClass = element.tokenClass;
-			const literalName = element.tokenClass === 'identifier' ? rules.literalNames?.[parentKind]?.[source.slice(element.start, element.end).toLowerCase()] : undefined;
+			const literalName = element.tokenClass === 'identifier'
+				? rules.literalNames?.[parentKind]?.[source.slice(element.start, element.end).toLowerCase()]
+				: undefined;
 			if (functionNames.has(element)) tokenClass = 'function';
-			else if (wordNames.has(element)) tokenClass = element.tokenClass === 'keyword' ? 'identifier' : element.tokenClass;
-			else if (rules.literalClasses[element.kind] !== undefined && rules.literalRules.has(parentKind)) tokenClass = rules.literalClasses[element.kind];
-			else if (literalName !== undefined) tokenClass = literalName;
-			else if (isInWords && isNameClass(element.tokenClass) && element.tokenClass !== 'quoted_identifier') tokenClass = 'keyword';
-			else if (isInType && isNameClass(element.tokenClass)) tokenClass = 'type';
-			else if (element.tokenClass === 'keyword' && !isInKeywords && (rules.nameRules.has(parentKind) || rules.nameTokens?.[parentKind]?.has(element.kind) === true || isFallbackName(rules, element, parent, place))) tokenClass = 'identifier';
+			else if (wordNames.has(element)) {
+				tokenClass = element.tokenClass === 'keyword'
+					? 'identifier'
+					: element.tokenClass;
+			} else if (rules.literalClasses[element.kind] !== undefined && rules.literalRules.has(parentKind)) {
+				tokenClass = rules.literalClasses[element.kind];
+			} else if (literalName !== undefined) tokenClass = literalName;
+			else if (isInWords && isNameClass(element.tokenClass) && element.tokenClass !== 'quoted_identifier') {
+				tokenClass = 'keyword';
+			} else if (isInType && isNameClass(element.tokenClass)) tokenClass = 'type';
+			else if (
+				element.tokenClass === 'keyword' && !isInKeywords
+				&& (rules.nameRules.has(parentKind) || rules.nameTokens?.[parentKind]?.has(element.kind) === true
+					|| isFallbackName(rules, element, parent, place))
+			) tokenClass = 'identifier';
 			emit(element, tokenClass);
 			continue;
 		}
-		if (rules.functionNameRule !== undefined && element.kind === rules.functionNameRule && parentKind !== rules.constantRule) {
+		if (
+			rules.functionNameRule !== undefined && element.kind === rules.functionNameRule
+			&& parentKind !== rules.constantRule
+		) {
 			const token = lastToken(element);
 			if (token !== null) functionNames.add(token);
 		}
@@ -150,14 +193,30 @@ export function highlightStatement(rules: HighlightRules, source: string, statem
 			const token = calledName(rules, element);
 			if (token !== null) functionNames.add(token);
 		}
-		if (rules.wordRules?.has(element.kind) === true && rules.wordNames !== undefined) for (const token of rules.wordNames(element, source)) wordNames.add(token);
-		const isChildInWords = rules.wordRules?.has(element.kind) === true || (isInWords && rules.nameRules.has(element.kind));
+		if (rules.wordRules?.has(element.kind) === true && rules.wordNames !== undefined) {
+			for (const token of rules.wordNames(element, source)) {
+				wordNames.add(token);
+			}
+		}
+		const isChildInWords = rules.wordRules?.has(element.kind) === true
+			|| (isInWords && rules.nameRules.has(element.kind));
 		let isChildInType = isInType;
-		if (rules.typeRules.has(element.kind) || (rules.functionNameRule !== undefined && element.kind === rules.functionNameRule && parentKind === rules.constantRule)) isChildInType = true;
+		if (
+			rules.typeRules.has(element.kind)
+			|| (rules.functionNameRule !== undefined && element.kind === rules.functionNameRule
+				&& parentKind === rules.constantRule)
+		) isChildInType = true;
 		else if (rules.typeArgumentRules.has(element.kind)) isChildInType = false;
 		const isChildInKeywords = isInKeywords || rules.keywordRules?.has(element.kind) === true;
 		for (let index = element.children.length - 1; index >= 0; index--) {
-			pending.push({ element: element.children[index], parent: element, index, isInType: isChildInType, isInKeywords: isChildInKeywords, isInWords: isChildInWords });
+			pending.push({
+				element: element.children[index],
+				parent: element,
+				index,
+				isInType: isChildInType,
+				isInKeywords: isChildInKeywords,
+				isInWords: isChildInWords,
+			});
 		}
 	}
 	if (statement.terminator !== undefined) emit(statement.terminator, statement.terminator.tokenClass);

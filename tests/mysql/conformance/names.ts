@@ -8,7 +8,13 @@
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createDocument, utils, type AstNode, type SchemaDescription, type Statement } from '../../../dialects/mysql/src/index.ts';
+import {
+	type AstNode,
+	createDocument,
+	type SchemaDescription,
+	type Statement,
+	utils,
+} from '../../../dialects/mysql/src/index.ts';
 import { problemRules } from '../../../dialects/mysql/src/names.ts';
 import { dataDir } from './conformance.ts';
 import { servers, startServer } from './servers.ts';
@@ -34,21 +40,58 @@ const ownTables: Tables = {
 };
 
 /** The statements that PREPARE resolves without running them. */
-const queryKinds: ReadonlySet<string> = new Set(['select', 'values', 'setOperation', 'parenthesizedQuery', 'insert', 'update', 'delete', 'createTableAs']);
+const queryKinds: ReadonlySet<string> = new Set([
+	'select',
+	'values',
+	'setOperation',
+	'parenthesizedQuery',
+	'insert',
+	'update',
+	'delete',
+	'createTableAs',
+]);
 
 /**
  * The statements that name tables or columns outside a query, and that do no harm when they run in the empty databases of
  * the tool. GRANT changes the accounts of the server and CALL needs a procedure, so they are left out.
  */
 const runKinds: ReadonlySet<string> = new Set([
-	'createView', 'alterView', 'alterTable', 'createIndex', 'createTable', 'createTableLike', 'createTrigger', 'renameTables', 'truncate', 'drop', 'dropIndex',
-	'lockTables', 'handlerOpen', 'loadData', 'maintenance', 'show', 'showCreate', 'describe', 'flushTables', 'cacheIndex', 'loadIndex', 'setVariables', 'doExpressions',
+	'createView',
+	'alterView',
+	'alterTable',
+	'createIndex',
+	'createTable',
+	'createTableLike',
+	'createTrigger',
+	'renameTables',
+	'truncate',
+	'drop',
+	'dropIndex',
+	'lockTables',
+	'handlerOpen',
+	'loadData',
+	'maintenance',
+	'show',
+	'showCreate',
+	'describe',
+	'flushTables',
+	'cacheIndex',
+	'loadIndex',
+	'setVariables',
+	'doExpressions',
 ]);
 
 /** A statement that runs only when it names no system database, sets only user variables, and locks or drops only tables. */
 function isHarmless(statement: Statement, sql: string): boolean {
-	if (/\b(?:mysql|sys|performance_schema|information_schema)\s*\.|`(?:mysql|sys|performance_schema|information_schema)`/i.test(sql)) return false;
-	if (statement.kind === 'setVariables') return statement.assignments.every((item) => item.kind === 'variableSetting' && item.variable.kind === 'userVariable');
+	if (
+		/\b(?:mysql|sys|performance_schema|information_schema)\s*\.|`(?:mysql|sys|performance_schema|information_schema)`/i
+			.test(sql)
+	) return false;
+	if (statement.kind === 'setVariables') {
+		return statement.assignments.every((item) =>
+			item.kind === 'variableSetting' && item.variable.kind === 'userVariable'
+		);
+	}
 	if (statement.kind === 'drop') return statement.objectType === 'table' || statement.objectType === 'view';
 	if (statement.kind === 'flushTables') return statement.tables.length > 0;
 	return true;
@@ -65,7 +108,11 @@ const nameCodes: ReadonlySet<number> = new Set([1054, 1052, 1146, 1051, 1091, 10
 /** The tables of a statement: database name, then table name, then the column names. */
 export type Tables = Record<string, Record<string, string[]>>;
 
-export type NameAnswer = { readonly accepted: true } | { readonly accepted: false; readonly code: number; readonly message: string };
+export type NameAnswer = { readonly accepted: true } | {
+	readonly accepted: false;
+	readonly code: number;
+	readonly message: string;
+};
 
 export interface NameOracleEntry {
 	readonly sql: string;
@@ -110,7 +157,12 @@ export interface NameComparison {
  * The queries and writes of the corpus files that parse without errors and have an AST, each text with a sql_mode once,
  * with the tables that the server gets for them.
  */
-export function readNameCorpus(): { readonly sql: string; readonly sqlMode?: string; readonly isRun?: boolean; readonly tables: Tables }[] {
+export function readNameCorpus(): {
+	readonly sql: string;
+	readonly sqlMode?: string;
+	readonly isRun?: boolean;
+	readonly tables: Tables;
+}[] {
 	const seen = new Set<string>();
 	const statements: { sql: string; sqlMode?: string; isRun?: boolean; tables: Tables }[] = [];
 	for (const file of corpusFiles) {
@@ -127,7 +179,14 @@ export function readNameCorpus(): { readonly sql: string; readonly sqlMode?: str
 				continue;
 			}
 			const isRun = runKinds.has(ast.kind) && isHarmless(ast, entry.sql);
-			if (queryKinds.has(ast.kind) || isRun) statements.push({ sql: entry.sql, ...(entry.sqlMode === undefined ? {} : { sqlMode: entry.sqlMode }), ...(isRun ? { isRun } : {}), tables: file === 'names.sql.json' ? ownTables : tablesOf(ast) });
+			if (queryKinds.has(ast.kind) || isRun) {
+				statements.push({
+					sql: entry.sql,
+					...(entry.sqlMode === undefined ? {} : { sqlMode: entry.sqlMode }),
+					...(isRun ? { isRun } : {}),
+					tables: file === 'names.sql.json' ? ownTables : tablesOf(ast),
+				});
+			}
 		}
 	}
 	return statements;
@@ -141,13 +200,27 @@ export function readNameCorpus(): { readonly sql: string; readonly sqlMode?: str
  */
 export function tablesOf(statement: Statement): Tables {
 	const node = statement as AstNode;
-	const commonTableExpressions = new Set(utils.ast.findAll(node, 'commonTableExpression').map((definition) => definition.name));
+	const commonTableExpressions = new Set(
+		utils.ast.findAll(node, 'commonTableExpression').map((definition) => definition.name),
+	);
 	const ownNames = new Set<string>();
-	for (const definition of utils.ast.findAll(node, 'commonTableExpression')) for (const column of definition.columns) ownNames.add(column.toLowerCase());
-	for (const target of utils.ast.findAll(node, 'target')) if (target.alias !== null) ownNames.add(target.alias.toLowerCase());
-	for (const alias of utils.ast.findAll(node, 'alias')) for (const column of alias.columns) ownNames.add(column.toLowerCase());
-	for (const kind of ['ordinalityColumn', 'jsonTableValueColumn', 'jsonTableExistsColumn'] as const) for (const column of utils.ast.findAll(node, kind)) ownNames.add(column.name.toLowerCase());
-	for (const alias of utils.ast.findAll(node, 'rowAlias')) for (const column of alias.columns) ownNames.add(column.toLowerCase());
+	for (const definition of utils.ast.findAll(node, 'commonTableExpression')) {
+		for (const column of definition.columns) ownNames.add(column.toLowerCase());
+	}
+	for (const target of utils.ast.findAll(node, 'target')) {
+		if (target.alias !== null) ownNames.add(target.alias.toLowerCase());
+	}
+	for (const alias of utils.ast.findAll(node, 'alias')) {
+		for (const column of alias.columns) ownNames.add(column.toLowerCase());
+	}
+	for (const kind of ['ordinalityColumn', 'jsonTableValueColumn', 'jsonTableExistsColumn'] as const) {
+		for (const column of utils.ast.findAll(node, kind)) {
+			ownNames.add(column.name.toLowerCase());
+		}
+	}
+	for (const alias of utils.ast.findAll(node, 'rowAlias')) {
+		for (const column of alias.columns) ownNames.add(column.toLowerCase());
+	}
 	const tables: { database: string; name: string; alias: string | null; columns: Set<string> }[] = [];
 	const tableOf = (name: readonly string[], alias: string | null): (typeof tables)[number] | undefined => {
 		if (name.length === 1 && commonTableExpressions.has(name[0])) return undefined;
@@ -178,8 +251,11 @@ export function tablesOf(statement: Statement): Tables {
 	});
 	const byQualifier = (qualifier: readonly string[]): (typeof tables)[number] | undefined => {
 		const name = qualifier[qualifier.length - 1];
-		if (qualifier.length === 2) return tables.find((table) => table.database === qualifier[0] && table.name === name && table.alias === null);
-		return tables.find((table) => table.alias === name) ?? tables.find((table) => table.alias === null && table.name === name);
+		if (qualifier.length === 2) {
+			return tables.find((table) => table.database === qualifier[0] && table.name === name && table.alias === null);
+		}
+		return tables.find((table) => table.alias === name)
+			?? tables.find((table) => table.alias === null && table.name === name);
 	};
 	const add = (qualifier: readonly string[], column: string): void => {
 		if (qualifier.length === 0) {
@@ -194,9 +270,14 @@ export function tablesOf(statement: Statement): Tables {
 	};
 	utils.ast.walk(node, {
 		enter(child) {
-			if (child.kind === 'columnReference' && child.name.length <= 3) add(child.name.slice(0, -1), child.name[child.name.length - 1]);
-			else if (child.kind === 'assignmentTarget') add(child.qualifier, child.name);
-			else if (child.kind === 'join') for (const name of child.using) for (const side of [child.left, child.right]) firstTable(side)?.columns.add(name);
+			if (child.kind === 'columnReference' && child.name.length <= 3) {
+				add(child.name.slice(0, -1), child.name[child.name.length - 1]);
+			} else if (child.kind === 'assignmentTarget') add(child.qualifier, child.name);
+			else if (child.kind === 'join') {
+				for (const name of child.using) {
+					for (const side of [child.left, child.right]) firstTable(side)?.columns.add(name);
+				}
+			}
 		},
 	});
 	for (const [table, columns] of outsideColumns) for (const column of columns) table.columns.add(column);
@@ -204,7 +285,9 @@ export function tablesOf(statement: Statement): Tables {
 	for (const table of tables) {
 		const database = (result[table.database] ??= {});
 		const columns = (database[table.name] ??= []);
-		for (const column of table.columns) if (!columns.some((known) => known.toLowerCase() === column.toLowerCase())) columns.push(column);
+		for (const column of table.columns) {
+			if (!columns.some((known) => known.toLowerCase() === column.toLowerCase())) columns.push(column);
+		}
 	}
 	return result;
 }
@@ -213,7 +296,14 @@ export function tablesOf(statement: Statement): Tables {
 export function describeTables(tables: Tables): SchemaDescription {
 	const databases = new Set([currentDatabase, ...Object.keys(tables)]);
 	return {
-		schemas: [...databases].map((name) => ({ name, relations: Object.entries(tables[name] ?? {}).map(([table, columns]) => ({ name: table, kind: 'table' as const, columns: (columns.length === 0 ? [fillerColumn] : columns).map((column) => ({ name: column })) })) })),
+		schemas: [...databases].map((name) => ({
+			name,
+			relations: Object.entries(tables[name] ?? {}).map(([table, columns]) => ({
+				name: table,
+				kind: 'table' as const,
+				columns: (columns.length === 0 ? [fillerColumn] : columns).map((column) => ({ name: column })),
+			})),
+		})),
 		searchPath: [currentDatabase],
 	};
 }
@@ -230,28 +320,44 @@ async function askServer(): Promise<void> {
 	let connection = await running.connect();
 	const entries: NameOracleEntry[] = [];
 	try {
-		const ask = async (statement: { readonly sql: string; readonly sqlMode?: string; readonly isRun?: boolean }, tables: Tables): Promise<NameAnswer> => {
+		const ask = async (
+			statement: { readonly sql: string; readonly sqlMode?: string; readonly isRun?: boolean },
+			tables: Tables,
+		): Promise<NameAnswer> => {
 			const databases = [...new Set([currentDatabase, ...Object.keys(tables)])];
 			await connection.query("SET SESSION sql_mode = ''");
 			for (const database of databases) {
 				await connection.query(`DROP DATABASE IF EXISTS ${quoted(database)}`);
 				await connection.query(`CREATE DATABASE ${quoted(database)}`);
 				for (const [table, columns] of Object.entries(tables[database] ?? {})) {
-					const definitions = (columns.length === 0 ? [fillerColumn] : columns).map((column) => `${quoted(column)} varchar(64)`);
+					const definitions = (columns.length === 0 ? [fillerColumn] : columns).map((column) =>
+						`${quoted(column)} varchar(64)`
+					);
 					await connection.query(`CREATE TABLE ${quoted(database)}.${quoted(table)} (${definitions.join(', ')})`);
 				}
 			}
 			await connection.query(`USE ${quoted(currentDatabase)}`);
-			await connection.query('SET SESSION sql_mode = ?', [statement.sqlMode ?? 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION']);
+			await connection.query('SET SESSION sql_mode = ?', [
+				statement.sqlMode
+					?? 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION',
+			]);
 			let answer: NameAnswer;
 			try {
 				if (statement.isRun === true) {
 					const [rows] = await connection.query(statement.sql);
 					// ANALYZE, CHECK, OPTIMIZE and REPAIR TABLE, CACHE INDEX and LOAD INDEX report a missing table in a row.
-					const missing = Array.isArray(rows) ? (rows as Record<string, unknown>[]).find((row) => String(row.Msg_type).toLowerCase() === 'error' && /^Table '.*' doesn't exist$/.test(String(row.Msg_text))) : undefined;
-					answer = missing === undefined ? { accepted: true } : { accepted: false, code: 1146, message: String(missing.Msg_text) };
+					const missing = Array.isArray(rows)
+						? (rows as Record<string, unknown>[]).find((row) =>
+							String(row.Msg_type).toLowerCase() === 'error' && /^Table '.*' doesn't exist$/.test(String(row.Msg_text))
+						)
+						: undefined;
+					answer = missing === undefined
+						? { accepted: true }
+						: { accepted: false, code: 1146, message: String(missing.Msg_text) };
 				} else {
-					await connection.query(`SET @sql_names_text = CONVERT(X'${Buffer.from(statement.sql, 'utf8').toString('hex')}' USING utf8mb4)`);
+					await connection.query(
+						`SET @sql_names_text = CONVERT(X'${Buffer.from(statement.sql, 'utf8').toString('hex')}' USING utf8mb4)`,
+					);
 					await connection.query('PREPARE sql_names_statement FROM @sql_names_text');
 					await connection.query('DEALLOCATE PREPARE sql_names_statement');
 					answer = { accepted: true };
@@ -272,7 +378,14 @@ async function askServer(): Promise<void> {
 		for (const statement of readNameCorpus()) {
 			const answer = await ask(statement, statement.tables);
 			const fillerAnswer = await ask(statement, fillerTablesOf(statement.tables));
-			entries.push({ sql: statement.sql, ...(statement.sqlMode === undefined ? {} : { sqlMode: statement.sqlMode }), ...(statement.isRun === true ? { isRun: true } : {}), tables: statement.tables, answer, fillerAnswer });
+			entries.push({
+				sql: statement.sql,
+				...(statement.sqlMode === undefined ? {} : { sqlMode: statement.sqlMode }),
+				...(statement.isRun === true ? { isRun: true } : {}),
+				tables: statement.tables,
+				answer,
+				fillerAnswer,
+			});
 		}
 	} finally {
 		await connection.end();
@@ -291,7 +404,11 @@ export function readNameOracle(): NameOracleEntry[] {
  * for a column by mistake gets a column there. Without them, the server alone decides which names are columns.
  */
 export function fillerTablesOf(tables: Tables): Tables {
-	return Object.fromEntries(Object.entries(tables).map(([database, relations]) => [database, Object.fromEntries(Object.keys(relations).map((table) => [table, []]))]));
+	return Object.fromEntries(
+		Object.entries(tables).map((
+			[database, relations],
+		) => [database, Object.fromEntries(Object.keys(relations).map((table) => [table, []]))]),
+	);
 }
 
 /**
@@ -308,10 +425,20 @@ export function compareNames(entries: readonly NameOracleEntry[], withFiller = f
 	for (const entry of entries) {
 		const tables = withFiller ? fillerTablesOf(entry.tables) : entry.tables;
 		const answer = withFiller ? entry.fillerAnswer : entry.answer;
-		const document = createDocument(entry.sql, { ...(entry.sqlMode === undefined ? {} : { sqlMode: entry.sqlMode }), schema: describeTables(tables), lowerCaseTableNames: 0 });
+		const document = createDocument(entry.sql, {
+			...(entry.sqlMode === undefined ? {} : { sqlMode: entry.sqlMode }),
+			schema: describeTables(tables),
+			lowerCaseTableNames: 0,
+		});
 		const messages = document.nameProblems().map((problem) => problem.message);
 		const ours = messages.join('; ');
-		const base = { sql: entry.sql, ...(entry.sqlMode === undefined ? {} : { sqlMode: entry.sqlMode }), ...(withFiller ? { withFiller } : {}), ours, reason: '' };
+		const base = {
+			sql: entry.sql,
+			...(entry.sqlMode === undefined ? {} : { sqlMode: entry.sqlMode }),
+			...(withFiller ? { withFiller } : {}),
+			ours,
+			reason: '',
+		};
 		if (answer.accepted) {
 			resolved++;
 			if (ours !== '') falseProblems.push({ ...base, server: '' });
@@ -344,23 +471,41 @@ if (import.meta.main) {
 	} else {
 		const entries = readNameOracle();
 		const results = [compareNames(entries), compareNames(entries, true)];
-		const percent = (count: number, total: number): string => `${count} of ${total} (${((count / total) * 100).toFixed(2)}%)`;
+		const percent = (count: number, total: number): string =>
+			`${count} of ${total} (${((count / total) * 100).toFixed(2)}%)`;
 		for (const [index, result] of results.entries()) {
 			console.log(index === 0 ? 'With the columns of the statements:' : 'With only the filler column:');
-			console.log(`  False problems: ${percent(result.falseProblems.length, result.resolved)} statements that the server resolves.`);
-			console.log(`  Misses: ${percent(result.misses.length, result.rejectedForName)} statements that the server rejects for a name.`);
-			console.log(`  Other messages: ${percent(result.otherMessages.length, result.rejectedForName)} statements that the server rejects for a name.`);
+			console.log(
+				`  False problems: ${
+					percent(result.falseProblems.length, result.resolved)
+				} statements that the server resolves.`,
+			);
+			console.log(
+				`  Misses: ${
+					percent(result.misses.length, result.rejectedForName)
+				} statements that the server rejects for a name.`,
+			);
+			console.log(
+				`  Other messages: ${
+					percent(result.otherMessages.length, result.rejectedForName)
+				} statements that the server rejects for a name.`,
+			);
 			console.log(`  Rejected for another reason: ${result.rejectedOtherwise}.`);
 		}
 		const falseProblems = results.flatMap((result) => result.falseProblems);
 		if (process.argv[2] === '--write') {
 			const reasons = new Map(readKnown().map((item) => [differenceKey(item), item.reason]));
 			const items = falseProblems.map((item) => ({ ...item, reason: reasons.get(differenceKey(item)) ?? '' }));
-			writeFileSync(nameDifferencesPath, items.length === 0 ? '[]\n' : `[\n${items.map((item) => `\t${JSON.stringify(item)}`).join(',\n')}\n]\n`);
+			writeFileSync(
+				nameDifferencesPath,
+				items.length === 0 ? '[]\n' : `[\n${items.map((item) => `\t${JSON.stringify(item)}`).join(',\n')}\n]\n`,
+			);
 		} else {
 			for (const item of falseProblems) console.log(`false problem: ${JSON.stringify(item)}`);
 			for (const result of results) for (const item of result.misses) console.log(`miss: ${JSON.stringify(item)}`);
-			for (const result of results) for (const item of result.otherMessages) console.log(`other message: ${JSON.stringify(item)}`);
+			for (const result of results) {
+				for (const item of result.otherMessages) console.log(`other message: ${JSON.stringify(item)}`);
+			}
 		}
 	}
 }

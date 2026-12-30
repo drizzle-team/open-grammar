@@ -1,5 +1,5 @@
 import type { CstNodes } from '../../generated/cst.ts';
-import { createNodeOf, findNode, hasPart, nodeOf, tokenOf, type BuildContext } from '../cst.ts';
+import { type BuildContext, createNodeOf, findNode, hasPart, nodeOf, tokenOf } from '../cst.ts';
 import type { Statement } from '../types/statement.ts';
 import { nameOrParameterOf, stringOfToken } from './names.ts';
 import { buildSettingList } from './queries.ts';
@@ -21,5 +21,8 @@ export function buildTransaction(ctx: BuildContext, node: CstNodes['transaction_
 	if (hasPart(node, 'COMMIT')) return createNodeOf(node, { kind: 'commitTransaction' });
 	if (hasPart(node, 'ROLLBACK')) return createNodeOf(node, { kind: 'rollbackTransaction' });
 	const snapshot = tokenOf(node, 'NUMBER');
-	return createNodeOf(node, { kind: 'setTransactionSnapshot', snapshot: ctx.source.slice(snapshot.start, snapshot.end) });
+	return createNodeOf(node, {
+		kind: 'setTransactionSnapshot',
+		snapshot: ctx.source.slice(snapshot.start, snapshot.end),
+	});
 }

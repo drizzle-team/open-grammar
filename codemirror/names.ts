@@ -1,6 +1,6 @@
 import type { Diagnostic } from '@codemirror/lint';
-import { StateEffect, StateField, type EditorState, type TransactionSpec } from '@codemirror/state';
-import { ViewPlugin, type EditorView, type ViewUpdate } from '@codemirror/view';
+import { type EditorState, StateEffect, StateField, type TransactionSpec } from '@codemirror/state';
+import { type EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import type { TextRange } from '../shared/ast/node.ts';
 import type { NameProblem, NameReplacement } from '../shared/problems/name-problems.ts';
 import { diagnosticBox, documentField, isWordCharacter, positionText, sqlDocumentOf, textsOf } from './state.ts';
@@ -39,9 +39,14 @@ export const typedWordField = StateField.define<TextRange | null>({
 	create: () => null,
 	update(value, transaction) {
 		if (transaction.effects.some((effect) => effect.is(settleNameEffect))) return null;
-		if (transaction.docChanged && (transaction.isUserEvent('input.type') || transaction.isUserEvent('delete'))) return wordAtCursor(transaction.state);
+		if (transaction.docChanged && (transaction.isUserEvent('input.type') || transaction.isUserEvent('delete'))) {
+			return wordAtCursor(transaction.state);
+		}
 		if (value === null) return null;
-		const mapped = { start: transaction.changes.mapPos(value.start, -1), end: transaction.changes.mapPos(value.end, 1) };
+		const mapped = {
+			start: transaction.changes.mapPos(value.start, -1),
+			end: transaction.changes.mapPos(value.end, 1),
+		};
 		const head = transaction.state.selection.main;
 		if (!head.empty || !touches(mapped, head.head)) return null;
 		return mapped.start === value.start && mapped.end === value.end ? value : mapped;
@@ -51,7 +56,10 @@ export const typedWordField = StateField.define<TextRange | null>({
 /** The change that puts a replacement in place, for a diagnostic that starts at `from` now. */
 export function replacementSpec(from: number, problem: NameProblem, replacement: NameReplacement): TransactionSpec {
 	const start = from + replacement.start - problem.start;
-	return { changes: { from: start, to: start + replacement.end - replacement.start, insert: replacement.text }, userEvent: 'input.replace' };
+	return {
+		changes: { from: start, to: start + replacement.end - replacement.start, insert: replacement.text },
+		userEvent: 'input.replace',
+	};
 }
 
 /** A diagnostic with the problem that it shows. */
@@ -72,7 +80,8 @@ export function nameDiagnosticsOf(state: EditorState): NameDiagnostic[] {
 		const position = positionText(texts, source, problem.start, problem.code, 'name');
 		// The hint of an unknown relation is the one hint that the texts can replace.
 		const closest = problem.replacements.length === 1 ? problem.replacements[0].label : undefined;
-		const isRelationHint = closest !== undefined && problem.hint !== undefined && problem.hint === dialect.relationHint(closest);
+		const isRelationHint = closest !== undefined && problem.hint !== undefined
+			&& problem.hint === dialect.relationHint(closest);
 		const hint = isRelationHint && texts.relationHint !== undefined ? texts.relationHint(closest) : problem.hint;
 		diagnostics.push({
 			from: problem.start,
@@ -81,7 +90,8 @@ export function nameDiagnosticsOf(state: EditorState): NameDiagnostic[] {
 			markClass: nameProblemClassName,
 			message: position === null ? problem.message : `${problem.message} (${position})`,
 			problem,
-			renderMessage: (view) => diagnosticBox(view, problem.message, position, hint !== undefined ? [`${texts.hint}: ${hint}`] : []),
+			renderMessage: (view) =>
+				diagnosticBox(view, problem.message, position, hint !== undefined ? [`${texts.hint}: ${hint}`] : []),
 			actions: problem.replacements.map((replacement) => ({
 				name: texts.replacement(replacement.label),
 				apply: (view: EditorView, from: number) => view.dispatch(replacementSpec(from, problem, replacement)),

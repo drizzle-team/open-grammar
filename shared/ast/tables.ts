@@ -1,4 +1,3 @@
-
 /**
  * `name [type] clauses` in CREATE TABLE and ALTER TABLE ADD COLUMN. Each clause has its own field, so the order of the clauses is not
  * in the AST. A clause that a column can have several times is a list. A dialect adds the fields of its other clauses.

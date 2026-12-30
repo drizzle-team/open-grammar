@@ -1,21 +1,21 @@
 import { addAlternatives, removeAlternatives, sequence, token } from '../../../../generator/rules.ts';
 import {
-	expr_list,
 	ALL,
 	CUBE,
+	cube_clause,
 	d_expr,
 	DISTINCT,
 	except_list,
 	except_name,
 	except_name_list_opt_comma,
 	execute_param_clause,
-	BY,
+	expr_list,
 	FCONST,
-	func_arg_list,
 	func_alias_clause,
-	func_table,
 	func_application,
+	func_arg_list,
 	func_name,
+	func_table,
 	grouping_or_grouping_id,
 	in_expr,
 	insert_column_list,
@@ -23,13 +23,11 @@ import {
 	LATERAL,
 	opt_alias_clause,
 	opt_repeatable_clause,
-	ORDER,
 	opt_tablesample_clause,
 	REPEATABLE,
-	row,
 	ROLLUP,
 	rollup_clause,
-	cube_clause,
+	row,
 	select_with_parens,
 	SelectStmt,
 	struct_expr,
@@ -41,8 +39,10 @@ import {
  * relative to `dialects/duckdb/upstream/`.
  */
 export const upstreamFiles = {
-	'duckdb-v2.0.1/src/parser/peg/grammar/statements/expression.gram': '3609a7c90914c5463482b6fae49ba32cbf166f01a8693bdd882729b4660ead18',
-	'duckdb-v2.0.1/src/parser/peg/grammar/statements/select.gram': '8dcdf332489cea8c400a782fb642a7fbf4cd5c4adc327fb6de6eb542e9aab366',
+	'duckdb-v2.0.1/src/parser/peg/grammar/statements/expression.gram':
+		'3609a7c90914c5463482b6fae49ba32cbf166f01a8693bdd882729b4660ead18',
+	'duckdb-v2.0.1/src/parser/peg/grammar/statements/select.gram':
+		'8dcdf332489cea8c400a782fb642a7fbf4cd5c4adc327fb6de6eb542e9aab366',
 } as const;
 
 /**
@@ -51,10 +51,18 @@ export const upstreamFiles = {
  */
 export const EXCEPT_LA = token('EXCEPT_LA');
 
-export const starExcept = addAlternatives(except_list, sequence(EXCEPT_LA, '(', except_name_list_opt_comma, ')'), sequence(EXCEPT_LA, except_name));
+export const starExcept = addAlternatives(
+	except_list,
+	sequence(EXCEPT_LA, '(', except_name_list_opt_comma, ')'),
+	sequence(EXCEPT_LA, except_name),
+);
 
 /** Empty lists, which the PEG grammar takes and its transformer checks: `COUNT(DISTINCT)`, `GROUPING()`, `CUBE ()`, `IN ()`, `{}` and `EXECUTE q()`. */
-export const emptyCalls = addAlternatives(func_application, sequence(func_name, '(', DISTINCT, ')'), sequence(func_name, '(', ALL, ')'));
+export const emptyCalls = addAlternatives(
+	func_application,
+	sequence(func_name, '(', DISTINCT, ')'),
+	sequence(func_name, '(', ALL, ')'),
+);
 export const emptyGrouping = addAlternatives(d_expr, sequence(grouping_or_grouping_id, '(', ')'));
 export const emptyCube = addAlternatives(cube_clause, sequence(CUBE, '(', ')'));
 export const emptyRollup = addAlternatives(rollup_clause, sequence(ROLLUP, '(', ')'));
@@ -72,7 +80,11 @@ export const trailingComma = addAlternatives(row, sequence('(', expr_list, ',', 
 export const largeSeed = addAlternatives(opt_repeatable_clause, sequence(REPEATABLE, '(', FCONST, ')'));
 
 /** TABLESAMPLE after a LATERAL subquery or function, which the transformer rejects. */
-export const withoutLateralWithoutSample = removeAlternatives(table_ref, sequence(LATERAL, func_table, func_alias_clause), sequence(LATERAL, select_with_parens, opt_alias_clause));
+export const withoutLateralWithoutSample = removeAlternatives(
+	table_ref,
+	sequence(LATERAL, func_table, func_alias_clause),
+	sequence(LATERAL, select_with_parens, opt_alias_clause),
+);
 export const lateralSample = addAlternatives(
 	table_ref,
 	sequence(LATERAL, func_table, func_alias_clause, opt_tablesample_clause),
@@ -85,4 +97,7 @@ export const lateralSample = addAlternatives(
  * frame, and a comma after the CTEs with a CTE named by an unreserved keyword such as UPDATE.
  */
 export const callTrailingComma = addAlternatives(func_application, sequence(func_name, '(', func_arg_list, ',', ')'));
-export const insertTrailingComma = addAlternatives(insert_rest, sequence('(', insert_column_list, ',', ')', SelectStmt));
+export const insertTrailingComma = addAlternatives(
+	insert_rest,
+	sequence('(', insert_column_list, ',', ')', SelectStmt),
+);

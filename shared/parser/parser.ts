@@ -1,4 +1,14 @@
-import { acceptAction, actionFor, actionWithWildcard, endSymbol, errorAction, gotoFor, rightSideOfRule, undefinedSymbol, type Tables } from './tables.ts';
+import {
+	acceptAction,
+	actionFor,
+	actionWithWildcard,
+	endSymbol,
+	errorAction,
+	gotoFor,
+	rightSideOfRule,
+	type Tables,
+	undefinedSymbol,
+} from './tables.ts';
 import type { CstElement, CstNode, CstToken } from './types.ts';
 
 const spliceFirst = 1;
@@ -74,7 +84,9 @@ export function terminalOf(grammar: Grammar, kind: string): number {
  */
 export function resolveFallback(tables: Tables, states: readonly number[], depth: number, terminal: number): number {
 	const fallback = tables.fallback;
-	if (fallback === undefined || fallback[terminal] < 0 || actionFor(tables, states[depth - 1], terminal) > 0) return terminal;
+	if (fallback === undefined || fallback[terminal] < 0 || actionFor(tables, states[depth - 1], terminal) > 0) {
+		return terminal;
+	}
 	if (shiftsWithoutFallback(tables, states, depth, terminal)) return terminal;
 	for (let candidate = fallback[terminal]; candidate >= 0 && candidate !== terminal; candidate = fallback[candidate]) {
 		if (shiftsWithoutFallback(tables, states, depth, candidate)) return candidate;
@@ -200,7 +212,11 @@ export class Parser {
 
 	snapshot(): ParserSnapshot {
 		this.sharedDepth = this.depth;
-		return { states: this.states.slice(0, this.depth), elements: this.elements.slice(0, this.depth), depth: this.depth };
+		return {
+			states: this.states.slice(0, this.depth),
+			elements: this.elements.slice(0, this.depth),
+			depth: this.depth,
+		};
 	}
 
 	restore(snapshot: ParserSnapshot): void {

@@ -1,4 +1,11 @@
-import { buildAlterTable, buildCreateIndex, buildCreateTrigger, buildCreateTable, buildCreateView, buildCreateVirtualTable } from '../build/tables.ts';
+import {
+	buildAlterTable,
+	buildCreateIndex,
+	buildCreateTable,
+	buildCreateTrigger,
+	buildCreateView,
+	buildCreateVirtualTable,
+} from '../build/tables.ts';
 import type { BuildersByKind } from '../cst.ts';
 
 export const tableBuilders: BuildersByKind = {

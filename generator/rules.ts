@@ -122,7 +122,7 @@ export const punctuationWords = {
 	'>=': 'greater_equals',
 	'<>': 'not_equals',
 	'?': 'question_mark',
-	'$': 'dollar',
+	$: 'dollar',
 	'#': 'hash',
 	'{': 'left_brace',
 	'}': 'right_brace',
@@ -181,7 +181,14 @@ export function token(name: string, literal?: Punctuation): Token {
  * export const expression = rule(() => choice(NUMBER, sequence(expression, '-', expression), bindsLike(UMINUS, sequence('-', expression))));
  */
 export function precedenceName(name: string): Token {
-	return { kind: 'token', name, keyword: undefined, literal: undefined, isPrecedenceName: true, location: callerLocation() };
+	return {
+		kind: 'token',
+		name,
+		keyword: undefined,
+		literal: undefined,
+		isPrecedenceName: true,
+		location: callerLocation(),
+	};
 }
 
 /**
@@ -194,7 +201,14 @@ export function precedenceName(name: string): Token {
  * export const NULL = keyword('null', 'reserved', 'bare label', 'NULL_P');
  */
 export function keyword(text: string, category: string, label: BareLabel, tokenName = text.toUpperCase()): Token {
-	return { kind: 'token', name: tokenName, keyword: { text, category, isBareLabel: label === 'bare label' }, literal: undefined, isPrecedenceName: false, location: callerLocation() };
+	return {
+		kind: 'token',
+		name: tokenName,
+		keyword: { text, category, isBareLabel: label === 'bare label' },
+		literal: undefined,
+		isPrecedenceName: false,
+		location: callerLocation(),
+	};
 }
 
 /**
@@ -412,7 +426,9 @@ export interface GrammarOptions {
 export function defineGrammar(options: GrammarOptions): DerivedGrammar {
 	const { base } = options;
 	if (base.kind === 'derived' && base.statements !== undefined) {
-		throw new Error('The base of defineGrammar keeps only some statements. Give the statements in the last definition only.');
+		throw new Error(
+			'The base of defineGrammar keeps only some statements. Give the statements in the last definition only.',
+		);
 	}
 	return {
 		kind: 'derived',
@@ -424,12 +440,48 @@ export function defineGrammar(options: GrammarOptions): DerivedGrammar {
 }
 
 export type Change =
-	| { readonly kind: 'change'; readonly operation: 'addAlternatives'; readonly rule: Rule; readonly alternatives: readonly Element[]; readonly location: Location }
-	| { readonly kind: 'change'; readonly operation: 'removeAlternatives'; readonly rule: Rule; readonly alternatives: readonly Element[]; readonly location: Location }
-	| { readonly kind: 'change'; readonly operation: 'replaceRule'; readonly rule: Rule; readonly expected: Element; readonly replacement: Element; readonly location: Location }
-	| { readonly kind: 'change'; readonly operation: 'removeRule'; readonly rule: Rule; readonly expected: Element; readonly location: Location }
-	| { readonly kind: 'change'; readonly operation: 'addPrecedence'; readonly levels: readonly PrecedenceLevel[]; readonly location: Location }
-	| { readonly kind: 'change'; readonly operation: 'replacePrecedence'; readonly expected: readonly PrecedenceLevel[]; readonly replacement: readonly PrecedenceLevel[]; readonly location: Location };
+	| {
+		readonly kind: 'change';
+		readonly operation: 'addAlternatives';
+		readonly rule: Rule;
+		readonly alternatives: readonly Element[];
+		readonly location: Location;
+	}
+	| {
+		readonly kind: 'change';
+		readonly operation: 'removeAlternatives';
+		readonly rule: Rule;
+		readonly alternatives: readonly Element[];
+		readonly location: Location;
+	}
+	| {
+		readonly kind: 'change';
+		readonly operation: 'replaceRule';
+		readonly rule: Rule;
+		readonly expected: Element;
+		readonly replacement: Element;
+		readonly location: Location;
+	}
+	| {
+		readonly kind: 'change';
+		readonly operation: 'removeRule';
+		readonly rule: Rule;
+		readonly expected: Element;
+		readonly location: Location;
+	}
+	| {
+		readonly kind: 'change';
+		readonly operation: 'addPrecedence';
+		readonly levels: readonly PrecedenceLevel[];
+		readonly location: Location;
+	}
+	| {
+		readonly kind: 'change';
+		readonly operation: 'replacePrecedence';
+		readonly expected: readonly PrecedenceLevel[];
+		readonly replacement: readonly PrecedenceLevel[];
+		readonly location: Location;
+	};
 
 /**
  * Adds alternatives after the alternatives of a rule of the base grammar. Each argument is one alternative.
@@ -461,8 +513,18 @@ export function removeAlternatives(rule: Rule, ...alternatives: Element[]): Chan
  * 	replacement: optional(CASCADE),
  * });
  */
-export function replaceRule(rule: Rule, options: { readonly expected: Element; readonly replacement: Element }): Change {
-	return { kind: 'change', operation: 'replaceRule', rule, expected: options.expected, replacement: options.replacement, location: callerLocation() };
+export function replaceRule(
+	rule: Rule,
+	options: { readonly expected: Element; readonly replacement: Element },
+): Change {
+	return {
+		kind: 'change',
+		operation: 'replaceRule',
+		rule,
+		expected: options.expected,
+		replacement: options.replacement,
+		location: callerLocation(),
+	};
 }
 
 /**
@@ -494,8 +556,16 @@ export function addPrecedence(...levels: PrecedenceLevel[]): Change {
  * @example
  * export const ladder = replacePrecedence({ expected: [left(OR), left(AND)], replacement: [left(OR), left(XOR), left(AND)] });
  */
-export function replacePrecedence(options: { readonly expected: readonly PrecedenceLevel[]; readonly replacement: readonly PrecedenceLevel[] }): Change {
-	return { kind: 'change', operation: 'replacePrecedence', expected: options.expected, replacement: options.replacement, location: callerLocation() };
+export function replacePrecedence(
+	options: { readonly expected: readonly PrecedenceLevel[]; readonly replacement: readonly PrecedenceLevel[] },
+): Change {
+	return {
+		kind: 'change',
+		operation: 'replacePrecedence',
+		expected: options.expected,
+		replacement: options.replacement,
+		location: callerLocation(),
+	};
 }
 
 export function isRule(value: unknown): value is Rule {

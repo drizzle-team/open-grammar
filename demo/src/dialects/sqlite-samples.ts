@@ -1,6 +1,10 @@
 import type { SchemaDescription, SchemaRelation } from '../library.ts';
 
-const integer = (name: string, extra: Partial<SchemaRelation['columns'][number]> = {}) => ({ name, type: 'INTEGER', ...extra });
+const integer = (name: string, extra: Partial<SchemaRelation['columns'][number]> = {}) => ({
+	name,
+	type: 'INTEGER',
+	...extra,
+});
 const text = (name: string, isNotNull = true) => ({ name, type: 'TEXT', isNotNull });
 
 /** The schema of the SQLite and libSQL samples, as PRAGMA table_list and PRAGMA table_xinfo describe it. */
@@ -9,25 +13,48 @@ export const sqliteSchema: SchemaDescription = {
 		{
 			name: 'main',
 			relations: [
-				{ name: 'categories', kind: 'table', columns: [integer('id', { isPrimaryKey: true }), text('name'), integer('parent_id')], foreignKeys: [{ columns: ['parent_id'], references: { name: 'categories', columns: ['id'] } }] },
+				{
+					name: 'categories',
+					kind: 'table',
+					columns: [integer('id', { isPrimaryKey: true }), text('name'), integer('parent_id')],
+					foreignKeys: [{ columns: ['parent_id'], references: { name: 'categories', columns: ['id'] } }],
+				},
 				{
 					name: 'products',
 					kind: 'table',
-					columns: [integer('id', { isPrimaryKey: true }), integer('category_id', { isNotNull: true }), text('name'), { name: 'price', type: 'REAL', isNotNull: true }, text('created_at')],
+					columns: [integer('id', { isPrimaryKey: true }), integer('category_id', { isNotNull: true }), text('name'), {
+						name: 'price',
+						type: 'REAL',
+						isNotNull: true,
+					}, text('created_at')],
 					foreignKeys: [{ columns: ['category_id'], references: { name: 'categories', columns: ['id'] } }],
 				},
-				{ name: 'users', kind: 'table', columns: [integer('id', { isPrimaryKey: true }), text('email'), text('name'), text('created_at')] },
+				{
+					name: 'users',
+					kind: 'table',
+					columns: [integer('id', { isPrimaryKey: true }), text('email'), text('name'), text('created_at')],
+				},
 				{
 					name: 'orders',
 					kind: 'table',
-					columns: [integer('id', { isPrimaryKey: true }), integer('user_id', { isNotNull: true }), text('status'), text('created_at')],
+					columns: [
+						integer('id', { isPrimaryKey: true }),
+						integer('user_id', { isNotNull: true }),
+						text('status'),
+						text('created_at'),
+					],
 					foreignKeys: [{ columns: ['user_id'], references: { name: 'users', columns: ['id'] } }],
 				},
 				{
 					name: 'order_items',
 					kind: 'table',
 					hasSystemColumns: false,
-					columns: [integer('order_id', { isPrimaryKey: true }), integer('product_id', { isPrimaryKey: true }), integer('quantity', { isNotNull: true }), { name: 'value', type: 'REAL', isNotNull: true }],
+					columns: [
+						integer('order_id', { isPrimaryKey: true }),
+						integer('product_id', { isPrimaryKey: true }),
+						integer('quantity', { isNotNull: true }),
+						{ name: 'value', type: 'REAL', isNotNull: true },
+					],
 					foreignKeys: [
 						{ columns: ['order_id'], references: { name: 'orders', columns: ['id'] } },
 						{ columns: ['product_id'], references: { name: 'products', columns: ['id'] } },

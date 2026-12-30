@@ -24,16 +24,16 @@ const currencySign = /^\p{Sc}$/u;
 /** `WS_CHAR_WO_NEWLINE` and the line ends: the control characters, the space and the white space outside of ASCII. */
 function isWhiteSpace(code: number): boolean {
 	return (
-		code <= 0x20 ||
-		code === 0x85 ||
-		code === 0xa0 ||
-		code === 0x1680 ||
-		(code >= 0x2000 && code <= 0x200b) ||
-		code === 0x2028 ||
-		code === 0x2029 ||
-		code === 0x202f ||
-		code === 0x205f ||
-		code === 0x3000
+		code <= 0x20
+		|| code === 0x85
+		|| code === 0xa0
+		|| code === 0x1680
+		|| (code >= 0x2000 && code <= 0x200b)
+		|| code === 0x2028
+		|| code === 0x2029
+		|| code === 0x202f
+		|| code === 0x205f
+		|| code === 0x3000
 	);
 }
 
@@ -211,7 +211,9 @@ export function tokenize(source: string, mode: LexicalMode = { quotedIdentifier:
 		}
 		if ((code === 78 || code === 110) && source.charCodeAt(index + 1) === 39) {
 			index += 2;
-			if (!readQuoted(39)) lexicalError(`Unclosed quotation mark after the character string '${source.slice(start + 2)}'.`, '105', start);
+			if (!readQuoted(39)) {
+				lexicalError(`Unclosed quotation mark after the character string '${source.slice(start + 2)}'.`, '105', start);
+			}
 			push('STRING', start, 'string');
 			continue;
 		}
@@ -279,25 +281,35 @@ export function tokenize(source: string, mode: LexicalMode = { quotedIdentifier:
 		if (code === 36 && (source.charCodeAt(index + 1) === 64 || isFirstLetter(source.charCodeAt(index + 1)))) {
 			index += 2;
 			while (index < length && isNameCharacter(source.charCodeAt(index))) index++;
-			push(source.slice(start, index).toUpperCase() === '$PARTITION' ? 'DOLLAR_PARTITION' : 'PSEUDO_COLUMN', start, 'identifier');
+			push(
+				source.slice(start, index).toUpperCase() === '$PARTITION' ? 'DOLLAR_PARTITION' : 'PSEUDO_COLUMN',
+				start,
+				'identifier',
+			);
 			continue;
 		}
 		if (code === 39) {
 			index++;
-			if (!readQuoted(39)) lexicalError(`Unclosed quotation mark after the character string '${source.slice(start + 1)}'.`, '105', start);
+			if (!readQuoted(39)) {
+				lexicalError(`Unclosed quotation mark after the character string '${source.slice(start + 1)}'.`, '105', start);
+			}
 			push('STRING', start, 'string');
 			continue;
 		}
 		if (code === 91) {
 			index++;
-			if (!readQuoted(93)) lexicalError(`Unclosed quotation mark after the character string '${source.slice(start + 1)}'.`, '105', start);
+			if (!readQuoted(93)) {
+				lexicalError(`Unclosed quotation mark after the character string '${source.slice(start + 1)}'.`, '105', start);
+			}
 			push('QUOTED_IDENT', start, 'quoted_identifier');
 			continue;
 		}
 		if (code === 34) {
 			index++;
 			const isClosed = readQuoted(34);
-			if (!isClosed) lexicalError(`Unclosed quotation mark after the character string '${source.slice(start + 1)}'.`, '105', start);
+			if (!isClosed) {
+				lexicalError(`Unclosed quotation mark after the character string '${source.slice(start + 1)}'.`, '105', start);
+			}
 			const isName = setting.isOn && index - start > 2;
 			push(isName ? 'QUOTED_IDENT' : 'STRING', start, isName ? 'quoted_identifier' : 'string');
 			continue;

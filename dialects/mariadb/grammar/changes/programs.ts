@@ -3,7 +3,14 @@
 import { addAlternatives, choice, list, optional, rule, sequence } from '../../../../generator/rules.ts';
 import { expression } from '../../../mysql/grammar/expressions.ts';
 import * as k from '../../../mysql/grammar/keywords.ts';
-import { begin_label, block, block_content, case_statement, if_statement, program_statement_list } from '../../../mysql/grammar/programs.ts';
+import {
+	begin_label,
+	block,
+	block_content,
+	case_statement,
+	if_statement,
+	program_statement_list,
+} from '../../../mysql/grammar/programs.ts';
 import { execute_statement } from '../../../mysql/grammar/sessions.ts';
 import { statement_or_empty } from '../../../mysql/grammar/statements.ts';
 import { ATOMIC, IMMEDIATE } from './keywords.ts';
@@ -30,5 +37,10 @@ export const compoundStatements = addAlternatives(
 );
 
 /** EXECUTE IMMEDIATE, from the manual page "EXECUTE IMMEDIATE": a text and parameters, which can be DEFAULT and IGNORE. */
-export const immediate_parameters = rule(() => sequence(k.USING, list(choice(expression, k.DEFAULT, k.IGNORE), { separator: ',' })));
-export const executeImmediate = addAlternatives(execute_statement, sequence(k.EXECUTE, IMMEDIATE, expression, optional(immediate_parameters)));
+export const immediate_parameters = rule(() =>
+	sequence(k.USING, list(choice(expression, k.DEFAULT, k.IGNORE), { separator: ',' }))
+);
+export const executeImmediate = addAlternatives(
+	execute_statement,
+	sequence(k.EXECUTE, IMMEDIATE, expression, optional(immediate_parameters)),
+);

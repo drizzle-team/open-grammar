@@ -1,9 +1,29 @@
 // GRANT, REVOKE and DENY of MariaDB, from the manual pages "GRANT", "REVOKE" and "DENY" and the answers of the servers.
-import { addPrecedence, choice, left, list, optional, replaceRule, rule, sequence } from '../../../../generator/rules.ts';
+import {
+	addPrecedence,
+	choice,
+	left,
+	list,
+	optional,
+	replaceRule,
+	rule,
+	sequence,
+} from '../../../../generator/rules.ts';
 import { account_name } from '../../../mysql/grammar/accounts.ts';
 import * as k from '../../../mysql/grammar/keywords.ts';
 import { if_exists } from '../../../mysql/grammar/programs.ts';
-import { account_list, grant_as, grant_item_list, grant_object_type, grant_statement, grant_target, privilege, require_clause, revoke_statement, user_specification } from '../../../mysql/grammar/security.ts';
+import {
+	account_list,
+	grant_as,
+	grant_item_list,
+	grant_object_type,
+	grant_statement,
+	grant_target,
+	privilege,
+	require_clause,
+	revoke_statement,
+	user_specification,
+} from '../../../mysql/grammar/security.ts';
 import * as t from '../../../mysql/grammar/tokens.ts';
 import { BODY, DENY, FEDERATED, MAX_STATEMENT_TIME, MONITOR, PACKAGE, REPLAY } from './keywords.ts';
 
@@ -15,7 +35,10 @@ export const mariadbPrivileges = replaceRule(privilege, {
 	expected: choice(
 		sequence(k.ALL, optional(k.PRIVILEGES)),
 		sequence(k.ALTER, optional(k.ROUTINE)),
-		sequence(k.CREATE, optional(choice(k.ROUTINE, k.TABLESPACE, sequence(k.TEMPORARY, k.TABLES), k.USER, k.VIEW, k.ROLE))),
+		sequence(
+			k.CREATE,
+			optional(choice(k.ROUTINE, k.TABLESPACE, sequence(k.TEMPORARY, k.TABLES), k.USER, k.VIEW, k.ROLE)),
+		),
 		sequence(k.DROP, optional(k.ROLE)),
 		sequence(k.GRANT, k.OPTION),
 		sequence(k.LOCK, k.TABLES),
@@ -38,7 +61,10 @@ export const mariadbPrivileges = replaceRule(privilege, {
 		sequence(k.DELETE, optional(k.HISTORY)),
 		sequence(k.GRANT, k.OPTION),
 		sequence(k.LOCK, k.TABLES),
-		sequence(k.REPLICATION, choice(k.CLIENT, k.SLAVE, sequence(k.SLAVE, k.ADMIN), sequence(k.MASTER, k.ADMIN), k.REPLICA)),
+		sequence(
+			k.REPLICATION,
+			choice(k.CLIENT, k.SLAVE, sequence(k.SLAVE, k.ADMIN), sequence(k.MASTER, k.ADMIN), k.REPLICA),
+		),
 		sequence(k.SHOW, choice(k.DATABASES, k.VIEW, sequence(k.CREATE, k.ROUTINE))),
 		sequence(k.BINLOG, choice(k.ADMIN, MONITOR, REPLAY)),
 		sequence(choice(k.CONNECTION, FEDERATED), k.ADMIN),
@@ -71,8 +97,22 @@ export const grantee_list = rule(() => list(user_specification, { separator: ','
 export const grant_options = rule(() =>
 	sequence(
 		k.WITH,
-		list(choice(sequence(k.GRANT, k.OPTION), sequence(choice(k.MAX_QUERIES_PER_HOUR, k.MAX_UPDATES_PER_HOUR, k.MAX_CONNECTIONS_PER_HOUR, k.MAX_USER_CONNECTIONS, MAX_STATEMENT_TIME), t.NUM))),
-	),
+		list(
+			choice(
+				sequence(k.GRANT, k.OPTION),
+				sequence(
+					choice(
+						k.MAX_QUERIES_PER_HOUR,
+						k.MAX_UPDATES_PER_HOUR,
+						k.MAX_CONNECTIONS_PER_HOUR,
+						k.MAX_USER_CONNECTIONS,
+						MAX_STATEMENT_TIME,
+					),
+					t.NUM,
+				),
+			),
+		),
+	)
 );
 
 export const mariadbGrant = replaceRule(grant_statement, {
@@ -82,7 +122,14 @@ export const mariadbGrant = replaceRule(grant_statement, {
 			k.GRANT,
 			grant_item_list,
 			choice(
-				sequence(k.ON, grant_target, k.TO, account_list, optional(sequence(k.WITH, k.GRANT, k.OPTION)), optional(grant_as)),
+				sequence(
+					k.ON,
+					grant_target,
+					k.TO,
+					account_list,
+					optional(sequence(k.WITH, k.GRANT, k.OPTION)),
+					optional(grant_as),
+				),
 				sequence(k.TO, account_list, optional(sequence(k.WITH, k.ADMIN, k.OPTION))),
 			),
 		),

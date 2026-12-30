@@ -11,9 +11,12 @@ import * as t from './tokens.ts';
  */
 export const account_name = rule(() =>
 	choice(
-		sequence(choice(identifier, t.STRING_LITERAL, k.SQL_BUFFER_RESULT, k.SQL_NO_CACHE), optional(choice(t.USER_VARIABLE, t.AT_SIGN))),
+		sequence(
+			choice(identifier, t.STRING_LITERAL, k.SQL_BUFFER_RESULT, k.SQL_NO_CACHE),
+			optional(choice(t.USER_VARIABLE, t.AT_SIGN)),
+		),
 		sequence(k.CURRENT_USER, optional(sequence('(', ')'))),
-	),
+	)
 );
 
 export const definer_clause = rule(() => sequence(k.DEFINER, '=', account_name));

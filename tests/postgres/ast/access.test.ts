@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ast, assertSameAst, integer, statementData, type } from './helpers.ts';
+import { assertSameAst, ast, integer, statementData, type } from './helpers.ts';
 
 const role = (name: string) => ({ kind: 'roleSpecification', roleType: 'name', name });
 const special = (roleType: string) => ({ kind: 'roleSpecification', roleType, name: null });
@@ -8,26 +8,59 @@ const privilege = (name: string | null, columns: string[] = []) => ({ kind: 'pri
 const objects = (objectType: string, names: string[][]) => ({ kind: 'grantObjects', objectType, names });
 
 function grant(fields: Record<string, unknown>) {
-	return { kind: 'grant', privileges: [privilege(null)], target: objects('table', [['t']]), grantees: [role('r')], hasGrantOption: false, grantedBy: null, ...fields };
+	return {
+		kind: 'grant',
+		privileges: [privilege(null)],
+		target: objects('table', [['t']]),
+		grantees: [role('r')],
+		hasGrantOption: false,
+		grantedBy: null,
+		...fields,
+	};
 }
 
 function revoke(fields: Record<string, unknown>) {
-	return { kind: 'revoke', isGrantOptionFor: false, privileges: [privilege(null)], target: objects('table', [['t']]), grantees: [role('r')], grantedBy: null, behavior: 'restrict', ...fields };
+	return {
+		kind: 'revoke',
+		isGrantOptionFor: false,
+		privileges: [privilege(null)],
+		target: objects('table', [['t']]),
+		grantees: [role('r')],
+		grantedBy: null,
+		behavior: 'restrict',
+		...fields,
+	};
 }
 
 test('GRANT with privileges, columns, grantees, grant option and grantor', () => {
-	assert.deepStrictEqual(statementData('GRANT SELECT (a, b), ALTER SYSTEM, "Upd" ON PARAMETER x.y, z TO GROUP r, public, CURRENT_USER WITH GRANT OPTION GRANTED BY SESSION_USER'), {
-		kind: 'grant',
-		privileges: [privilege('select', ['a', 'b']), privilege('alter system'), privilege('Upd')],
-		target: objects('parameter', [['x', 'y'], ['z']]),
-		grantees: [role('r'), special('public'), special('currentUser')],
-		hasGrantOption: true,
-		grantedBy: special('sessionUser'),
-	});
-	assert.deepStrictEqual((statementData('GRANT ALL PRIVILEGES (a) ON t TO "public", CURRENT_ROLE') as { privileges: unknown }).privileges, [privilege(null, ['a'])]);
-	assert.deepStrictEqual((statementData('GRANT ALL ON t TO "public", CURRENT_ROLE') as { grantees: unknown }).grantees, [special('public'), special('currentRole')]);
-	assert.deepStrictEqual((statementData('GRANT ALL (a, b) ON t TO r') as { privileges: unknown }).privileges, [privilege(null, ['a', 'b'])]);
-	assert.deepStrictEqual((statementData('GRANT REFERENCES (a), CREATE, TRIGGER ON t TO r') as { privileges: unknown }).privileges, [privilege('references', ['a']), privilege('create'), privilege('trigger')]);
+	assert.deepStrictEqual(
+		statementData(
+			'GRANT SELECT (a, b), ALTER SYSTEM, "Upd" ON PARAMETER x.y, z TO GROUP r, public, CURRENT_USER WITH GRANT OPTION GRANTED BY SESSION_USER',
+		),
+		{
+			kind: 'grant',
+			privileges: [privilege('select', ['a', 'b']), privilege('alter system'), privilege('Upd')],
+			target: objects('parameter', [['x', 'y'], ['z']]),
+			grantees: [role('r'), special('public'), special('currentUser')],
+			hasGrantOption: true,
+			grantedBy: special('sessionUser'),
+		},
+	);
+	assert.deepStrictEqual(
+		(statementData('GRANT ALL PRIVILEGES (a) ON t TO "public", CURRENT_ROLE') as { privileges: unknown }).privileges,
+		[privilege(null, ['a'])],
+	);
+	assert.deepStrictEqual(
+		(statementData('GRANT ALL ON t TO "public", CURRENT_ROLE') as { grantees: unknown }).grantees,
+		[special('public'), special('currentRole')],
+	);
+	assert.deepStrictEqual((statementData('GRANT ALL (a, b) ON t TO r') as { privileges: unknown }).privileges, [
+		privilege(null, ['a', 'b']),
+	]);
+	assert.deepStrictEqual(
+		(statementData('GRANT REFERENCES (a), CREATE, TRIGGER ON t TO r') as { privileges: unknown }).privileges,
+		[privilege('references', ['a']), privilege('create'), privilege('trigger')],
+	);
 });
 
 test('GRANT targets of every form', () => {
@@ -42,12 +75,19 @@ test('GRANT targets of every form', () => {
 	assert.deepStrictEqual(target('SCHEMA a, b'), objects('schema', [['a'], ['b']]));
 	assert.deepStrictEqual(target('TABLESPACE ts'), objects('tablespace', [['ts']]));
 	assert.deepStrictEqual(target('TYPE s.ty'), objects('type', [['s', 'ty']]));
-	assert.deepStrictEqual(target('LARGE OBJECT 1, -2.5'), { kind: 'grantLargeObjects', ids: [integer(1), { kind: 'numericLiteral', value: '-2.5' }] });
+	assert.deepStrictEqual(target('LARGE OBJECT 1, -2.5'), {
+		kind: 'grantLargeObjects',
+		ids: [integer(1), { kind: 'numericLiteral', value: '-2.5' }],
+	});
 	assert.deepStrictEqual(target('FUNCTION f(int), g'), {
 		kind: 'grantRoutines',
 		routineType: 'function',
 		routines: [
-			{ kind: 'functionSignature', name: ['f'], parameters: [{ kind: 'functionParameter', name: null, mode: null, type: type(['int4']), defaultValue: null }] },
+			{
+				kind: 'functionSignature',
+				name: ['f'],
+				parameters: [{ kind: 'functionParameter', name: null, mode: null, type: type(['int4']), defaultValue: null }],
+			},
 			{ kind: 'functionSignature', name: ['g'], parameters: null },
 		],
 	});
@@ -68,7 +108,9 @@ test('GRANT spellings with one AST', () => {
 
 test('REVOKE with GRANT OPTION FOR, grantor and behavior', () => {
 	assert.deepStrictEqual(
-		statementData('REVOKE GRANT OPTION FOR ALL PRIVILEGES (c) ON ALL FUNCTIONS IN SCHEMA s FROM r GRANTED BY CURRENT_USER CASCADE'),
+		statementData(
+			'REVOKE GRANT OPTION FOR ALL PRIVILEGES (c) ON ALL FUNCTIONS IN SCHEMA s FROM r GRANTED BY CURRENT_USER CASCADE',
+		),
 		revoke({
 			isGrantOptionFor: true,
 			privileges: [privilege(null, ['c'])],
@@ -77,22 +119,28 @@ test('REVOKE with GRANT OPTION FOR, grantor and behavior', () => {
 			behavior: 'cascade',
 		}),
 	);
-	assert.deepStrictEqual(statementData('REVOKE UPDATE, INSERT ON t FROM GROUP r'), revoke({ privileges: [privilege('update'), privilege('insert')] }));
+	assert.deepStrictEqual(
+		statementData('REVOKE UPDATE, INSERT ON t FROM GROUP r'),
+		revoke({ privileges: [privilege('update'), privilege('insert')] }),
+	);
 	assertSameAst(['REVOKE ALL ON t FROM r', 'REVOKE ALL PRIVILEGES ON TABLE t FROM r RESTRICT']);
 });
 
 test('GRANT and REVOKE of roles', () => {
-	assert.deepStrictEqual(statementData('GRANT a, b(c) TO r, CURRENT_USER WITH ADMIN OPTION, INHERIT FALSE, SET TRUE GRANTED BY x'), {
-		kind: 'grantRole',
-		roles: [privilege('a'), privilege('b', ['c'])],
-		grantees: [role('r'), special('currentUser')],
-		options: [
-			{ kind: 'roleGrantOption', name: 'admin', isEnabled: true },
-			{ kind: 'roleGrantOption', name: 'inherit', isEnabled: false },
-			{ kind: 'roleGrantOption', name: 'set', isEnabled: true },
-		],
-		grantedBy: role('x'),
-	});
+	assert.deepStrictEqual(
+		statementData('GRANT a, b(c) TO r, CURRENT_USER WITH ADMIN OPTION, INHERIT FALSE, SET TRUE GRANTED BY x'),
+		{
+			kind: 'grantRole',
+			roles: [privilege('a'), privilege('b', ['c'])],
+			grantees: [role('r'), special('currentUser')],
+			options: [
+				{ kind: 'roleGrantOption', name: 'admin', isEnabled: true },
+				{ kind: 'roleGrantOption', name: 'inherit', isEnabled: false },
+				{ kind: 'roleGrantOption', name: 'set', isEnabled: true },
+			],
+			grantedBy: role('x'),
+		},
+	);
 	assertSameAst(['GRANT a TO r WITH ADMIN OPTION', 'GRANT a TO r WITH ADMIN TRUE']);
 	assert.deepStrictEqual(statementData('REVOKE ADMIN OPTION FOR a FROM r GRANTED BY x CASCADE'), {
 		kind: 'revokeRole',
@@ -102,30 +150,73 @@ test('GRANT and REVOKE of roles', () => {
 		grantedBy: role('x'),
 		behavior: 'cascade',
 	});
-	assert.deepStrictEqual(statementData('REVOKE a FROM r'), { kind: 'revokeRole', roles: [privilege('a')], grantees: [role('r')], options: [], grantedBy: null, behavior: 'restrict' });
+	assert.deepStrictEqual(statementData('REVOKE a FROM r'), {
+		kind: 'revokeRole',
+		roles: [privilege('a')],
+		grantees: [role('r')],
+		options: [],
+		grantedBy: null,
+		behavior: 'restrict',
+	});
 });
 
 test('ALTER DEFAULT PRIVILEGES', () => {
-	assert.deepStrictEqual(statementData('ALTER DEFAULT PRIVILEGES IN SCHEMA s1, s2 FOR ROLE a, b GRANT SELECT ON TABLES TO r WITH GRANT OPTION'), {
-		kind: 'alterDefaultPrivileges',
-		roles: [role('a'), role('b')],
-		schemas: ['s1', 's2'],
-		action: grant({ privileges: [privilege('select')], target: { kind: 'defaultPrivilegesTarget', objectType: 'table' }, hasGrantOption: true }),
-	});
+	assert.deepStrictEqual(
+		statementData(
+			'ALTER DEFAULT PRIVILEGES IN SCHEMA s1, s2 FOR ROLE a, b GRANT SELECT ON TABLES TO r WITH GRANT OPTION',
+		),
+		{
+			kind: 'alterDefaultPrivileges',
+			roles: [role('a'), role('b')],
+			schemas: ['s1', 's2'],
+			action: grant({
+				privileges: [privilege('select')],
+				target: { kind: 'defaultPrivilegesTarget', objectType: 'table' },
+				hasGrantOption: true,
+			}),
+		},
+	);
 	assert.deepStrictEqual(
 		statementData('ALTER DEFAULT PRIVILEGES REVOKE GRANT OPTION FOR ALL ON LARGE OBJECTS FROM r CASCADE'),
-		{ kind: 'alterDefaultPrivileges', roles: [], schemas: [], action: revoke({ isGrantOptionFor: true, target: { kind: 'defaultPrivilegesTarget', objectType: 'largeObject' }, behavior: 'cascade' }) },
+		{
+			kind: 'alterDefaultPrivileges',
+			roles: [],
+			schemas: [],
+			action: revoke({
+				isGrantOptionFor: true,
+				target: { kind: 'defaultPrivilegesTarget', objectType: 'largeObject' },
+				behavior: 'cascade',
+			}),
+		},
 	);
 	const objectType = (text: string): unknown =>
-		(statementData(`ALTER DEFAULT PRIVILEGES REVOKE ALL ON ${text} FROM r`) as { action: { target: { objectType: unknown } } }).action.target.objectType;
-	assert.deepStrictEqual(['SEQUENCES', 'TYPES', 'SCHEMAS', 'FUNCTIONS'].map(objectType), ['sequence', 'type', 'schema', 'function']);
-	assertSameAst(['ALTER DEFAULT PRIVILEGES FOR ROLE a GRANT ALL ON FUNCTIONS TO r', 'ALTER DEFAULT PRIVILEGES FOR USER a GRANT ALL ON ROUTINES TO r']);
-	assertSameAst(['ALTER DEFAULT PRIVILEGES FOR ROLE a IN SCHEMA s GRANT ALL ON TABLES TO r', 'ALTER DEFAULT PRIVILEGES IN SCHEMA s FOR ROLE a GRANT ALL ON TABLES TO r']);
-	for (const [clauses, words] of [
-		['FOR ROLE a FOR USER b', 'FOR ROLE'],
-		['IN SCHEMA a IN SCHEMA b', 'IN SCHEMA'],
-	]) {
-		assert.throws(() => ast(`ALTER DEFAULT PRIVILEGES ${clauses} GRANT ALL ON TABLES TO r`), { name: 'AstBuildError', message: `The statement repeats ${words}, which the server rejects, so it has no AST.` });
+		(statementData(`ALTER DEFAULT PRIVILEGES REVOKE ALL ON ${text} FROM r`) as {
+			action: { target: { objectType: unknown } };
+		}).action.target.objectType;
+	assert.deepStrictEqual(['SEQUENCES', 'TYPES', 'SCHEMAS', 'FUNCTIONS'].map(objectType), [
+		'sequence',
+		'type',
+		'schema',
+		'function',
+	]);
+	assertSameAst([
+		'ALTER DEFAULT PRIVILEGES FOR ROLE a GRANT ALL ON FUNCTIONS TO r',
+		'ALTER DEFAULT PRIVILEGES FOR USER a GRANT ALL ON ROUTINES TO r',
+	]);
+	assertSameAst([
+		'ALTER DEFAULT PRIVILEGES FOR ROLE a IN SCHEMA s GRANT ALL ON TABLES TO r',
+		'ALTER DEFAULT PRIVILEGES IN SCHEMA s FOR ROLE a GRANT ALL ON TABLES TO r',
+	]);
+	for (
+		const [clauses, words] of [
+			['FOR ROLE a FOR USER b', 'FOR ROLE'],
+			['IN SCHEMA a IN SCHEMA b', 'IN SCHEMA'],
+		]
+	) {
+		assert.throws(() => ast(`ALTER DEFAULT PRIVILEGES ${clauses} GRANT ALL ON TABLES TO r`), {
+			name: 'AstBuildError',
+			message: `The statement repeats ${words}, which the server rejects, so it has no AST.`,
+		});
 	}
 });
 
@@ -169,24 +260,33 @@ test('CREATE ROLE with every option', () => {
 		systemId: 7,
 	});
 	assert.deepStrictEqual(statementData('CREATE ROLE r'), { kind: 'createRole', name: 'r', ...roleOptions({}) });
-	assert.deepStrictEqual(statementData('CREATE ROLE r PASSWORD NULL'), { kind: 'createRole', name: 'r', ...roleOptions({ password: { kind: 'nullLiteral' } }) });
+	assert.deepStrictEqual(statementData('CREATE ROLE r PASSWORD NULL'), {
+		kind: 'createRole',
+		name: 'r',
+		...roleOptions({ password: { kind: 'nullLiteral' } }),
+	});
 	assertSameAst(['CREATE ROLE r LOGIN CREATEDB', 'CREATE ROLE r CREATEDB LOGIN']);
 });
 
 test('a repeated role option has no AST', () => {
-	for (const [options, words] of [
-		['SUPERUSER NOSUPERUSER', 'SUPERUSER'],
-		['CREATEDB CREATEDB', 'CREATEDB'],
-		['LOGIN NOLOGIN', 'LOGIN'],
-		['INHERIT NOINHERIT', 'INHERIT'],
-		["PASSWORD 'p' PASSWORD NULL", 'PASSWORD'],
-		['CONNECTION LIMIT 1 CONNECTION LIMIT 2', 'CONNECTION LIMIT'],
-		["VALID UNTIL 'infinity' VALID UNTIL 'infinity'", 'VALID UNTIL'],
-		['USER a ROLE b', 'ROLE'],
-		['ADMIN a ADMIN b', 'ADMIN'],
-		['IN ROLE a IN GROUP b', 'IN ROLE'],
-	]) {
-		assert.throws(() => ast(`CREATE ROLE r ${options}`), { name: 'AstBuildError', message: `The statement repeats ${words}, which the server rejects, so it has no AST.` });
+	for (
+		const [options, words] of [
+			['SUPERUSER NOSUPERUSER', 'SUPERUSER'],
+			['CREATEDB CREATEDB', 'CREATEDB'],
+			['LOGIN NOLOGIN', 'LOGIN'],
+			['INHERIT NOINHERIT', 'INHERIT'],
+			["PASSWORD 'p' PASSWORD NULL", 'PASSWORD'],
+			['CONNECTION LIMIT 1 CONNECTION LIMIT 2', 'CONNECTION LIMIT'],
+			["VALID UNTIL 'infinity' VALID UNTIL 'infinity'", 'VALID UNTIL'],
+			['USER a ROLE b', 'ROLE'],
+			['ADMIN a ADMIN b', 'ADMIN'],
+			['IN ROLE a IN GROUP b', 'IN ROLE'],
+		]
+	) {
+		assert.throws(() => ast(`CREATE ROLE r ${options}`), {
+			name: 'AstBuildError',
+			message: `The statement repeats ${words}, which the server rejects, so it has no AST.`,
+		});
 	}
 	assert.strictEqual((ast('CREATE ROLE r SYSID 1 SYSID 2') as { systemId?: unknown }).systemId, 1);
 });
@@ -194,7 +294,10 @@ test('a repeated role option has no AST', () => {
 test('CREATE ROLE, CREATE USER and CREATE GROUP give one AST', () => {
 	assertSameAst(['CREATE ROLE u LOGIN', 'CREATE USER u', 'CREATE USER u WITH LOGIN']);
 	assertSameAst(['CREATE ROLE u NOLOGIN', 'CREATE USER u NOLOGIN']);
-	assertSameAst(["CREATE ROLE g PASSWORD 'x' USER a IN ROLE b", "CREATE GROUP g WITH ENCRYPTED PASSWORD 'x' ROLE a IN GROUP b"]);
+	assertSameAst([
+		"CREATE ROLE g PASSWORD 'x' USER a IN ROLE b",
+		"CREATE GROUP g WITH ENCRYPTED PASSWORD 'x' ROLE a IN GROUP b",
+	]);
 });
 
 test('ALTER ROLE, ALTER USER and ALTER GROUP', () => {
@@ -222,16 +325,35 @@ test('ALTER ROLE SET and RESET', () => {
 	});
 	assertSameAst(['ALTER ROLE r RESET ALL', 'ALTER USER r RESET ALL']);
 	assertSameAst(['ALTER ROLE ALL SET x = 1', 'ALTER USER ALL SET x TO 1']);
-	assert.deepStrictEqual((statementData('ALTER USER SESSION_USER RESET x') as { role: unknown }).role, special('sessionUser'));
+	assert.deepStrictEqual(
+		(statementData('ALTER USER SESSION_USER RESET x') as { role: unknown }).role,
+		special('sessionUser'),
+	);
 });
 
 test('DROP ROLE, DROP OWNED and REASSIGN OWNED', () => {
-	assert.deepStrictEqual(statementData('DROP ROLE IF EXISTS a, b'), { kind: 'dropRole', hasIfExists: true, roles: [role('a'), role('b')] });
+	assert.deepStrictEqual(statementData('DROP ROLE IF EXISTS a, b'), {
+		kind: 'dropRole',
+		hasIfExists: true,
+		roles: [role('a'), role('b')],
+	});
 	assertSameAst(['DROP ROLE a', 'DROP USER a', 'DROP GROUP a']);
 	assertSameAst(['DROP ROLE IF EXISTS a', 'DROP USER IF EXISTS a', 'DROP GROUP IF EXISTS a']);
-	assert.deepStrictEqual(statementData('DROP OWNED BY a, CURRENT_ROLE CASCADE'), { kind: 'dropOwned', roles: [role('a'), special('currentRole')], behavior: 'cascade' });
-	assert.deepStrictEqual(statementData('DROP OWNED BY a'), { kind: 'dropOwned', roles: [role('a')], behavior: 'restrict' });
-	assert.deepStrictEqual(statementData('REASSIGN OWNED BY a, b TO SESSION_USER'), { kind: 'reassignOwned', roles: [role('a'), role('b')], newRole: special('sessionUser') });
+	assert.deepStrictEqual(statementData('DROP OWNED BY a, CURRENT_ROLE CASCADE'), {
+		kind: 'dropOwned',
+		roles: [role('a'), special('currentRole')],
+		behavior: 'cascade',
+	});
+	assert.deepStrictEqual(statementData('DROP OWNED BY a'), {
+		kind: 'dropOwned',
+		roles: [role('a')],
+		behavior: 'restrict',
+	});
+	assert.deepStrictEqual(statementData('REASSIGN OWNED BY a, b TO SESSION_USER'), {
+		kind: 'reassignOwned',
+		roles: [role('a'), role('b')],
+		newRole: special('sessionUser'),
+	});
 });
 
 test('role offsets', () => {

@@ -5,11 +5,18 @@
 // Without an argument it prints the differences of the repository data. With the answers file that
 // tests/mysql/conformance/mysql-test.ts writes, it prints the counts and the differences of that run.
 
+import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import assert from 'node:assert/strict';
-import { parse, tokenize, type CstElement, type LexResult, type ParseError, type ParseResult } from '../../../dialects/mysql/src/index.ts';
+import {
+	type CstElement,
+	type LexResult,
+	parse,
+	type ParseError,
+	type ParseResult,
+	tokenize,
+} from '../../../dialects/mysql/src/index.ts';
 import type { Answer } from './oracle.ts';
 import { servers } from './servers.ts';
 
@@ -39,20 +46,130 @@ export interface KnownDifference {
  * and DROP without a word of an object start statements of other databases, and COUNT starts commands of mysqltest.
  */
 export const coveredKinds: ReadonlySet<string> = new Set([
-	...['SELECT', 'WITH', 'VALUES', 'TABLE', 'INSERT', 'REPLACE', 'UPDATE', 'DELETE'],
-	...['CREATE TABLE', 'ALTER TABLE', 'DROP TABLE', 'DROP TABLES', 'RENAME TABLE', 'RENAME TABLES', 'TRUNCATE'],
-	...['CREATE DATABASE', 'CREATE SCHEMA', 'ALTER DATABASE', 'ALTER SCHEMA', 'DROP DATABASE', 'DROP SCHEMA', 'CREATE INDEX', 'DROP INDEX'],
-	...['CREATE VIEW', 'ALTER VIEW', 'DROP VIEW', 'CREATE TABLESPACE', 'ALTER TABLESPACE', 'DROP TABLESPACE', 'CREATE LOGFILE', 'ALTER LOGFILE', 'DROP LOGFILE'],
-	...['CREATE SERVER', 'ALTER SERVER', 'DROP SERVER', 'CREATE REFERENCE', 'DROP REFERENCE', 'CREATE RESOURCE', 'ALTER RESOURCE', 'DROP RESOURCE'],
-	...['CREATE PROCEDURE', 'CREATE FUNCTION', 'CREATE TRIGGER', 'CREATE EVENT', 'CREATE LIBRARY', 'CREATE USER', 'CREATE ROLE', 'CREATE POLICY'],
-	...['ALTER PROCEDURE', 'ALTER FUNCTION', 'ALTER EVENT', 'ALTER LIBRARY', 'ALTER USER', 'ALTER INSTANCE'],
-	...['DROP PROCEDURE', 'DROP FUNCTION', 'DROP TRIGGER', 'DROP EVENT', 'DROP LIBRARY', 'DROP USER', 'DROP ROLE', 'DROP POLICY', 'DROP PREPARE'],
+	'SELECT',
+	'WITH',
+	'VALUES',
+	'TABLE',
+	'INSERT',
+	'REPLACE',
+	'UPDATE',
+	'DELETE',
+	'CREATE TABLE',
+	'ALTER TABLE',
+	'DROP TABLE',
+	'DROP TABLES',
+	'RENAME TABLE',
+	'RENAME TABLES',
+	'TRUNCATE',
+	'CREATE DATABASE',
+	'CREATE SCHEMA',
+	'ALTER DATABASE',
+	'ALTER SCHEMA',
+	'DROP DATABASE',
+	'DROP SCHEMA',
+	'CREATE INDEX',
+	'DROP INDEX',
+	'CREATE VIEW',
+	'ALTER VIEW',
+	'DROP VIEW',
+	'CREATE TABLESPACE',
+	'ALTER TABLESPACE',
+	'DROP TABLESPACE',
+	'CREATE LOGFILE',
+	'ALTER LOGFILE',
+	'DROP LOGFILE',
+	'CREATE SERVER',
+	'ALTER SERVER',
+	'DROP SERVER',
+	'CREATE REFERENCE',
+	'DROP REFERENCE',
+	'CREATE RESOURCE',
+	'ALTER RESOURCE',
+	'DROP RESOURCE',
+	'CREATE PROCEDURE',
+	'CREATE FUNCTION',
+	'CREATE TRIGGER',
+	'CREATE EVENT',
+	'CREATE LIBRARY',
+	'CREATE USER',
+	'CREATE ROLE',
+	'CREATE POLICY',
+	'ALTER PROCEDURE',
+	'ALTER FUNCTION',
+	'ALTER EVENT',
+	'ALTER LIBRARY',
+	'ALTER USER',
+	'ALTER INSTANCE',
+	'DROP PROCEDURE',
+	'DROP FUNCTION',
+	'DROP TRIGGER',
+	'DROP EVENT',
+	'DROP LIBRARY',
+	'DROP USER',
+	'DROP ROLE',
+	'DROP POLICY',
+	'DROP PREPARE',
 	'RENAME USER',
-	...['SET', 'SHOW', 'EXPLAIN', 'DESCRIBE', 'DESC', 'GRANT', 'REVOKE', 'CALL', 'PREPARE', 'EXECUTE', 'DEALLOCATE', 'DO', 'XA', 'CHANGE', 'USE'],
-	...['LOCK', 'UNLOCK', 'LOAD', 'INSTALL', 'UNINSTALL', 'RESET', 'CHECK', 'CHECKSUM', 'START', 'STOP', 'FLUSH', 'HANDLER', 'ROLLBACK', 'SAVEPOINT'],
-	...['RELEASE', 'REPAIR', 'OPTIMIZE', 'ANALYZE', 'GET', 'BINLOG', 'KILL', 'HELP', 'PURGE', 'COMMIT', 'CACHE', 'BEGIN', 'IMPORT', 'SHUTDOWN', 'RESTART'],
-	...['SIGNAL', 'RESIGNAL', 'CLONE', '-', 'ADMIN', 'BACKUP', 'QUERY', 'RECOVER', 'RESTORE', 'RESUME', 'STREAM', 'COUNT'],
-	...['CREATE', 'ALTER', 'DROP', 'ALTER POLICY'],
+	'SET',
+	'SHOW',
+	'EXPLAIN',
+	'DESCRIBE',
+	'DESC',
+	'GRANT',
+	'REVOKE',
+	'CALL',
+	'PREPARE',
+	'EXECUTE',
+	'DEALLOCATE',
+	'DO',
+	'XA',
+	'CHANGE',
+	'USE',
+	'LOCK',
+	'UNLOCK',
+	'LOAD',
+	'INSTALL',
+	'UNINSTALL',
+	'RESET',
+	'CHECK',
+	'CHECKSUM',
+	'START',
+	'STOP',
+	'FLUSH',
+	'HANDLER',
+	'ROLLBACK',
+	'SAVEPOINT',
+	'RELEASE',
+	'REPAIR',
+	'OPTIMIZE',
+	'ANALYZE',
+	'GET',
+	'BINLOG',
+	'KILL',
+	'HELP',
+	'PURGE',
+	'COMMIT',
+	'CACHE',
+	'BEGIN',
+	'IMPORT',
+	'SHUTDOWN',
+	'RESTART',
+	'SIGNAL',
+	'RESIGNAL',
+	'CLONE',
+	'-',
+	'ADMIN',
+	'BACKUP',
+	'QUERY',
+	'RECOVER',
+	'RESTORE',
+	'RESUME',
+	'STREAM',
+	'COUNT',
+	'CREATE',
+	'ALTER',
+	'DROP',
+	'ALTER POLICY',
 ]);
 
 /**
@@ -95,7 +212,8 @@ export const serverDependentCodes: ReadonlySet<number> = new Set([1044, 1049, 11
 
 function dependsOnServer(answer: Answer, dialect: ConformanceDialect): boolean {
 	if (answer.accepted) return false;
-	return dialect.serverDependentCodes.has(answer.code) || (answer.code === 1109 && answer.message.endsWith('in information_schema'));
+	return dialect.serverDependentCodes.has(answer.code)
+		|| (answer.code === 1109 && answer.message.endsWith('in information_schema'));
 }
 
 /** What the comparison needs of a dialect and its servers. The MariaDB conformance test gives its own. */
@@ -139,7 +257,13 @@ export function readEntries(files: ReadonlyArray<readonly [string, string]> = co
 	for (const [statementsFile, answersFile] of files) {
 		const statements = readJson<Array<{ sql: string; sqlMode?: string }>>(statementsFile);
 		const answers = readJson<Array<Record<string, Answer>>>(answersFile);
-		statements.forEach((statement, index) => entries.push({ sql: statement.sql, ...(statement.sqlMode === undefined ? {} : { sqlMode: statement.sqlMode }), answers: answers[index] }));
+		statements.forEach((statement, index) =>
+			entries.push({
+				sql: statement.sql,
+				...(statement.sqlMode === undefined ? {} : { sqlMode: statement.sqlMode }),
+				answers: answers[index],
+			})
+		);
 	}
 	return entries;
 }
@@ -185,7 +309,9 @@ function isParameterError(answer: Answer, sql: string): boolean {
 /** The answer of the servers: accepted when one version accepts, else the answer of the newest version. */
 function serverAnswer(entry: Entry, dialect: ConformanceDialect): Answer {
 	const answers = dialect.versions.map((version) => entry.answers[version]);
-	const accepted = answers.find((answer) => answer.accepted || dependsOnServer(answer, dialect) || isParameterError(answer, entry.sql));
+	const accepted = answers.find((answer) =>
+		answer.accepted || dependsOnServer(answer, dialect) || isParameterError(answer, entry.sql)
+	);
 	return accepted === undefined ? answers[answers.length - 1] : { accepted: true };
 }
 
@@ -199,7 +325,15 @@ function ourError(entry: Entry, version: string, dialect: ConformanceDialect): P
 	const statements = result.statements.filter((statement) => statement.start !== statement.end);
 	if (statements.length === 0) return null;
 	if (statements[0].errors.length > 0) return statements[0].errors[0];
-	if (statements.length > 1) return { kind: 'syntax', message: 'more than one statement', start: statements[1].start, end: statements[1].end, statement: 1 };
+	if (statements.length > 1) {
+		return {
+			kind: 'syntax',
+			message: 'more than one statement',
+			start: statements[1].start,
+			end: statements[1].end,
+			statement: 1,
+		};
+	}
 	return null;
 }
 
@@ -219,18 +353,27 @@ function ourAnswer(entry: Entry, dialect: ConformanceDialect): ParseError | null
 }
 
 /** Null when the parser agrees with the servers, or a difference without a reason. */
-export function compare(entry: Entry, dialect: ConformanceDialect = mysqlConformance): Omit<KnownDifference, 'reason'> | null {
+export function compare(
+	entry: Entry,
+	dialect: ConformanceDialect = mysqlConformance,
+): Omit<KnownDifference, 'reason'> | null {
 	const server = serverAnswer(entry, dialect);
 	const ours = ourAnswer(entry, dialect);
-	const same =
-		server.accepted
-			? ours === null
-			: ours !== null &&
-				(server.code === 1064
-					? ours.kind !== 'check' && (server.position === null || server.position === ours.start || server.position === entry.sql.replace(/[\s;]+$/, '').length && ours.start >= server.position)
-					: ours.kind === 'check');
+	const same = server.accepted
+		? ours === null
+		: ours !== null
+			&& (server.code === 1064
+				? ours.kind !== 'check'
+					&& (server.position === null || server.position === ours.start
+						|| server.position === entry.sql.replace(/[\s;]+$/, '').length && ours.start >= server.position)
+				: ours.kind === 'check');
 	if (same) return null;
-	return { sql: entry.sql, ...(entry.sqlMode === undefined ? {} : { sqlMode: entry.sqlMode }), server: describeAnswer(server), ours: ours === null ? 'accepted' : describeError(ours) };
+	return {
+		sql: entry.sql,
+		...(entry.sqlMode === undefined ? {} : { sqlMode: entry.sqlMode }),
+		server: describeAnswer(server),
+		ours: ours === null ? 'accepted' : describeError(ours),
+	};
 }
 
 export interface Comparison {
@@ -267,12 +410,15 @@ export function differenceKey(item: Omit<KnownDifference, 'reason'>): string {
  * alone, and between DELIMITER lines with that delimiter after it. A statement does not include a comment around it.
  */
 export function splitDifferences(entries: readonly Entry[], dialect: ConformanceDialect = mysqlConformance): string[] {
-	const count = (source: string) => dialect.parse(source, {}).statements.filter((statement) => statement.start !== statement.end).length;
+	const count = (source: string) =>
+		dialect.parse(source, {}).statements.filter((statement) => statement.start !== statement.end).length;
 	const differences: string[] = [];
 	for (const entry of entries) {
 		if (entry.delimiter === undefined || !dialect.versions.some((version) => entry.answers[version].accepted)) continue;
 		const sql = entry.sql.replace(/[\s;]+$/, '');
-		if (count(sql) !== 1 || count(`DELIMITER ${entry.delimiter}\n${sql} ${entry.delimiter}\nDELIMITER ;\n`) !== 1) differences.push(entry.sql);
+		if (count(sql) !== 1 || count(`DELIMITER ${entry.delimiter}\n${sql} ${entry.delimiter}\nDELIMITER ;\n`) !== 1) {
+			differences.push(entry.sql);
+		}
 	}
 	return differences;
 }
@@ -281,19 +427,30 @@ export function splitDifferences(entries: readonly Entry[], dialect: Conformance
  * Prints the differences that are not known and the counts. Without a path it compares the repository data, as `entries`
  * gives it, with the known differences of `knownPath`, and with a path the answers of a mysql-test run.
  */
-export function printComparison(path: string | undefined, entries: () => Entry[], knownPath: string, dialect: ConformanceDialect = mysqlConformance): void {
+export function printComparison(
+	path: string | undefined,
+	entries: () => Entry[],
+	knownPath: string,
+	dialect: ConformanceDialect = mysqlConformance,
+): void {
 	const all: Entry[] = path === undefined ? entries() : (JSON.parse(readFileSync(resolve(path), 'utf8')) as Entry[]);
 	const { differences, compared, skipped } = compareAll(all, dialect);
-	const known = path === undefined ? new Set((JSON.parse(readFileSync(knownPath, 'utf8')) as KnownDifference[]).map(differenceKey)) : new Set<string>();
+	const known = path === undefined
+		? new Set((JSON.parse(readFileSync(knownPath, 'utf8')) as KnownDifference[]).map(differenceKey))
+		: new Set<string>();
 	const fresh = differences.filter((item) => !known.has(differenceKey(item)));
 	for (const item of fresh) console.log(JSON.stringify(item));
 	const skippedCount = [...skipped.values()].reduce((sum, count) => sum + count, 0);
-	console.log(`${compared} statements compared, ${differences.length} differ, ${fresh.length} of them not in the known differences. ${skippedCount} skipped by kind.`);
+	console.log(
+		`${compared} statements compared, ${differences.length} differ, ${fresh.length} of them not in the known differences. ${skippedCount} skipped by kind.`,
+	);
 	const delimited = all.filter((entry) => entry.delimiter !== undefined);
 	if (delimited.length === 0) return;
 	const splits = splitDifferences(delimited, dialect);
 	for (const sql of splits) console.log(JSON.stringify({ split: sql }));
-	console.log(`${delimited.length} statements under another delimiter, ${splits.length} of the accepted ones not kept as one statement.`);
+	console.log(
+		`${delimited.length} statements under another delimiter, ${splits.length} of the accepted ones not kept as one statement.`,
+	);
 }
 
 export interface StructureCase {
@@ -306,7 +463,10 @@ export interface StructureCase {
 function groupingOf(source: string, element: CstElement): string {
 	if (element.type === 'token') return source.slice(element.start, element.end).toLowerCase();
 	const [first, inner, last] = element.children;
-	if (element.children.length === 3 && first.type === 'token' && first.kind === '(' && last.type === 'token' && last.kind === ')') return groupingOf(source, inner);
+	if (
+		element.children.length === 3 && first.type === 'token' && first.kind === '(' && last.type === 'token'
+		&& last.kind === ')'
+	) return groupingOf(source, inner);
 	if (element.children.length === 1) return groupingOf(source, element.children[0]);
 	return `[${element.children.map((child) => groupingOf(source, child)).join(' ')}]`;
 }
@@ -325,8 +485,14 @@ function findNode(element: CstElement, kind: string): CstElement | undefined {
  * Each pair of expressions that differ only in parentheses has the same grouping in the parser exactly when the servers
  * print the same view for both.
  */
-export function assertGroupingsMatch(cases: readonly StructureCase[], parse: (source: string, options: { readonly sqlMode?: string }) => ParseResult): void {
-	const groups = new Map<string, { readonly printed: string; readonly grouping: string; readonly expression: string }[]>();
+export function assertGroupingsMatch(
+	cases: readonly StructureCase[],
+	parse: (source: string, options: { readonly sqlMode?: string }) => ParseResult,
+): void {
+	const groups = new Map<
+		string,
+		{ readonly printed: string; readonly grouping: string; readonly expression: string }[]
+	>();
 	for (const structureCase of cases) {
 		const printed = new Set(Object.values(structureCase.printed));
 		assert.equal(printed.size, 1, `The versions print ${structureCase.expression} in different ways.`);
@@ -345,7 +511,11 @@ export function assertGroupingsMatch(cases: readonly StructureCase[], parse: (so
 			for (const right of group) {
 				if (left === right) continue;
 				pairs++;
-				assert.equal(left.grouping === right.grouping, left.printed === right.printed, `${left.expression} and ${right.expression}: ${left.grouping} and ${right.grouping}`);
+				assert.equal(
+					left.grouping === right.grouping,
+					left.printed === right.printed,
+					`${left.expression} and ${right.expression}: ${left.grouping} and ${right.grouping}`,
+				);
 			}
 		}
 	}

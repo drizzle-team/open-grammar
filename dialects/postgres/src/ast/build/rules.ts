@@ -1,13 +1,26 @@
+import {
+	childOf,
+	createNode,
+	findFilledChild,
+	hasToken,
+	matchProduction,
+	productionOf,
+	unexpectedNode,
+} from '../../../../../shared/ast/cst.ts';
 import type { ProductionText } from '../../../../../shared/ast/typed-cst.ts';
 import type { CstNodes } from '../../generated/cst.ts';
-import { childrenOfKind, nodeAt, wordOf, type BuildContext } from '../cst.ts';
-import { childOf, createNode, findFilledChild, hasToken, matchProduction, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import { buildStatementNode } from '../builder.ts';
+import { type BuildContext, childrenOfKind, nodeAt, wordOf } from '../cst.ts';
 import type { CreateRule, RuleAction } from '../types/routines.ts';
 import { buildQualifiedName } from './names.ts';
 import { buildWhere } from './queries.ts';
 
-const ruleEvents: Partial<Record<ProductionText<CstNodes['event']>, CreateRule['event']>> = { SELECT: 'select', INSERT: 'insert', UPDATE: 'update', DELETE_P: 'delete' };
+const ruleEvents: Partial<Record<ProductionText<CstNodes['event']>, CreateRule['event']>> = {
+	SELECT: 'select',
+	INSERT: 'insert',
+	UPDATE: 'update',
+	DELETE_P: 'delete',
+};
 
 /** Builds a RuleStmt. `DO ALSO` and `DO` are one form, and `NOTHING` and `()` give no actions. */
 export function buildCreateRule(ctx: BuildContext, node: CstNodes['RuleStmt']): CreateRule {

@@ -117,7 +117,7 @@ export function numberGrammar(grammar: Grammar): NumberedGrammar {
 function checkUsefulness(grammar: NumberedGrammar): void {
 	const { terminalCount, ruleCount, ruleLeftSides, ruleRightSides, symbolNames } = grammar;
 	const isProductive = new Uint8Array(symbolNames.length).fill(1, 0, terminalCount);
-	for (let isChanged = true; isChanged; ) {
+	for (let isChanged = true; isChanged;) {
 		isChanged = false;
 		for (let rule = 1; rule <= ruleCount; rule++) {
 			if (!isProductive[ruleLeftSides[rule]] && ruleRightSides[rule].every((symbol) => isProductive[symbol])) {
@@ -128,7 +128,7 @@ function checkUsefulness(grammar: NumberedGrammar): void {
 	}
 	const isReachable = new Uint8Array(symbolNames.length);
 	isReachable[terminalCount] = 1;
-	for (let isChanged = true; isChanged; ) {
+	for (let isChanged = true; isChanged;) {
 		isChanged = false;
 		for (let rule = 1; rule <= ruleCount; rule++) {
 			if (isReachable[ruleLeftSides[rule]]) {
@@ -141,7 +141,9 @@ function checkUsefulness(grammar: NumberedGrammar): void {
 			}
 		}
 	}
-	const useless = symbolNames.filter((_, symbol) => symbol >= terminalCount && !(isProductive[symbol] && isReachable[symbol]));
+	const useless = symbolNames.filter((_, symbol) =>
+		symbol >= terminalCount && !(isProductive[symbol] && isReachable[symbol])
+	);
 	if (useless.length > 0) {
 		throw new Error(`The grammar has useless nonterminals, which are not supported: ${useless.join(', ')}.`);
 	}
@@ -253,7 +255,12 @@ function buildLr0States(grammar: NumberedGrammar, ruleItemStarts: Int32Array, it
 		if (state === undefined) {
 			state = states.length;
 			stateByKernel.set(key, state);
-			states.push({ kernel, transitionSymbols: new Int32Array(0), transitionTargets: new Int32Array(0), reductionRules: new Int32Array(0) });
+			states.push({
+				kernel,
+				transitionSymbols: new Int32Array(0),
+				transitionTargets: new Int32Array(0),
+				reductionRules: new Int32Array(0),
+			});
 		}
 		return state;
 	};
@@ -366,8 +373,16 @@ function digraph(relation: readonly (readonly number[])[], sets: Uint32Array, wo
  * Resolves reduce/reduce conflicts as `resolve_conflict` in lemon.c: the rules are compared in pairs in rule order,
  * and the rule with the lower precedence loses the terminal. A pair without two different precedences stays a conflict.
  */
-function resolveByRulePrecedence(lookaheads: Uint32Array, base: number, words: number, reductions: Int32Array, rulePrecedences: Int32Array, terminalCount: number): void {
-	const has = (reduction: number, terminal: number): boolean => (lookaheads[base + reduction * words + (terminal >>> 5)] & (1 << (terminal & 31))) !== 0;
+function resolveByRulePrecedence(
+	lookaheads: Uint32Array,
+	base: number,
+	words: number,
+	reductions: Int32Array,
+	rulePrecedences: Int32Array,
+	terminalCount: number,
+): void {
+	const has = (reduction: number, terminal: number): boolean =>
+		(lookaheads[base + reduction * words + (terminal >>> 5)] & (1 << (terminal & 31))) !== 0;
 	const clear = (reduction: number, terminal: number): void => {
 		lookaheads[base + reduction * words + (terminal >>> 5)] &= ~(1 << (terminal & 31));
 	};
@@ -391,9 +406,18 @@ function resolveByRulePrecedence(lookaheads: Uint32Array, base: number, words: n
 }
 
 export function buildAutomaton(grammar: NumberedGrammar): Automaton {
-	const { terminalCount, ruleCount, ruleLeftSides, ruleRightSides, rulePrecedences, symbolPrecedences, symbolAssociativities } = grammar;
+	const {
+		terminalCount,
+		ruleCount,
+		ruleLeftSides,
+		ruleRightSides,
+		rulePrecedences,
+		symbolPrecedences,
+		symbolAssociativities,
+	} = grammar;
 	const words = (terminalCount + 31) >>> 5;
-	const hasBit = (sets: Uint32Array, base: number, bit: number): boolean => (sets[base + (bit >>> 5)] & (1 << (bit & 31))) !== 0;
+	const hasBit = (sets: Uint32Array, base: number, bit: number): boolean =>
+		(sets[base + (bit >>> 5)] & (1 << (bit & 31))) !== 0;
 	const setBit = (sets: Uint32Array, base: number, bit: number): void => {
 		sets[base + (bit >>> 5)] |= 1 << (bit & 31);
 	};
@@ -417,7 +441,7 @@ export function buildAutomaton(grammar: NumberedGrammar): Automaton {
 	const finalState = states.findIndex((state) => state.reductionRules.includes(1));
 
 	const isNullable = new Uint8Array(grammar.symbolNames.length);
-	for (let isChanged = true; isChanged; ) {
+	for (let isChanged = true; isChanged;) {
 		isChanged = false;
 		for (let rule = 1; rule <= ruleCount; rule++) {
 			if (!isNullable[ruleLeftSides[rule]] && ruleRightSides[rule].every((symbol) => isNullable[symbol])) {
@@ -518,8 +542,6 @@ export function buildAutomaton(grammar: NumberedGrammar): Automaton {
 	}
 
 	const conflicts: Conflict[] = [];
-	let shiftReduceConflictCount = 0;
-	let reduceReduceConflictCount = 0;
 	const result: AutomatonState[] = [];
 	const shiftSet = new Uint32Array(words);
 	for (let stateNumber = 0; stateNumber < states.length; stateNumber++) {
@@ -544,7 +566,9 @@ export function buildAutomaton(grammar: NumberedGrammar): Automaton {
 				}
 				const base = (slotStarts[stateNumber] + reduction) * words;
 				for (let terminal = 0; terminal < terminalCount; terminal++) {
-					if (!hasBit(lookaheads, base, terminal) || !hasBit(shiftSet, 0, terminal) || symbolPrecedences[terminal] === 0) {
+					if (
+						!hasBit(lookaheads, base, terminal) || !hasBit(shiftSet, 0, terminal) || symbolPrecedences[terminal] === 0
+					) {
 						continue;
 					}
 					const removeShift = (): void => {
@@ -570,7 +594,16 @@ export function buildAutomaton(grammar: NumberedGrammar): Automaton {
 				}
 			}
 
-			if (grammar.conflictRules === 'lemon') resolveByRulePrecedence(lookaheads, (slotStarts[stateNumber]) * words, words, reductions, rulePrecedences, terminalCount);
+			if (grammar.conflictRules === 'lemon') {
+				resolveByRulePrecedence(
+					lookaheads,
+					(slotStarts[stateNumber]) * words,
+					words,
+					reductions,
+					rulePrecedences,
+					terminalCount,
+				);
+			}
 
 			for (let terminal = 0; terminal < terminalCount; terminal++) {
 				const rules: number[] = [];
@@ -581,11 +614,9 @@ export function buildAutomaton(grammar: NumberedGrammar): Automaton {
 				}
 				const isShifted = hasBit(shiftSet, 0, terminal);
 				if (rules.length > 0 && isShifted) {
-					shiftReduceConflictCount++;
 					conflicts.push({ state: stateNumber, terminal, kind: 'shift/reduce', rules });
 				}
 				if (rules.length > 1) {
-					reduceReduceConflictCount++;
 					conflicts.push({ state: stateNumber, terminal, kind: 'reduce/reduce', rules });
 				}
 			}
@@ -668,9 +699,15 @@ export function buildAutomaton(grammar: NumberedGrammar): Automaton {
 		finalState: reachable.numbers[finalState],
 		ruleItemStarts,
 		itemRules,
-		conflicts: conflicts.filter((conflict) => reachable.numbers[conflict.state] >= 0).map((conflict) => ({ ...conflict, state: reachable.numbers[conflict.state] })),
-		shiftReduceConflictCount: conflicts.filter((conflict) => conflict.kind === 'shift/reduce' && reachable.numbers[conflict.state] >= 0).length,
-		reduceReduceConflictCount: conflicts.filter((conflict) => conflict.kind === 'reduce/reduce' && reachable.numbers[conflict.state] >= 0).length,
+		conflicts: conflicts.filter((conflict) => reachable.numbers[conflict.state] >= 0).map((conflict) => ({
+			...conflict,
+			state: reachable.numbers[conflict.state],
+		})),
+		shiftReduceConflictCount:
+			conflicts.filter((conflict) => conflict.kind === 'shift/reduce' && reachable.numbers[conflict.state] >= 0).length,
+		reduceReduceConflictCount:
+			conflicts.filter((conflict) => conflict.kind === 'reduce/reduce' && reachable.numbers[conflict.state] >= 0)
+				.length,
 	};
 }
 
@@ -708,13 +745,16 @@ function removeUnreachableStates(states: readonly AutomatonState[]): { states: A
 export function describeConflicts(automaton: Automaton, grammar: Grammar): string | undefined {
 	const expectedShiftReduce = grammar.expectedConflicts ?? 0;
 	const expectedReduceReduce = grammar.expectedReduceConflicts ?? 0;
-	if (automaton.shiftReduceConflictCount === expectedShiftReduce && automaton.reduceReduceConflictCount === expectedReduceReduce) {
+	if (
+		automaton.shiftReduceConflictCount === expectedShiftReduce
+		&& automaton.reduceReduceConflictCount === expectedReduceReduce
+	) {
 		return undefined;
 	}
 	const names = automaton.grammar.symbolNames;
 	const lines = [
-		`The grammar has ${automaton.shiftReduceConflictCount} shift/reduce and ${automaton.reduceReduceConflictCount} reduce/reduce conflicts, ` +
-			`but ${expectedShiftReduce} and ${expectedReduceReduce} are expected.`,
+		`The grammar has ${automaton.shiftReduceConflictCount} shift/reduce and ${automaton.reduceReduceConflictCount} reduce/reduce conflicts, `
+		+ `but ${expectedShiftReduce} and ${expectedReduceReduce} are expected.`,
 	];
 	for (const conflict of automaton.conflicts.slice(0, 50)) {
 		const rules = conflict.rules.map((rule) => {

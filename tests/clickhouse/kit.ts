@@ -1,22 +1,22 @@
 import { join } from 'node:path';
-import { highlightTokens } from '../../shared/highlight.ts';
-import { readProductionTexts } from '../../shared/ast/cst.ts';
-import { rightSideOfRule } from '../../shared/parser/tables.ts';
-import type { CstElement, CstNode, CstToken, ParsedStatement } from '../../shared/parser/types.ts';
-import { AstNotImplementedError, buildAst, clickhouseAstBuilder } from '../../dialects/clickhouse/src/ast/index.ts';
-import { unquote } from '../../dialects/clickhouse/src/ast/build/names.ts';
 import { intervalUnitOf } from '../../dialects/clickhouse/src/ast/build/expressions.ts';
-import { parse, tokenize, type ClickhouseOptions } from '../../dialects/clickhouse/src/dialect.ts';
+import { unquote } from '../../dialects/clickhouse/src/ast/build/names.ts';
+import { AstNotImplementedError, buildAst, clickhouseAstBuilder } from '../../dialects/clickhouse/src/ast/index.ts';
+import { schema } from '../../dialects/clickhouse/src/ast/schema.ts';
+import { type ClickhouseOptions, parse, tokenize } from '../../dialects/clickhouse/src/dialect.ts';
 import { createDocument } from '../../dialects/clickhouse/src/document.ts';
 import { format, formatText } from '../../dialects/clickhouse/src/format.ts';
-import { highlightRules } from '../../dialects/clickhouse/src/highlight.ts';
-import { schema } from '../../dialects/clickhouse/src/ast/schema.ts';
-import { nodeTableOf } from '../kit/node-schema.ts';
 import { tables } from '../../dialects/clickhouse/src/generated/tables.ts';
-import { isSameAstApartFromCase } from '../kit/format.ts';
+import { highlightRules } from '../../dialects/clickhouse/src/highlight.ts';
 import { keywordTokens } from '../../dialects/clickhouse/src/keywords.ts';
+import { readProductionTexts } from '../../shared/ast/cst.ts';
+import { highlightTokens } from '../../shared/highlight.ts';
+import { rightSideOfRule } from '../../shared/parser/tables.ts';
+import type { CstElement, CstNode, CstToken, ParsedStatement } from '../../shared/parser/types.ts';
 import type { DialectKit, KeywordsWithoutEffect, KitText, Normalization, SourceToken } from '../kit/dialect.ts';
-import { optionsOf, readJson, type Answer, type Entry } from './conformance/compare.ts';
+import { isSameAstApartFromCase } from '../kit/format.ts';
+import { nodeTableOf } from '../kit/node-schema.ts';
+import { type Answer, type Entry, optionsOf, readJson } from './conformance/compare.ts';
 
 const productionTexts = readProductionTexts(tables);
 
@@ -46,7 +46,28 @@ function isWordRule(rule: number): boolean {
 
 const literalKinds = new Set(['STRING', 'HEREDOC', 'NUMBER', 'QUOTED_IDENT', 'IDENT', 'INSERT_DATA']);
 /** The operator tokens of an expression, which the AST holds as the operator name. */
-const operatorKinds = new Set(['=', '<', '>', 'NOT_EQUALS', 'LESS_OR_EQUALS', 'GREATER_OR_EQUALS', '+', '-', '*', '/', '%', 'MOD', 'DIV', 'CONCAT', 'PIPE', 'TILDE', 'TILDE_ASTERISK', 'NOT_TILDE', 'NOT_TILDE_ASTERISK', 'REGEXP']);
+const operatorKinds = new Set([
+	'=',
+	'<',
+	'>',
+	'NOT_EQUALS',
+	'LESS_OR_EQUALS',
+	'GREATER_OR_EQUALS',
+	'+',
+	'-',
+	'*',
+	'/',
+	'%',
+	'MOD',
+	'DIV',
+	'CONCAT',
+	'PIPE',
+	'TILDE',
+	'TILDE_ASTERISK',
+	'NOT_TILDE',
+	'NOT_TILDE_ASTERISK',
+	'REGEXP',
+]);
 /** The rules whose only token is a name, also a keyword that is a name. */
 const nameRules = new Set(['name', 'bare_alias']);
 const operatorRules = new Set(['expression', 'between_bound', 'comparison_operator', 'match_operator']);
@@ -72,7 +93,9 @@ function tokensBelow(node: CstNode): CstToken[] {
 
 /** True for a token of an argument of DATEADD, DATEDIFF and the other calls of dates. */
 function isDateFunctionArgument(token: SourceToken): boolean {
-	return token.ancestors.some((node) => node.kind === 'special_function' && node.children[0]?.type === 'token' && node.children[0].kind === 'DATE_FUNCTION');
+	return token.ancestors.some((node) =>
+		node.kind === 'special_function' && node.children[0]?.type === 'token' && node.children[0].kind === 'DATE_FUNCTION'
+	);
 }
 
 /** True for a token inside the arguments of a type, which are not words of its name. */
@@ -95,15 +118,23 @@ function findAll(node: CstNode, kind: string): CstNode[] {
 
 /** True for a token of a query parameter in the place of a name, as `{db:Identifier}.t`. */
 function isInNamePlace(token: SourceToken): boolean {
-	return hasAncestor(token, 'name_or_parameter') || token.ancestors.some((node) => node.kind === 'operand' && node.children[1]?.type === 'token' && node.children[1].kind === '.');
+	return hasAncestor(token, 'name_or_parameter')
+		|| token.ancestors.some((node) =>
+			node.kind === 'operand' && node.children[1]?.type === 'token' && node.children[1].kind === '.'
+		);
 }
 
 /** True for a name of a lambda parameter with dots, as `(x.y) -> 1`. */
 function isLambdaParameterPart(token: SourceToken): boolean {
-	const arrow = token.ancestors.findIndex((node) => node.kind === 'expression' && node.children[1]?.type === 'token' && node.children[1].kind === 'ARROW');
+	const arrow = token.ancestors.findIndex((node) =>
+		node.kind === 'expression' && node.children[1]?.type === 'token' && node.children[1].kind === 'ARROW'
+	);
 	if (arrow < 0) return false;
 	const left = token.ancestors[arrow].children[0];
-	return left.start <= token.token.start && token.token.end <= left.end && token.ancestors.slice(arrow).some((node) => node.kind === 'operand' && node.children[1]?.type === 'token' && node.children[1].kind === '.');
+	return left.start <= token.token.start && token.token.end <= left.end
+		&& token.ancestors.slice(arrow).some((node) =>
+			node.kind === 'operand' && node.children[1]?.type === 'token' && node.children[1].kind === '.'
+		);
 }
 
 function hasAncestor(token: SourceToken, kind: string): boolean {
@@ -118,7 +149,9 @@ function parentKind(token: SourceToken): string {
 function numberForms(text: string): string[] {
 	const digits = text.replaceAll('_', '');
 	const forms = [digits, `-${digits}`];
-	if (/^(0[xX][0-9a-fA-F]+|0[bB][01]+|\d+)$/.test(digits)) forms.push(BigInt(digits).toString(), (-BigInt(digits)).toString());
+	if (/^(0[xX][0-9a-fA-F]+|0[bB][01]+|\d+)$/.test(digits)) {
+		forms.push(BigInt(digits).toString(), (-BigInt(digits)).toString());
+	}
 	const value = Number(digits);
 	if (!Number.isNaN(value)) forms.push(String(value), String(-value));
 	return forms;
@@ -176,20 +209,27 @@ const normalizations: readonly Normalization[] = [
 			if (next === undefined) return false;
 			let current = next;
 			while (current.type === 'node' && current.children.length === 1) current = current.children[0];
-			if (current.type === 'token') return current.kind === 'NUMBER' || /^(inf|infinity|nan)$/i.test(source.slice(current.start, current.end));
-			return current.kind === 'operand' && current.children[1]?.type === 'token' && current.children[1].kind === 'DOUBLE_COLON' && source.length > 0;
+			if (current.type === 'token') {
+				return current.kind === 'NUMBER' || /^(inf|infinity|nan)$/i.test(source.slice(current.start, current.end));
+			}
+			return current.kind === 'operand' && current.children[1]?.type === 'token'
+				&& current.children[1].kind === 'DOUBLE_COLON' && source.length > 0;
 		},
 		alternatives: () => [],
 	},
 	{
 		name: 'interval unit',
-		reason: 'The unit of an interval is its kind, as parseIntervalKind reads the words: `days`, `dd` and `sql_tsi_day` are `day`.',
-		applies: (token) => (hasAncestor(token, 'interval_expression') || isDateFunctionArgument(token)) && parentKind(token) === 'name' && intervalUnitOf(token.text) !== null,
+		reason:
+			'The unit of an interval is its kind, as parseIntervalKind reads the words: `days`, `dd` and `sql_tsi_day` are `day`.',
+		applies: (token) =>
+			(hasAncestor(token, 'interval_expression') || isDateFunctionArgument(token)) && parentKind(token) === 'name'
+			&& intervalUnitOf(token.text) !== null,
 		alternatives: (token) => [intervalUnitOf(token.text) as string],
 	},
 	{
 		name: 'query parameter as a name',
-		reason: 'A query parameter in the place of a name is its text without spaces, because the server puts the name there.',
+		reason:
+			'A query parameter in the place of a name is its text without spaces, because the server puts the name there.',
 		applies: (token) => hasAncestor(token, 'query_parameter') && isInNamePlace(token),
 		alternatives: (token, source) => {
 			const parameter = token.ancestors.find((node) => node.kind === 'query_parameter') as CstNode;
@@ -200,7 +240,9 @@ const normalizations: readonly Normalization[] = [
 	{
 		name: 'quantifier of an array',
 		reason: 'SOME and ALL of an array after a comparison or a match are the quantifier of the node arrayComparison.',
-		applies: (token) => parentKind(token) === 'name' && token.ancestors[token.ancestors.length - 2]?.kind === 'function_head' && /^(some|all)$/i.test(token.text),
+		applies: (token) =>
+			parentKind(token) === 'name' && token.ancestors[token.ancestors.length - 2]?.kind === 'function_head'
+			&& /^(some|all)$/i.test(token.text),
 		alternatives: () => [],
 	},
 	{
@@ -212,7 +254,8 @@ const normalizations: readonly Normalization[] = [
 	{
 		name: 'LIMIT BY ALL',
 		reason: 'ALL after LIMIT n BY is the field isByAll.',
-		applies: (token) => hasAncestor(token, 'limit_section') && /^all$/i.test(token.text) && parentKind(token) === 'name',
+		applies: (token) =>
+			hasAncestor(token, 'limit_section') && /^all$/i.test(token.text) && parentKind(token) === 'name',
 		alternatives: () => [],
 	},
 	{
@@ -224,25 +267,43 @@ const normalizations: readonly Normalization[] = [
 	{
 		name: 'type of several words',
 		reason: 'A type name of several words is one name with one space between the words.',
-		applies: (token) => (parentKind(token) === 'name' && token.ancestors[token.ancestors.length - 2]?.kind === 'data_type') || hasAncestor(token, 'type_name_suffix') || (['CHAR', 'CHARACTER'].includes(token.token.kind) && parentKind(token) === 'data_type'),
+		applies: (token) =>
+			(parentKind(token) === 'name' && token.ancestors[token.ancestors.length - 2]?.kind === 'data_type')
+			|| hasAncestor(token, 'type_name_suffix')
+			|| (['CHAR', 'CHARACTER'].includes(token.token.kind) && parentKind(token) === 'data_type'),
 		alternatives: (token, source) => {
 			const type = [...token.ancestors].reverse().find((node) => node.kind === 'data_type') as CstNode;
-			const words = tokensBelow(type).filter((item) => !insideArguments(type, item) && item.kind !== '(' && item.kind !== ')');
+			const words = tokensBelow(type).filter((item) =>
+				!insideArguments(type, item) && item.kind !== '(' && item.kind !== ')'
+			);
 			if (words.length <= 1) return [token.text];
-			return token.token.start === words[0].start ? [words.map((item) => source.slice(item.start, item.end)).join(' ')] : [];
+			return token.token.start === words[0].start
+				? [words.map((item) => source.slice(item.start, item.end)).join(' ')]
+				: [];
 		},
 	},
 	{
 		name: 'name with dots',
-		reason: 'The name of a column of a Nested column, a path of JSON and a lambda parameter keep their parts with dots, as one name.',
-		applies: (token) => (parentKind(token) === 'name' && (token.ancestors[token.ancestors.length - 2]?.kind === 'column_name' || token.ancestors[token.ancestors.length - 2]?.kind === 'dotted_path')) || isLambdaParameterPart(token),
+		reason:
+			'The name of a column of a Nested column, a path of JSON and a lambda parameter keep their parts with dots, as one name.',
+		applies: (token) =>
+			(parentKind(token) === 'name'
+				&& (token.ancestors[token.ancestors.length - 2]?.kind === 'column_name'
+					|| token.ancestors[token.ancestors.length - 2]?.kind === 'dotted_path')) || isLambdaParameterPart(token),
 		alternatives: (token, source) => {
-			const path = [...token.ancestors].reverse().find((node) => node.kind === 'column_name' || node.kind === 'dotted_path' || (node.kind === 'operand' && node.children[1]?.type === 'token' && node.children[1].kind === '.'));
+			const path = [...token.ancestors].reverse().find((node) =>
+				node.kind === 'column_name' || node.kind === 'dotted_path'
+				|| (node.kind === 'operand' && node.children[1]?.type === 'token' && node.children[1].kind === '.')
+			);
 			if (path === undefined) return [token.text];
 			let outer = path;
-			for (const node of [...token.ancestors].reverse()) if (node.kind === path.kind && node.start === path.start) outer = node;
+			for (const node of [...token.ancestors].reverse()) {
+				if (node.kind === path.kind && node.start === path.start) outer = node;
+			}
 			const names = tokensBelow(outer).filter((item) => item.kind !== '.');
-			return token.token.start === names[0].start ? [names.map((item) => source.slice(item.start, item.end).replace(/^[`"]|[`"]$/g, '')).join('.')] : [];
+			return token.token.start === names[0].start
+				? [names.map((item) => source.slice(item.start, item.end).replace(/^[`"]|[`"]$/g, '')).join('.')]
+				: [];
 		},
 	},
 	{
@@ -253,20 +314,30 @@ const normalizations: readonly Normalization[] = [
 	},
 	{
 		name: 'settings of EXPLAIN in brackets',
-		reason: 'The parser of ClickHouse reads `(EXPLAIN settings query)` as viewExplain, with the settings as the text of its second argument.',
-		applies: (token) => hasAncestor(token, 'setting_list') && token.ancestors.some((node, index) => node.kind === 'explain_statement' && token.ancestors[index - 1]?.kind === 'select_with_parens'),
+		reason:
+			'The parser of ClickHouse reads `(EXPLAIN settings query)` as viewExplain, with the settings as the text of its second argument.',
+		applies: (token) =>
+			hasAncestor(token, 'setting_list')
+			&& token.ancestors.some((node, index) =>
+				node.kind === 'explain_statement' && token.ancestors[index - 1]?.kind === 'select_with_parens'
+			),
 		alternatives: () => [],
 	},
 	{
 		name: 'words of a statement of words',
-		reason: 'A bare word of SHOW, SYSTEM, BACKUP, access management and the named objects is a word of a form, a command or a clause, which the node holds in upper case with its other words.',
-		applies: (token) => hasAncestor(token, 'word_item') && token.token.kind !== 'QUOTED_IDENT' && /^[A-Za-z_][A-Za-z0-9_]*$/.test(token.text),
+		reason:
+			'A bare word of SHOW, SYSTEM, BACKUP, access management and the named objects is a word of a form, a command or a clause, which the node holds in upper case with its other words.',
+		applies: (token) =>
+			hasAncestor(token, 'word_item') && token.token.kind !== 'QUOTED_IDENT'
+			&& /^[A-Za-z_][A-Za-z0-9_]*$/.test(token.text),
 		alternatives: () => [],
 	},
 	{
 		name: 'prefix plus',
 		reason: '`+x` is `x`.',
-		applies: (token) => token.token.kind === '+' && token.ancestors[token.ancestors.length - 1].children[0] === token.token && token.ancestors[token.ancestors.length - 1].children.length === 2,
+		applies: (token) =>
+			token.token.kind === '+' && token.ancestors[token.ancestors.length - 1].children[0] === token.token
+			&& token.ancestors[token.ancestors.length - 1].children.length === 2,
 		alternatives: () => [],
 	},
 	{
@@ -282,7 +353,10 @@ const keywordsWithoutEffect: KeywordsWithoutEffect = {
 	alias: { keywords: ['AS'], reason: 'AS before an alias adds nothing.' },
 	sort_direction: { keywords: ['ASC', 'ASCENDING'], reason: 'ASC and ASCENDING are the default order.' },
 	function_arguments: { keywords: ['ALL'], reason: 'ALL before the arguments of a call adds nothing.' },
-	join_word: { keywords: ['OUTER', 'INNER', 'LEFT'], reason: 'JOIN is INNER JOIN, SEMI and ANTI without a kind are LEFT, and OUTER adds nothing.' },
+	join_word: {
+		keywords: ['OUTER', 'INNER', 'LEFT'],
+		reason: 'JOIN is INNER JOIN, SEMI and ANTI without a kind are LEFT, and OUTER adds nothing.',
+	},
 	select_modifier: { keywords: ['ALL'], reason: 'SELECT ALL is SELECT.' },
 	insert_statement: { keywords: ['TABLE'], reason: 'INSERT INTO TABLE is INSERT INTO.' },
 	array_join_clause: { keywords: ['INNER'], reason: 'ARRAY JOIN is INNER ARRAY JOIN.' },
@@ -290,16 +364,32 @@ const keywordsWithoutEffect: KeywordsWithoutEffect = {
 	rename_statement: { keywords: ['TABLE'], reason: 'RENAME without a kind renames tables.' },
 	describe_statement: { keywords: ['TABLE'], reason: 'DESCRIBE TABLE is DESCRIBE.' },
 	exists_statement: { keywords: ['TABLE'], reason: 'EXISTS without a kind asks for a table.' },
-	special_function: { keywords: ['BOTH', 'AS'], reason: 'TRIM without a side trims both sides, and an alias of CAST without AS is the alias with AS.' },
-	drop_statement: { keywords: ['TABLE', 'ALL'], reason: 'TRUNCATE TABLE is TRUNCATE, and TRUNCATE ALL TABLES is TRUNCATE TABLES.' },
+	special_function: {
+		keywords: ['BOTH', 'AS'],
+		reason: 'TRIM without a side trims both sides, and an alias of CAST without AS is the alias with AS.',
+	},
+	drop_statement: {
+		keywords: ['TABLE', 'ALL'],
+		reason: 'TRUNCATE TABLE is TRUNCATE, and TRUNCATE ALL TABLES is TRUNCATE TABLES.',
+	},
 	explain_kind: { keywords: ['PLAN'], reason: 'EXPLAIN without a kind is EXPLAIN PLAN.' },
 	limit_clause: { keywords: ['ROW', 'ROWS'], reason: 'ROW and ROWS after OFFSET add nothing.' },
 	transaction_statement: { keywords: ['TRANSACTION'], reason: 'BEGIN TRANSACTION is BEGIN.' },
-	create_source: { keywords: ['EMPTY'], reason: 'AS of a table copies the structure without the rows, so EMPTY adds nothing there.' },
+	create_source: {
+		keywords: ['EMPTY'],
+		reason: 'AS of a table copies the structure without the rows, so EMPTY adds nothing there.',
+	},
 	format_clause: { keywords: ['FORMAT'], reason: 'VALUES is the format Values.' },
 	operand: { keywords: ['ARRAY'], reason: 'ARRAY[1, 2] is the array [1, 2].' },
-	select_core: { keywords: ['SELECT'], reason: 'With the setting implicit_select, a query without SELECT is a SELECT.' },
-	element: { keywords: ['AS'], reason: 'In the arguments of SUBSTRING and the other calls with keywords, an alias without AS is the alias with AS.' },
+	select_core: {
+		keywords: ['SELECT'],
+		reason: 'With the setting implicit_select, a query without SELECT is a SELECT.',
+	},
+	element: {
+		keywords: ['AS'],
+		reason:
+			'In the arguments of SUBSTRING and the other calls with keywords, an alias without AS is the alias with AS.',
+	},
 };
 
 /** The rule of the table for a rule or for a helper rule of it, such as `function_arguments_optional_choice`. */
@@ -313,7 +403,11 @@ function tableRuleOf(kind: string): string {
 /** The texts of a corpus file and its answers, each with the parse settings of its file. */
 export function corpusTexts(corpusPath: string, answersPath: string): KitText<ClickhouseOptions>[] {
 	const answers = readJson<Answer[]>(answersPath);
-	return readJson<Entry[]>(corpusPath).map((entry, index) => ({ sql: entry.sql, options: optionsOf(entry.settings), isAccepted: answers[index].accepted }));
+	return readJson<Entry[]>(corpusPath).map((entry, index) => ({
+		sql: entry.sql,
+		options: optionsOf(entry.settings),
+		isAccepted: answers[index].accepted,
+	}));
 }
 
 /**
@@ -322,7 +416,11 @@ export function corpusTexts(corpusPath: string, answersPath: string): KitText<Cl
  */
 export function treeOf(sql: string, options: ClickhouseOptions): string {
 	const result = parse(sql, options);
-	const keywords = new Set(highlightTokens(highlightRules, result).flatMap((token) => (token.class === 'keyword' || token.class === 'boolean' || token.class === 'null' ? [token.start] : [])));
+	const keywords = new Set(
+		highlightTokens(highlightRules, result).flatMap((
+			token,
+		) => (token.class === 'keyword' || token.class === 'boolean' || token.class === 'null' ? [token.start] : [])),
+	);
 	const parts: string[] = [];
 	const pending: (CstElement | ')')[] = result.statements.map((statement) => statement.cst).reverse();
 	while (pending.length > 0) {
@@ -346,13 +444,19 @@ const directory = join(import.meta.dirname, 'conformance');
  * The judge of the format check: the words of access management and SHOW that the AST keeps as written, such as `ANY` of
  * `HOST ANY`, `NONE` of `GRANT NONE` and the ABI of a WASM function, are keywords that the server reads without case.
  */
-export const isSameClickhouseAst = isSameAstApartFromCase((kind, key, value) => ['columnReference.name', 'accessName.name', 'createWasmFunction.abi', 'show.target'].includes(`${kind}.${key}`) && keywordTokens.has(value.toUpperCase()));
+export const isSameClickhouseAst = isSameAstApartFromCase((kind, key, value) =>
+	['columnReference.name', 'accessName.name', 'createWasmFunction.abi', 'show.target'].includes(`${kind}.${key}`)
+	&& keywordTokens.has(value.toUpperCase())
+);
 
 let texts: KitText<ClickhouseOptions>[] | undefined;
 
 /** The statements of the stored corpus and of extra.json, with their parse settings and the answers of the judge. */
 function corpus(): KitText<ClickhouseOptions>[] {
-	texts ??= [...corpusTexts(join(directory, 'corpus.json'), join(directory, 'corpus-oracle.json')), ...corpusTexts(join(directory, 'extra.json'), join(directory, 'extra-oracle.json'))];
+	texts ??= [
+		...corpusTexts(join(directory, 'corpus.json'), join(directory, 'corpus-oracle.json')),
+		...corpusTexts(join(directory, 'extra.json'), join(directory, 'extra-oracle.json')),
+	];
 	return texts;
 }
 
@@ -383,20 +487,27 @@ export const kit: DialectKit<ClickhouseOptions> = {
 		normalizations,
 		keywordsWithoutEffect,
 		// The statements of words read their words again, and the audit of their kinds checks the statements that they hold.
-		keywordRule: (ancestors) => (ancestors.some((node) => node.kind === 'word_item') ? null : tableRuleOf(ancestors[ancestors.length - 1].kind)),
+		keywordRule: (
+			ancestors,
+		) => (ancestors.some((node) => node.kind === 'word_item')
+			? null
+			: tableRuleOf(ancestors[ancestors.length - 1].kind)),
 		isStartProduction: (production) => clickhouseAstBuilder.hasBuilder(tables.symbolNames[tables.r1[production]]),
 		isListedProduction: (production) => !isWordRule(tables.r1[production]),
 	},
 	sharedNodeDifferences: {
 		'with a as (select 1), b as (select column_one, column_two from some_table where column_one is not null) select * from a, b where exists (select 1 from b)':
 			'A comma in FROM is a join of the chain in ClickHouse, a join of the kind comma, so FROM has one item.',
-		'insert into t(a,b) values(1,2) on conflict(a) do update set b=excluded.b returning *': 'The text after VALUES is the inline data of the INSERT, which the input format reads, and these rows are no list of rows.',
+		'insert into t(a,b) values(1,2) on conflict(a) do update set b=excluded.b returning *':
+			'The text after VALUES is the inline data of the INSERT, which the input format reads, and these rows are no list of rows.',
 		'select -1, - -1, a - -1, +b, count(*), f(a, b), t.*, x in (1, 2), x not in (select 1)':
 			'ClickHouse folds a minus only into the number right after it, so `- -1` is the negation of -1, and `+b` is `b`.',
-		'select a from t union all select b from u except select c from v order by 1': 'ORDER BY after the last query of a set operation belongs to that query, as ClickHouse reads it.',
+		'select a from t union all select b from u except select c from v order by 1':
+			'ORDER BY after the last query of a set operation belongs to that query, as ClickHouse reads it.',
 	},
 	formatDifferences: {
-		'insert into t(a,b) values(1,2) on conflict(a) do update set b=excluded.b returning *': 'The rows after VALUES are inline data, so the format keeps their text.',
+		'insert into t(a,b) values(1,2) on conflict(a) do update set b=excluded.b returning *':
+			'The rows after VALUES are inline data, so the format keeps their text.',
 		'insert into t(a,b) values(1,2),(3,4)': 'The rows after VALUES are inline data, so the format keeps their text.',
 	},
 };

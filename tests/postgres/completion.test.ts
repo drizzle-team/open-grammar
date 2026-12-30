@@ -1,19 +1,18 @@
 import { PGlite } from '@electric-sql/pglite';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createRandom } from '../kit/random.ts';
+import { createDocument } from '../../dialects/postgres/src/document.ts';
 import { cursor, includesAll, includesNone, labels, relationNames } from '../kit/completion.ts';
+import { createRandom } from '../kit/random.ts';
 import {
 	completeScope,
 	completeSyntax,
-	readDocument,
-	suggest,
 	type DocumentKnowledge,
+	readDocument,
 	type SchemaDescription,
-	type ScopeRelation,
+	suggest,
 	type SuggestionList,
 } from '../shared/postgres.ts';
-import { createDocument } from '../../dialects/postgres/src/document.ts';
 
 const syntaxAt = (text: string) => completeSyntax(...cursor(text));
 const scopeAt = (text: string) => completeScope(...cursor(text));
@@ -23,14 +22,25 @@ const schema: SchemaDescription = {
 		{
 			name: 'public',
 			relations: [
-				{ name: 'users', kind: 'table', columns: [{ name: 'id', type: 'integer' }, { name: 'name', type: 'text' }, { name: 'Email', type: 'text' }, { name: 'user', type: 'text' }] },
+				{
+					name: 'users',
+					kind: 'table',
+					columns: [{ name: 'id', type: 'integer' }, { name: 'name', type: 'text' }, { name: 'Email', type: 'text' }, {
+						name: 'user',
+						type: 'text',
+					}],
+				},
 				{ name: 'orders', kind: 'table', columns: [{ name: 'id' }, { name: 'user_id' }, { name: 'total' }] },
 				{ name: 'Order Items', kind: 'view', columns: [{ name: 'order_id' }] },
 			],
 			functions: [{ name: 'now', signature: 'now() returns timestamptz' }, { name: 'lower' }],
 			types: ['mood'],
 		},
-		{ name: 'audit', relations: [{ name: 'log', kind: 'table', columns: [{ name: 'at' }, { name: 'message' }] }], functions: [{ name: 'log_event' }] },
+		{
+			name: 'audit',
+			relations: [{ name: 'log', kind: 'table', columns: [{ name: 'at' }, { name: 'message' }] }],
+			functions: [{ name: 'log_event' }],
+		},
 	],
 };
 
@@ -153,7 +163,11 @@ test('syntax: a cursor after a broken part of the statement still gets a result'
 
 test('suggest: without a schema and without knowledge, a WHERE position gives only names of the statement, keywords and common functions', () => {
 	const list = suggestAt('SELECT * FROM users WHERE |');
-	assert.ok(list.suggestions.every((suggestion) => suggestion.kind === 'keyword' || suggestion.kind === 'function' || suggestion.origin === 'statement'));
+	assert.ok(
+		list.suggestions.every((suggestion) =>
+			suggestion.kind === 'keyword' || suggestion.kind === 'function' || suggestion.origin === 'statement'
+		),
+	);
 	includesAll(labels(list), ['users', 'NOT', 'EXISTS', 'CASE']);
 });
 
@@ -161,7 +175,14 @@ test('suggest: without a schema and without knowledge, a WHERE position gives on
 
 test('scope: the select list before FROM sees the FROM clause', () => {
 	const result = scopeAt('SELECT | FROM users u');
-	assert.deepEqual(result.relations, [{ kind: 'table', name: 'users', alias: 'u', start: 13, end: 20, nameRange: { start: 13, end: 18 } }]);
+	assert.deepEqual(result.relations, [{
+		kind: 'table',
+		name: 'users',
+		alias: 'u',
+		start: 13,
+		end: 20,
+		nameRange: { start: 13, end: 18 },
+	}]);
 	includesAll(result.positions, ['column']);
 });
 
@@ -173,44 +194,89 @@ test('scope: a join gives both relations', () => {
 test('scope: a CTE reference gets the columns of the CTE', () => {
 	const text = 'WITH recent AS (SELECT id, total FROM orders) SELECT r.| FROM recent r';
 	const result = scopeAt(text);
-	assert.deepEqual(result.relations, [{ kind: 'cte', name: 'recent', alias: 'r', columns: ['id', 'total'], start: 61, end: 69, nameRange: { start: 61, end: 67 } }]);
-	assert.deepEqual(result.commonTableExpressions, [{ kind: 'cte', name: 'recent', columns: ['id', 'total'], start: 5, end: 45, nameRange: { start: 5, end: 11 } }]);
+	assert.deepEqual(result.relations, [{
+		kind: 'cte',
+		name: 'recent',
+		alias: 'r',
+		columns: ['id', 'total'],
+		start: 61,
+		end: 69,
+		nameRange: { start: 61, end: 67 },
+	}]);
+	assert.deepEqual(result.commonTableExpressions, [{
+		kind: 'cte',
+		name: 'recent',
+		columns: ['id', 'total'],
+		start: 5,
+		end: 45,
+		nameRange: { start: 5, end: 11 },
+	}]);
 	assert.deepEqual(labels(suggestAt(text)), ['id', 'total']);
 });
 
 test('scope: a star in a CTE or a subquery gives the columns of its relations', () => {
 	const columns = (text: string): string[] => labels(suggestAt(text, schema), 'column');
 	const orders = ['id', 'user_id', 'total'];
-	assert.deepEqual(columns('with recent as (select * from orders) select 1 from recent r join users u on u.id = r.|\ngroup by u.name'), orders);
+	assert.deepEqual(
+		columns('with recent as (select * from orders) select 1 from recent r join users u on u.id = r.|\ngroup by u.name'),
+		orders,
+	);
 	assert.deepEqual(columns('select r.| from (select * from orders) r'), orders);
-	assert.deepEqual(columns('with r as (select *, total * 2 as twice from orders) select r.| from r'), [...orders, 'twice']);
-	assert.deepEqual(columns('with r as (select o.*, u.name from users u join orders o on o.user_id = u.id) select r.| from r'), [...orders, 'name']);
+	assert.deepEqual(columns('with r as (select *, total * 2 as twice from orders) select r.| from r'), [
+		...orders,
+		'twice',
+	]);
+	assert.deepEqual(
+		columns('with r as (select o.*, u.name from users u join orders o on o.user_id = u.id) select r.| from r'),
+		[...orders, 'name'],
+	);
 	assert.deepEqual(columns('with a as (select * from orders), b as (select * from a) select b.| from b'), orders);
 	assert.deepEqual(columns('with r as (with a as (select id from orders) select * from a) select r.| from r'), ['id']);
 	assert.deepEqual(columns('with r (x, y, z) as (select * from orders) select r.| from r'), ['x', 'y', 'z']);
-	assert.deepEqual(columns('create table notes (id int, body text); with r as (select * from notes) select r.| from r'), ['id', 'body']);
+	assert.deepEqual(
+		columns('create table notes (id int, body text); with r as (select * from notes) select r.| from r'),
+		['id', 'body'],
+	);
 	assert.deepEqual(columns('with r as (delete from orders returning *) select r.| from r'), orders);
-	assert.deepEqual(columns('with r as (insert into orders select id from users returning total) select r.| from r'), ['total']);
+	assert.deepEqual(columns('with r as (insert into orders select id from users returning total) select r.| from r'), [
+		'total',
+	]);
 });
 
 test('scope: a star reads the real table when a CTE that the query does not see has the same name', () => {
 	const columns = (text: string): string[] => labels(suggestAt(text, schema), 'column');
-	assert.deepEqual(columns('with orders as (select * from orders) select orders.| from orders'), ['id', 'user_id', 'total']);
-	assert.deepEqual(columns('with a as (select * from orders), orders as (select 1 as one) select a.| from a'), ['id', 'user_id', 'total']);
+	assert.deepEqual(columns('with orders as (select * from orders) select orders.| from orders'), [
+		'id',
+		'user_id',
+		'total',
+	]);
+	assert.deepEqual(columns('with a as (select * from orders), orders as (select 1 as one) select a.| from a'), [
+		'id',
+		'user_id',
+		'total',
+	]);
 });
 
 test('scope: UPDATE, INSERT and DELETE targets are visible', () => {
 	assert.deepEqual(relationNames(scopeAt('UPDATE users SET |').relations), ['table:users']);
 	assert.deepEqual(relationNames(scopeAt('INSERT INTO users (|').relations), ['table:users']);
 	assert.deepEqual(relationNames(scopeAt('DELETE FROM users WHERE |').relations), ['table:users']);
-	assert.deepEqual(relationNames(scopeAt('DELETE FROM users AS x USING orders o WHERE |').relations), ['table:x', 'table:o']);
-	assert.deepEqual(relationNames(scopeAt('UPDATE users u SET name = o.| FROM orders o').relations), ['table:u', 'table:o']);
+	assert.deepEqual(relationNames(scopeAt('DELETE FROM users AS x USING orders o WHERE |').relations), [
+		'table:x',
+		'table:o',
+	]);
+	assert.deepEqual(relationNames(scopeAt('UPDATE users u SET name = o.| FROM orders o').relations), [
+		'table:u',
+		'table:o',
+	]);
 });
 
 test('scope: WHERE and ORDER BY see the FROM clause', () => {
 	assert.deepEqual(relationNames(scopeAt('SELECT * FROM users WHERE |').relations), ['table:users']);
 	assert.deepEqual(relationNames(scopeAt('SELECT * FROM users ORDER BY |').relations), ['table:users']);
-	assert.deepEqual(relationNames(scopeAt('SELECT * FROM users GROUP BY | HAVING count(*) > 1').relations), ['table:users']);
+	assert.deepEqual(relationNames(scopeAt('SELECT * FROM users GROUP BY | HAVING count(*) > 1').relations), [
+		'table:users',
+	]);
 });
 
 test('scope: a correlated subquery sees the outer alias, innermost first', () => {
@@ -220,33 +286,59 @@ test('scope: a correlated subquery sees the outer alias, innermost first', () =>
 
 test('scope: a subquery in FROM gives its alias and the names of its select list', () => {
 	const result = scopeAt('SELECT s.| FROM (SELECT id AS x, name, count(*), u.email FROM users u) s');
-	assert.deepEqual(result.relations, [{ kind: 'subquery', alias: 's', columns: ['x', 'name', 'email'], start: 15, end: 71 }]);
+	assert.deepEqual(result.relations, [{
+		kind: 'subquery',
+		alias: 's',
+		columns: ['x', 'name', 'email'],
+		start: 15,
+		end: 71,
+	}]);
 	assert.deepEqual(labels(suggestAt('SELECT s.| FROM (SELECT id AS x FROM users) AS s')), ['x']);
 });
 
 test('scope: a subquery in FROM sees the items next to it only with LATERAL', () => {
-	assert.deepEqual(relationNames(scopeAt('SELECT * FROM users u, (SELECT | FROM orders) o').relations), ['table:orders']);
-	assert.deepEqual(relationNames(scopeAt('SELECT * FROM users u, LATERAL (SELECT | FROM orders) o').relations), ['table:orders', 'table:u']);
+	assert.deepEqual(relationNames(scopeAt('SELECT * FROM users u, (SELECT | FROM orders) o').relations), [
+		'table:orders',
+	]);
+	assert.deepEqual(relationNames(scopeAt('SELECT * FROM users u, LATERAL (SELECT | FROM orders) o').relations), [
+		'table:orders',
+		'table:u',
+	]);
 });
 
 test('scope: ON and USING see only the two sides of their join', () => {
 	const names = (text: string) => relationNames(scopeAt(text).relations);
 	assert.deepEqual(names('SELECT * FROM users u JOIN orders o ON | JOIN products p ON true'), ['table:u', 'table:o']);
-	assert.deepEqual(names('SELECT * FROM users u JOIN orders o ON true JOIN products p ON |'), ['table:u', 'table:o', 'table:p']);
+	assert.deepEqual(names('SELECT * FROM users u JOIN orders o ON true JOIN products p ON |'), [
+		'table:u',
+		'table:o',
+		'table:p',
+	]);
 	assert.deepEqual(names('SELECT * FROM a JOIN (b JOIN c ON |) ON true'), ['table:b', 'table:c']);
 	assert.deepEqual(names('SELECT * FROM a JOIN (b JOIN c ON true) ON |'), ['table:a', 'table:b', 'table:c']);
 	assert.deepEqual(names('SELECT * FROM x, a JOIN b ON |'), ['table:a', 'table:b']);
 	assert.deepEqual(names('SELECT * FROM x, a JOIN b USING (|)'), ['table:a', 'table:b']);
-	assert.deepEqual(scopeAt('SELECT * FROM a JOIN b USING (id) JOIN c ON |').usingJoins, [{ start: 14, end: 33, columns: ['id'] }]);
+	assert.deepEqual(scopeAt('SELECT * FROM a JOIN b USING (id) JOIN c ON |').usingJoins, [{
+		start: 14,
+		end: 33,
+		columns: ['id'],
+	}]);
 	assert.deepEqual(scopeAt('SELECT * FROM a JOIN b ON | JOIN c USING (id)').usingJoins, []);
 	assert.deepEqual(scopeAt('SELECT * FROM a JOIN b USING (id) JOIN (c JOIN d ON |) ON true').usingJoins, []);
 	assert.deepEqual(scopeAt('SELECT * FROM a JOIN b USING (id), c JOIN d ON |').usingJoins, []);
 });
 
 test('ambiguous columns: a USING column is plain only when no relation outside its join has the name', () => {
-	const inserts = (text: string) => suggestAt(text, schema).suggestions.filter((suggestion) => suggestion.kind === 'column' && suggestion.label === 'id').map((suggestion) => suggestion.insertText ?? suggestion.label);
+	const inserts = (text: string) =>
+		suggestAt(text, schema).suggestions.filter((suggestion) =>
+			suggestion.kind === 'column' && suggestion.label === 'id'
+		).map((suggestion) => suggestion.insertText ?? suggestion.label);
 	assert.deepEqual(inserts('SELECT | FROM users JOIN orders USING (id)'), ['id']);
-	assert.deepEqual(inserts('SELECT | FROM users u JOIN (orders a JOIN orders b USING (id)) ON true'), ['u.id', 'a.id', 'b.id']);
+	assert.deepEqual(inserts('SELECT | FROM users u JOIN (orders a JOIN orders b USING (id)) ON true'), [
+		'u.id',
+		'a.id',
+		'b.id',
+	]);
 	assert.deepEqual(inserts('SELECT | FROM (users u JOIN orders a USING (id)) JOIN orders b USING (id)'), ['id']);
 });
 
@@ -259,13 +351,28 @@ test('scope: the name and the alias of a FROM item see the items to their left',
 });
 
 test('scope: a name with a database completes as a name of the database of the description', () => {
-	assert.deepEqual(labels(suggestAt('SELECT * FROM otherdb.public.|', schema), 'relation'), ['users', 'orders', 'Order Items']);
-	assert.deepEqual(labels(suggestAt('SELECT otherdb.public.users.| FROM otherdb.public.users', schema), 'column'), ['id', 'name', 'Email', 'user']);
-	assert.deepEqual(scopeAt('SELECT | FROM otherdb.audit.log').relations.map((relation) => [relation.schema, relation.name]), [['audit', 'log']]);
+	assert.deepEqual(labels(suggestAt('SELECT * FROM otherdb.public.|', schema), 'relation'), [
+		'users',
+		'orders',
+		'Order Items',
+	]);
+	assert.deepEqual(labels(suggestAt('SELECT otherdb.public.users.| FROM otherdb.public.users', schema), 'column'), [
+		'id',
+		'name',
+		'Email',
+		'user',
+	]);
+	assert.deepEqual(
+		scopeAt('SELECT | FROM otherdb.audit.log').relations.map((relation) => [relation.schema, relation.name]),
+		[['audit', 'log']],
+	);
 });
 
 test('scope: a subquery in ON sees the two sides of the join and its own FROM', () => {
-	assert.deepEqual(relationNames(scopeAt('SELECT * FROM x, a JOIN b ON a.id IN (SELECT 1 FROM c WHERE |) JOIN d ON true').relations), ['table:c', 'table:a', 'table:b']);
+	assert.deepEqual(
+		relationNames(scopeAt('SELECT * FROM x, a JOIN b ON a.id IN (SELECT 1 FROM c WHERE |) JOIN d ON true').relations),
+		['table:c', 'table:a', 'table:b'],
+	);
 });
 
 test('scope: ON of a statement that is being typed sees the two sides of its join', () => {
@@ -299,17 +406,40 @@ test('scope: the suggestions in ON hold only the columns of the two sides', () =
 test('scope: the ranges of the relations are offsets of the text, also after the cursor and after an update', () => {
 	const document = createDocument('select 1;\nselect  from users u join orders o on true');
 	const offset = 'select 1;\nselect '.length;
-	const ranges = (text: string) => document.scopeAt(offset).relations.map((relation) => [text.slice(relation.start, relation.end), relation.nameRange && text.slice(relation.nameRange.start, relation.nameRange.end)]);
+	const ranges = (text: string) =>
+		document.scopeAt(offset).relations.map((
+			relation,
+		) => [
+			text.slice(relation.start, relation.end),
+			relation.nameRange && text.slice(relation.nameRange.start, relation.nameRange.end),
+		]);
 	assert.deepEqual(ranges(document.source), [['users u', 'users'], ['orders o', 'orders']]);
 	document.update(`-- moved\n${document.source}`);
 	const moved = document.scopeAt(offset + '-- moved\n'.length);
-	assert.deepEqual(moved.relations.map((relation) => document.source.slice(relation.start, relation.end)), ['users u', 'orders o']);
+	assert.deepEqual(moved.relations.map((relation) => document.source.slice(relation.start, relation.end)), [
+		'users u',
+		'orders o',
+	]);
 	const typed = 'with recent as (select 1 as id) select r.ide from recent r, public.users';
 	const scope = createDocument(typed).scopeAt(typed.indexOf('ide') + 2);
-	assert.deepEqual(scope.relations.map((relation) => typed.slice(relation.start, relation.end)), ['recent r', 'public.users']);
-	assert.deepEqual(scope.commonTableExpressions.map((relation) => [typed.slice(relation.start, relation.end), relation.nameRange && typed.slice(relation.nameRange.start, relation.nameRange.end)]), [['recent as (select 1 as id)', 'recent']]);
+	assert.deepEqual(scope.relations.map((relation) => typed.slice(relation.start, relation.end)), [
+		'recent r',
+		'public.users',
+	]);
+	assert.deepEqual(
+		scope.commonTableExpressions.map((
+			relation,
+		) => [
+			typed.slice(relation.start, relation.end),
+			relation.nameRange && typed.slice(relation.nameRange.start, relation.nameRange.end),
+		]),
+		[['recent as (select 1 as id)', 'recent']],
+	);
 	const outer = 'select * from users u where exists (select 1 from orders o where o.user_id = u.)';
-	assert.deepEqual(completeScope(outer, outer.length - 1).relations.map((relation) => outer.slice(relation.start, relation.end)), ['orders o', 'users u']);
+	assert.deepEqual(
+		completeScope(outer, outer.length - 1).relations.map((relation) => outer.slice(relation.start, relation.end)),
+		['orders o', 'users u'],
+	);
 });
 
 test('scope: a later CTE sees the earlier ones, and not itself without RECURSIVE', () => {
@@ -332,15 +462,31 @@ test('scope: the main query sees all CTEs, and a relation position offers them',
 });
 
 test('scope: a function in FROM gives its alias and column names', () => {
-	assert.deepEqual(scopeAt('SELECT g.| FROM generate_series(1, 3) AS g(n)').relations, [{ kind: 'function', alias: 'g', columns: ['n'], start: 15, end: 44 }]);
+	assert.deepEqual(scopeAt('SELECT g.| FROM generate_series(1, 3) AS g(n)').relations, [{
+		kind: 'function',
+		alias: 'g',
+		columns: ['n'],
+		start: 15,
+		end: 44,
+	}]);
 });
 
 test('scope: MERGE sees its target and its source', () => {
-	assert.deepEqual(relationNames(scopeAt('MERGE INTO users u USING orders o ON o.user_id = u.| WHEN MATCHED THEN DELETE').relations), ['table:u', 'table:o']);
+	assert.deepEqual(
+		relationNames(scopeAt('MERGE INTO users u USING orders o ON o.user_id = u.| WHEN MATCHED THEN DELETE').relations),
+		['table:u', 'table:o'],
+	);
 });
 
 test('scope: a schema-qualified table keeps its schema', () => {
-	assert.deepEqual(scopeAt('SELECT | FROM audit.log').relations, [{ kind: 'table', name: 'log', schema: 'audit', start: 13, end: 22, nameRange: { start: 13, end: 22 } }]);
+	assert.deepEqual(scopeAt('SELECT | FROM audit.log').relations, [{
+		kind: 'table',
+		name: 'log',
+		schema: 'audit',
+		start: 13,
+		end: 22,
+		nameRange: { start: 13, end: 22 },
+	}]);
 });
 
 test('scope: a cursor inside a broken statement still sees the FROM clause', () => {
@@ -385,7 +531,11 @@ test('schema: a name that needs quotes gets an insert text', () => {
 	assert.equal(list.suggestions.find((suggestion) => suggestion.label === 'Email')?.insertText, '"Email"');
 	assert.equal(list.suggestions.find((suggestion) => suggestion.label === 'user')?.insertText, '"user"');
 	assert.equal(list.suggestions.find((suggestion) => suggestion.label === 'id')?.insertText, undefined);
-	assert.equal(suggestAt('SELECT * FROM |', schema).suggestions.find((suggestion) => suggestion.label === 'Order Items')?.insertText, '"Order Items"');
+	assert.equal(
+		suggestAt('SELECT * FROM |', schema).suggestions.find((suggestion) => suggestion.label === 'Order Items')
+			?.insertText,
+		'"Order Items"',
+	);
 });
 
 test('schema: after alias. only the columns of that relation', () => {
@@ -417,7 +567,10 @@ test('schema: a CTE comes before the tables at a relation position', () => {
 });
 
 test('schema: the columns of a CTE and of a subquery come from the query text', () => {
-	assert.deepEqual(labels(suggestAt('WITH recent AS (SELECT id, total FROM orders) SELECT r.| FROM recent r', schema)), ['id', 'total']);
+	assert.deepEqual(
+		labels(suggestAt('WITH recent AS (SELECT id, total FROM orders) SELECT r.| FROM recent r', schema)),
+		['id', 'total'],
+	);
 	assert.deepEqual(labels(suggestAt('SELECT x.| FROM (SELECT id AS x1 FROM users) x', schema)), ['x1']);
 });
 
@@ -433,7 +586,12 @@ test('schema: the prefix filters case-insensitive, and a match with the same cas
 });
 
 test('schema: a fully qualified column prefix reads the schema relation', () => {
-	assert.deepEqual(labels(suggestAt('SELECT public.users.| FROM public.users', schema)), ['id', 'name', 'Email', 'user']);
+	assert.deepEqual(labels(suggestAt('SELECT public.users.| FROM public.users', schema)), [
+		'id',
+		'name',
+		'Email',
+		'user',
+	]);
 	assert.deepEqual(labels(suggestAt('SELECT a.| FROM audit.log a', schema)), ['at', 'message']);
 });
 
@@ -445,8 +603,16 @@ test('schema: a type position gets the types of the schema and the type keywords
 
 test('schema: the search path decides which relations need no qualifier', () => {
 	const list = suggestAt('SELECT * FROM |', { ...schema, searchPath: ['audit'] });
-	assert.deepEqual(list.suggestions.filter((suggestion) => suggestion.kind === 'relation').map((suggestion) => suggestion.insertText ?? suggestion.label), ['log', 'public.users', 'public.orders', 'public."Order Items"']);
-	assert.deepEqual(labels(suggestAt('SELECT | FROM log', { ...schema, searchPath: ['audit'] }), 'column'), ['at', 'message']);
+	assert.deepEqual(
+		list.suggestions.filter((suggestion) => suggestion.kind === 'relation').map((suggestion) =>
+			suggestion.insertText ?? suggestion.label
+		),
+		['log', 'public.users', 'public.orders', 'public."Order Items"'],
+	);
+	assert.deepEqual(labels(suggestAt('SELECT | FROM log', { ...schema, searchPath: ['audit'] }), 'column'), [
+		'at',
+		'message',
+	]);
 });
 
 test('schema: UPDATE SET and the INSERT column list get the target columns', () => {
@@ -455,16 +621,27 @@ test('schema: UPDATE SET and the INSERT column list get the target columns', () 
 });
 
 test('schema: a place that takes only a column name gets only columns', () => {
-	for (const text of ['INSERT INTO users (|) VALUES (1)', 'INSERT INTO users (id, |) VALUES (1)', 'UPDATE users SET |', 'UPDATE users SET id = 1, |']) {
+	for (
+		const text of [
+			'INSERT INTO users (|) VALUES (1)',
+			'INSERT INTO users (id, |) VALUES (1)',
+			'UPDATE users SET |',
+			'UPDATE users SET id = 1, |',
+		]
+	) {
 		const list = suggestAt(text, schema);
 		assert.ok(labels(list, 'column').length > 0, text);
 		assert.deepEqual(
-			list.suggestions.filter((suggestion) => suggestion.kind !== 'column' && suggestion.kind !== 'keyword').map((suggestion) => suggestion.label),
+			list.suggestions.filter((suggestion) => suggestion.kind !== 'column' && suggestion.kind !== 'keyword').map((
+				suggestion,
+			) => suggestion.label),
 			[],
 			text,
 		);
 	}
-	for (const text of ['CREATE TABLE t (a int, PRIMARY KEY (|))', 'CREATE TABLE t (a int REFERENCES users (|))']) assert.deepEqual(labels(suggestAt(text, schema), 'function'), [], text);
+	for (const text of ['CREATE TABLE t (a int, PRIMARY KEY (|))', 'CREATE TABLE t (a int REFERENCES users (|))']) {
+		assert.deepEqual(labels(suggestAt(text, schema), 'function'), [], text);
+	}
 });
 
 test('schema: the column places of CREATE TABLE and ALTER TABLE get the columns of their table', () => {
@@ -472,29 +649,57 @@ test('schema: the column places of CREATE TABLE and ALTER TABLE get the columns 
 	const columns = (text: string): string[] => labels(suggestAt(text, schema), 'column');
 	assert.deepEqual(columns('CREATE TABLE t (id int, name text, PRIMARY KEY (|))'), ['id', 'name']);
 	assert.deepEqual(columns('CREATE TABLE t (id int, UNIQUE (|), name text)'), ['id', 'name']);
-	assert.deepEqual(columns('CREATE TABLE s.t (id int, FOREIGN KEY (|) REFERENCES users (id), name text)'), ['id', 'name']);
-	assert.deepEqual(columns('CREATE TABLE t (id int, name text, FOREIGN KEY (id, |) REFERENCES users (id))'), ['id', 'name']);
+	assert.deepEqual(columns('CREATE TABLE s.t (id int, FOREIGN KEY (|) REFERENCES users (id), name text)'), [
+		'id',
+		'name',
+	]);
+	assert.deepEqual(columns('CREATE TABLE t (id int, name text, FOREIGN KEY (id, |) REFERENCES users (id))'), [
+		'id',
+		'name',
+	]);
 	assert.deepEqual(columns('CREATE TABLE t (uid int REFERENCES users (|))'), users);
 	assert.deepEqual(columns('CREATE TABLE t (uid int, FOREIGN KEY (uid) REFERENCES users (id, |))'), users);
 	const check = suggestAt('CREATE TABLE t (id int, CHECK (|), name text)', schema);
 	assert.deepEqual(labels(check, 'column'), ['id', 'name']);
 	includesAll(labels(check), ['NOT', 'CASE', 'now']);
-	for (const text of ['ALTER TABLE users RENAME COLUMN |', 'ALTER TABLE users DROP COLUMN |', 'ALTER TABLE users ALTER COLUMN |']) assert.deepEqual(columns(text), users, text);
+	for (
+		const text of [
+			'ALTER TABLE users RENAME COLUMN |',
+			'ALTER TABLE users DROP COLUMN |',
+			'ALTER TABLE users ALTER COLUMN |',
+		]
+	) assert.deepEqual(columns(text), users, text);
 	assert.deepEqual(columns('ALTER TABLE users RENAME COLUMN id TO |'), []);
 	assert.deepEqual(columns('ALTER TABLE users ADD COLUMN |'), []);
 });
 
 test('schema: a SET target of MERGE names its relation in the detail when the source has a column of the same name', () => {
-	const entries = (list: SuggestionList, label: string) => list.suggestions.filter((suggestion) => suggestion.label === label).map(({ detail, insertText, relation }) => ({ detail, insertText, relation }));
-	assert.deepEqual(entries(suggestAt('MERGE INTO users u USING orders o ON true WHEN MATCHED THEN UPDATE SET i|d = 1', schema), 'id'), [
-		{ detail: 'integer, in u', insertText: undefined, relation: { name: 'users', schema: 'public' } },
-	]);
-	const text = 'CREATE TABLE a (id int, balance int); CREATE TABLE b (balance int); MERGE INTO a USING b ON true WHEN MATCHED THEN UPDATE SET ba|lance = 1';
-	assert.deepEqual(entries(suggestAt(text), 'balance'), [{ detail: 'int, defined in this text, in a', insertText: undefined, relation: { name: 'a' } }]);
+	const entries = (list: SuggestionList, label: string) =>
+		list.suggestions.filter((suggestion) => suggestion.label === label).map(({ detail, insertText, relation }) => ({
+			detail,
+			insertText,
+			relation,
+		}));
+	assert.deepEqual(
+		entries(suggestAt('MERGE INTO users u USING orders o ON true WHEN MATCHED THEN UPDATE SET i|d = 1', schema), 'id'),
+		[
+			{ detail: 'integer, in u', insertText: undefined, relation: { name: 'users', schema: 'public' } },
+		],
+	);
+	const text =
+		'CREATE TABLE a (id int, balance int); CREATE TABLE b (balance int); MERGE INTO a USING b ON true WHEN MATCHED THEN UPDATE SET ba|lance = 1';
+	assert.deepEqual(entries(suggestAt(text), 'balance'), [{
+		detail: 'int, defined in this text, in a',
+		insertText: undefined,
+		relation: { name: 'a' },
+	}]);
 });
 
 test('schema: a correlated subquery offers the columns of both queries', () => {
-	const found = labels(suggestAt('SELECT * FROM users u WHERE EXISTS (SELECT 1 FROM orders o WHERE o.user_id = |)', schema), 'column');
+	const found = labels(
+		suggestAt('SELECT * FROM users u WHERE EXISTS (SELECT 1 FROM orders o WHERE o.user_id = |)', schema),
+		'column',
+	);
 	includesAll(found, ['user_id', 'total', 'name', 'Email']);
 	assert.ok(found.indexOf('total') < found.indexOf('name'));
 });
@@ -555,34 +760,55 @@ function detailOf(list: SuggestionList, label: string): string | undefined {
 }
 
 test('document: a CREATE TABLE earlier in the text gives the columns later', () => {
-	const list = suggestAt('create table audit_log (id bigint, actor text, action text, at timestamptz);\nselect | from audit_log');
+	const list = suggestAt(
+		'create table audit_log (id bigint, actor text, action text, at timestamptz);\nselect | from audit_log',
+	);
 	assert.deepEqual(labels(list, 'column'), ['id', 'actor', 'action', 'at']);
 	assert.equal(list.suggestions[1].origin, 'definition');
 	assert.equal(detailOf(list, 'actor'), 'text, defined in this text');
 });
 
 test('document: a CREATE TABLE after the cursor counts too', () => {
-	assert.deepEqual(labels(suggestAt('select a.| from audit_log a;\ncreate table audit_log (id int, actor text)')), ['id', 'actor']);
+	assert.deepEqual(labels(suggestAt('select a.| from audit_log a;\ncreate table audit_log (id int, actor text)')), [
+		'id',
+		'actor',
+	]);
 });
 
 test('document: ALTER TABLE ADD COLUMN, DROP COLUMN and RENAME change the columns', () => {
-	const text = 'create table t (a int, b int); alter table t add column c text; alter table t drop column a; alter table t rename column b to bb;\nselect t.| from t';
+	const text =
+		'create table t (a int, b int); alter table t add column c text; alter table t drop column a; alter table t rename column b to bb;\nselect t.| from t';
 	assert.deepEqual(labels(suggestAt(text)), ['bb', 'c']);
 });
 
 test('document: DROP TABLE and RENAME TO change the relations at a relation position', () => {
-	const found = labels(suggestAt('create table old_name (a int); create table gone (b int); drop table gone; alter table old_name rename to new_name;\nselect * from |'), 'relation');
+	const found = labels(
+		suggestAt(
+			'create table old_name (a int); create table gone (b int); drop table gone; alter table old_name rename to new_name;\nselect * from |',
+		),
+		'relation',
+	);
 	assert.deepEqual(found, ['new_name']);
 });
 
 test('document: a view and CREATE TABLE AS give their output columns', () => {
-	assert.deepEqual(labels(suggestAt('create view v as select id, name as label from users;\nselect v.| from v')), ['id', 'label']);
-	assert.deepEqual(labels(suggestAt('create table snapshot as select 1 as one, 2 as two;\nselect s.| from snapshot s')), ['one', 'two']);
-	assert.equal(detailOf(suggestAt('create view v as select 1 as x;\nselect * from |'), 'v'), 'view, defined in this text');
+	assert.deepEqual(labels(suggestAt('create view v as select id, name as label from users;\nselect v.| from v')), [
+		'id',
+		'label',
+	]);
+	assert.deepEqual(
+		labels(suggestAt('create table snapshot as select 1 as one, 2 as two;\nselect s.| from snapshot s')),
+		['one', 'two'],
+	);
+	assert.equal(
+		detailOf(suggestAt('create view v as select 1 as x;\nselect * from |'), 'v'),
+		'view, defined in this text',
+	);
 });
 
 test('document: INSERT and UPDATE elsewhere in the text show used columns', () => {
-	const text = "insert into events (kind, payload) values (1, '{}');\nupdate events set seen = true;\nselect | from events";
+	const text =
+		"insert into events (kind, payload) values (1, '{}');\nupdate events set seen = true;\nselect | from events";
 	const list = suggestAt(text);
 	assert.deepEqual(labels(list, 'column'), ['kind', 'payload', 'seen']);
 	assert.equal(detailOf(list, 'kind'), 'used in this text');
@@ -590,14 +816,18 @@ test('document: INSERT and UPDATE elsewhere in the text show used columns', () =
 });
 
 test('document: qualified references and single-relation queries show used columns', () => {
-	const text = 'select o.total from orders o;\nselect status from orders where placed_at > now();\nselect | from orders';
+	const text =
+		'select o.total from orders o;\nselect status from orders where placed_at > now();\nselect | from orders';
 	assert.deepEqual(labels(suggestAt(text), 'column'), ['total', 'status', 'placed_at']);
 });
 
 test('document: no column is learned from a CTE alias', () => {
 	const text = 'with r as (select 1 as x) select r.x, r.ghost from r;\nselect * from orders o where o.|';
 	assert.deepEqual(labels(suggestAt(text)), []);
-	assert.deepEqual(labels(suggestAt('with r as (select 1 as x) select r.ghost from r;\nselect * from |'), 'relation'), []);
+	assert.deepEqual(
+		labels(suggestAt('with r as (select 1 as x) select r.ghost from r;\nselect * from |'), 'relation'),
+		[],
+	);
 });
 
 test('document: the word being typed does not suggest itself', () => {
@@ -613,22 +843,49 @@ test('document: a broken statement elsewhere in the text does not break anything
 
 test('document: a used relation stays when the description lacks its schema', () => {
 	assert.deepEqual(labels(suggestAt('select * from userz;\nselect * from |', { schemas: [] }), 'relation'), ['userz']);
-	assert.deepEqual(labels(suggestAt('select * from billing.invoices;\nselect * from billing.|', schema), 'relation'), ['invoices']);
+	assert.deepEqual(labels(suggestAt('select * from billing.invoices;\nselect * from billing.|', schema), 'relation'), [
+		'invoices',
+	]);
 });
 
 test('document: a partial schema or relation keeps the relations and the columns that the text uses', () => {
 	const partial: SchemaDescription = {
 		...schema,
-		schemas: schema.schemas.map((namespace) => ({ ...namespace, isPartial: namespace.name === 'public', relations: namespace.relations.map((relation) => (relation.name === 'users' ? { ...relation, isPartial: true } : relation)) })),
+		schemas: schema.schemas.map((namespace) => ({
+			...namespace,
+			isPartial: namespace.name === 'public',
+			relations: namespace.relations.map((
+				relation,
+			) => (relation.name === 'users' ? { ...relation, isPartial: true } : relation)),
+		})),
 	};
-	assert.deepEqual(labels(suggestAt('select * from accounts;\nselect * from |', partial), 'relation'), ['users', 'orders', 'log', 'accounts', 'Order Items']);
-	assert.deepEqual(labels(suggestAt('select nick from users;\nselect u.| from users u', partial)), ['id', 'name', 'Email', 'user', 'nick']);
-	assert.deepEqual(labels(suggestAt('select o.note from orders o;\nselect o.| from orders o', partial)), ['id', 'user_id', 'total']);
-	assert.deepEqual(labels(suggestAt('select * from audit.events;\nselect * from audit.|', partial), 'relation'), ['log']);
+	assert.deepEqual(labels(suggestAt('select * from accounts;\nselect * from |', partial), 'relation'), [
+		'users',
+		'orders',
+		'log',
+		'accounts',
+		'Order Items',
+	]);
+	assert.deepEqual(labels(suggestAt('select nick from users;\nselect u.| from users u', partial)), [
+		'id',
+		'name',
+		'Email',
+		'user',
+		'nick',
+	]);
+	assert.deepEqual(labels(suggestAt('select o.note from orders o;\nselect o.| from orders o', partial)), [
+		'id',
+		'user_id',
+		'total',
+	]);
+	assert.deepEqual(labels(suggestAt('select * from audit.events;\nselect * from audit.|', partial), 'relation'), [
+		'log',
+	]);
 });
 
 test('document: types and functions from the text at a type and a function position', () => {
-	const text = "create type mood2 as enum ('a');\ncreate domain positive as int;\ncreate function score(x int) returns int as 'x' language sql;\n";
+	const text =
+		"create type mood2 as enum ('a');\ncreate domain positive as int;\ncreate function score(x int) returns int as 'x' language sql;\n";
 	assert.deepEqual(labels(suggestAt(`${text}create table t (a |`), 'type'), ['mood2', 'positive']);
 	const list = suggestAt(`${text}select | from t`);
 	assert.equal(labels(list, 'function')[0], 'score');
@@ -637,7 +894,8 @@ test('document: types and functions from the text at a type and a function posit
 });
 
 test('document: schema-qualified names of the text after schema.', () => {
-	const text = "create schema billing;\ncreate table billing.invoices (id int, total numeric);\nselect util.slugify('x');\n";
+	const text =
+		"create schema billing;\ncreate table billing.invoices (id int, total numeric);\nselect util.slugify('x');\n";
 	assert.deepEqual(labels(suggestAt(`${text}select * from billing.|`)), ['invoices']);
 	assert.deepEqual(labels(suggestAt(`${text}select i.| from billing.invoices i`)), ['id', 'total']);
 	assert.deepEqual(labels(suggestAt(`${text}select util.|`), 'function'), ['slugify']);
@@ -664,29 +922,61 @@ test('document: names of the statement have the origin "statement", keywords hav
 
 /** The schema and the relation of each suggestion of a kind, by label. */
 function ownersOf(list: SuggestionList, kind: string): Record<string, unknown> {
-	return Object.fromEntries(list.suggestions.filter((suggestion) => suggestion.kind === kind).map((suggestion) => [suggestion.label, { schema: suggestion.schema, relation: suggestion.relation }]));
+	return Object.fromEntries(
+		list.suggestions.filter((suggestion) => suggestion.kind === kind).map((
+			suggestion,
+		) => [suggestion.label, { schema: suggestion.schema, relation: suggestion.relation }]),
+	);
 }
 
 test('schema: a relation, a function and a type carry their schema, and a column carries its relation', () => {
 	const relations = ownersOf(suggestAt('SELECT * FROM |', { ...schema, searchPath: ['public', 'audit'] }), 'relation');
 	assert.deepEqual(relations.users, { schema: 'public', relation: undefined });
 	assert.deepEqual(relations.log, { schema: 'audit', relation: undefined });
-	assert.deepEqual(ownersOf(suggestAt('SELECT audit.|', schema), 'function').log_event, { schema: 'audit', relation: undefined });
-	assert.deepEqual(ownersOf(suggestAt('CREATE TABLE t (a |', schema), 'type').mood, { schema: 'public', relation: undefined });
+	assert.deepEqual(ownersOf(suggestAt('SELECT audit.|', schema), 'function').log_event, {
+		schema: 'audit',
+		relation: undefined,
+	});
+	assert.deepEqual(ownersOf(suggestAt('CREATE TABLE t (a |', schema), 'type').mood, {
+		schema: 'public',
+		relation: undefined,
+	});
 	const columns = ownersOf(suggestAt('SELECT | FROM users u JOIN audit.log l ON true', schema), 'column');
 	assert.deepEqual(columns.name, { schema: undefined, relation: { name: 'users', schema: 'public' } });
 	assert.deepEqual(columns.message, { schema: undefined, relation: { name: 'log', schema: 'audit' } });
-	assert.deepEqual(ownersOf(suggestAt('SELECT orders.|', schema), 'column').total, { schema: undefined, relation: { name: 'orders', schema: 'public' } });
+	assert.deepEqual(ownersOf(suggestAt('SELECT orders.|', schema), 'column').total, {
+		schema: undefined,
+		relation: { name: 'orders', schema: 'public' },
+	});
 });
 
 test('document: the schema and the relation of a fact from the text, when the text gives them', () => {
-	const text = 'create table billing.invoices (id int);\ncreate table notes (body text);\ncreate function util.slugify(x text) returns text as $$ x $$ language sql;\n';
-	assert.deepEqual(ownersOf(suggestAt(`${text}select * from billing.|`), 'relation').invoices, { schema: 'billing', relation: undefined });
-	assert.deepEqual(ownersOf(suggestAt(`${text}select | from notes`), 'column').body, { schema: undefined, relation: { name: 'notes' } });
-	assert.deepEqual(ownersOf(suggestAt(`${text}select i.| from billing.invoices i`), 'column').id, { schema: undefined, relation: { name: 'invoices', schema: 'billing' } });
-	assert.deepEqual(ownersOf(suggestAt(`${text}select util.|`), 'function').slugify, { schema: 'util', relation: undefined });
-	assert.deepEqual(ownersOf(suggestAt(`${text}select * from |`), 'relation').notes, { schema: undefined, relation: undefined });
-	const statementColumns = ownersOf(suggestAt('with r as (select 1 as x) select | from r, (select 2 as y) s'), 'column');
+	const text =
+		'create table billing.invoices (id int);\ncreate table notes (body text);\ncreate function util.slugify(x text) returns text as $$ x $$ language sql;\n';
+	assert.deepEqual(ownersOf(suggestAt(`${text}select * from billing.|`), 'relation').invoices, {
+		schema: 'billing',
+		relation: undefined,
+	});
+	assert.deepEqual(ownersOf(suggestAt(`${text}select | from notes`), 'column').body, {
+		schema: undefined,
+		relation: { name: 'notes' },
+	});
+	assert.deepEqual(ownersOf(suggestAt(`${text}select i.| from billing.invoices i`), 'column').id, {
+		schema: undefined,
+		relation: { name: 'invoices', schema: 'billing' },
+	});
+	assert.deepEqual(ownersOf(suggestAt(`${text}select util.|`), 'function').slugify, {
+		schema: 'util',
+		relation: undefined,
+	});
+	assert.deepEqual(ownersOf(suggestAt(`${text}select * from |`), 'relation').notes, {
+		schema: undefined,
+		relation: undefined,
+	});
+	const statementColumns = ownersOf(
+		suggestAt('with r as (select 1 as x) select | from r, (select 2 as y) s'),
+		'column',
+	);
 	assert.deepEqual(statementColumns.x, { schema: undefined, relation: { name: 'r' } });
 	assert.deepEqual(statementColumns.y, { schema: undefined, relation: undefined });
 });
@@ -701,8 +991,12 @@ test('document: readDocument shows the same facts that suggest uses', () => {
 /** The first suggestions as "kind:label", from the pure functions and from an instance, which must agree. */
 function firstOf(text: string, count: number): string[] {
 	const [source, offset] = cursor(text);
-	const pure = suggest(source, offset).suggestions.slice(0, count).map((suggestion) => `${suggestion.kind}:${suggestion.label}`);
-	const instance = createDocument(source).suggest(offset).suggestions.slice(0, count).map((suggestion) => `${suggestion.kind}:${suggestion.label}`);
+	const pure = suggest(source, offset).suggestions.slice(0, count).map((suggestion) =>
+		`${suggestion.kind}:${suggestion.label}`
+	);
+	const instance = createDocument(source).suggest(offset).suggestions.slice(0, count).map((suggestion) =>
+		`${suggestion.kind}:${suggestion.label}`
+	);
 	assert.deepEqual(instance, pure);
 	return pure;
 }
@@ -717,7 +1011,10 @@ test('document: the statement at the cursor gives its unqualified column of the 
 });
 
 test('document: an unqualified column of a complete statement is known in another statement', () => {
-	assert.deepEqual(firstOf('SELECT id FROM categories WHERE id = 1;\nselect * from categories where |;', 2), ['column:id', 'relation:categories']);
+	assert.deepEqual(firstOf('SELECT id FROM categories WHERE id = 1;\nselect * from categories where |;', 2), [
+		'column:id',
+		'relation:categories',
+	]);
 });
 
 test('document: a qualified column with an alias is known at the cursor', () => {
@@ -763,7 +1060,11 @@ function columnsOf(text: string, name: string): string[] | undefined {
 const prepared = 'prepare items_of_order (integer) as select * from order_items where order_id = $1;\n';
 
 test('session: DEALLOCATE offers the prepared statements first, then ALL and PREPARE', () => {
-	assert.deepEqual(firstOf(`${prepared}deallocate |`, 3), ['preparedStatement:items_of_order', 'keyword:ALL', 'keyword:PREPARE']);
+	assert.deepEqual(firstOf(`${prepared}deallocate |`, 3), [
+		'preparedStatement:items_of_order',
+		'keyword:ALL',
+		'keyword:PREPARE',
+	]);
 	assert.deepEqual(firstOf(`${prepared}deallocate prepare |`, 2), ['preparedStatement:items_of_order', 'keyword:ALL']);
 	assert.equal(suggestAt(`${prepared}deallocate |`).suggestions[0].detail, 'prepared in this text');
 });
@@ -771,7 +1072,9 @@ test('session: DEALLOCATE offers the prepared statements first, then ALL and PRE
 test('session: EXECUTE, EXPLAIN EXECUTE and CREATE TABLE AS EXECUTE offer the prepared statements', () => {
 	assert.deepEqual(firstOf(`${prepared}execute |`, 1), ['preparedStatement:items_of_order']);
 	assert.deepEqual(firstOf(`${prepared}explain execute |`, 1), ['preparedStatement:items_of_order']);
-	assert.deepEqual(firstOf(`${prepared}create table copy_of_items as execute |`, 1), ['preparedStatement:items_of_order']);
+	assert.deepEqual(firstOf(`${prepared}create table copy_of_items as execute |`, 1), [
+		'preparedStatement:items_of_order',
+	]);
 	assert.deepEqual(firstOf(`${prepared}execute items|`, 1), ['preparedStatement:items_of_order']);
 });
 
@@ -782,8 +1085,13 @@ test('session: a PREPARE after the cursor counts too', () => {
 test('session: DEALLOCATE removes a name for the later statements, and a new PREPARE brings it back', () => {
 	assert.deepEqual(labels(suggestAt(`${prepared}deallocate items_of_order;\nexecute |`), 'preparedStatement'), []);
 	assert.deepEqual(labels(suggestAt(`${prepared}deallocate all;\nexecute |`), 'preparedStatement'), []);
-	assert.deepEqual(labels(suggestAt(`execute |;\ndeallocate all;\n${prepared}`), 'preparedStatement'), ['items_of_order']);
-	assert.deepEqual(labels(suggestAt(`${prepared}deallocate items_of_order;\n${prepared}execute |`), 'preparedStatement'), ['items_of_order']);
+	assert.deepEqual(labels(suggestAt(`execute |;\ndeallocate all;\n${prepared}`), 'preparedStatement'), [
+		'items_of_order',
+	]);
+	assert.deepEqual(
+		labels(suggestAt(`${prepared}deallocate items_of_order;\n${prepared}execute |`), 'preparedStatement'),
+		['items_of_order'],
+	);
 });
 
 const declared = 'declare recent_orders cursor for select * from orders;\n';
@@ -796,7 +1104,9 @@ test('session: FETCH, MOVE and CLOSE offer the cursors', () => {
 });
 
 test('session: WHERE CURRENT OF offers the cursors', () => {
-	assert.deepEqual(firstOf(`${declared}update orders set status = 'seen' where current of |`, 1), ['cursor:recent_orders']);
+	assert.deepEqual(firstOf(`${declared}update orders set status = 'seen' where current of |`, 1), [
+		'cursor:recent_orders',
+	]);
 	assert.deepEqual(firstOf(`${declared}delete from orders where current of |`, 1), ['cursor:recent_orders']);
 });
 
@@ -824,7 +1134,16 @@ test('session: LISTEN, NOTIFY and UNLISTEN offer the channels of LISTEN and NOTI
 test('session: a name that a statement defines is not offered at the definition, nor at a plain name position', () => {
 	const text = `${prepared}${declared}savepoint before_import;\nlisten order_events;\n`;
 	const sessionKinds = ['preparedStatement', 'cursor', 'savepoint', 'channel'];
-	for (const position of ['prepare |', 'declare |', 'savepoint |', 'alter table orders rename to |', 'create index | on orders (id)', 'select * from orders |']) {
+	for (
+		const position of [
+			'prepare |',
+			'declare |',
+			'savepoint |',
+			'alter table orders rename to |',
+			'create index | on orders (id)',
+			'select * from orders |',
+		]
+	) {
 		const kinds = suggestAt(`${text}${position}`).suggestions.map((suggestion) => suggestion.kind);
 		includesNone(kinds, sessionKinds);
 	}
@@ -839,7 +1158,12 @@ test('session: the knowledge lists the session names with their origins', () => 
 });
 
 test('session: the session names keep the relations of the prepared query', () => {
-	assert.deepEqual(readDocument(prepared).relations.map((relation) => `${relation.name}[${relation.columns.map((column) => column.name)}]`), ['order_items[order_id]']);
+	assert.deepEqual(
+		readDocument(prepared).relations.map((relation) =>
+			`${relation.name}[${relation.columns.map((column) => column.name)}]`
+		),
+		['order_items[order_id]'],
+	);
 });
 
 // The implicit pg_catalog
@@ -849,7 +1173,11 @@ const withCatalog: SchemaDescription = {
 		...schema.schemas,
 		{
 			name: 'pg_catalog',
-			relations: [{ name: 'pg_class', kind: 'table', columns: [{ name: 'relname' }, { name: 'relkind' }] }, { name: 'users', kind: 'view', columns: [{ name: 'catalog_column' }] }],
+			relations: [{ name: 'pg_class', kind: 'table', columns: [{ name: 'relname' }, { name: 'relkind' }] }, {
+				name: 'users',
+				kind: 'view',
+				columns: [{ name: 'catalog_column' }],
+			}],
 			functions: [{ name: 'count' }],
 			types: ['int4'],
 		},
@@ -864,7 +1192,13 @@ test('pg_catalog: a search path without it still finds its relations, functions 
 });
 
 test('pg_catalog: its relations come after the relations of the named search path', () => {
-	assert.deepEqual(labels(suggestAt('select * from |', withCatalog), 'relation'), ['users', 'orders', 'log', 'Order Items', 'pg_class']);
+	assert.deepEqual(labels(suggestAt('select * from |', withCatalog), 'relation'), [
+		'users',
+		'orders',
+		'log',
+		'Order Items',
+		'pg_class',
+	]);
 });
 
 test('pg_catalog: it comes first for name resolution, as in Postgres', () => {
@@ -886,7 +1220,16 @@ test('pg_catalog: without it in the description, nothing changes', () => {
 
 test('keywords: the common statement keywords come first at the start of a statement', () => {
 	assert.deepEqual(labels(suggestAt('se|')), ['SELECT', 'SET', 'SECURITY LABEL']);
-	assert.deepEqual(labels(suggestAt('|')).slice(0, 8), ['SELECT', 'INSERT INTO', 'UPDATE', 'DELETE FROM', 'WITH', 'CREATE', 'CREATE TABLE', 'ALTER']);
+	assert.deepEqual(labels(suggestAt('|')).slice(0, 8), [
+		'SELECT',
+		'INSERT INTO',
+		'UPDATE',
+		'DELETE FROM',
+		'WITH',
+		'CREATE',
+		'CREATE TABLE',
+		'ALTER',
+	]);
 	// SECURITY LABEL is a statement of Postgres, so the grammar is right to take SECURITY here.
 	assert.ok(syntaxAt('|').keywords.includes('SECURITY'));
 });
@@ -896,7 +1239,11 @@ test('keywords: the common clause keywords come first inside a statement, the re
 	assert.deepEqual(keywords.slice(0, 4), ['WHERE', 'JOIN', 'LEFT JOIN', 'INNER JOIN']);
 	const rest = keywords.slice(keywords.indexOf('CROSS JOIN') + 1);
 	assert.deepEqual(rest, [...rest].sort());
-	assert.deepEqual(labels(suggestAt('select * from users where id = 1 o|', schema), 'keyword').slice(0, 3), ['OR', 'ORDER BY', 'OFFSET']);
+	assert.deepEqual(labels(suggestAt('select * from users where id = 1 o|', schema), 'keyword').slice(0, 3), [
+		'OR',
+		'ORDER BY',
+		'OFFSET',
+	]);
 });
 
 test('keywords: a keyword comes with the keywords that must follow it', () => {
@@ -917,27 +1264,35 @@ test('keywords: a word that the text already has after the cursor is not offered
 });
 
 test('aliases: a select-list alias is a column in ORDER BY and GROUP BY, with the origin statement', () => {
-	for (const text of [
-		'select name as n from users order by |',
-		'select name as n from users group by |',
-		'select name as n from users order by id, |',
-		'select name as n from users order by | limit 5',
-		'select name as n from users order by | for update',
-		'select name n from users union select id from orders order by |',
-	]) {
+	for (
+		const text of [
+			'select name as n from users order by |',
+			'select name as n from users group by |',
+			'select name as n from users order by id, |',
+			'select name as n from users order by | limit 5',
+			'select name as n from users order by | for update',
+			'select name n from users union select id from orders order by |',
+		]
+	) {
 		const alias = suggestAt(text, schema).suggestions.find((suggestion) => suggestion.label === 'n');
-		assert.deepEqual(alias && { kind: alias.kind, origin: alias.origin }, { kind: 'column', origin: 'statement' }, text);
+		assert.deepEqual(
+			alias && { kind: alias.kind, origin: alias.origin },
+			{ kind: 'column', origin: 'statement' },
+			text,
+		);
 	}
 });
 
 test('aliases: a select-list alias is not offered outside a whole ORDER BY or GROUP BY item', () => {
-	for (const text of [
-		'select name as n from users where |',
-		'select name as n, | from users',
-		'select name as n from users order by n + |',
-		'select array_agg(name order by |) as n from users',
-		'select name as n from users group by rollup (|)',
-	]) {
+	for (
+		const text of [
+			'select name as n from users where |',
+			'select name as n, | from users',
+			'select name as n from users order by n + |',
+			'select array_agg(name order by |) as n from users',
+			'select name as n from users group by rollup (|)',
+		]
+	) {
 		assert.ok(!labels(suggestAt(text, schema)).includes('n'), text);
 	}
 });
@@ -953,15 +1308,22 @@ test('ambiguous columns: a name of two relations gives one qualified entry per r
 		],
 	);
 	assert.equal(list.suggestions.find((suggestion) => suggestion.label === 'name')?.insertText, undefined);
-	const unnamed = suggestAt('select | from users, "Order Items", orders', schema).suggestions.filter((suggestion) => suggestion.label === 'id');
+	const unnamed = suggestAt('select | from users, "Order Items", orders', schema).suggestions.filter((suggestion) =>
+		suggestion.label === 'id'
+	);
 	assert.deepEqual(unnamed.map((suggestion) => suggestion.insertText), ['users.id', 'orders.id']);
 });
 
 test('ambiguous columns: a USING join on the name keeps one plain entry', () => {
-	const ids = suggestAt('select | from users join orders using (id)', schema).suggestions.filter((suggestion) => suggestion.label === 'id');
+	const ids = suggestAt('select | from users join orders using (id)', schema).suggestions.filter((suggestion) =>
+		suggestion.label === 'id'
+	);
 	assert.equal(ids.length, 1);
 	assert.equal(ids[0].insertText, undefined);
-	assert.deepEqual(completeScope(...cursor('select | from users join orders using (id, name)')).usingJoins.map((join) => join.columns), [['id', 'name']]);
+	assert.deepEqual(
+		completeScope(...cursor('select | from users join orders using (id, name)')).usingJoins.map((join) => join.columns),
+		[['id', 'name']],
+	);
 });
 
 test('quoted prefix: the replace range starts at the quote, and the names are inserted with quotes', () => {
@@ -975,7 +1337,13 @@ test('quoted prefix: the replace range starts at the quote, and the names are in
 	assert.deepEqual(labels(suggestAt('select * from users where "Em|', schema)), ['Email']);
 	assert.deepEqual(suggestAt('select "|').suggestions.filter((suggestion) => suggestion.kind === 'keyword'), []);
 	// An unclosed quote makes the lexer read on to the next quote. The range still ends at the end of the typed name.
-	for (const text of ['select * from "Ord| where id = 1;\nselect "x" from t', 'select * from "Ord|\nwhere id = 1', 'select * from "Ord|']) {
+	for (
+		const text of [
+			'select * from "Ord| where id = 1;\nselect "x" from t',
+			'select * from "Ord|\nwhere id = 1',
+			'select * from "Ord|',
+		]
+	) {
 		assert.deepEqual(suggestAt(text, schema).replace, { start: 14, end: 18 }, text);
 	}
 	assert.deepEqual(suggestAt('select * from "Or|d where id = 1', schema).replace, { start: 14, end: 18 });
@@ -992,9 +1360,22 @@ test('quoted prefix: the replace range starts at the quote, and the names are in
 
 // The oracle for the scope in ON: generated joins, run in Postgres.
 
-const joinTables: Readonly<Record<string, readonly string[]>> = { ta: ['id', 'a1', 'a2'], tb: ['id', 'b1', 'b2'], tc: ['id', 'c1', 'c2'], td: ['id', 'd1', 'd2'] };
-const joinSchema: SchemaDescription = { schemas: [{ name: 'public', relations: Object.entries(joinTables).map(([name, columns]) => ({ name, kind: 'table', columns: columns.map((column) => ({ name: column })) })) }] };
-
+const joinTables: Readonly<Record<string, readonly string[]>> = {
+	ta: ['id', 'a1', 'a2'],
+	tb: ['id', 'b1', 'b2'],
+	tc: ['id', 'c1', 'c2'],
+	td: ['id', 'd1', 'd2'],
+};
+const joinSchema: SchemaDescription = {
+	schemas: [{
+		name: 'public',
+		relations: Object.entries(joinTables).map(([name, columns]) => ({
+			name,
+			kind: 'table',
+			columns: columns.map((column) => ({ name: column })),
+		})),
+	}],
+};
 
 interface GeneratedJoin {
 	/** The statement with `@` in each ON condition. One of them gets the cursor, the others `true`. */
@@ -1033,7 +1414,11 @@ function generateJoin(random: () => number): GeneratedJoin {
 test('the columns that the scope offers in ON agree with Postgres', async () => {
 	const db = await PGlite.create();
 	try {
-		await db.exec(Object.entries(joinTables).map(([name, columns]) => `create table ${name} (${columns.map((column) => `${column} int`).join(', ')});`).join('\n'));
+		await db.exec(
+			Object.entries(joinTables).map(([name, columns]) =>
+				`create table ${name} (${columns.map((column) => `${column} int`).join(', ')});`
+			).join('\n'),
+		);
 		const random = createRandom(11);
 		let checked = 0;
 		const failures: string[] = [];
@@ -1063,14 +1448,20 @@ test('the columns that the scope offers in ON agree with Postgres', async () => 
 				for (const column of joinTables[name]) {
 					const isAccepted = await accepts(withCursor(`${alias}.${column} is not null`));
 					checked++;
-					if (isAccepted !== visible.has(alias)) failures.push(`${withCursor('|')}: ${alias}.${column} is ${isAccepted ? 'accepted' : 'rejected'} by Postgres`);
+					if (isAccepted !== visible.has(alias)) {
+						failures.push(
+							`${withCursor('|')}: ${alias}.${column} is ${isAccepted ? 'accepted' : 'rejected'} by Postgres`,
+						);
+					}
 				}
 			}
 			// What a suggestion inserts, unqualified or qualified, is accepted too.
 			for (const suggestion of document.suggest(offset).suggestions.filter((entry) => entry.kind === 'column')) {
 				const inserted = suggestion.insertText ?? suggestion.label;
 				checked++;
-				if (!(await accepts(withCursor(`${inserted} is not null`)))) failures.push(`${withCursor('|')}: the suggestion ${inserted} is rejected by Postgres`);
+				if (!(await accepts(withCursor(`${inserted} is not null`)))) {
+					failures.push(`${withCursor('|')}: the suggestion ${inserted} is rejected by Postgres`);
+				}
 			}
 		}
 		assert.deepEqual(failures, []);
@@ -1083,13 +1474,20 @@ test('the columns that the scope offers in ON agree with Postgres', async () => 
 test('scope: a select alias gives the range of its expression', () => {
 	const expressionsAt = (text: string): string[] => {
 		const [source, offset] = cursor(text);
-		return completeScope(source, offset).selectAliases.map(({ name, expression }) => `${name}: ${source.slice(expression.start, expression.end)}`);
+		return completeScope(source, offset).selectAliases.map(({ name, expression }) =>
+			`${name}: ${source.slice(expression.start, expression.end)}`
+		);
 	};
-	assert.deepEqual(expressionsAt("select 1;\nselect a, concat(b, ', x') as place, /* c */ price * 2 total, (select max(z) as inner_name from o) as \"Top\" from t order by pl|"), [
-		"place: concat(b, ', x')",
-		'total: price * 2',
-		'Top: (select max(z) as inner_name from o)',
-	]);
+	assert.deepEqual(
+		expressionsAt(
+			'select 1;\nselect a, concat(b, \', x\') as place, /* c */ price * 2 total, (select max(z) as inner_name from o) as "Top" from t order by pl|',
+		),
+		[
+			"place: concat(b, ', x')",
+			'total: price * 2',
+			'Top: (select max(z) as inner_name from o)',
+		],
+	);
 	assert.deepEqual(expressionsAt('select count(*) as amount from t group by |'), ['amount: count(*)']);
 	assert.deepEqual(expressionsAt('select a as b from t where |'), []);
 });
@@ -1103,5 +1501,8 @@ test('keywords: the common phrases, where the grammar also takes other words', (
 
 test('CREATE DATABASE makes no schema in Postgres', () => {
 	const text = 'CREATE DATABASE shop; SELECT * FROM ';
-	assert.deepEqual(createDocument(text).suggest(text.length).suggestions.filter((suggestion) => suggestion.label === 'shop'), []);
+	assert.deepEqual(
+		createDocument(text).suggest(text.length).suggestions.filter((suggestion) => suggestion.label === 'shop'),
+		[],
+	);
 });

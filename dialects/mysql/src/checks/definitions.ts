@@ -1,8 +1,29 @@
 import type { CheckError, GrammarCheck } from '../../../../shared/parser/dialect.ts';
 import type { CstNode } from '../../../../shared/parser/types.ts';
-import { checkAlterDatabase, checkAlterTablespace, checkCreateDatabase, checkCreateSpatialReferenceSystem, checkCreateTablespace, checkDropObject, checkLogfileGroup, checkServerOptions, checkSrid } from './objects.ts';
+import {
+	checkAlterDatabase,
+	checkAlterTablespace,
+	checkCreateDatabase,
+	checkCreateSpatialReferenceSystem,
+	checkCreateTablespace,
+	checkDropObject,
+	checkLogfileGroup,
+	checkServerOptions,
+	checkSrid,
+} from './objects.ts';
 import { checkOptions, optionsOf, partitionOptions } from './options.ts';
-import { checkAlterTable, checkColumnDefinition, checkCreateIndex, checkCreateTable, checkDropIndex, checkFileAttribute, checkPartitionClause, checkPartitionDefinition, checkPartitionTarget, checkTableConstraint } from './tables.ts';
+import {
+	checkAlterTable,
+	checkColumnDefinition,
+	checkCreateIndex,
+	checkCreateTable,
+	checkDropIndex,
+	checkFileAttribute,
+	checkPartitionClause,
+	checkPartitionDefinition,
+	checkPartitionTarget,
+	checkTableConstraint,
+} from './tables.ts';
 import { checkAlterView, checkCreateView, checkDualityObject, checkDualityPlacement } from './views.ts';
 
 type NodeCheck = (node: CstNode, source: string) => CheckError | undefined;

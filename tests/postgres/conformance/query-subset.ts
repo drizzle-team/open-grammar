@@ -6,11 +6,11 @@
 // The full parser gives the kind: the child of `stmt` in its CST, also in a repaired CST.
 // For a statement of another kind, the query entry point must give a syntax error.
 
-import type { CstNode, ParsedStatement, ParseError } from '../../../shared/parser/types.ts';
 import { buildAst } from '../../../dialects/postgres/src/ast/index.ts';
 import { parse as parsePostgres } from '../../../dialects/postgres/src/dialect.ts';
 import { parse } from '../../../dialects/postgres/src/query/index.ts';
-import { corpusPath, readJson, type CorpusEntry } from './report.ts';
+import type { CstNode, ParsedStatement, ParseError } from '../../../shared/parser/types.ts';
+import { type CorpusEntry, corpusPath, readJson } from './report.ts';
 
 export const subsetKinds: ReadonlySet<string> = new Set(['SelectStmt', 'ViewStmt', 'CreateMatViewStmt']);
 
@@ -47,13 +47,23 @@ export interface SubsetComparison {
 
 function errorText(error: ParseError | undefined): string {
 	if (error === undefined) return 'accepted';
-	return JSON.stringify({ kind: error.kind, message: error.message, code: error.code, start: error.start, end: error.end, detail: error.detail, hint: error.hint });
+	return JSON.stringify({
+		kind: error.kind,
+		message: error.message,
+		code: error.code,
+		start: error.start,
+		end: error.end,
+		detail: error.detail,
+		hint: error.hint,
+	});
 }
 
 /** The text of each statement with its terminator, because the query entry point parses one statement at a time. */
 function statementTexts(sql: string): string[] {
 	const { statements } = parsePostgres(sql);
-	return statements.length < 2 ? [sql] : statements.map((statement) => sql.slice(statement.start, statement.terminator?.end ?? statement.end));
+	return statements.length < 2
+		? [sql]
+		: statements.map((statement) => sql.slice(statement.start, statement.terminator?.end ?? statement.end));
 }
 
 /** Compares the two parsers on each statement of the SQL texts. The statements are parsed one by one. */
@@ -82,7 +92,9 @@ export function compareQuerySubset(texts: readonly string[]): SubsetComparison {
 			const error = parsed.errors[0];
 			if (kind === 'empty') {
 				comparison.empty++;
-				if (errorText(error) !== errorText(fullError)) addDifference(sql, `empty statement: ${errorText(error)} against ${errorText(fullError)}`);
+				if (errorText(error) !== errorText(fullError)) {
+					addDifference(sql, `empty statement: ${errorText(error)} against ${errorText(fullError)}`);
+				}
 			} else if (kind !== undefined && subsetKinds.has(kind)) {
 				comparison.inSubset++;
 				if (errorText(error) !== errorText(fullError)) {
@@ -121,8 +133,10 @@ export function formatSubsetComparison(comparison: SubsetComparison): string {
 	const later = [...comparison.rejectedLater].sort((left, right) => right[1] - left[1]);
 	return [
 		`subset kinds: ${comparison.inSubset} statements, ${comparison.acceptedWithEqualAst} accepted with equal ASTs, ${comparison.rejectedWithSameError} rejected with the same error`,
-		`other kinds: ${comparison.outside} statements, ${comparison.rejectedAtFirstToken} rejected at the first token, ` +
-			`${comparison.rejectedWithLexicalError} with the same lexical error, ${later.reduce((total, [, count]) => total + count, 0)} at a later token`,
+		`other kinds: ${comparison.outside} statements, ${comparison.rejectedAtFirstToken} rejected at the first token, `
+		+ `${comparison.rejectedWithLexicalError} with the same lexical error, ${
+			later.reduce((total, [, count]) => total + count, 0)
+		} at a later token`,
 		`  later token, by first word: ${later.map(([keyword, count]) => `${keyword} ${count}`).join(', ')}`,
 		`unknown kind: ${comparison.unknownKind}, empty: ${comparison.empty}`,
 		`differences: ${comparison.differences.length}`,

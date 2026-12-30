@@ -1,12 +1,21 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { isProduction, matchProduction, readProductionTexts } from '../../../shared/ast/cst.ts';
 import { nodeAt } from '../../../dialects/postgres/src/ast/cst.ts';
 import { tables } from '../../../dialects/postgres/src/generated/tables.ts';
+import {
+	childOf,
+	createCstTransform,
+	type CstNode,
+	type CstNodes,
+	findChild,
+	hasToken,
+	parse,
+	utils,
+} from '../../../dialects/postgres/src/index.ts';
 import { tables as queryTables } from '../../../dialects/postgres/src/query/generated/tables.ts';
 import { parse as parseQuery } from '../../../dialects/postgres/src/query/index.ts';
-import { childOf, createCstTransform, findChild, hasToken, parse, utils, type CstNode, type CstNodes } from '../../../dialects/postgres/src/index.ts';
+import { isProduction, matchProduction, readProductionTexts } from '../../../shared/ast/cst.ts';
 import { assertCstTypesAreFresh, assertCstTypesMatch } from '../../kit/typed-cst.ts';
 
 function findNode<Kind extends keyof CstNodes>(source: string, kind: Kind): CstNodes[Kind] {
@@ -18,7 +27,9 @@ function findNode<Kind extends keyof CstNodes>(source: string, kind: Kind): CstN
 test('the committed CST types equal a fresh build of the grammar definition', () => assertCstTypesAreFresh('postgres'));
 
 test('the children of the nodes of the corpus have the generated types of their production', () => {
-	const corpus = JSON.parse(readFileSync(new URL('../conformance/corpus.json', import.meta.url), 'utf8')) as { readonly sql: string }[];
+	const corpus = JSON.parse(readFileSync(new URL('../conformance/corpus.json', import.meta.url), 'utf8')) as {
+		readonly sql: string;
+	}[];
 	assertCstTypesMatch('postgres', corpus.map(({ sql }) => parse(sql)), 2000);
 });
 
@@ -44,7 +55,8 @@ test('a comparison with the production number gives the exact children', () => {
 	const sum = findNode('SELECT a + b', 'a_expr');
 	assert.equal(sum.production, 2055);
 	if (sum.production !== 2055) return;
-	const [left, operator, right]: readonly [CstNodes['a_expr'], { readonly kind: '+' }, CstNodes['a_expr']] = sum.children;
+	const [left, operator, right]: readonly [CstNodes['a_expr'], { readonly kind: '+' }, CstNodes['a_expr']] =
+		sum.children;
 	assert.deepEqual([left.kind, operator.kind, right.kind], ['a_expr', '+', 'a_expr']);
 	// @ts-expect-error The production has three children.
 	assert.equal(sum.children[3], undefined);
@@ -85,12 +97,21 @@ test('a transform builds the results of its functions and accepts only a node th
 		Typename: string;
 	}
 	const transform = createCstTransform<CstNodes, Results>({
-		columnDef: (node, transform) => ({ name: transform(childOf(node, 'ColId')), type: transform(childOf(node, 'Typename')) }),
+		columnDef: (node, transform) => ({
+			name: transform(childOf(node, 'ColId')),
+			type: transform(childOf(node, 'Typename')),
+		}),
 		ColId: (node) => source.slice(node.start, node.end),
 		Typename: (node) => source.slice(node.start, node.end),
 	});
-	const columns = utils.cst.findAll(parse(source).statements[0].cst, 'columnDef') as CstNode[] as CstNodes['columnDef'][];
-	assert.deepEqual(columns.map((column) => transform(column)), [{ name: 'id', type: 'int[]' }, { name: 'name', type: 'text' }]);
+	const columns = utils.cst.findAll(
+		parse(source).statements[0].cst,
+		'columnDef',
+	) as CstNode[] as CstNodes['columnDef'][];
+	assert.deepEqual(columns.map((column) => transform(column)), [{ name: 'id', type: 'int[]' }, {
+		name: 'name',
+		type: 'text',
+	}]);
 	// @ts-expect-error The transform has no function for ColQualList.
 	assert.throws(() => transform(childOf(columns[0], 'ColQualList')), /no function for the rule ColQualList/);
 });

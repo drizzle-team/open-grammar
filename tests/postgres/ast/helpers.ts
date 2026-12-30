@@ -3,7 +3,10 @@ import type { Expression, Statement, TypeName } from '../../../dialects/postgres
 import { createDocument } from '../../../dialects/postgres/src/document.ts';
 import { astHelpers } from '../../kit/ast-helpers.ts';
 
-export const { ast, data, statementData, expression, expressionData, assertSameAst } = astHelpers<Statement, Expression>(createDocument);
+export const { ast, data, statementData, expression, expressionData, assertSameAst } = astHelpers<
+	Statement,
+	Expression
+>(createDocument);
 
 /** The type of `SELECT CAST(x AS <text>)` as plain data without offsets. */
 export function typeData(text: string): unknown {
@@ -15,10 +18,24 @@ export function typeData(text: string): unknown {
 export const column = (...name: string[]) => ({ kind: 'columnReference', name });
 export const integer = (value: number) => ({ kind: 'integerLiteral', value });
 export const string = (value: string) => ({ kind: 'stringLiteral', value });
-export const binary = (operator: string, left: unknown, right: unknown) => ({ kind: 'binaryExpression', operator: [operator], left, right });
+export const binary = (operator: string, left: unknown, right: unknown) => ({
+	kind: 'binaryExpression',
+	operator: [operator],
+	left,
+	right,
+});
 
 export function type(name: string[], fields: Record<string, unknown> = {}) {
-	return { kind: 'typeName', name, modifiers: [], arrayBounds: [], isSetOf: false, intervalFields: null, isColumnTypeReference: false, ...fields };
+	return {
+		kind: 'typeName',
+		name,
+		modifiers: [],
+		arrayBounds: [],
+		isSetOf: false,
+		intervalFields: null,
+		isColumnTypeReference: false,
+		...fields,
+	};
 }
 
 export function call(name: string[], argumentList: unknown[], fields: Record<string, unknown> = {}) {

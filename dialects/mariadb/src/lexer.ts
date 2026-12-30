@@ -1,4 +1,4 @@
-import { mysqlLexicon, type Lexicon, type VersionComment } from '../../mysql/src/lexer.ts';
+import { type Lexicon, mysqlLexicon, type VersionComment } from '../../mysql/src/lexer.ts';
 import { keywords } from './keywords.ts';
 
 function isDigit(code: number): boolean {

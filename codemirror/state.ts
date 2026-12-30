@@ -1,13 +1,13 @@
 import { highlightingFor } from '@codemirror/language';
-import { Facet, StateEffect, StateField, type EditorState, type Range, type Transaction } from '@codemirror/state';
+import { type EditorState, Facet, type Range, StateEffect, StateField, type Transaction } from '@codemirror/state';
 import { Decoration, type DecorationSet, type EditorView } from '@codemirror/view';
-import { tags, type Tag } from '@lezer/highlight';
+import { type Tag, tags } from '@lezer/highlight';
+import type { ArrangeSuggestions, KeywordCase, SuggestionList } from '../shared/completion/index.ts';
+import type { EditorDialect, SqlDocument } from '../shared/document/sql-document.ts';
+import type { HighlightClass } from '../shared/highlight.ts';
+import type { SchemaDescription } from '../shared/names/index.ts';
 import { lineColumnAt } from '../shared/parser/index.ts';
 import type { ParseErrorKind } from '../shared/parser/types.ts';
-import type { ArrangeSuggestions, KeywordCase, SuggestionList } from '../shared/completion/index.ts';
-import type { SchemaDescription } from '../shared/names/index.ts';
-import type { HighlightClass } from '../shared/highlight.ts';
-import type { EditorDialect, SqlDocument } from '../shared/document/sql-document.ts';
 import type { SuggestionCard } from './cards.ts';
 
 /** The place of a parse error or a name problem, for the line under its message. */
@@ -59,22 +59,37 @@ export interface SqlEditorOptions {
 export type EditorTexts = Required<Omit<SqlEditorTexts, 'relationHint'>> & Pick<SqlEditorTexts, 'relationHint'>;
 
 export const defaultTexts: EditorTexts = {
-	position: ({ code, kind, line, column }) => `${code !== undefined ? `SQLSTATE ${code}, ` : ''}${kind === 'name' ? 'name problem' : `${kind} error`}, line ${line}, column ${column}`,
+	position: ({ code, kind, line, column }) =>
+		`${code !== undefined ? `SQLSTATE ${code}, ` : ''}${
+			kind === 'name' ? 'name problem' : `${kind} error`
+		}, line ${line}, column ${column}`,
 	detail: 'Detail',
 	hint: 'Hint',
 	replacement: (label) => `Use ${label}`,
 };
 
 /** The line under the message of a diagnostic, or null when the texts leave it out. */
-export function positionText(texts: EditorTexts, source: string, start: number, code: string | undefined, kind: ParseErrorKind | 'name'): string | null {
+export function positionText(
+	texts: EditorTexts,
+	source: string,
+	start: number,
+	code: string | undefined,
+	kind: ParseErrorKind | 'name',
+): string | null {
 	if (texts.position === false) return null;
 	const { line, column } = lineColumnAt(source, start);
 	return texts.position({ code, kind, line, column });
 }
 
 /** The tooltip of a diagnostic: the message in bold, the position line, and the lines that follow. */
-export function diagnosticBox(view: EditorView, message: string, position: string | null, lines: readonly string[]): HTMLElement {
-	const create = (tag: string, text: string): HTMLElement => Object.assign(view.dom.ownerDocument.createElement(tag), { textContent: text });
+export function diagnosticBox(
+	view: EditorView,
+	message: string,
+	position: string | null,
+	lines: readonly string[],
+): HTMLElement {
+	const create = (tag: string, text: string): HTMLElement =>
+		Object.assign(view.dom.ownerDocument.createElement(tag), { textContent: text });
 	const box = create('div', '');
 	box.append(create('strong', message));
 	for (const line of position === null ? lines : [position, ...lines]) box.append(create('div', line));
@@ -151,7 +166,9 @@ export const dialectFacet = Facet.define<EditorDialect, EditorDialect | undefine
 
 function dialectOf(state: EditorState): EditorDialect {
 	const dialect = state.facet(dialectFacet);
-	if (dialect === undefined) throw new TypeError('The editor has no dialect. Add an extension of sqlEditor(dialect) to the editor.');
+	if (dialect === undefined) {
+		throw new TypeError('The editor has no dialect. Add an extension of sqlEditor(dialect) to the editor.');
+	}
 	return dialect;
 }
 
@@ -182,7 +199,16 @@ export class EditorParse {
 	readonly isStale: boolean;
 	#suggestions: { readonly offset: number; readonly list: SuggestionList } | undefined;
 
-	constructor(dialect: EditorDialect, document: SqlDocument, source: string, options: SqlEditorOptions, parseMilliseconds: number, decorations: DecorationSet, classes: Record<HighlightClass, string>, isStale: boolean) {
+	constructor(
+		dialect: EditorDialect,
+		document: SqlDocument,
+		source: string,
+		options: SqlEditorOptions,
+		parseMilliseconds: number,
+		decorations: DecorationSet,
+		classes: Record<HighlightClass, string>,
+		isStale: boolean,
+	) {
 		this.dialect = dialect;
 		this.document = document;
 		this.source = source;
@@ -199,8 +225,12 @@ export class EditorParse {
 		document.update(this.source);
 		const options = this.options;
 		if (document.schema !== options.schema) document.setSchema(options.schema);
-		if (document.keywordCase !== (options.keywordCase ?? 'upper')) document.setKeywordCase(options.keywordCase ?? 'upper');
-		if (document.arrangeSuggestions !== options.arrangeSuggestions) document.setArrangeSuggestions(options.arrangeSuggestions);
+		if (document.keywordCase !== (options.keywordCase ?? 'upper')) {
+			document.setKeywordCase(options.keywordCase ?? 'upper');
+		}
+		if (document.arrangeSuggestions !== options.arrangeSuggestions) {
+			document.setArrangeSuggestions(options.arrangeSuggestions);
+		}
 		return document;
 	}
 
@@ -214,19 +244,47 @@ export class EditorParse {
 	}
 
 	withOptions(options: SqlEditorOptions): EditorParse {
-		return new EditorParse(this.dialect, this.document, this.source, options, this.parseMilliseconds, this.decorations, this.classes, this.isStale);
+		return new EditorParse(
+			this.dialect,
+			this.document,
+			this.source,
+			options,
+			this.parseMilliseconds,
+			this.decorations,
+			this.classes,
+			this.isStale,
+		);
 	}
 }
 
-function parse(dialect: EditorDialect, document: SqlDocument, source: string, options: SqlEditorOptions, classes: Record<HighlightClass, string>): EditorParse {
+function parse(
+	dialect: EditorDialect,
+	document: SqlDocument,
+	source: string,
+	options: SqlEditorOptions,
+	classes: Record<HighlightClass, string>,
+): EditorParse {
 	const startTime = performance.now();
 	document.update(source);
-	const marks = Object.fromEntries(Object.entries(classes).map(([tokenClass, name]) => [tokenClass, Decoration.mark({ class: name })])) as Record<HighlightClass, Decoration>;
+	const marks = Object.fromEntries(
+		Object.entries(classes).map(([tokenClass, name]) => [tokenClass, Decoration.mark({ class: name })]),
+	) as Record<HighlightClass, Decoration>;
 	const ranges: Range<Decoration>[] = [];
 	for (const token of document.highlight()) {
-		if (token.end > token.start && token.class !== 'whitespace' && token.class !== 'data') ranges.push(marks[token.class].range(token.start, token.end));
+		if (token.end > token.start && token.class !== 'whitespace' && token.class !== 'data') {
+			ranges.push(marks[token.class].range(token.start, token.end));
+		}
 	}
-	const value = new EditorParse(dialect, document, source, options, performance.now() - startTime, Decoration.set(ranges, true), classes, false);
+	const value = new EditorParse(
+		dialect,
+		document,
+		source,
+		options,
+		performance.now() - startTime,
+		Decoration.set(ranges, true),
+		classes,
+		false,
+	);
 	value.current();
 	return value;
 }
@@ -251,7 +309,15 @@ export const documentField = StateField.define<EditorParse>({
 		const options = optionsAfter(value, transaction);
 		const dialect = dialectOf(transaction.state);
 		// A reconfigure can bring another dialect, whose document must read the whole text again.
-		if (dialect !== value.dialect) return parse(dialect, dialect.createDocument('', options), transaction.state.doc.toString(), options, classesOf(transaction.state));
+		if (dialect !== value.dialect) {
+			return parse(
+				dialect,
+				dialect.createDocument('', options),
+				transaction.state.doc.toString(),
+				options,
+				classesOf(transaction.state),
+			);
+		}
 		const isReparse = transaction.effects.some((effect) => effect.is(reparseEffect));
 		const classes = transaction.reconfigured ? classesOf(transaction.state) : value.classes;
 		const isRestyled = transaction.reconfigured && JSON.stringify(classes) !== JSON.stringify(value.classes);
@@ -259,7 +325,16 @@ export const documentField = StateField.define<EditorParse>({
 			return parse(dialect, value.document, transaction.state.doc.toString(), options, classes);
 		}
 		if (transaction.docChanged) {
-			return new EditorParse(dialect, value.document, transaction.state.doc.toString(), options, value.parseMilliseconds, value.decorations.map(transaction.changes), value.classes, true);
+			return new EditorParse(
+				dialect,
+				value.document,
+				transaction.state.doc.toString(),
+				options,
+				value.parseMilliseconds,
+				value.decorations.map(transaction.changes),
+				value.classes,
+				true,
+			);
 		}
 		return options === value.options ? value : value.withOptions(options);
 	},

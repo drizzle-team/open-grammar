@@ -1,10 +1,18 @@
-import type { NameClause, NamedColumn, NamedRelation, NameDialect, ProblemMessage, ProblemRules, StatementNames } from '../../../shared/problems/name-problems.ts';
-import type { NameRules } from '../../../shared/names/index.ts';
-import type { QualifiedName } from '../../../shared/ast/node.ts';
-import type { CstToken } from '../../../shared/parser/types.ts';
 import { cstOf, findAll } from '../../../shared/ast/cst-walk.ts';
 import { tokensOf } from '../../../shared/ast/cst.ts';
-import { walk, type NodeLike } from '../../../shared/ast/walk.ts';
+import type { QualifiedName } from '../../../shared/ast/node.ts';
+import { type NodeLike, walk } from '../../../shared/ast/walk.ts';
+import type { NameRules } from '../../../shared/names/index.ts';
+import type { CstToken } from '../../../shared/parser/types.ts';
+import type {
+	NameClause,
+	NamedColumn,
+	NameDialect,
+	NamedRelation,
+	ProblemMessage,
+	ProblemRules,
+	StatementNames,
+} from '../../../shared/problems/name-problems.ts';
 import { childFields } from './ast/schema.ts';
 import type { AstNode } from './ast/types/nodes.ts';
 import type { Statement } from './ast/types/statement.ts';
@@ -25,9 +33,38 @@ const queryKinds: ReadonlySet<string> = new Set(['select', 'setOperation', 'inse
  * the server takes (EXPLAIN QUERY TREE of `SELECT name` for each function of system.functions).
  */
 const bareFunctions: readonly string[] = [
-	'DATABASE', 'database', 'SCHEMA', 'schema', 'curdate', 'CURDATE', 'currentDatabase', 'currentHandler', 'currentRequestURL', 'currentUser', 'current_database',
-	'CURRENT_DATABASE', 'current_date', 'CURRENT_DATE', 'current_schema', 'CURRENT_SCHEMA', 'current_timestamp', 'CURRENT_TIMESTAMP', 'current_user', 'CURRENT_USER',
-	'localtime', 'LOCALTIME', 'localtimestamp', 'LOCALTIMESTAMP', 'now', 'NOW', 'session_user', 'SESSION_USER', 'today', 'TODAY', 'user', 'USER',
+	'DATABASE',
+	'database',
+	'SCHEMA',
+	'schema',
+	'curdate',
+	'CURDATE',
+	'currentDatabase',
+	'currentHandler',
+	'currentRequestURL',
+	'currentUser',
+	'current_database',
+	'CURRENT_DATABASE',
+	'current_date',
+	'CURRENT_DATE',
+	'current_schema',
+	'CURRENT_SCHEMA',
+	'current_timestamp',
+	'CURRENT_TIMESTAMP',
+	'current_user',
+	'CURRENT_USER',
+	'localtime',
+	'LOCALTIME',
+	'localtimestamp',
+	'LOCALTIMESTAMP',
+	'now',
+	'NOW',
+	'session_user',
+	'SESSION_USER',
+	'today',
+	'TODAY',
+	'user',
+	'USER',
 ];
 
 /** The first part of each name inside the node. */
@@ -36,7 +73,9 @@ function namesInside(node: NodeLike): string[] {
 	walk(childFields, node as AstNode, {
 		enter(child) {
 			if (child.kind === 'columnReference') names.push(child.name[0]);
-			else if (child.kind === 'allColumns' || child.kind === 'columnsMatcher') names.push(...child.qualifier.slice(0, 1));
+			else if (child.kind === 'allColumns' || child.kind === 'columnsMatcher') {
+				names.push(...child.qualifier.slice(0, 1));
+			}
 		},
 	});
 	return names;
@@ -46,7 +85,9 @@ function namesInside(node: NodeLike): string[] {
 function withNames(query: AstNode): string[] {
 	let first = query;
 	while (first.kind === 'setOperation') first = first.left;
-	return first.kind === 'select' ? (first.with?.expressions ?? []).flatMap((expression) => (expression.alias === null ? [] : [expression.alias])) : [];
+	return first.kind === 'select'
+		? (first.with?.expressions ?? []).flatMap((expression) => (expression.alias === null ? [] : [expression.alias]))
+		: [];
 }
 
 /**
@@ -65,7 +106,9 @@ function definedNames(node: NodeLike): readonly string[] {
 	if (item.kind.startsWith('pipe')) return namesInside(item);
 	switch (item.kind) {
 		case 'lambda':
-			return item.parameters.flatMap((parameter) => (parameter.alias === null ? [parameter.name] : [parameter.name, parameter.alias]));
+			return item.parameters.flatMap((
+				parameter,
+			) => (parameter.alias === null ? [parameter.name] : [parameter.name, parameter.alias]));
 		case 'withExpression':
 		case 'functionSource':
 		case 'streamClause':
@@ -77,11 +120,16 @@ function definedNames(node: NodeLike): readonly string[] {
 		case 'inList':
 			return item.values.length === 1 && item.values[0].kind === 'columnReference' ? [item.values[0].name[0]] : [];
 		case 'arrayElement':
-			return item.expression.kind === 'columnReference' && item.expression.name.length === 1 && item.expression.name[0].toUpperCase() === 'ARRAY' ? [item.expression.name[0]] : [];
+			return item.expression.kind === 'columnReference' && item.expression.name.length === 1
+					&& item.expression.name[0].toUpperCase() === 'ARRAY'
+				? [item.expression.name[0]]
+				: [];
 		case 'columnsExcept':
 		case 'columnsMatcher':
 		case 'columnsApply':
-			return (item.kind === 'columnsApply' ? [item.function] : item.columns).flatMap((column) => (column.kind === 'columnReference' ? [column.name[0]] : []));
+			return (item.kind === 'columnsApply' ? [item.function] : item.columns).flatMap((
+				column,
+			) => (column.kind === 'columnReference' ? [column.name[0]] : []));
 		case 'setOperation':
 			return withNames(item);
 		case 'select': {
@@ -91,8 +139,12 @@ function definedNames(node: NodeLike): readonly string[] {
 				enter(child) {
 					if (child !== item && queryKinds.has(child.kind)) return 'skip';
 					if (child.kind === 'aliasedExpression') names.push(child.alias);
-					else if (child.kind === 'arrayJoin') names.push(...child.targets.flatMap((target) => (target.alias === null ? [] : [target.alias])));
-					else if ((child.kind === 'relation' || child.kind === 'subquerySource' || child.kind === 'functionSource') && 'stream' in child && child.stream !== null) names.push('_time_attribute');
+					else if (child.kind === 'arrayJoin') {
+						names.push(...child.targets.flatMap((target) => (target.alias === null ? [] : [target.alias])));
+					} else if (
+						(child.kind === 'relation' || child.kind === 'subquerySource' || child.kind === 'functionSource')
+						&& 'stream' in child && child.stream !== null
+					) names.push('_time_attribute');
 					return undefined;
 				},
 			});
@@ -139,7 +191,9 @@ export const nameRules: NameRules = {
 	isDatabaseSchema: true,
 	valuesColumnName: (index) => `c${index + 1}`,
 	// A qualified name names its column `a` for a table `t.a`, and `n.a` for a nested column, which the expression does not tell apart.
-	outputName: (expression) => (expression.kind === 'columnReference' && expression.name.length === 1 ? expression.name[0] : undefined),
+	outputName: (
+		expression,
+	) => (expression.kind === 'columnReference' && expression.name.length === 1 ? expression.name[0] : undefined),
 	definedNames,
 	hasColumnPaths: true,
 	canJoinChooseSharedColumn: true,
@@ -176,7 +230,12 @@ function relations(...list: NamedRelation[]): StatementNames {
 }
 
 /** The relation of the first qualified name of the node, with the message of the statement. */
-function relationOf(node: AstNode, name: QualifiedName, message: (name: QualifiedName, schema: string | null) => ProblemMessage = missingTable, index = 0): NamedRelation {
+function relationOf(
+	node: AstNode,
+	name: QualifiedName,
+	message: (name: QualifiedName, schema: string | null) => ProblemMessage = missingTable,
+	index = 0,
+): NamedRelation {
 	return { name, tokens: nameTokensOf(node)[index] ?? [], message: (schema) => message(name, schema) };
 }
 
@@ -199,12 +258,19 @@ function alterTableNames(statement: AlterTable): StatementNames {
 	const columns: NamedColumn[] = [];
 	const positions: NamedColumn[] = [];
 	const expressions: AstNode[] = [];
-	const addsColumns = statement.actions.some((action) => action.kind === 'addElement' && action.element.kind === 'columnDefinition');
-	const missing = (verb: string) => (column: string) => problem(10, `Wrong column name. Cannot find column \`${column}\` to ${verb}`);
+	const addsColumns = statement.actions.some((action) =>
+		action.kind === 'addElement' && action.element.kind === 'columnDefinition'
+	);
+	const missing = (verb: string) => (column: string) =>
+		problem(10, `Wrong column name. Cannot find column \`${column}\` to ${verb}`);
 	for (const action of statement.actions) {
 		switch (action.kind) {
 			case 'alterElement':
-				if (action.objectType === 'column' && action.action !== 'materialize' && !action.hasIfExists) for (const [index, column] of action.names.entries()) columns.push(...columnAt(action, index, column, missing('drop')(column)));
+				if (action.objectType === 'column' && action.action !== 'materialize' && !action.hasIfExists) {
+					for (const [index, column] of action.names.entries()) {
+						columns.push(...columnAt(action, index, column, missing('drop')(column)));
+					}
+				}
 				break;
 			case 'renameColumn':
 				if (!action.hasIfExists) columns.push(...columnAt(action, 0, action.column, missing('rename')(action.column)));
@@ -213,7 +279,16 @@ function alterTableNames(statement: AlterTable): StatementNames {
 				if (!action.hasIfExists) columns.push(...columnAt(action, 0, action.column, missing('comment')(action.column)));
 				break;
 			case 'modifyElement':
-				if (action.element.kind === 'columnDefinition' && !action.hasIfExists) columns.push(...columnAt(action, 0, action.element.name, problem(10, `Wrong column. Cannot find column \`${action.element.name}\` to modify`)));
+				if (action.element.kind === 'columnDefinition' && !action.hasIfExists) {
+					columns.push(
+						...columnAt(
+							action,
+							0,
+							action.element.name,
+							problem(10, `Wrong column. Cannot find column \`${action.element.name}\` to modify`),
+						),
+					);
+				}
 				break;
 			case 'deleteMutation':
 				expressions.push(action.where);
@@ -222,16 +297,27 @@ function alterTableNames(statement: AlterTable): StatementNames {
 				expressions.push(action.where, ...action.assignments.map((assignment) => assignment.value));
 				break;
 		}
-		if ((action.kind === 'addElement' || action.kind === 'modifyElement') && action.position?.after != null) {
+		if (
+			(action.kind === 'addElement' || action.kind === 'modifyElement') && action.position !== null
+			&& action.position.after !== null
+		) {
 			const after = action.position.after;
-			positions.push(...columnAt(action.position, 0, after, problem(16, `Wrong column name. Cannot find column ${after} to insert after`)));
+			positions.push(
+				...columnAt(
+					action.position,
+					0,
+					after,
+					problem(16, `Wrong column name. Cannot find column ${after} to insert after`),
+				),
+			);
 		}
 	}
 	return relations({
 		...relationOf(statement, statement.name, (name) => problem(60, `Could not find table: ${name[name.length - 1]}`)),
 		columns: [...(addsColumns ? [] : columns), ...positions],
 		expressions,
-		expressionMessage: (reference) => problem(47, `Unknown expression or function identifier \`${reference.join('.')}\``),
+		expressionMessage: (reference) =>
+			problem(47, `Unknown expression or function identifier \`${reference.join('.')}\``),
 	});
 }
 
@@ -256,15 +342,37 @@ function statementNames(statement: Statement): StatementNames {
 		case 'queryOutput':
 			return statementNames(statement.statement);
 		case 'explain':
-			return statement.explainType === 'ast' || statement.explainType === 'syntax' || (statement.statement.kind !== 'select' && statement.statement.kind !== 'setOperation') ? noNames : queryNames;
+			return statement.explainType === 'ast' || statement.explainType === 'syntax'
+					|| (statement.statement.kind !== 'select' && statement.statement.kind !== 'setOperation')
+				? noNames
+				: queryNames;
 		case 'createTable':
-			return statement.likeTable === null ? noNames : relations(relationOf(statement, statement.likeTable, (name) => problem(390, `Table \`${name[name.length - 1]}\` doesn't exist`), 1));
+			return statement.likeTable === null
+				? noNames
+				: relations(
+					relationOf(
+						statement,
+						statement.likeTable,
+						(name) => problem(390, `Table \`${name[name.length - 1]}\` doesn't exist`),
+						1,
+					),
+				);
 		case 'drop':
 		case 'detach':
-			if (statement.hasIfExists || statement.objectType === 'database' || statement.objectType === 'function') return noNames;
-			return relations(...statement.objects.map((object) => ({ name: object.name, tokens: tokensOf(cstOf(object)), message: (schema: string | null) => missingTable(object.name, schema) })));
+			if (statement.hasIfExists || statement.objectType === 'database' || statement.objectType === 'function') {
+				return noNames;
+			}
+			return relations(
+				...statement.objects.map((object) => ({
+					name: object.name,
+					tokens: tokensOf(cstOf(object)),
+					message: (schema: string | null) => missingTable(object.name, schema),
+				})),
+			);
 		case 'truncate':
-			return statement.hasIfExists || statement.objectType === 'database' || statement.objectType === 'allTables' ? noNames : relations(relationOf(statement, statement.name));
+			return statement.hasIfExists || statement.objectType === 'database' || statement.objectType === 'allTables'
+				? noNames
+				: relations(relationOf(statement, statement.name));
 		case 'optimize':
 			return relations(relationOf(statement, statement.name));
 		case 'checkTable':
@@ -272,15 +380,32 @@ function statementNames(statement: Statement): StatementNames {
 		case 'describe':
 			return statement.table?.kind === 'relation' ? relations(relationOf(statement, statement.table.name)) : noNames;
 		case 'renameObjects':
-			return statement.hasIfExists || statement.objectType === 'database' ? noNames : relations(...statement.pairs.map((pair, index) => relationOf(statement, pair.from, missingRenamedTable, index * 2)));
+			return statement.hasIfExists || statement.objectType === 'database'
+				? noNames
+				: relations(
+					...statement.pairs.map((pair, index) => relationOf(statement, pair.from, missingRenamedTable, index * 2)),
+				);
 		case 'exchange':
-			return relations(relationOf(statement, statement.left, missingRenamedTable), relationOf(statement, statement.right, missingRenamedTable, 1));
+			return relations(
+				relationOf(statement, statement.left, missingRenamedTable),
+				relationOf(statement, statement.right, missingRenamedTable, 1),
+			);
 		case 'alterTable':
 			return alterTableNames(statement);
 		case 'createIndex':
-			return relations(relationOf(statement, statement.table, (name) => problem(60, `Could not find table: ${name[name.length - 1]}`)));
+			return relations(
+				relationOf(statement, statement.table, (name) => problem(60, `Could not find table: ${name[name.length - 1]}`)),
+			);
 		case 'dropIndex':
-			return statement.hasIfExists ? noNames : relations(relationOf(statement, statement.table, (name) => problem(60, `Could not find table: ${name[name.length - 1]}`)));
+			return statement.hasIfExists
+				? noNames
+				: relations(
+					relationOf(
+						statement,
+						statement.table,
+						(name) => problem(60, `Could not find table: ${name[name.length - 1]}`),
+					),
+				);
 		case 'update':
 		case 'existsObject':
 		case 'show':
@@ -360,7 +485,18 @@ export const problemRules: ProblemRules = {
  */
 const breakingWords: ReadonlySet<string> = new Set([
 	...keywords.filter((keyword) => !keyword.isBareLabel).map((keyword) => keyword.name.toUpperCase()),
-	'NOT', 'INTERVAL', 'CASE', 'DATE', 'TIMESTAMP', 'EXISTS', 'SOME', 'NULL', 'TRUE', 'FALSE', 'DISTINCT', 'TOP',
+	'NOT',
+	'INTERVAL',
+	'CASE',
+	'DATE',
+	'TIMESTAMP',
+	'EXISTS',
+	'SOME',
+	'NULL',
+	'TRUE',
+	'FALSE',
+	'DISTINCT',
+	'TOP',
 ]);
 
 /** True for a name that the lexer does not read as one plain word, or that the parser reads as something else. */

@@ -11,27 +11,46 @@
 import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import type { ParseResult } from '../shared/parser/types.ts';
-import type { SqlDocument as SharedSqlDocument } from '../shared/document/sql-document.ts';
 import { dialects } from '../dialects/index.ts';
+import type { SqlDocument as SharedSqlDocument } from '../shared/document/sql-document.ts';
+import type { ParseResult } from '../shared/parser/types.ts';
 import type { DialectKit } from '../tests/kit/dialect.ts';
 
 const repositoryDir = resolve(fileURLToPath(import.meta.url), '..', '..');
-const dialectName = process.argv.includes('--dialect') ? process.argv[process.argv.indexOf('--dialect') + 1] : 'postgres';
+const dialectName = process.argv.includes('--dialect')
+	? process.argv[process.argv.indexOf('--dialect') + 1]
+	: 'postgres';
 const dialect = dialects.find((item) => item.name === dialectName);
-if (dialect === undefined) throw new Error(`The list of dialects in dialects/index.ts has no dialect ${dialectName}. Give one of ${dialects.map((item) => item.name).join(', ')}.`);
+if (dialect === undefined) {
+	throw new Error(
+		`The list of dialects in dialects/index.ts has no dialect ${dialectName}. Give one of ${
+			dialects.map((item) => item.name).join(', ')
+		}.`,
+	);
+}
 /** True for a dialect without the pure functions of Postgres. */
 const isDocumentOnly = dialectName !== 'postgres';
 type SqlDocument = Pick<SharedSqlDocument, 'source' | 'statements' | 'update' | 'suggest' | 'highlight' | 'ast'>;
-const { createDocument } = (await import(pathToFileURL(join(repositoryDir, dialect.entryPoints[0].file)).href)) as { createDocument: (source: string) => SqlDocument };
-if (dialect.kit === null || !dialect.hasEditor) throw new Error(`The dialect ${dialectName} has no document with the completion and the highlighting to measure.`);
-const kitPaths = [dialect.kit, ...dialects.filter((item) => item.name === dialect.base).flatMap((item) => (item.kit === null ? [] : [item.kit]))];
-const kits = await Promise.all(kitPaths.map(async (path) => ((await import(pathToFileURL(join(repositoryDir, path)).href)) as { kit: DialectKit<object> }).kit));
+const { createDocument } = (await import(pathToFileURL(join(repositoryDir, dialect.entryPoints[0].file)).href)) as {
+	createDocument: (source: string) => SqlDocument;
+};
+if (dialect.kit === null || !dialect.hasEditor) {
+	throw new Error(`The dialect ${dialectName} has no document with the completion and the highlighting to measure.`);
+}
+const kitPaths = [
+	dialect.kit,
+	...dialects.filter((item) => item.name === dialect.base).flatMap((item) => (item.kit === null ? [] : [item.kit])),
+];
+const kits = await Promise.all(
+	kitPaths.map(async (path) =>
+		((await import(pathToFileURL(join(repositoryDir, path)).href)) as { kit: DialectKit<object> }).kit
+	),
+);
 const statements = kits.flatMap((kit) =>
 	kit
 		.corpus()
 		.filter((text) => text.isAccepted && Object.keys(text.options).length === 0)
-		.map((text) => text.sql),
+		.map((text) => text.sql)
 );
 
 function textOf(count: number, first = 0): string {
@@ -60,7 +79,8 @@ async function loadPure(): Promise<PureFunctions> {
 	if (baselineIndex >= 0) {
 		const root = resolve(argumentList[baselineIndex + 1]);
 		const postgres = (await import(pathToFileURL(join(root, 'src', 'postgres', 'index.ts')).href)) as PureFunctions;
-		const completion = (await import(pathToFileURL(join(root, 'src', 'postgres', 'completion', 'index.ts')).href)) as PureFunctions;
+		const completion =
+			(await import(pathToFileURL(join(root, 'src', 'postgres', 'completion', 'index.ts')).href)) as PureFunctions;
 		return { parse: postgres.parse, highlightTokens: postgres.highlightTokens, suggest: completion.suggest };
 	}
 	const { parse } = await import('../dialects/postgres/src/dialect.ts');
@@ -106,9 +126,21 @@ function editsOf(document: SqlDocument, count: number): Edit[] {
 	const firstPoint = wordEnd(document, 0);
 	const pastePoint = document.statements[middle].terminator?.end ?? source.length;
 	return [
-		{ name: 'one character in the middle', source: (run) => `${source.slice(0, middlePoint)}${insertions[run]}${source.slice(middlePoint)}`, statement: middle },
-		{ name: 'one character in the first statement', source: (run) => `${source.slice(0, firstPoint)}${insertions[run]}${source.slice(firstPoint)}`, statement: 0 },
-		{ name: 'paste of 50 statements', source: (run) => `${source.slice(0, pastePoint)}\n${textOf(50, count + run * 50)}${source.slice(pastePoint)}`, statement: middle + 1 },
+		{
+			name: 'one character in the middle',
+			source: (run) => `${source.slice(0, middlePoint)}${insertions[run]}${source.slice(middlePoint)}`,
+			statement: middle,
+		},
+		{
+			name: 'one character in the first statement',
+			source: (run) => `${source.slice(0, firstPoint)}${insertions[run]}${source.slice(firstPoint)}`,
+			statement: 0,
+		},
+		{
+			name: 'paste of 50 statements',
+			source: (run) => `${source.slice(0, pastePoint)}\n${textOf(50, count + run * 50)}${source.slice(pastePoint)}`,
+			statement: middle + 1,
+		},
 	];
 }
 
@@ -131,7 +163,12 @@ const gc = (globalThis as { gc?: () => void }).gc;
 for (const count of [300, 5000]) {
 	const source = textOf(count);
 	console.log(`\n${count} statements, ${source.length} characters`);
-	const cold = execFileSync(process.execPath, [fileURLToPath(import.meta.url), '--cold', String(count), ...(isDocumentOnly ? ['--dialect', dialectName] : [])], { encoding: 'utf8' }).trim();
+	const cold = execFileSync(process.execPath, [
+		fileURLToPath(import.meta.url),
+		'--cold',
+		String(count),
+		...(isDocumentOnly ? ['--dialect', dialectName] : []),
+	], { encoding: 'utf8' }).trim();
 	console.log(`createDocument, cold process: ${cold} ms`);
 	const createTimes: number[] = [];
 	const firstSuggestTimes: number[] = [];
@@ -141,12 +178,24 @@ for (const count of [300, 5000]) {
 		firstSuggestTimes.push(timed(() => document?.suggest(source.length)));
 	}
 	console.log(`createDocument, warm process: ${format(median(createTimes))} ms`);
-	console.log(`suggest on a new instance, which reads the knowledge of all statements: ${format(median(firstSuggestTimes))} ms`);
+	console.log(
+		`suggest on a new instance, which reads the knowledge of all statements: ${format(median(firstSuggestTimes))} ms`,
+	);
 
 	const reference = createDocument(source);
 	for (const edit of editsOf(reference, count)) {
-		const rows: Record<string, number[]> = { update: [], 'suggest, first call': [], 'suggest, second call': [], highlight: [] };
-		const pureRows: Record<string, number[]> = { parse: [], highlightTokens: [], 'suggest, first call': [], 'suggest, second call': [] };
+		const rows: Record<string, number[]> = {
+			update: [],
+			'suggest, first call': [],
+			'suggest, second call': [],
+			highlight: [],
+		};
+		const pureRows: Record<string, number[]> = {
+			parse: [],
+			highlightTokens: [],
+			'suggest, first call': [],
+			'suggest, second call': [],
+		};
 		for (let run = 0; run < repeats; run++) {
 			// An editor has asked for suggestions and highlighting before the edit, so the caches are filled.
 			const edited = edit.source(run);
@@ -194,8 +243,14 @@ if (gc !== undefined) {
 	gc();
 	const afterAll = process.memoryUsage().heapUsed;
 	const megabytes = (bytes: number): string => (bytes / 1024 / 1024).toFixed(1);
-	console.log(`\nRetained heap for 5000 statements: ${megabytes(afterCreate - before)} MB after createDocument, ${megabytes(afterAll - before)} MB with the knowledge, the highlighting and all ASTs`);
-	console.log(`The source text is ${megabytes(source.length * 2)} MB as UTF-16. Statements: ${document.statements.length}.`);
+	console.log(
+		`\nRetained heap for 5000 statements: ${megabytes(afterCreate - before)} MB after createDocument, ${
+			megabytes(afterAll - before)
+		} MB with the knowledge, the highlighting and all ASTs`,
+	);
+	console.log(
+		`The source text is ${megabytes(source.length * 2)} MB as UTF-16. Statements: ${document.statements.length}.`,
+	);
 } else {
 	console.log('\nRun with --expose-gc for the memory numbers.');
 }

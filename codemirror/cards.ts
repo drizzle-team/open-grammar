@@ -1,6 +1,6 @@
 import type { EditorState } from '@codemirror/state';
-import type { SchemaNamespace, SchemaRelation } from '../shared/names/index.ts';
 import type { ScopeName, Suggestion, SuggestionRelation } from '../shared/completion/index.ts';
+import type { SchemaNamespace, SchemaRelation } from '../shared/names/index.ts';
 import { documentField } from './state.ts';
 
 /** What the popup shows next to the selected entry. */
@@ -25,7 +25,9 @@ function nameOf({ relation, alias }: ScopeName): string {
 }
 
 function find(schemas: readonly SchemaNamespace[], name: SuggestionRelation): SchemaRelation | undefined {
-	return schemas.find((schema) => schema.name === name.schema)?.relations.find((relation) => relation.name === name.name);
+	return schemas.find((schema) => schema.name === name.schema)?.relations.find((relation) =>
+		relation.name === name.name
+	);
 }
 
 /** The card of a suggestion at an offset, or null when nothing more is known than the entry shows. */
@@ -59,16 +61,22 @@ export function cardOf(state: EditorState, suggestion: Suggestion, offset: numbe
 					...row('Type', column.type),
 					...row('Primary key', column.isPrimaryKey === true && 'yes'),
 					...row('References', key && `${key.references.name}.${key.references.columns[key.columns.indexOf(label)]}`),
-					...row('Nullable', column.isPrimaryKey !== true && column.isNotNull !== undefined && (column.isNotNull ? 'no' : 'yes')),
+					...row(
+						'Nullable',
+						column.isPrimaryKey !== true && column.isNotNull !== undefined && (column.isNotNull ? 'no' : 'yes'),
+					),
 				],
 			};
 		}
 		case 'relation':
 		case 'alias': {
-			const scope = suggestion.schema === undefined ? document.scopeAt(offset).relations.find((item) => (item.alias ?? item.name) === label) : undefined;
+			const scope = suggestion.schema === undefined
+				? document.scopeAt(offset).relations.find((item) => (item.alias ?? item.name) === label)
+				: undefined;
 			const name = scope?.name ?? label;
 			const path = document.schema?.searchPath ?? dialect.defaultSearchPath(schemas.map((item) => item.name));
-			const schema = suggestion.schema ?? scope?.schema ?? path.find((item) => find(schemas, { name, schema: item }) !== undefined);
+			const schema = suggestion.schema ?? scope?.schema
+				?? path.find((item) => find(schemas, { name, schema: item }) !== undefined);
 			const relation = find(schemas, { name, ...(schema !== undefined ? { schema } : {}) });
 			if (relation === undefined) return null;
 			return {

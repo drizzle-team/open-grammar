@@ -9,7 +9,9 @@ import { output_clauses, select_statement } from './queries.ts';
 export const statement_or_empty = rule(() => optional(parallel_statements));
 
 /** Statements joined by PARALLEL WITH, which run at the same time. */
-export const parallel_statements = rule(() => choice(statement, sequence(parallel_statements, k.PARALLEL, k.WITH, statement)));
+export const parallel_statements = rule(() =>
+	choice(statement, sequence(parallel_statements, k.PARALLEL, k.WITH, statement))
+);
 
 export const statement = rule(() => choice(query_statement, non_query_statement));
 

@@ -1,6 +1,6 @@
-import type { CstNodes } from '../../generated/cst.ts';
-import { wordOf, type BuildContext } from '../cst.ts';
 import { childOf, createImpliedNode, createNode, findChild, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import type { CstNodes } from '../../generated/cst.ts';
+import { type BuildContext, wordOf } from '../cst.ts';
 import type { AlterPolicy, CreatePolicy, RoleSpecification } from '../types/access.ts';
 import type { Expression } from '../types/expressions.ts';
 import { buildOptionalExpression } from './expressions.ts';
@@ -24,7 +24,10 @@ function buildCommand(node: CstNodes['RowSecurityDefaultForCmd']): CreatePolicy[
 	return value;
 }
 
-function buildPolicyExpression(ctx: BuildContext, node: CstNodes['RowSecurityOptionalExpr' | 'RowSecurityOptionalWithCheck']): Expression | null {
+function buildPolicyExpression(
+	ctx: BuildContext,
+	node: CstNodes['RowSecurityOptionalExpr' | 'RowSecurityOptionalWithCheck'],
+): Expression | null {
 	return buildOptionalExpression(ctx, findChild(node, 'a_expr'));
 }
 
@@ -40,7 +43,9 @@ export function buildCreatePolicy(ctx: BuildContext, node: CstNodes['CreatePolic
 		// The grammar check accepts only `permissive` and `restrictive` after AS.
 		isPermissive: permissive.children.length === 0 || wordOf(ctx.source, permissive.children[1]) === 'permissive',
 		command: buildCommand(childOf(node, 'RowSecurityDefaultForCmd')),
-		roles: roles === null ? [createImpliedNode<RoleSpecification>(toRole, { kind: 'roleSpecification', roleType: 'public', name: null })] : buildRoleList(ctx, roles),
+		roles: roles === null
+			? [createImpliedNode<RoleSpecification>(toRole, { kind: 'roleSpecification', roleType: 'public', name: null })]
+			: buildRoleList(ctx, roles),
 		using: buildPolicyExpression(ctx, childOf(node, 'RowSecurityOptionalExpr')),
 		withCheck: buildPolicyExpression(ctx, childOf(node, 'RowSecurityOptionalWithCheck')),
 	});

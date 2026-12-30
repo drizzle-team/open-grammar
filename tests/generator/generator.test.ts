@@ -1,19 +1,21 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { postgresGrammar } from '../../dialects/postgres/grammar/postgres.ts';
+import { grammarPath } from '../../dialects/postgres/import/bison.ts';
 import { bisonPath, readParserArrays, readReport, runBison, symbolNameOf } from '../../generator/bison/bison.ts';
-import { actionOf, type Automaton } from '../../generator/lalr.ts';
 import { compileGrammar } from '../../generator/compile.ts';
 import { readGrammar } from '../../generator/grammar-reader.ts';
-import { productionHash } from '../../generator/writer.ts';
+import { actionOf, type Automaton } from '../../generator/lalr.ts';
 import { buildTables, findLookupMismatches } from '../../generator/main.ts';
-import { grammarPath } from '../../dialects/postgres/import/bison.ts';
-import { postgresGrammar } from '../../dialects/postgres/grammar/postgres.ts';
+import { productionHash } from '../../generator/writer.ts';
 import { actionFor, defaultReductionOf, gotoFor, type Tables } from '../../shared/parser/tables.ts';
 
-const skip = existsSync(bisonPath) ? false : `Bison is not installed at ${bisonPath}. Set BISON to the path of Bison 3.8.2.`;
+const skip = existsSync(bisonPath)
+	? false
+	: `Bison is not installed at ${bisonPath}. Set BISON to the path of Bison 3.8.2.`;
 
 /** The kernel of each state in the Bison XML report, as sorted `rule.dot` keys with the rule numbers of the tables. */
 function readReportKernels(xml: string): string[] {
@@ -70,7 +72,10 @@ function compareWithReport(automaton: Automaton, xml: string): Comparison {
 	}
 	for (let rule = 1; rule < report.rules.length; rule++) {
 		const expected = report.rules[rule];
-		if (grammar.ruleLeftSides[rule] !== expected.leftSide || grammar.ruleRightSides[rule]?.join() !== expected.rightSide.join()) {
+		if (
+			grammar.ruleLeftSides[rule] !== expected.leftSide
+			|| grammar.ruleRightSides[rule]?.join() !== expected.rightSide.join()
+		) {
 			addMismatch(`rule ${rule}: the left side or the right side differ`);
 		}
 	}
@@ -89,7 +94,10 @@ function compareWithReport(automaton: Automaton, xml: string): Comparison {
 		return { mismatches, bisonStates };
 	}
 
-	const describe = (action: number, isShift: boolean): string => (isShift ? `shift ${action}` : action < 0 ? `reduce ${-action}` : 'error');
+	const describe = (
+		action: number,
+		isShift: boolean,
+	): string => (isShift ? `shift ${action}` : action < 0 ? `reduce ${-action}` : 'error');
 	for (let state = 0; state < automaton.states.length; state++) {
 		const mine = automaton.states[state];
 		const expected = report.states[bisonStates[state]];
@@ -122,7 +130,9 @@ function compareWithReport(automaton: Automaton, xml: string): Comparison {
 		const expectedDefault = expected.defaultReduction === 0 ? 'error' : `reduce ${expected.defaultReduction}`;
 		for (let terminal = 0; terminal < grammar.terminalCount; terminal++) {
 			const action = mine.actionRow[terminal];
-			const text = action > 0 ? describe(bisonStates[action], true) : describe(actionOf(automaton, state, terminal), false);
+			const text = action > 0
+				? describe(bisonStates[action], true)
+				: describe(actionOf(automaton, state, terminal), false);
 			const expectedText = expectedActions.get(terminal) ?? expectedDefault;
 			if (text !== expectedText) {
 				addMismatch(`state ${state}, terminal ${grammar.symbolNames[terminal]}: ${text} against ${expectedText}`);
@@ -231,14 +241,33 @@ for (const [name, source] of Object.entries(smallGrammars)) {
 			const expected = bisonTables(output.parserSource);
 			assert.equal(tables.stateCount, expected.stateCount);
 			assert.equal(tables.finalState, expected.finalState);
-			assert.deepEqual(tables.symbolNames.slice(3), readParserArrays(output.parserSource).names.slice(3).map(symbolNameOf));
+			assert.deepEqual(
+				tables.symbolNames.slice(3),
+				readParserArrays(output.parserSource).names.slice(3).map(symbolNameOf),
+			);
 			for (let state = 0; state < tables.stateCount; state++) {
-				assert.equal(defaultReductionOf(tables, state), defaultReductionOf(expected, state), `default reduction of state ${state}`);
+				assert.equal(
+					defaultReductionOf(tables, state),
+					defaultReductionOf(expected, state),
+					`default reduction of state ${state}`,
+				);
 				for (let terminal = 0; terminal < tables.terminalCount; terminal++) {
-					assert.equal(actionFor(tables, state, terminal), actionFor(expected, state, terminal), `state ${state}, terminal ${terminal}`);
+					assert.equal(
+						actionFor(tables, state, terminal),
+						actionFor(expected, state, terminal),
+						`state ${state}, terminal ${terminal}`,
+					);
 				}
-				for (const nonterminal of automaton.states[state].transitionSymbols.filter((symbol) => symbol >= tables.terminalCount)) {
-					assert.equal(gotoFor(tables, state, nonterminal), gotoFor(expected, state, nonterminal), `state ${state}, goto ${nonterminal}`);
+				for (
+					const nonterminal of automaton.states[state].transitionSymbols.filter((symbol) =>
+						symbol >= tables.terminalCount
+					)
+				) {
+					assert.equal(
+						gotoFor(tables, state, nonterminal),
+						gotoFor(expected, state, nonterminal),
+						`state ${state}, goto ${nonterminal}`,
+					);
 				}
 			}
 		} finally {
@@ -253,7 +282,10 @@ test('an unresolved conflict stops the build and names the rules', () => {
 %%
 stmt: IF OTHER THEN stmt | IF OTHER THEN stmt ELSE stmt | OTHER ;
 `;
-	assert.throws(() => buildTables(readGrammar(source)), /1 shift\/reduce and 0 reduce\/reduce conflicts[\s\S]*shift\/reduce on ELSE: stmt: IF OTHER THEN stmt \(line 4\)/);
+	assert.throws(
+		() => buildTables(readGrammar(source)),
+		/1 shift\/reduce and 0 reduce\/reduce conflicts[\s\S]*shift\/reduce on ELSE: stmt: IF OTHER THEN stmt \(line 4\)/,
+	);
 });
 
 test('a production hash ignores whitespace and comments, but not code or string text', () => {

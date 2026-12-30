@@ -1,6 +1,14 @@
 import type { ProblemRules, StatementNames } from '../../../shared/problems/name-problems.ts';
+import {
+	alterTableNames,
+	createIndexNames,
+	createTriggerNames,
+	dropNames,
+	noNames,
+	problemRules as sqliteProblemRules,
+	queryNames,
+} from '../../sqlite/src/names.ts';
 import type { LibsqlNodes } from './ast/types/nodes.ts';
-import { alterTableNames, createIndexNames, createTriggerNames, dropNames, noNames, problemRules as sqliteProblemRules, queryNames } from '../../sqlite/src/names.ts';
 
 /** The names that libSQL checks: those of SQLite. A function of CREATE FUNCTION names no table. */
 function statementNames(statement: LibsqlNodes['statement']): StatementNames {

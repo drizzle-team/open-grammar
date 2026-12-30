@@ -16,12 +16,47 @@ import type { CstElement, CstToken } from '../../../../shared/parser/types.ts';
 import { keywords } from '../generated/keywords.ts';
 import { describeSyntaxError } from '../token-filter.ts';
 
-const unreservedKinds: ReadonlySet<string> = new Set(keywords.filter((keyword) => keyword.category === 'unreserved').map((keyword) => keyword.token));
-const reservedKinds: ReadonlySet<string> = new Set(keywords.filter((keyword) => keyword.category === 'reserved').map((keyword) => keyword.token));
+const unreservedKinds: ReadonlySet<string> = new Set(
+	keywords.filter((keyword) => keyword.category === 'unreserved').map((keyword) => keyword.token),
+);
+const reservedKinds: ReadonlySet<string> = new Set(
+	keywords.filter((keyword) => keyword.category === 'reserved').map((keyword) => keyword.token),
+);
 /** The reserved words that an expression can hold. */
 const expressionWords: ReadonlySet<string> = new Set([
-	'NULL', 'NOT', 'AND', 'OR', 'IS', 'IN', 'LIKE', 'ESCAPE', 'BETWEEN', 'CASE', 'WHEN', 'THEN', 'ELSE', 'END', 'COLLATE', 'EXISTS', 'ALL', 'ANY', 'SOME', 'CONVERT',
-	'LEFT', 'RIGHT', 'COALESCE', 'NULLIF', 'CURRENT_TIMESTAMP', 'CURRENT_USER', 'SESSION_USER', 'SYSTEM_USER', 'USER', 'IDENTITY', 'SELECT', 'FROM', 'WHERE',
+	'NULL',
+	'NOT',
+	'AND',
+	'OR',
+	'IS',
+	'IN',
+	'LIKE',
+	'ESCAPE',
+	'BETWEEN',
+	'CASE',
+	'WHEN',
+	'THEN',
+	'ELSE',
+	'END',
+	'COLLATE',
+	'EXISTS',
+	'ALL',
+	'ANY',
+	'SOME',
+	'CONVERT',
+	'LEFT',
+	'RIGHT',
+	'COALESCE',
+	'NULLIF',
+	'CURRENT_TIMESTAMP',
+	'CURRENT_USER',
+	'SESSION_USER',
+	'SYSTEM_USER',
+	'USER',
+	'IDENTITY',
+	'SELECT',
+	'FROM',
+	'WHERE',
 ]);
 
 /** A word of the text: a token, or one word of a token that the filter made from several words, such as IF_EXISTS. */
@@ -104,7 +139,22 @@ export function compilePattern(text: string): Pattern {
 }
 
 /** The kinds of the filter that join words, which a pattern names word by word. */
-const joinedKinds: ReadonlySet<string> = new Set(['IF_EXISTS', 'END_CONVERSATION', 'START_UPDATE', 'MERGE_RANGE', 'DML_EVENT', 'NULL_ON_NULL', 'ABSENT_ON_NULL', 'AT_TIME_ZONE', 'NEXT_VALUE_FOR', 'WITHIN_GROUP', 'NULLS_TREATMENT', 'FOR_SYSTEM_TIME', 'FOR_PATH', 'WITH_CHECK_OPTION']);
+const joinedKinds: ReadonlySet<string> = new Set([
+	'IF_EXISTS',
+	'END_CONVERSATION',
+	'START_UPDATE',
+	'MERGE_RANGE',
+	'DML_EVENT',
+	'NULL_ON_NULL',
+	'ABSENT_ON_NULL',
+	'AT_TIME_ZONE',
+	'NEXT_VALUE_FOR',
+	'WITHIN_GROUP',
+	'NULLS_TREATMENT',
+	'FOR_SYSTEM_TIME',
+	'FOR_PATH',
+	'WITH_CHECK_OPTION',
+]);
 
 function tokensOf(element: CstElement, into: CstToken[]): CstToken[] {
 	if (element.type === 'token') {
@@ -120,17 +170,30 @@ export function wordsOf(source: string, node: CstElement): Word[] {
 		const text = source.slice(token.start, token.end);
 		if (!joinedKinds.has(token.kind)) {
 			const isQuoted = token.kind === 'QUOTED_IDENT';
-			words.push({ kind: token.kind, text: isQuoted ? text.slice(1, -1).toUpperCase() : text.toUpperCase(), start: token.start, end: token.end });
+			words.push({
+				kind: token.kind,
+				text: isQuoted ? text.slice(1, -1).toUpperCase() : text.toUpperCase(),
+				start: token.start,
+				end: token.end,
+			});
 			continue;
 		}
-		for (const match of text.matchAll(/\S+/g)) words.push({ kind: 'IDENT', text: match[0].toUpperCase(), start: token.start + match.index, end: token.start + match.index + match[0].length });
+		for (const match of text.matchAll(/\S+/g)) {
+			words.push({
+				kind: 'IDENT',
+				text: match[0].toUpperCase(),
+				start: token.start + match.index,
+				end: token.start + match.index + match[0].length,
+			});
+		}
 	}
 	return words;
 }
 
 /** A name, which can be a word that is no reserved word. A name in quotes is never empty. */
 function isName(word: Word): boolean {
-	return word.kind === 'IDENT' || (word.kind === 'QUOTED_IDENT' && word.text.length > 0) || unreservedKinds.has(word.kind);
+	return word.kind === 'IDENT' || (word.kind === 'QUOTED_IDENT' && word.text.length > 0)
+		|| unreservedKinds.has(word.kind);
 }
 
 /** The classes of the notation. A class takes the words from `index` and gives the index after them, or -1. */
@@ -162,7 +225,9 @@ const classes: Readonly<Record<string, (words: readonly Word[], index: number) =
 	/** A name of one or two parts, such as `dbo.t`, for the objects that a database name cannot qualify. */
 	'schema-name': (words, index) => {
 		if (words[index] === undefined || !isName(words[index])) return -1;
-		return words[index + 1]?.text === '.' && words[index + 2] !== undefined && isName(words[index + 2]) ? index + 3 : index + 1;
+		return words[index + 1]?.text === '.' && words[index + 2] !== undefined && isName(words[index + 2])
+			? index + 3
+			: index + 1;
 	},
 	/** The words of an expression: any words with closed brackets, up to `,`, `)` or a reserved word that ends an expression. */
 	expression: (words, index) => {
@@ -170,7 +235,10 @@ const classes: Readonly<Record<string, (words: readonly Word[], index: number) =
 		let at = index;
 		for (; at < words.length; at++) {
 			const word = words[at];
-			if (depth === 0 && (word.text === ',' || word.text === ')' || (reservedKinds.has(word.kind) && !expressionWords.has(word.text)))) break;
+			if (
+				depth === 0
+				&& (word.text === ',' || word.text === ')' || (reservedKinds.has(word.kind) && !expressionWords.has(word.text)))
+			) break;
 			if (word.text === '(') depth++;
 			else if (word.text === ')') depth--;
 		}
@@ -179,7 +247,9 @@ const classes: Readonly<Record<string, (words: readonly Word[], index: number) =
 	/** Any value: a literal, a name, a variable or a word. */
 	value: (words, index) => {
 		const word = words[index];
-		if (word === undefined || word.text === ',' || word.text === '(' || word.text === ')' || word.text === '=') return -1;
+		if (word === undefined || word.text === ',' || word.text === '(' || word.text === ')' || word.text === '=') {
+			return -1;
+		}
 		return classes.number(words, index) > 0 ? classes.number(words, index) : index + 1;
 	},
 	/** All words to the end of the statement, such as the query of CREATE EXTERNAL TABLE ... AS SELECT. */
@@ -252,13 +322,18 @@ export class PatternSet {
 		};
 		const fail = (index: number): false => {
 			const word = words[index];
-			const isOptionError = optionStart !== undefined && (index < optionStart + 2 || (word !== undefined && (word.kind === 'STRING' || isName(word))));
+			const isOptionError = optionStart !== undefined
+				&& (index < optionStart + 2 || (word !== undefined && (word.kind === 'STRING' || isName(word))));
 			return record(index, { index: isOptionError ? optionStart! : index });
 		};
 		/** The alternatives that the matcher tries now. After `!` in one of them, the others are not tried. */
 		let alternatives: { isCut: boolean } | undefined;
 		/** Tries the items in order. `next` gets the index after the item that matches and the number of that item. */
-		const choose = <T,>(items: readonly T[], tryItem: (item: T, next: (index: number) => boolean) => boolean, next: (index: number, number: number) => boolean): boolean => {
+		const choose = <T>(
+			items: readonly T[],
+			tryItem: (item: T, next: (index: number) => boolean) => boolean,
+			next: (index: number, number: number) => boolean,
+		): boolean => {
 			const saved = alternatives;
 			const state = { isCut: false };
 			let isMatched = false;
@@ -288,12 +363,19 @@ export class PatternSet {
 					if (end < 0) return fail(index);
 					if (node.range !== undefined) {
 						const value = Number(words[index].text);
-						if (value < node.range[0] || value > node.range[1]) return record(index, { index: optionStart ?? index, problem: 'range', value: index });
+						if (value < node.range[0] || value > node.range[1]) {
+							return record(index, { index: optionStart ?? index, problem: 'range', value: index });
+						}
 					}
 					return next(end);
 				}
 				case 'sequence': {
-					const step = (item: number, at: number): boolean => (item === node.items.length ? next(at) : run(node.items[item], at, (after) => step(item + 1, after)));
+					const step = (
+						item: number,
+						at: number,
+					): boolean => (item === node.items.length
+						? next(at)
+						: run(node.items[item], at, (after) => step(item + 1, after)));
 					return step(0, index);
 				}
 				case 'optional':
@@ -309,7 +391,14 @@ export class PatternSet {
 						return isMatched;
 					};
 					const more = (at: number): boolean =>
-						run(node.item, at, (after) => (after > at && (node.separator === undefined ? more(after) : words[after]?.text === node.separator && more(after + 1))) || leave(after));
+						run(
+							node.item,
+							at,
+							(after) =>
+								(after > at && (node.separator === undefined
+									? more(after)
+									: words[after]?.text === node.separator && more(after + 1))) || leave(after),
+						);
 					lists.push(list);
 					const isMatched = more(index);
 					lists.pop();
@@ -363,15 +452,28 @@ export class PatternSet {
 		const word = words[failure.index];
 		if (word !== undefined && failure.problem !== undefined) {
 			const name = source.slice(word.start, word.end);
-			const value = failure.value === undefined ? '' : source.slice(words[failure.value].start, words[failure.value].end);
-			const problem =
-				failure.problem === 'duplicate'
-					? (this.data.duplicateErrors?.[failure.table ?? ''] ?? { code: '1039', message: (option: string) => `Option '${option}' is specified more than once.` })
-					: (this.data.rangeErrors?.[word.text] ?? { code: '1080', message: (option: string) => `The integer value ${option} is out of range.` });
-			return { kind: 'check', message: problem.message(name, value), code: problem.code, start: word.start, end: word.end };
+			const value = failure.value === undefined
+				? ''
+				: source.slice(words[failure.value].start, words[failure.value].end);
+			const problem = failure.problem === 'duplicate'
+				? (this.data.duplicateErrors?.[failure.table ?? '']
+					?? { code: '1039', message: (option: string) => `Option '${option}' is specified more than once.` })
+				: (this.data.rangeErrors?.[word.text]
+					?? { code: '1080', message: (option: string) => `The integer value ${option} is out of range.` });
+			return {
+				kind: 'check',
+				message: problem.message(name, value),
+				code: problem.code,
+				start: word.start,
+				end: word.end,
+			};
 		}
-		const token = word === undefined ? { kind: '', start: end, end } : { kind: word.kind, start: word.start, end: word.end };
-		const described = word === undefined ? { message: 'Incorrect syntax near the end of the statement.', code: '102' } : describeSyntaxError(source, { ...token, tokenIndex: 0, tokenCount: 1 });
+		const token = word === undefined
+			? { kind: '', start: end, end }
+			: { kind: word.kind, start: word.start, end: word.end };
+		const described = word === undefined
+			? { message: 'Incorrect syntax near the end of the statement.', code: '102' }
+			: describeSyntaxError(source, { ...token, tokenIndex: 0, tokenCount: 1 });
 		return { kind: 'syntax', message: described.message, code: described.code, start: token.start, end: token.end };
 	}
 }

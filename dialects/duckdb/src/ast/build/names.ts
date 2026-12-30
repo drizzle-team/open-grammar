@@ -1,10 +1,13 @@
+import { AstBuildError } from '../../../../../shared/ast/errors.ts';
 import type { QualifiedName } from '../../../../../shared/ast/node.ts';
 import type { CstNodes } from '../../generated/cst.ts';
-import { AstBuildError } from '../../../../../shared/ast/errors.ts';
 import { type BuildContext, childOf, childrenOfKind, findChild, productionOf, wordOf } from '../cst.ts';
 
 /** The names of `.name` steps of an `indirection` or `attrs`. A subscript in a name is no name. */
-export function attributeNames(ctx: BuildContext, node: CstNodes['indirection' | 'opt_indirection' | 'attrs']): string[] {
+export function attributeNames(
+	ctx: BuildContext,
+	node: CstNodes['indirection' | 'opt_indirection' | 'attrs'],
+): string[] {
 	const names: string[] = [];
 	for (const child of node.children) {
 		if (child.type !== 'node') continue;
@@ -27,14 +30,20 @@ export function buildQualifiedName(ctx: BuildContext, node: CstNodes['qualified_
 }
 
 /** `name_list_opt_comma` and `name_list_opt_comma_opt_bracket`. */
-export function buildNames(ctx: BuildContext, node: CstNodes['name_list_opt_comma' | 'name_list' | 'name_list_opt_comma_opt_bracket'] | null): string[] {
+export function buildNames(
+	ctx: BuildContext,
+	node: CstNodes['name_list_opt_comma' | 'name_list' | 'name_list_opt_comma_opt_bracket'] | null,
+): string[] {
 	if (node === null || node.children.length === 0) return [];
 	if (node.kind === 'name_list') return childrenOfKind(node, 'name').map((item) => wordOf(ctx, item));
 	return buildNames(ctx, findChild(node, 'name_list') ?? findChild(node, 'name_list_opt_comma'));
 }
 
 /** `columnList`, `columnList_opt_comma` and `opt_column_list`. */
-export function buildColumnList(ctx: BuildContext, node: CstNodes['opt_column_list' | 'columnList' | 'columnList_opt_comma'] | null): string[] {
+export function buildColumnList(
+	ctx: BuildContext,
+	node: CstNodes['opt_column_list' | 'columnList' | 'columnList_opt_comma'] | null,
+): string[] {
 	if (node === null || node.children.length === 0) return [];
 	if (node.kind === 'columnList') return childrenOfKind(node, 'columnElem').map((item) => wordOf(ctx, item));
 	return buildColumnList(ctx, findChild(node, 'columnList'));

@@ -8,13 +8,17 @@ import { checkError, sqliteChecks } from '../../../sqlite/src/checks/index.ts';
  */
 function checkAlterColumn(node: CstNode, source: string): CheckError | undefined {
 	const [, , , , column, name] = node.children;
-	if (column?.type !== 'node' || column.kind !== 'kwcolumn_opt' || column.children.length > 0 || name?.type !== 'node' || name.kind !== 'columnname') return undefined;
+	if (
+		column?.type !== 'node' || column.kind !== 'kwcolumn_opt' || column.children.length > 0 || name?.type !== 'node'
+		|| name.kind !== 'columnname'
+	) return undefined;
 	let token = name.children[0];
 	while (token.type === 'node') token = token.children[0];
 	return checkError(token, `near "${source.slice(token.start, token.end)}": syntax error`);
 }
 
-const checkStatement: GrammarCheck = (node, source, context) => sqliteChecks.cmd(node, source, context) ?? checkAlterColumn(node, source);
+const checkStatement: GrammarCheck = (node, source, context) =>
+	sqliteChecks.cmd(node, source, context) ?? checkAlterColumn(node, source);
 
 /** The checks of SQLite and the check of ALTER COLUMN. libSQL checks RANDOM ROWID as SQLite checks WITHOUT ROWID. */
 export const libsqlChecks: Readonly<Record<string, GrammarCheck>> = { ...sqliteChecks, cmd: checkStatement };

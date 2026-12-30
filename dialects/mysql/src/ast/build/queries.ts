@@ -1,9 +1,21 @@
-import type { CstToken } from '../../../../../shared/parser/types.ts';
-import type { CstNodes } from '../../generated/cst.ts';
+import { textOf } from '../../../../../shared/ast/cst-walk.ts';
 import { createImpliedNode, matchProduction, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { NodeOfProduction } from '../../../../../shared/ast/typed-cst.ts';
-import { createNodeOf, createNodeOfAt, findNode, hasPart, isNodePart, isTokenPart, nodeOf, nodePartsOf, partsOf, tokenPartsOf, type BuildContext } from '../cst.ts';
-import { textOf } from '../../../../../shared/ast/cst-walk.ts';
+import type { CstToken } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
+import {
+	type BuildContext,
+	createNodeOf,
+	createNodeOfAt,
+	findNode,
+	hasPart,
+	isNodePart,
+	isTokenPart,
+	nodeOf,
+	nodePartsOf,
+	partsOf,
+	tokenPartsOf,
+} from '../cst.ts';
 import type { Expression, LocalVariable, SortItem, UserVariable, WindowDefinition } from '../types/expressions.ts';
 import type {
 	Alias,
@@ -37,12 +49,17 @@ import { buildDataType } from './types.ts';
 /** A `simple_select` with two queries and an operator between them. */
 type SetOperationNode = NodeOfProduction<
 	CstNodes['simple_select'],
-	'select_clause UNION set_quantifier select_clause' | 'select_clause INTERSECT set_quantifier select_clause' | 'select_clause EXCEPT set_quantifier select_clause'
+	| 'select_clause UNION set_quantifier select_clause'
+	| 'select_clause INTERSECT set_quantifier select_clause'
+	| 'select_clause EXCEPT set_quantifier select_clause'
 >;
 
 /** The query of a rule that holds one, through redundant parentheses in a loop. */
-function innerQueryNode(node: CstNodes['select_statement' | 'simple_select' | 'select_clause' | 'select_with_parens']): CstNodes['simple_select' | 'select_no_parens'] {
-	let current: CstNodes['select_statement' | 'simple_select' | 'select_clause' | 'select_with_parens' | 'select_no_parens'] = node;
+function innerQueryNode(
+	node: CstNodes['select_statement' | 'simple_select' | 'select_clause' | 'select_with_parens'],
+): CstNodes['simple_select' | 'select_no_parens'] {
+	let current:
+		CstNodes['select_statement' | 'simple_select' | 'select_clause' | 'select_with_parens' | 'select_no_parens'] = node;
 	for (;;) {
 		if (current.kind === 'select_statement' || current.kind === 'select_clause') current = current.children[0];
 		else if (current.kind === 'select_with_parens') current = current.children[1];
@@ -51,7 +68,10 @@ function innerQueryNode(node: CstNodes['select_statement' | 'simple_select' | 's
 }
 
 /** A query of `select_statement`, `select_with_parens`, `select_no_parens`, `select_clause` or `simple_select`. */
-export function buildSelectStatement(ctx: BuildContext, node: CstNodes['select_statement' | 'simple_select' | 'select_clause' | 'select_with_parens']): SelectStatement {
+export function buildSelectStatement(
+	ctx: BuildContext,
+	node: CstNodes['select_statement' | 'simple_select' | 'select_clause' | 'select_with_parens'],
+): SelectStatement {
 	const inner = innerQueryNode(node);
 	if (inner.kind === 'simple_select') return buildSimpleSelect(ctx, inner);
 	const body = findNode(inner, 'select_clause') ?? nodeOf(inner, 'simple_select');
@@ -60,7 +80,14 @@ export function buildSelectStatement(ctx: BuildContext, node: CstNodes['select_s
 	const tailParts = nodePartsOf(inner, 'select_tail_part');
 	if (withNode === null && tailParts.length === 0) return query;
 	const isParenthesized = body.kind === 'select_clause' && body.children[0].kind === 'select_with_parens';
-	return applyTail(ctx, inner, query, withNode === null ? null : buildWithClause(ctx, withNode), tailParts, isParenthesized);
+	return applyTail(
+		ctx,
+		inner,
+		query,
+		withNode === null ? null : buildWithClause(ctx, withNode),
+		tailParts,
+		isParenthesized,
+	);
 }
 
 /** The query in parentheses of `select_with_parens`. */
@@ -103,18 +130,33 @@ function readTail(ctx: BuildContext, tailParts: readonly CstNodes['select_tail_p
  * parentheses or none of these clauses of its own. INTO after the select list stays when the clauses after it have none.
  * Otherwise the query in parentheses keeps its clauses, which apply first, and a `parenthesizedQuery` holds the outer ones.
  */
-function applyTail(ctx: BuildContext, node: CstNodes['select_no_parens'], query: SelectStatement, withClause: WithClause | null, tailParts: readonly CstNodes['select_tail_part'][], isParenthesized: boolean): SelectStatement {
+function applyTail(
+	ctx: BuildContext,
+	node: CstNodes['select_no_parens'],
+	query: SelectStatement,
+	withClause: WithClause | null,
+	tailParts: readonly CstNodes['select_tail_part'][],
+	isParenthesized: boolean,
+): SelectStatement {
 	const tail = readTail(ctx, tailParts);
 	const hasTail = tailParts.length > 0;
-	const hasOwnTail = query.orderBy.length > 0 || query.limit !== null || query.offset !== null || query.into !== null || query.locking.length > 0;
+	const hasOwnTail = query.orderBy.length > 0 || query.limit !== null || query.offset !== null || query.into !== null
+		|| query.locking.length > 0;
 	if (!isParenthesized || ((!hasTail || !hasOwnTail) && (withClause === null || query.with === null))) {
-		return createNodeOf(node, { ...query, ...(hasTail ? { ...tail, into: tail.into ?? query.into } : {}), with: withClause ?? query.with });
+		return createNodeOf(node, {
+			...query,
+			...(hasTail ? { ...tail, into: tail.into ?? query.into } : {}),
+			with: withClause ?? query.with,
+		});
 	}
 	return createNodeOf(node, { kind: 'parenthesizedQuery', query, with: withClause, ...tail });
 }
 
 /** `LIMIT n`, `LIMIT offset, n` and `LIMIT n OFFSET offset`. */
-export function buildLimit(ctx: BuildContext, node: CstNodes['select_limit']): { limit: Expression; offset: Expression | null } {
+export function buildLimit(
+	ctx: BuildContext,
+	node: CstNodes['select_limit'],
+): { limit: Expression; offset: Expression | null } {
 	const values = nodePartsOf(node, 'limit_value').map((value) => buildLimitValue(ctx, value));
 	const isComma = tokenPartsOf(node).some((token) => token.kind === ',');
 	return { limit: isComma ? values[1] : values[0], offset: values.length < 2 ? null : isComma ? values[0] : values[1] };
@@ -123,9 +165,13 @@ export function buildLimit(ctx: BuildContext, node: CstNodes['select_limit']): {
 function buildLimitValue(ctx: BuildContext, node: CstNodes['limit_value']): Expression {
 	const part = node.children[0];
 	if (part.type === 'node') return createNodeOf(node, { kind: 'localVariable', name: nameOf(ctx, part) });
-	if (part.kind === 'PARAM_MARKER') return createNodeOf(node, { kind: 'parameter', number: ctx.parameters.get(part.start) ?? 0 });
+	if (part.kind === 'PARAM_MARKER') {
+		return createNodeOf(node, { kind: 'parameter', number: ctx.parameters.get(part.start) ?? 0 });
+	}
 	const value = BigInt(textOf(ctx.source, part));
-	return Number.isSafeInteger(Number(value)) ? createNodeOf(node, { kind: 'integerLiteral', value: Number(value) }) : createNodeOf(node, { kind: 'numericLiteral', value: value.toString() });
+	return Number.isSafeInteger(Number(value))
+		? createNodeOf(node, { kind: 'integerLiteral', value: Number(value) })
+		: createNodeOf(node, { kind: 'numericLiteral', value: value.toString() });
 }
 
 export function buildWithClause(ctx: BuildContext, node: CstNodes['with_clause']): WithClause {
@@ -138,7 +184,11 @@ export function buildWithClause(ctx: BuildContext, node: CstNodes['with_clause']
 			query: buildSelectWithParens(ctx, nodeOf(item, 'select_with_parens')),
 		});
 	});
-	return createNodeOf(node, { kind: 'with', isRecursive: tokenPartsOf(node).some((token) => token.kind === 'RECURSIVE'), queries });
+	return createNodeOf(node, {
+		kind: 'with',
+		isRecursive: tokenPartsOf(node).some((token) => token.kind === 'RECURSIVE'),
+		queries,
+	});
 }
 
 const modifierNames: Readonly<Record<string, SelectModifier>> = {
@@ -203,15 +253,29 @@ const emptyTail = { with: null, orderBy: [], limit: null, offset: null, into: nu
 /** A `simple_select` that is no set operation: SELECT, VALUES or TABLE. */
 function buildQueryBlock(ctx: BuildContext, node: CstNodes['simple_select']): SelectStatement {
 	const [first] = node.children;
-	if (isNodePart(first, 'values_clause')) return createNodeOf(node, { kind: 'values', rows: buildRows(ctx, first), ...emptyTail });
+	if (isNodePart(first, 'values_clause')) {
+		return createNodeOf(node, { kind: 'values', rows: buildRows(ctx, first), ...emptyTail });
+	}
 	if (isTokenPart(first, 'TABLE')) {
 		// The manual: TABLE t gives the output of SELECT * FROM t.
 		const name = nodeOf(node, 'qualified_name');
-		const star = createImpliedNode<Expression & { readonly kind: 'allColumns' }>(first, { kind: 'allColumns', qualifier: [] });
+		const star = createImpliedNode<Expression & { readonly kind: 'allColumns' }>(first, {
+			kind: 'allColumns',
+			qualifier: [],
+		});
 		return createNodeOf(node, {
 			kind: 'select',
 			targets: [createImpliedNode<Target>(first, { kind: 'target', expression: star, alias: null })],
-			from: [createNodeOf(name, { kind: 'relation', name: qualifiedNameOf(ctx, name), alias: null, partitions: [], indexHints: [], tableSample: null })],
+			from: [
+				createNodeOf(name, {
+					kind: 'relation',
+					name: qualifiedNameOf(ctx, name),
+					alias: null,
+					partitions: [],
+					indexHints: [],
+					tableSample: null,
+				}),
+			],
 			where: null,
 			groupBy: [],
 			having: null,
@@ -239,7 +303,9 @@ function buildQueryBlock(ctx: BuildContext, node: CstNodes['simple_select']): Se
 		where: where === null ? null : buildExpression(ctx, where),
 		groupBy: nodePartsOf(group, 'group_by_item').map((item) => buildGroupingElement(ctx, item)),
 		having: having === null ? null : buildExpression(ctx, having),
-		windows: nodePartsOf(nodeOf(node, 'window_clause'), 'window_definition').map((item) => buildWindowDefinition(ctx, item)),
+		windows: nodePartsOf(nodeOf(node, 'window_clause'), 'window_definition').map((item) =>
+			buildWindowDefinition(ctx, item)
+		),
 		...emptyTail,
 		into: into === null ? null : buildSelectInto(ctx, into),
 		hint: hint === undefined ? null : textOf(ctx.source, hint),
@@ -263,14 +329,34 @@ function buildRows(ctx: BuildContext, node: CstNodes['values_clause']): Expressi
 /** The items of `target_list`. `*` and `t.*` are `allColumns`. */
 function buildTargetList(ctx: BuildContext, node: CstNodes['target_list']): Target[] {
 	return partsOf(node).flatMap((part): Target[] => {
-		if (isTokenPart(part, '*')) return [createNodeOf(part, { kind: 'target', expression: createNodeOf(part, { kind: 'allColumns', qualifier: [] }), alias: null })];
+		if (isTokenPart(part, '*')) {
+			return [
+				createNodeOf(part, {
+					kind: 'target',
+					expression: createNodeOf(part, { kind: 'allColumns', qualifier: [] }),
+					alias: null,
+				}),
+			];
+		}
 		if (!isNodePart(part, 'target_el')) return [];
 		const [first] = part.children;
 		if (first.kind !== 'expression') {
-			return [createNodeOf(part, { kind: 'target', expression: createNodeOf(part, { kind: 'allColumns', qualifier: qualifiedNameOf(ctx, part) }), alias: null })];
+			return [
+				createNodeOf(part, {
+					kind: 'target',
+					expression: createNodeOf(part, { kind: 'allColumns', qualifier: qualifiedNameOf(ctx, part) }),
+					alias: null,
+				}),
+			];
 		}
 		const alias = findNode(part, 'target_alias');
-		return [createNodeOf(part, { kind: 'target', expression: buildExpression(ctx, first), alias: alias === null ? null : aliasOf(ctx, alias) })];
+		return [
+			createNodeOf(part, {
+				kind: 'target',
+				expression: buildExpression(ctx, first),
+				alias: alias === null ? null : aliasOf(ctx, alias),
+			}),
+		];
 	});
 }
 
@@ -281,9 +367,14 @@ function buildGroupingElement(ctx: BuildContext, node: CstNodes['group_by_item']
 	if (isTokenPart(first, '(')) return createNodeOf(node, { kind: 'emptyGroupingSet' });
 	if (isTokenPart(first, 'ROLLUP', 'CUBE')) {
 		const items = nodePartsOf(node, 'expression').map((item) => buildExpression(ctx, item));
-		return first.kind === 'ROLLUP' ? createNodeOf(node, { kind: 'rollup', items }) : createNodeOf(node, { kind: 'cube', items });
+		return first.kind === 'ROLLUP'
+			? createNodeOf(node, { kind: 'rollup', items })
+			: createNodeOf(node, { kind: 'cube', items });
 	}
-	return createNodeOf(node, { kind: 'groupingSets', items: nodePartsOf(node, 'group_by_item').map((item) => buildGroupingElement(ctx, item)) });
+	return createNodeOf(node, {
+		kind: 'groupingSets',
+		items: nodePartsOf(node, 'group_by_item').map((item) => buildGroupingElement(ctx, item)),
+	});
 }
 
 function buildWindowDefinition(ctx: BuildContext, node: CstNodes['window_definition']): WindowDefinition {
@@ -291,7 +382,12 @@ function buildWindowDefinition(ctx: BuildContext, node: CstNodes['window_definit
 	return createNodeOf(node, {
 		kind: 'windowDefinition',
 		name: nameOf(ctx, nodeOf(node, 'identifier')),
-		specification: buildWindowSpecification(ctx, nodeOf(node, 'window_specification'), parts[2].start, parts[parts.length - 1].end),
+		specification: buildWindowSpecification(
+			ctx,
+			nodeOf(node, 'window_specification'),
+			parts[2].start,
+			parts[parts.length - 1].end,
+		),
 	});
 }
 
@@ -310,7 +406,10 @@ const exportOptionNames = {
 } as const;
 
 /** The options of FIELDS and LINES in the written order. `COLUMNS` is `FIELDS`. */
-export function buildExportOptions(ctx: BuildContext, node: CstNodes['select_into' | 'load_statement' | 'file_format_option']): ExportOption[] {
+export function buildExportOptions(
+	ctx: BuildContext,
+	node: CstNodes['select_into' | 'load_statement' | 'file_format_option'],
+): ExportOption[] {
 	const options: ExportOption[] = [];
 	let clause: ExportOption['clause'] = 'fields';
 	for (const part of partsOf(node)) {
@@ -318,7 +417,14 @@ export function buildExportOptions(ctx: BuildContext, node: CstNodes['select_int
 		else if (isTokenPart(part, 'LINES')) clause = 'lines';
 		else if (isNodePart(part, 'export_option')) {
 			const value = findNode(part, 'string_constant') ?? tokenPartsOf(part)[part.children.length - 1];
-			options.push(createNodeOf(part, { kind: 'exportOption', clause, option: exportOptionNames[part.children[0].kind], value: buildExportValue(ctx, value) }));
+			options.push(
+				createNodeOf(part, {
+					kind: 'exportOption',
+					clause,
+					option: exportOptionNames[part.children[0].kind],
+					value: buildExportValue(ctx, value),
+				}),
+			);
 		}
 	}
 	return options;
@@ -337,7 +443,12 @@ function buildSelectInto(ctx: BuildContext, node: CstNodes['select_into']): Sele
 			options: buildExportOptions(ctx, node),
 		});
 	}
-	if (isTokenPart(word, 'DUMPFILE')) return createNodeOf(node, { kind: 'intoDumpfile', file: buildStringConstant(ctx, nodeOf(node, 'string_constant')) });
+	if (isTokenPart(word, 'DUMPFILE')) {
+		return createNodeOf(node, {
+			kind: 'intoDumpfile',
+			file: buildStringConstant(ctx, nodeOf(node, 'string_constant')),
+		});
+	}
 	const variables = parts.slice(1).flatMap((part): (UserVariable | LocalVariable)[] => {
 		if (isTokenPart(part, 'USER_VARIABLE')) return [buildUserVariable(ctx, part)];
 		if (isNodePart(part, 'identifier')) return [createNodeOf(part, { kind: 'localVariable', name: nameOf(ctx, part) })];
@@ -394,7 +505,8 @@ function sidesOf(join: CstNodes['join_expression']): [CstNodes['table_ref'], Cst
 function isRegrouped(join: CstNodes['join_expression']): boolean {
 	const words = tokenPartsOf(join).map((token) => token.kind);
 	const hasCondition = findNode(join, 'join_qual') !== null;
-	return !hasCondition && !words.some((word) => word === 'NATURAL' || word === 'LEFT' || word === 'RIGHT') && joinOf(sidesOf(join)[1]) !== null;
+	return !hasCondition && !words.some((word) => word === 'NATURAL' || word === 'LEFT' || word === 'RIGHT')
+		&& joinOf(sidesOf(join)[1]) !== null;
 }
 
 function pushAll(steps: JoinStep[], more: readonly JoinStep[]): void {
@@ -476,7 +588,11 @@ export function buildTableReference(ctx: BuildContext, node: CstNodes['table_ref
 	return materialize(ctx, chainOf(ctx, node));
 }
 
-export function buildAlias(ctx: BuildContext, node: CstNodes['alias_clause'] | null, columns: CstNodes['name_list_in_parentheses'] | null = null): Alias | null {
+export function buildAlias(
+	ctx: BuildContext,
+	node: CstNodes['alias_clause'] | null,
+	columns: CstNodes['name_list_in_parentheses'] | null = null,
+): Alias | null {
 	if (node === null) return null;
 	const identifier = findNode(node, 'identifier');
 	const keyword = findNode(node, 'alias_keyword');
@@ -498,7 +614,14 @@ function buildIndexHint(ctx: BuildContext, node: CstNodes['index_hint']): IndexH
 		kind: 'indexHint',
 		action: action === 'USE' ? 'use' : action === 'IGNORE' ? 'ignore' : 'force',
 		scope: scopeWord === null ? null : scopeWord === 'JOIN' ? 'join' : scopeWord === 'ORDER' ? 'orderBy' : 'groupBy',
-		indexes: parts.slice(close + 1).flatMap((part) => (isNodePart(part, 'identifier') ? [nameOf(ctx, part)] : isTokenPart(part, 'PRIMARY') ? [textOf(ctx.source, part)] : [])),
+		indexes: parts.slice(close + 1).flatMap((
+			part,
+		) => (isNodePart(part, 'identifier')
+			? [nameOf(ctx, part)]
+			: isTokenPart(part, 'PRIMARY')
+			? [textOf(ctx.source, part)]
+			: [])
+		),
 	});
 }
 
@@ -515,12 +638,23 @@ function buildTableLeaf(ctx: BuildContext, node: CstNodes['table_ref']): FromIte
 				alias: buildAlias(ctx, findNode(matched, 'alias_clause')),
 				partitions: partitions === null ? [] : nameListOf(ctx, partitions),
 				indexHints: nodePartsOf(matched, 'index_hint').map((hint) => buildIndexHint(ctx, hint)),
-				tableSample: sample === null ? null : createNodeOf(sample, { kind: 'tableSample', method: hasPart(sample, 'SYSTEM') ? 'system' : 'bernoulli', percentage: buildExpression(ctx, nodeOf(sample, 'expression')) }),
+				tableSample: sample === null
+					? null
+					: createNodeOf(sample, {
+						kind: 'tableSample',
+						method: hasPart(sample, 'SYSTEM') ? 'system' : 'bernoulli',
+						percentage: buildExpression(ctx, nodeOf(sample, 'expression')),
+					}),
 			});
 		}
 		case 'select_with_parens':
 		case 'LATERAL select_with_parens':
-			return createNodeOf(node, { kind: 'subquerySource', query: buildSelectWithParens(ctx, nodeOf(matched, 'select_with_parens')), alias: null, isLateral: hasPart(node, 'LATERAL') });
+			return createNodeOf(node, {
+				kind: 'subquerySource',
+				query: buildSelectWithParens(ctx, nodeOf(matched, 'select_with_parens')),
+				alias: null,
+				isLateral: hasPart(node, 'LATERAL'),
+			});
 		case 'select_with_parens alias_clause table_ref_optional_name_list_in_parentheses':
 		case 'LATERAL select_with_parens alias_clause table_ref_optional_name_list_in_parentheses':
 			return createNodeOf(node, {
@@ -543,7 +677,16 @@ function buildTableLeaf(ctx: BuildContext, node: CstNodes['table_ref']): FromIte
 			const items = buildFromList(ctx, list);
 			let result = items[0];
 			for (const item of items.slice(1)) {
-				result = createNodeOfAt(list, result.start, item.end, { kind: 'join', joinType: 'inner', isNatural: false, left: result, right: item, on: null, using: [], isStraight: false });
+				result = createNodeOfAt(list, result.start, item.end, {
+					kind: 'join',
+					joinType: 'inner',
+					isNatural: false,
+					left: result,
+					right: item,
+					on: null,
+					using: [],
+					isStraight: false,
+				});
 			}
 			return result;
 		}
@@ -557,7 +700,11 @@ function buildJsonTableColumns(ctx: BuildContext, node: CstNodes['json_table_col
 		const { text, matched } = matchProduction(ctx, column);
 		switch (text) {
 			case 'NESTED PATH string_constant COLUMNS json_table_columns':
-				return createNodeOf(column, { kind: 'jsonTableNestedColumns', path: buildStringConstant(ctx, matched.children[2]), columns: buildJsonTableColumns(ctx, matched.children[4]) });
+				return createNodeOf(column, {
+					kind: 'jsonTableNestedColumns',
+					path: buildStringConstant(ctx, matched.children[2]),
+					columns: buildJsonTableColumns(ctx, matched.children[4]),
+				});
 			case 'identifier FOR ORDINALITY':
 				return createNodeOf(column, { kind: 'ordinalityColumn', name: nameOf(ctx, matched.children[0]) });
 			case 'identifier json_column_type json_table_column_optional_EXISTS PATH string_constant json_table_column_optional_json_on_conditions': {

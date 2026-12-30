@@ -1,7 +1,7 @@
 import { baseGrammar } from '../../../generator/rules.ts';
 import * as accounts from './accounts.ts';
-import * as definitions from './definitions.ts';
 import * as administration from './administration.ts';
+import * as definitions from './definitions.ts';
 import * as expressions from './expressions.ts';
 import * as functions from './functions.ts';
 import * as keywords from './keywords.ts';
@@ -22,7 +22,24 @@ import * as writes from './writes.ts';
  * the modules in the order of this list, then the lines.
  */
 export const mysqlGrammar = baseGrammar({
-	modules: [accounts, administration, definitions, expressions, functions, keywords, names, programs, queries, security, sessions, statements, tables, tokens, types, writes],
+	modules: [
+		accounts,
+		administration,
+		definitions,
+		expressions,
+		functions,
+		keywords,
+		names,
+		programs,
+		queries,
+		security,
+		sessions,
+		statements,
+		tables,
+		tokens,
+		types,
+		writes,
+	],
 	start: statements.statement_or_empty,
 	precedence: [
 		...programs.programPrecedence,

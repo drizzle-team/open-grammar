@@ -11,21 +11,96 @@ import { nameKey } from './lexer.ts';
 
 /** The pragmas that SQLite knows. SQLite ignores a PRAGMA of another name, but the summary counts it as a write. */
 export const knownPragmas: ReadonlySet<string> = new Set([
-	'analysis_limit', 'application_id', 'auto_vacuum', 'automatic_index', 'busy_timeout', 'cache_size', 'cache_spill', 'case_sensitive_like', 'cell_size_check',
-	'checkpoint_fullfsync', 'collation_list', 'compile_options', 'count_changes', 'data_version', 'database_list', 'default_cache_size', 'defer_foreign_keys',
-	'empty_result_callbacks', 'encoding', 'foreign_key_check', 'foreign_key_list', 'foreign_keys', 'freelist_count', 'full_column_names', 'fullfsync', 'function_list',
-	'hard_heap_limit', 'ignore_check_constraints', 'incremental_vacuum', 'index_info', 'index_list', 'index_xinfo', 'integrity_check', 'journal_mode',
-	'journal_size_limit', 'legacy_alter_table', 'lock_proxy_file', 'locking_mode', 'max_page_count', 'mmap_size', 'module_list', 'optimize', 'page_count', 'page_size',
-	'pragma_list', 'query_only', 'quick_check', 'read_uncommitted', 'recursive_triggers', 'reverse_unordered_selects', 'schema_version', 'secure_delete',
-	'short_column_names', 'shrink_memory', 'soft_heap_limit', 'synchronous', 'table_info', 'table_list', 'table_xinfo', 'temp_store', 'temp_store_directory', 'threads',
-	'trusted_schema', 'user_version', 'wal_autocheckpoint', 'wal_checkpoint', 'writable_schema',
+	'analysis_limit',
+	'application_id',
+	'auto_vacuum',
+	'automatic_index',
+	'busy_timeout',
+	'cache_size',
+	'cache_spill',
+	'case_sensitive_like',
+	'cell_size_check',
+	'checkpoint_fullfsync',
+	'collation_list',
+	'compile_options',
+	'count_changes',
+	'data_version',
+	'database_list',
+	'default_cache_size',
+	'defer_foreign_keys',
+	'empty_result_callbacks',
+	'encoding',
+	'foreign_key_check',
+	'foreign_key_list',
+	'foreign_keys',
+	'freelist_count',
+	'full_column_names',
+	'fullfsync',
+	'function_list',
+	'hard_heap_limit',
+	'ignore_check_constraints',
+	'incremental_vacuum',
+	'index_info',
+	'index_list',
+	'index_xinfo',
+	'integrity_check',
+	'journal_mode',
+	'journal_size_limit',
+	'legacy_alter_table',
+	'lock_proxy_file',
+	'locking_mode',
+	'max_page_count',
+	'mmap_size',
+	'module_list',
+	'optimize',
+	'page_count',
+	'page_size',
+	'pragma_list',
+	'query_only',
+	'quick_check',
+	'read_uncommitted',
+	'recursive_triggers',
+	'reverse_unordered_selects',
+	'schema_version',
+	'secure_delete',
+	'short_column_names',
+	'shrink_memory',
+	'soft_heap_limit',
+	'synchronous',
+	'table_info',
+	'table_list',
+	'table_xinfo',
+	'temp_store',
+	'temp_store_directory',
+	'threads',
+	'trusted_schema',
+	'user_version',
+	'wal_autocheckpoint',
+	'wal_checkpoint',
+	'writable_schema',
 ]);
 
 /** The pragmas that do something without a value. Every other known pragma without a value only reads its setting. */
-const actionPragmas: ReadonlySet<string> = new Set(['incremental_vacuum', 'optimize', 'shrink_memory', 'wal_checkpoint']);
+const actionPragmas: ReadonlySet<string> = new Set([
+	'incremental_vacuum',
+	'optimize',
+	'shrink_memory',
+	'wal_checkpoint',
+]);
 
 /** The pragmas whose value is the object to read, such as `table_info(t)`. With a value, every other pragma sets it or acts. */
-export const readsWithValue: ReadonlySet<string> = new Set(['foreign_key_check', 'foreign_key_list', 'index_info', 'index_list', 'index_xinfo', 'integrity_check', 'quick_check', 'table_info', 'table_list', 'table_xinfo']);
+export const readsWithValue: ReadonlySet<string> = new Set([
+	'foreign_key_check',
+	'foreign_key_list',
+	'index_info',
+	'index_list',
+	'index_xinfo',
+	'integrity_check',
+	'quick_check',
+	'table_info',
+	'table_list',
+	'table_xinfo',
+]);
 
 /** The known pragmas that give no rows without a value. */
 const noRowsWithoutValue: ReadonlySet<string> = new Set(['case_sensitive_like', 'incremental_vacuum', 'shrink_memory']);
@@ -33,9 +108,29 @@ const noRowsWithoutValue: ReadonlySet<string> = new Set(['case_sensitive_like', 
 /** The pragmas that give rows with a value. */
 const rowsWithValue: ReadonlySet<string> = new Set([
 	...readsWithValue,
-	'analysis_limit', 'busy_timeout', 'collation_list', 'compile_options', 'data_version', 'database_list', 'freelist_count', 'function_list', 'hard_heap_limit',
-	'journal_mode', 'journal_size_limit', 'locking_mode', 'max_page_count', 'mmap_size', 'module_list', 'optimize', 'page_count', 'pragma_list', 'secure_delete',
-	'soft_heap_limit', 'threads', 'wal_autocheckpoint', 'wal_checkpoint',
+	'analysis_limit',
+	'busy_timeout',
+	'collation_list',
+	'compile_options',
+	'data_version',
+	'database_list',
+	'freelist_count',
+	'function_list',
+	'hard_heap_limit',
+	'journal_mode',
+	'journal_size_limit',
+	'locking_mode',
+	'max_page_count',
+	'mmap_size',
+	'module_list',
+	'optimize',
+	'page_count',
+	'pragma_list',
+	'secure_delete',
+	'soft_heap_limit',
+	'threads',
+	'wal_autocheckpoint',
+	'wal_checkpoint',
 ]);
 
 function pragmaEffect(pragma: Pragma): { readonly isRead: boolean; readonly returnsRows: boolean } {
@@ -69,7 +164,9 @@ export function effectOf(childFields: shared.ChildFields, statement: AnyDialectS
 	}
 	if (statement.kind === 'explain') {
 		const explained = statement.statement;
-		if (explained.kind === 'pragma' && !pragmaEffect(explained as Pragma).isRead) return { writes: [{ node: explained, command: null }], returnsRows: true };
+		if (explained.kind === 'pragma' && !pragmaEffect(explained as Pragma).isRead) {
+			return { writes: [{ node: explained, command: null }], returnsRows: true };
+		}
 	}
 	const optimizeTables: AnyDialectNode[] = [];
 	if (runningKinds.has(statement.kind)) {
@@ -79,7 +176,10 @@ export function effectOf(childFields: shared.ChildFields, statement: AnyDialectS
 			},
 		});
 	}
-	const writes = [...shared.writesOf(childFields, statement).map((node) => ({ node, command: null })), ...optimizeTables.map((node) => ({ node, command: 'PRAGMA' }))];
+	const writes = [
+		...shared.writesOf(childFields, statement).map((node) => ({ node, command: null })),
+		...optimizeTables.map((node) => ({ node, command: 'PRAGMA' })),
+	];
 	return { writes: writes.sort((left, right) => left.node.start - right.node.start), returnsRows: null };
 }
 

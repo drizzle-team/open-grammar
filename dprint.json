@@ -1,0 +1,36 @@
+{
+	"typescript": {
+		"useTabs": true,
+		"quoteStyle": "preferSingle",
+		"quoteProps": "asNeeded",
+		"arrowFunction.useParentheses": "force",
+		"jsx.quoteStyle": "preferSingle"
+	},
+	"json": {
+		"useTabs": true
+	},
+	"markdown": {},
+	"includes": ["**/*.{ts,tsx,js,jsx,cjs,mjs,json}"],
+	"excludes": [
+		"**/node_modules",
+		"**/dist",
+		"**/.wrangler",
+		".beads",
+		".claude",
+		"test",
+		"**/package-lock.json",
+		"dialects/*/upstream",
+		"dialects/**/generated",
+		"dialects/postgres/grammar/postgres.ts",
+		"dialects/sqlite/grammar/sqlite.ts",
+		"dialects/duckdb/grammar/duckdb.ts",
+		"dialects/*/import/production-hashes.ts",
+		"dialects/*/src/completion/data.ts",
+		"tests/*/conformance/**/*.json"
+	],
+	"plugins": [
+		"https://unpkg.com/@dprint/typescript@0.91.1/plugin.wasm",
+		"https://unpkg.com/@dprint/json@0.19.3/plugin.wasm",
+		"https://unpkg.com/@dprint/markdown@0.17.1/plugin.wasm"
+	]
+}

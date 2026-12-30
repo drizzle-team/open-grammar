@@ -1,7 +1,18 @@
 // Expressions. One rule takes every operator, and the precedence levels decide the grouping, by the priorities of
 // `ParserExpressionImpl::operators_table` in src/Parsers/ExpressionListParsers.cpp and the trees of
 // tests/clickhouse/conformance/structure.json.
-import { bindsLike, choice, left, list, nonAssociative, optional, precedenceName, right, rule, sequence } from '../../../generator/rules.ts';
+import {
+	bindsLike,
+	choice,
+	left,
+	list,
+	nonAssociative,
+	optional,
+	precedenceName,
+	right,
+	rule,
+	sequence,
+} from '../../../generator/rules.ts';
 import * as k from './keywords.ts';
 import { alias, bare_alias, name } from './names.ts';
 import { leading_select, PART_END, select_with_parens, sort_direction, window_specification } from './queries.ts';
@@ -28,7 +39,26 @@ export const expressionPrecedence = [
 	left(k.IS),
 	left(k.BETWEEN, t.NOT_BETWEEN),
 	left(t.PIPE),
-	left('=', t.NOT_EQUALS, t.SPACESHIP, '<', '>', t.LESS_OR_EQUALS, t.GREATER_OR_EQUALS, k.LIKE, k.ILIKE, k.REGEXP, t.TILDE, t.TILDE_ASTERISK, t.NOT_TILDE, t.NOT_TILDE_ASTERISK, k.IN, k.SIMILAR, t.NOT_LA, t.GLOBAL_LA),
+	left(
+		'=',
+		t.NOT_EQUALS,
+		t.SPACESHIP,
+		'<',
+		'>',
+		t.LESS_OR_EQUALS,
+		t.GREATER_OR_EQUALS,
+		k.LIKE,
+		k.ILIKE,
+		k.REGEXP,
+		t.TILDE,
+		t.TILDE_ASTERISK,
+		t.NOT_TILDE,
+		t.NOT_TILDE_ASTERISK,
+		k.IN,
+		k.SIMILAR,
+		t.NOT_LA,
+		t.GLOBAL_LA,
+	),
 	nonAssociative(k.ESCAPE),
 	left(t.CONCAT),
 	left('+', '-'),
@@ -37,7 +67,9 @@ export const expressionPrecedence = [
 	left('.', '[', '::'),
 ];
 
-export const comparison_operator = rule(() => choice('=', t.NOT_EQUALS, t.SPACESHIP, '<', '>', t.LESS_OR_EQUALS, t.GREATER_OR_EQUALS));
+export const comparison_operator = rule(() =>
+	choice('=', t.NOT_EQUALS, t.SPACESHIP, '<', '>', t.LESS_OR_EQUALS, t.GREATER_OR_EQUALS)
+);
 
 /** The operators with the priority of the comparisons that take a pattern or a set on the right. */
 export const match_operator = rule(() =>
@@ -57,7 +89,7 @@ export const match_operator = rule(() =>
 		sequence(t.NOT_LA, k.IN),
 		sequence(t.GLOBAL_LA, k.IN),
 		sequence(t.GLOBAL_LA, t.NOT_LA, k.IN),
-	),
+	)
 );
 
 export const expression = rule(() =>
@@ -70,9 +102,12 @@ export const expression = rule(() =>
 		sequence(k.NOT, expression),
 		sequence(expression, k.IS, optional(k.NOT), choice(k.NULL, k.TRUE, k.FALSE, k.UNKNOWN)),
 		bindsLike(k.IS, sequence(expression, k.IS, optional(k.NOT), k.DISTINCT, k.FROM, expression)),
-		bindsLike(t.PIPE, sequence(expression, choice(k.BETWEEN, sequence(t.NOT_BETWEEN, k.BETWEEN)), between_bound, k.AND, expression)),
+		bindsLike(
+			t.PIPE,
+			sequence(expression, choice(k.BETWEEN, sequence(t.NOT_BETWEEN, k.BETWEEN)), between_bound, k.AND, expression),
+		),
 		...binaryOperators(() => expression),
-	),
+	)
 );
 
 /**
@@ -141,17 +176,28 @@ export const operand = rule(() =>
 		sequence(k.EXISTS, select_with_parens),
 		case_expression,
 		interval_expression,
-	),
+	)
 );
 
 /** An expression in brackets, a function call or an array, which can carry an alias with AS. */
-export const element = rule(() => choice(bindsLike(PART_END, expression), sequence(expression, k.AS, name), bindsLike(PART_END, sequence(k.SETTINGS, setting_list))));
+export const element = rule(() =>
+	choice(
+		bindsLike(PART_END, expression),
+		sequence(expression, k.AS, name),
+		bindsLike(PART_END, sequence(k.SETTINGS, setting_list)),
+	)
+);
 /** An element in round brackets. A sort order there is a part of an ORDER BY of a table or of an index. */
 export const bracket_element = rule(() => choice(element, sequence(expression, sort_direction)));
 export const element_list = rule(() => list(element, { separator: ',' }));
 
 /** `COLUMNS('regexp')` or `COLUMNS(a, b)`, with transformers. */
-export const columns_matcher = rule(() => choice(bindsLike(PART_END, sequence(k.COLUMNS, '(', element_list, ')')), bindsLike(PART_END, sequence(k.COLUMNS, '(', element_list, ')', column_transformers))));
+export const columns_matcher = rule(() =>
+	choice(
+		bindsLike(PART_END, sequence(k.COLUMNS, '(', element_list, ')')),
+		bindsLike(PART_END, sequence(k.COLUMNS, '(', element_list, ')', column_transformers)),
+	)
+);
 
 export const column_transformers = rule(() => list(column_transformer));
 export const column_transformer = rule(() =>
@@ -165,7 +211,7 @@ export const column_transformer = rule(() =>
 		sequence(k.EXCEPT, optional(k.STRICT), t.STRING),
 		sequence(k.REPLACE, optional(k.STRICT), '(', replace_list, ')'),
 		sequence(choice(k.LIKE, k.ILIKE), t.STRING),
-	),
+	)
 );
 export const replace_item = rule(() => sequence(expression, k.AS, name));
 export const replace_list = rule(() => list(replace_item, { separator: ',' }));
@@ -175,21 +221,27 @@ export const query_parameter = rule(() => sequence(t.LEFT_BRACE, name, ':', data
 
 export const string_constant = rule(() => choice(t.STRING, t.HEREDOC));
 
-export const constant = rule(() => choice(t.NUMBER, string_constant, k.NULL, k.TRUE, k.FALSE, sequence(choice(k.DATE, k.TIMESTAMP), t.STRING)));
+export const constant = rule(() =>
+	choice(t.NUMBER, string_constant, k.NULL, k.TRUE, k.FALSE, sequence(choice(k.DATE, k.TIMESTAMP), t.STRING))
+);
 
 /**
  * A call: `f(args)`, a parametric function `f(params)(args)`, with DISTINCT or ALL before the arguments, and FILTER,
  * RESPECT NULLS or IGNORE NULLS and OVER after them.
  */
-export const function_call = rule(() => sequence(function_head, optional(function_filter), optional(nulls_action), optional(over_clause)));
+export const function_call = rule(() =>
+	sequence(function_head, optional(function_filter), optional(nulls_action), optional(over_clause))
+);
 export const function_head = rule(() =>
 	choice(
 		bindsLike(PART_END, sequence(name, '(', function_arguments, ')')),
 		sequence(name, '(', function_arguments, ')', '(', function_arguments, ')'),
 		sequence(name, '(', leading_select, ')'),
-	),
+	)
 );
-export const function_arguments = rule(() => choice(sequence(optional(choice(k.DISTINCT, k.ALL)), optional(element_list))));
+export const function_arguments = rule(() =>
+	choice(sequence(optional(choice(k.DISTINCT, k.ALL)), optional(element_list)))
+);
 export const function_filter = rule(() => sequence(k.FILTER, '(', k.WHERE, expression, ')'));
 export const nulls_action = rule(() => sequence(choice(k.RESPECT, k.IGNORE), k.NULLS));
 export const over_clause = rule(() => sequence(k.OVER, choice(name, sequence('(', window_specification, ')'))));
@@ -205,16 +257,42 @@ export const special_function = rule(() =>
 		sequence(t.CAST_FUNCTION, '(', special_element, ',', special_element_list, ')'),
 		sequence(t.EXTRACT_FUNCTION, '(', name, k.FROM, special_element, ')'),
 		sequence(t.EXTRACT_FUNCTION, '(', special_element_list, ')'),
-		sequence(t.SUBSTRING_FUNCTION, '(', special_element, k.FROM, special_element, optional(sequence(k.FOR, element)), ')'),
+		sequence(
+			t.SUBSTRING_FUNCTION,
+			'(',
+			special_element,
+			k.FROM,
+			special_element,
+			optional(sequence(k.FOR, element)),
+			')',
+		),
 		sequence(t.SUBSTRING_FUNCTION, '(', special_element_list, ')'),
-		sequence(t.OVERLAY_FUNCTION, '(', special_element, k.PLACING, special_element, k.FROM, special_element, optional(sequence(k.FOR, element)), ')'),
+		sequence(
+			t.OVERLAY_FUNCTION,
+			'(',
+			special_element,
+			k.PLACING,
+			special_element,
+			k.FROM,
+			special_element,
+			optional(sequence(k.FOR, element)),
+			')',
+		),
 		sequence(t.OVERLAY_FUNCTION, '(', special_element_list, ')'),
-		sequence(t.TRIM_FUNCTION, '(', choice(k.BOTH, k.LEADING, k.TRAILING), special_element, k.FROM, special_element, ')'),
+		sequence(
+			t.TRIM_FUNCTION,
+			'(',
+			choice(k.BOTH, k.LEADING, k.TRAILING),
+			special_element,
+			k.FROM,
+			special_element,
+			')',
+		),
 		sequence(t.TRIM_FUNCTION, '(', special_element_list, ')'),
 		sequence(t.POSITION_FUNCTION, '(', special_element_list, ')'),
 		sequence(t.DATE_FUNCTION, '(', special_element_list, ')'),
 		sequence(t.CAST_FUNCTION, '(', expression, bare_alias, k.AS, data_type, ')'),
-	),
+	)
 );
 
 /** An argument of a call with keywords. It can have an alias without AS. */
@@ -222,7 +300,9 @@ export const special_element = rule(() => choice(element, sequence(expression, b
 export const special_element_list = rule(() => list(special_element, { separator: ',' }));
 
 /** `CASE [x] WHEN a THEN b ... [ELSE c] END`. */
-export const case_expression = rule(() => sequence(k.CASE, optional(element), list(when_clause), optional(sequence(k.ELSE, element)), k.END));
+export const case_expression = rule(() =>
+	sequence(k.CASE, optional(element), list(when_clause), optional(sequence(k.ELSE, element)), k.END)
+);
 export const when_clause = rule(() => sequence(k.WHEN, element, k.THEN, element));
 
 /**
@@ -230,11 +310,14 @@ export const when_clause = rule(() => sequence(k.WHEN, element, k.THEN, element)
  * interval kind follows, and a grammar check reads the text of `INTERVAL 'text' kind TO kind`.
  */
 export const interval_expression = rule(() =>
-	choice(sequence(k.INTERVAL, expression, name), sequence(t.INTERVAL_RANGE, t.STRING, name, k.TO, name), sequence(t.INTERVAL_TEXT, t.STRING)),
+	choice(
+		sequence(k.INTERVAL, expression, name),
+		sequence(t.INTERVAL_RANGE, t.STRING, name, k.TO, name),
+		sequence(t.INTERVAL_TEXT, t.STRING),
+	)
 );
 
 export const expression_list = rule(() => list(expression, { separator: ',' }));
 
 /** An expression of the select list or of WITH, with an alias with or without AS. */
 export const aliased_expression = rule(() => choice(expression, sequence(expression, alias)));
-

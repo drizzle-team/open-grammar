@@ -9,7 +9,11 @@ function levenshtein(left: readonly string[], right: readonly string[]): number 
 	for (let row = 1; row <= left.length; row++) {
 		const current = [row];
 		for (let column = 1; column <= right.length; column++) {
-			current[column] = Math.min(previous[column] + 1, current[column - 1] + 1, previous[column - 1] + (left[row - 1] === right[column - 1] ? 0 : 1));
+			current[column] = Math.min(
+				previous[column] + 1,
+				current[column - 1] + 1,
+				previous[column - 1] + (left[row - 1] === right[column - 1] ? 0 : 1),
+			);
 		}
 		previous = current;
 	}
@@ -71,7 +75,11 @@ function isInPlainSubquery(items: readonly FromItem[], node: AstNode): boolean {
  * Inside a FROM list, only the items before the node count. `isComplete` is false when an entry has columns that are not
  * all known, or a level has entries that the analysis does not list, because a closer name could then exist.
  */
-export function rangeTableOf(analysis: NameAnalysis, node: AstNode, unnamedSubquery: string): { readonly candidates: readonly Candidate[]; readonly isComplete: boolean } {
+export function rangeTableOf(
+	analysis: NameAnalysis,
+	node: AstNode,
+	unnamedSubquery: string,
+): { readonly candidates: readonly Candidate[]; readonly isComplete: boolean } {
 	const candidates: Candidate[] = [];
 	let isComplete = true;
 	for (let scope: QueryScope | null = analysis.scopeOf(node); scope !== null; scope = scope.parent) {
@@ -101,7 +109,13 @@ export interface FuzzyMatch {
  * distance give two names, and three give none. The rule is the one of the hints of Postgres, so a dialect whose database
  * gives such hints, such as Postgres, gets the same hint. `exact` holds the entries that have the name itself.
  */
-export function closestColumns(rules: NameRules, candidates: readonly Candidate[], qualifier: string | null, written: string, hasSystemColumns: (relation: VisibleRelation) => boolean = () => false): { readonly matches: FuzzyMatch[]; readonly exact: Candidate[] } {
+export function closestColumns(
+	rules: NameRules,
+	candidates: readonly Candidate[],
+	qualifier: string | null,
+	written: string,
+	hasSystemColumns: (relation: VisibleRelation) => boolean = () => false,
+): { readonly matches: FuzzyMatch[]; readonly exact: Candidate[] } {
 	let best = maxFuzzyDistance + 1;
 	let first: FuzzyMatch | null = null;
 	let second: FuzzyMatch | null = null;
@@ -110,8 +124,12 @@ export function closestColumns(rules: NameRules, candidates: readonly Candidate[
 	const writtenKey = rules.columnKey(written);
 	for (const candidate of candidates) {
 		const name = candidate.name ?? '';
-		const penalty = qualifier === null ? 0 : Math.min(distance(rules.nameKey(qualifier), rules.nameKey(name)), maxFuzzyDistance + 1);
-		if (penalty === 0 && rules.systemColumns.has(writtenKey) && hasSystemColumns(candidate.relation)) exact.push(candidate);
+		const penalty = qualifier === null
+			? 0
+			: Math.min(distance(rules.nameKey(qualifier), rules.nameKey(name)), maxFuzzyDistance + 1);
+		if (penalty === 0 && rules.systemColumns.has(writtenKey) && hasSystemColumns(candidate.relation)) {
+			exact.push(candidate);
+		}
 		for (const column of candidate.relation.columns) {
 			const columnKey = rules.columnKey(column);
 			if (columnKey === writtenKey && penalty === 0) exact.push(candidate);
@@ -137,7 +155,11 @@ export function closestColumns(rules: NameRules, candidates: readonly Candidate[
 }
 
 /** The one relation whose name is closest to the written name, by the rule of the column hints, or null. */
-export function closestRelationName(rules: NameRules, relations: readonly SchemaRelation[], written: string): string | null {
+export function closestRelationName(
+	rules: NameRules,
+	relations: readonly SchemaRelation[],
+	written: string,
+): string | null {
 	const half = Math.floor(byteLength(written) / 2);
 	let best = maxFuzzyDistance + 1;
 	let found: string[] = [];

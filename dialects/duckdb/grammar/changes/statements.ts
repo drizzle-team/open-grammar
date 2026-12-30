@@ -9,8 +9,8 @@ import {
 	AS,
 	ATTACH,
 	AttachStmt,
-	ColId,
 	ColConstraint,
+	ColId,
 	ColQualList,
 	columnDef,
 	common_table_expr,
@@ -51,8 +51,8 @@ import {
 	OptTemp,
 	OptWith,
 	OR,
-	OVERRIDING,
 	override_kind,
+	OVERRIDING,
 	PERSISTENT,
 	qualified_name,
 	REPLACE,
@@ -71,13 +71,20 @@ import {
  * `normalizeSource` in generator/upstream-hash.ts. The path is relative to `dialects/duckdb/upstream/`.
  */
 export const upstreamFiles = {
-	'duckdb-v2.0.1/src/parser/peg/grammar/statements/attach.gram': '89abe555860ef5b95a6340b5826ea0c2d44e6d5e52cf1e7402791d23968af7a6',
-	'duckdb-v2.0.1/src/parser/peg/grammar/statements/insert.gram': '7d601aa7faf6c54de71670d61626c58d06d6b0299a4a70a64ced2f4c49e78b7a',
-	'duckdb-v2.0.1/src/parser/peg/grammar/statements/create_sequence.gram': '47365ce4040278661d85ccaa4ee45168c1a3513352c1b30a0022e8a7f2daaeb8',
-	'duckdb-v2.0.1/src/parser/peg/grammar/statements/delete.gram': '5ac70d5aeedeb1ece4fa370ac427532071b08517a8b011d2426ed703aca3a61d',
-	'duckdb-v2.0.1/src/parser/peg/grammar/statements/alter.gram': 'f8ab395a068979badb3b1e37b9c6a662a063958094ae8bfacb283debb27715a4',
-	'duckdb-v2.0.1/src/parser/peg/grammar/statements/create_table.gram': '49ff5a99e15c3c7296f0c2b9d497e723a566ef44a4892572f19e77225e67e573',
-	'duckdb-v2.0.1/src/parser/peg/grammar/statements/select.gram': '8dcdf332489cea8c400a782fb642a7fbf4cd5c4adc327fb6de6eb542e9aab366',
+	'duckdb-v2.0.1/src/parser/peg/grammar/statements/attach.gram':
+		'89abe555860ef5b95a6340b5826ea0c2d44e6d5e52cf1e7402791d23968af7a6',
+	'duckdb-v2.0.1/src/parser/peg/grammar/statements/insert.gram':
+		'7d601aa7faf6c54de71670d61626c58d06d6b0299a4a70a64ced2f4c49e78b7a',
+	'duckdb-v2.0.1/src/parser/peg/grammar/statements/create_sequence.gram':
+		'47365ce4040278661d85ccaa4ee45168c1a3513352c1b30a0022e8a7f2daaeb8',
+	'duckdb-v2.0.1/src/parser/peg/grammar/statements/delete.gram':
+		'5ac70d5aeedeb1ece4fa370ac427532071b08517a8b011d2426ed703aca3a61d',
+	'duckdb-v2.0.1/src/parser/peg/grammar/statements/alter.gram':
+		'f8ab395a068979badb3b1e37b9c6a662a063958094ae8bfacb283debb27715a4',
+	'duckdb-v2.0.1/src/parser/peg/grammar/statements/create_table.gram':
+		'49ff5a99e15c3c7296f0c2b9d497e723a566ef44a4892572f19e77225e67e573',
+	'duckdb-v2.0.1/src/parser/peg/grammar/statements/select.gram':
+		'8dcdf332489cea8c400a782fb642a7fbf4cd5c4adc327fb6de6eb542e9aab366',
 } as const;
 
 /**
@@ -101,7 +108,10 @@ export const defaultValues = addAlternatives(
 
 /** A CTE body can be any statement in the PEG grammar, and the transformer rejects CREATE, DROP and ALTER there. */
 export const CteStatement = rule(() => choice(CreateStmt, DropStmt, AlterTableStmt));
-export const statementBodies = addAlternatives(common_table_expr, sequence(name, opt_name_list, opt_on_key, AS, opt_materialized, '(', CteStatement, ')'));
+export const statementBodies = addAlternatives(
+	common_table_expr,
+	sequence(name, opt_name_list, opt_on_key, AS, opt_materialized, '(', CteStatement, ')'),
+);
 
 /** The values of START, INCREMENT, MINVALUE and MAXVALUE are expressions, which the transformer checks. */
 export const withoutNumericOptions = removeAlternatives(
@@ -140,5 +150,21 @@ export const columnWithoutType = addAlternatives(columnDef, sequence(ColId, ColC
 /** CREATE OR REPLACE TABLE with IF NOT EXISTS, which the transformer rejects. */
 export const replaceIfNotExists = addAlternatives(
 	CreateStmt,
-	sequence(CREATE, OR, REPLACE, OptTemp, TABLE, IF, NOT, EXISTS, qualified_name, '(', OptTableElementList, ')', OptPartitionSortedOptions, OptWith, OnCommitOption),
+	sequence(
+		CREATE,
+		OR,
+		REPLACE,
+		OptTemp,
+		TABLE,
+		IF,
+		NOT,
+		EXISTS,
+		qualified_name,
+		'(',
+		OptTableElementList,
+		')',
+		OptPartitionSortedOptions,
+		OptWith,
+		OnCommitOption,
+	),
 );

@@ -1,4 +1,12 @@
-import { loadTrace, rightSideOfRule, type Dialect, type ParsedStatement, type TerminalTexts, type TraceModule, type TraceStep } from './library.ts';
+import {
+	type Dialect,
+	loadTrace,
+	type ParsedStatement,
+	rightSideOfRule,
+	type TerminalTexts,
+	type TraceModule,
+	type TraceStep,
+} from './library.ts';
 
 /** The most rows in the list. The list shows a window of the steps around the selected step. */
 const windowSize = 1000;
@@ -33,7 +41,11 @@ interface TraceData {
 	readonly reads: readonly number[];
 }
 
-function create<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
+function create<K extends keyof HTMLElementTagNameMap>(
+	tag: K,
+	className?: string,
+	text?: string,
+): HTMLElementTagNameMap[K] {
 	const element = document.createElement(tag);
 	if (className) element.className = className;
 	if (text !== undefined) element.textContent = text;
@@ -95,7 +107,10 @@ function commentsBefore(dialect: Dialect, source: string, end: number): string {
 	const parts: string[] = [];
 	let offset = 0;
 	for (const token of dialect.tokenize(prefix).tokens) {
-		parts.push(' '.repeat(token.start - offset), token.isTrivia ? prefix.slice(token.start, token.end) : ' '.repeat(token.end - token.start));
+		parts.push(
+			' '.repeat(token.start - offset),
+			token.isTrivia ? prefix.slice(token.start, token.end) : ' '.repeat(token.end - token.start),
+		);
 		offset = token.end;
 	}
 	return parts.join('') + ' '.repeat(end - offset);
@@ -178,7 +193,9 @@ export async function createTraceView(
 		}
 		list.replaceChildren(...rows);
 		note.hidden = steps.length <= windowSize;
-		note.textContent = `The statement has ${numberFormat.format(steps.length)} steps. The list shows steps ${numberFormat.format(windowStart + 1)} to ${numberFormat.format(last)}, and it moves with the selected step.`;
+		note.textContent = `The statement has ${numberFormat.format(steps.length)} steps. The list shows steps ${
+			numberFormat.format(windowStart + 1)
+		} to ${numberFormat.format(last)}, and it moves with the selected step.`;
 	}
 
 	function renderDetails(): void {
@@ -193,25 +210,45 @@ export async function createTraceView(
 			symbols.forEach((symbol, index) => {
 				if (index === item.dot) line.append(' ', create('span', 'trace-dot', '.'));
 				const name = tables.symbolNames[symbol];
-				line.append(' ', symbol >= tables.terminalCount ? ruleName(name) : create('span', 'trace-terminal', terminalText(name)));
+				line.append(
+					' ',
+					symbol >= tables.terminalCount ? ruleName(name) : create('span', 'trace-terminal', terminalText(name)),
+				);
 			});
 			if (item.dot === symbols.length) line.append(' ', create('span', 'trace-dot', '.'));
 			rules.append(line);
 		}
-		parts.push(create('h3', undefined, 'Rules in progress'), rules.childElementCount > 0 ? rules : create('p', 'empty', 'none'));
+		parts.push(
+			create('h3', undefined, 'Rules in progress'),
+			rules.childElementCount > 0 ? rules : create('p', 'empty', 'none'),
+		);
 
 		const stack = trace.stackSymbols(step.stack);
 		const shown = stack.slice(-shownStackEntries);
 		const stackLine = create('p', 'trace-stack');
-		if (shown.length < stack.length) stackLine.append(create('span', 'trace-note', `${numberFormat.format(stack.length - shown.length)} entries below `));
+		if (shown.length < stack.length) {
+			stackLine.append(
+				create('span', 'trace-note', `${numberFormat.format(stack.length - shown.length)} entries below `),
+			);
+		}
 		shown.forEach((name, index) => {
 			if (index > 0) stackLine.append(' ');
 			stackLine.append(ruleNames.has(name) ? ruleName(name) : create('span', 'trace-terminal', terminalText(name)));
 		});
-		parts.push(create('h3', undefined, `Stack, ${stack.length === 1 ? '1 entry' : `${numberFormat.format(stack.length)} entries`}, the top last`), stack.length > 0 ? stackLine : create('p', 'empty', 'empty'));
+		parts.push(
+			create(
+				'h3',
+				undefined,
+				`Stack, ${stack.length === 1 ? '1 entry' : `${numberFormat.format(stack.length)} entries`}, the top last`,
+			),
+			stack.length > 0 ? stackLine : create('p', 'empty', 'empty'),
+		);
 
 		if (step.kind === 'error') {
-			parts.push(create('h3', undefined, `Expected, ${numberFormat.format(step.expected.length)} tokens`), create('p', 'trace-expected', trace.terminalListText(step.expected, step.expected.length, texts)));
+			parts.push(
+				create('h3', undefined, `Expected, ${numberFormat.format(step.expected.length)} tokens`),
+				create('p', 'trace-expected', trace.terminalListText(step.expected, step.expected.length, texts)),
+			);
 		}
 		details.replaceChildren(...parts);
 	}
@@ -277,7 +314,9 @@ export async function createTraceView(
 					requestRender();
 				}, deferDelay);
 				deferred = { key, timer };
-				container.replaceChildren(create('p', 'tree-message', 'The statement is long, so its trace starts after a short pause in typing.'));
+				container.replaceChildren(
+					create('p', 'tree-message', 'The statement is long, so its trace starts after a short pause in typing.'),
+				);
 				return;
 			}
 			deferred = undefined;
@@ -304,8 +343,14 @@ export async function createTraceView(
 		},
 		json() {
 			if (data === null) return null;
-			const steps = data.steps.slice(windowStart, windowStart + windowSize).map((step) => ({ ...step, stack: trace.stackSymbols(step.stack).slice(-shownStackEntries) }));
-			return { value: { firstStep: windowStart + 1, stepCount: data.steps.length, steps }, isPartial: data.steps.length > windowSize };
+			const steps = data.steps.slice(windowStart, windowStart + windowSize).map((step) => ({
+				...step,
+				stack: trace.stackSymbols(step.stack).slice(-shownStackEntries),
+			}));
+			return {
+				value: { firstStep: windowStart + 1, stepCount: data.steps.length, steps },
+				isPartial: data.steps.length > windowSize,
+			};
 		},
 	};
 }

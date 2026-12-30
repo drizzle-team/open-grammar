@@ -2,7 +2,15 @@ import { rightSideOfRule, type Tables } from '../parser/tables.ts';
 import type { CstElement, CstNode, CstToken, ParsedStatement } from '../parser/types.ts';
 import { AstBuildError, AstNotImplementedError } from './errors.ts';
 import type { NodeBase } from './node.ts';
-import type { ChildKind, ChildOf, ChildTokenKind, FilledChildOf, MatchedProduction, NodeOfProduction, ProductionText } from './typed-cst.ts';
+import type {
+	ChildKind,
+	ChildOf,
+	ChildTokenKind,
+	FilledChildOf,
+	MatchedProduction,
+	NodeOfProduction,
+	ProductionText,
+} from './typed-cst.ts';
 
 /** Builds the AST of one statement of the type `S` from its CST node. */
 export type StatementBuilder<S> = (ctx: BuildContext<S>, node: CstNode) => S;
@@ -50,7 +58,11 @@ export function tokensOf(element: CstElement): CstToken[] {
 
 /** The right side of each production of the tables, with one space between the symbols. Index 0 is unused. */
 export function readProductionTexts(tables: Tables): string[] {
-	return Array.from({ length: tables.ruleCount + 1 }, (_, production) => Array.from(rightSideOfRule(tables, production), (symbol) => tables.symbolNames[symbol]).join(' '));
+	return Array.from(
+		{ length: tables.ruleCount + 1 },
+		(_, production) =>
+			Array.from(rightSideOfRule(tables, production), (symbol) => tables.symbolNames[symbol]).join(' '),
+	);
 }
 
 /** Throws `AstBuildError` if the statement has errors or a repair, because then it has no AST. */
@@ -60,7 +72,10 @@ export function assertBuildable(statement: ParsedStatement): void {
 }
 
 /** Builds a statement node with the builder of its kind. Throws `AstNotImplementedError` if there is none. */
-export function buildStatementWith<C extends { readonly builders: Readonly<Record<string, (ctx: C, node: CstNode) => S>> }, S>(ctx: C, kind: string, node: CstNode): S {
+export function buildStatementWith<
+	C extends { readonly builders: Readonly<Record<string, (ctx: C, node: CstNode) => S>> },
+	S,
+>(ctx: C, kind: string, node: CstNode): S {
 	const builder = Object.hasOwn(ctx.builders, kind) ? ctx.builders[kind] : undefined;
 	if (builder === undefined) throw new AstNotImplementedError(kind);
 	return builder(ctx, node);
@@ -76,7 +91,11 @@ export function productionOf<N extends CstNode>(ctx: SourceContext, node: N): Pr
 }
 
 /** True if the node has the production with the text. It narrows the node to that production, so a child of another production is a type error. */
-export function isProduction<N extends CstNode, Text extends ProductionText<N>>(ctx: SourceContext, node: N, text: Text): node is NodeOfProduction<N, Text> {
+export function isProduction<N extends CstNode, Text extends ProductionText<N>>(
+	ctx: SourceContext,
+	node: N,
+	text: Text,
+): node is NodeOfProduction<N, Text> {
 	return productionOf(ctx, node) === text;
 }
 
@@ -87,7 +106,9 @@ export function matchProduction<N extends CstNode>(ctx: SourceContext, node: N):
 
 /** The error for a CST shape that a builder does not expect. It is a bug in the builder. The shape lists the kinds of the children. */
 export function unexpectedNode(node: CstElement): Error {
-	const shape = node.type === 'node' ? `${node.kind}: ${node.children.map((child) => child.kind).join(' ') || '<empty>'}` : `token ${node.kind}`;
+	const shape = node.type === 'node'
+		? `${node.kind}: ${node.children.map((child) => child.kind).join(' ') || '<empty>'}`
+		: `token ${node.kind}`;
 	return new Error(`The AST builder does not expect the CST shape "${shape}".`);
 }
 
@@ -107,7 +128,10 @@ export function childOf<N extends CstNode, Kind extends ChildKind<N>>(node: N, k
 }
 
 /** The first child node of the given kind that has children, or null. An empty optional rule counts as absent. */
-export function findFilledChild<N extends CstNode, Kind extends ChildKind<N>>(node: N, kind: Kind): FilledChildOf<N, Kind> | null {
+export function findFilledChild<N extends CstNode, Kind extends ChildKind<N>>(
+	node: N,
+	kind: Kind,
+): FilledChildOf<N, Kind> | null {
 	const child: CstNode | null = findChild(node, kind);
 	return child === null || child.children.length === 0 ? null : (child as FilledChildOf<N, Kind>);
 }
@@ -141,7 +165,12 @@ export function createNode<T extends NodeBase>(cst: CstElement, fields: Omit<T, 
 }
 
 /** Creates an AST node with explicit offsets, for a node that covers only part of its CST element. */
-export function createNodeAt<T extends NodeBase>(cst: CstElement, start: number, end: number, fields: Omit<T, 'start' | 'end' | 'cst'>): T {
+export function createNodeAt<T extends NodeBase>(
+	cst: CstElement,
+	start: number,
+	end: number,
+	fields: Omit<T, 'start' | 'end' | 'cst'>,
+): T {
 	const node = { ...fields, start, end } as unknown as T;
 	Object.defineProperty(node, 'cst', { value: cst, enumerable: false, writable: false, configurable: false });
 	return node;

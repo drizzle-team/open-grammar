@@ -1,13 +1,25 @@
-import type { CstElement, CstToken } from '../../../../../shared/parser/types.ts';
-import type { CstNodes } from '../../generated/cst.ts';
+import { textOf } from '../../../../../shared/ast/cst-walk.ts';
 import { tokensOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import type { QualifiedName } from '../../../../../shared/ast/node.ts';
-import { createNodeOf, nodePartsOf, onlyToken, type BuildContext } from '../cst.ts';
-import { textOf } from '../../../../../shared/ast/cst-walk.ts';
+import type { CstElement, CstToken } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
+import { type BuildContext, createNodeOf, nodePartsOf, onlyToken } from '../cst.ts';
 import type { StringLiteral } from '../types/expressions.ts';
 
 /** The characters of the escapes of the manual page "String Literals". `\%` and `\_` keep their backslash. */
-const escapes: Readonly<Record<string, string>> = { '0': '\0', "'": "'", '"': '"', b: '\b', n: '\n', r: '\r', t: '\t', Z: '\x1a', '\\': '\\', '%': '\\%', _: '\\_' };
+const escapes: Readonly<Record<string, string>> = {
+	'0': '\0',
+	"'": "'",
+	'"': '"',
+	b: '\b',
+	n: '\n',
+	r: '\r',
+	t: '\t',
+	Z: '\x1a',
+	'\\': '\\',
+	'%': '\\%',
+	_: '\\_',
+};
 
 /**
  * The content of a quoted string or name from its opening quote: a doubled quote is one quote, and in a string a
@@ -55,7 +67,10 @@ export function nameOf(ctx: BuildContext, element: CstElement): string {
 }
 
 /** The parts of a dotted name: `qualified_name`, `column_ref` or the identifiers before `.*`. */
-export function qualifiedNameOf(ctx: BuildContext, node: CstNodes['column_ref' | 'qualified_name' | 'target_el' | 'delete_target' | 'function_call' | 'simple_value']): QualifiedName {
+export function qualifiedNameOf(
+	ctx: BuildContext,
+	node: CstNodes['column_ref' | 'qualified_name' | 'target_el' | 'delete_target' | 'function_call' | 'simple_value'],
+): QualifiedName {
 	return nodePartsOf(node, 'identifier').map((part) => nameOf(ctx, part));
 }
 
@@ -99,5 +114,9 @@ export function buildStringConstant(ctx: BuildContext, node: CstNodes['string_co
 
 /** A string token alone, such as the path of `->` or a string of a type, as a string literal without an introducer. */
 export function buildStringToken(ctx: BuildContext, token: CstToken): StringLiteral {
-	return createNodeOf(token, { kind: 'stringLiteral', value: stringOf(ctx, token), characterSet: token.kind === 'NATIONAL_STRING' ? nationalCharacterSet : null });
+	return createNodeOf(token, {
+		kind: 'stringLiteral',
+		value: stringOf(ctx, token),
+		characterSet: token.kind === 'NATIONAL_STRING' ? nationalCharacterSet : null,
+	});
 }

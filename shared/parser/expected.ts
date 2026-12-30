@@ -26,7 +26,11 @@ function addFallbackTerminals(fallback: ArrayLike<number>, result: number[]): vo
 	const expected = new Set(result);
 	for (let terminal = 0; terminal < fallback.length; terminal++) {
 		if (expected.has(terminal)) continue;
-		for (let candidate = fallback[terminal]; candidate >= 0 && candidate !== terminal; candidate = fallback[candidate]) {
+		for (
+			let candidate = fallback[terminal];
+			candidate >= 0 && candidate !== terminal;
+			candidate = fallback[candidate]
+		) {
 			if (expected.has(candidate)) {
 				result.push(terminal);
 				break;
@@ -36,14 +40,25 @@ function addFallbackTerminals(fallback: ArrayLike<number>, result: number[]): vo
 }
 
 /** The expected terminals in no fixed order, each with the state that its shift enters. */
-export function expectedShifts(tables: Tables, states: readonly number[], depth: number): { terminals: number[]; targets: number[] } {
+export function expectedShifts(
+	tables: Tables,
+	states: readonly number[],
+	depth: number,
+): { terminals: number[]; targets: number[] } {
 	const terminals: number[] = [];
 	const targets: number[] = [];
 	collect(tables, states.slice(0, depth), depth, terminalsOf(tables), terminals, targets);
 	return { terminals, targets };
 }
 
-function collect(tables: Tables, states: number[], depth: number, candidates: readonly number[], result: number[], targets: number[] | null): void {
+function collect(
+	tables: Tables,
+	states: number[],
+	depth: number,
+	candidates: readonly number[],
+	result: number[],
+	targets: number[] | null,
+): void {
 	let state = states[depth - 1];
 	// A state with only a default reduction sends every terminal the same way.
 	while (tables.pact[state] === tables.pactNinf) {

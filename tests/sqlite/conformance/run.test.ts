@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { assertKnownDifferences } from '../../kit/known.ts';
-import { findDifferences, readCorpus, type KnownDifference } from './oracle.ts';
+import { findDifferences, type KnownDifference, readCorpus } from './oracle.ts';
 
 test('the parser agrees with SQLite on the statements of its test files, except for the known differences', (context) => {
 	const entries = readCorpus();
@@ -13,5 +13,7 @@ test('the parser agrees with SQLite on the statements of its test files, except 
 		goneText: 'These known differences are gone',
 	});
 	const accepted = entries.filter((entry) => entry.answer === true).length;
-	context.diagnostic(`${entries.length} statements, ${accepted} that SQLite accepts, ${known.length} known differences.`);
+	context.diagnostic(
+		`${entries.length} statements, ${accepted} that SQLite accepts, ${known.length} known differences.`,
+	);
 });

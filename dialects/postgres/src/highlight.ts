@@ -1,5 +1,11 @@
+import {
+	type HighlightClass,
+	type HighlightRules,
+	type HighlightToken,
+	highlightTokens as highlightTokensWith,
+	lastToken,
+} from '../../../shared/highlight.ts';
 import type { CstElement, LexToken, ParseError, ParseResult } from '../../../shared/parser/types.ts';
-import { highlightTokens as highlightTokensWith, lastToken, type HighlightClass, type HighlightRules, type HighlightToken } from '../../../shared/highlight.ts';
 import { parse, tokenize } from './dialect.ts';
 
 export type { HighlightClass, HighlightToken } from '../../../shared/highlight.ts';
@@ -23,12 +29,40 @@ const typeRules: ReadonlySet<string> = new Set(['Typename', 'SimpleTypename', 'G
  * in `a_expr`, the value of a setting or an option, and the result of a JSON function on an error.
  * In the other rules they are part of a phrase, such as `NOT NULL`, `ON DELETE SET NULL` or `RETURNS NULL ON NULL INPUT`.
  */
-const literalRules: ReadonlySet<string> = new Set(['AexprConst', 'a_expr', 'opt_boolean_or_string', 'generic_set', 'grant_role_opt_value', 'json_behavior_type', 'comment_text', 'security_label', 'AlterOptRoleElem', 'foreign_server_version']);
-const literalClasses: Readonly<Record<string, HighlightClass>> = { TRUE_P: 'boolean', FALSE_P: 'boolean', NULL_P: 'null' };
+const literalRules: ReadonlySet<string> = new Set([
+	'AexprConst',
+	'a_expr',
+	'opt_boolean_or_string',
+	'generic_set',
+	'grant_role_opt_value',
+	'json_behavior_type',
+	'comment_text',
+	'security_label',
+	'AlterOptRoleElem',
+	'foreign_server_version',
+]);
+const literalClasses: Readonly<Record<string, HighlightClass>> = {
+	TRUE_P: 'boolean',
+	FALSE_P: 'boolean',
+	NULL_P: 'null',
+};
 /** Rules inside a type name that hold no part of the name, such as the modifiers in varchar(10). */
-const typeArgumentRules: ReadonlySet<string> = new Set(['opt_type_modifiers', 'expr_list', 'a_expr', 'opt_array_bounds']);
+const typeArgumentRules: ReadonlySet<string> = new Set([
+	'opt_type_modifiers',
+	'expr_list',
+	'a_expr',
+	'opt_array_bounds',
+]);
 
-export const highlightRules: HighlightRules = { nameRules, typeRules, typeArgumentRules, literalRules, literalClasses, functionNameRule: 'func_name', constantRule: 'AexprConst' };
+export const highlightRules: HighlightRules = {
+	nameRules,
+	typeRules,
+	typeArgumentRules,
+	literalRules,
+	literalClasses,
+	functionNameRule: 'func_name',
+	constantRule: 'AexprConst',
+};
 
 /** The tokens and the trivia of the parse result in input order, with a class for each. See `highlightStatement`. */
 export function highlightTokens(result: ParseResult): HighlightToken[] {
@@ -81,7 +115,11 @@ export function isReading(kind: Exclude<FragmentKind, 'tokens'>, result: ParseRe
 }
 
 function lexerTokens(tokens: readonly LexToken[]): HighlightToken[] {
-	return tokens.map((token) => ({ start: token.start, end: token.end, class: token.isTrivia ? (token.kind === 'whitespace' ? 'whitespace' : 'comment') : token.tokenClass }));
+	return tokens.map((token) => ({
+		start: token.start,
+		end: token.end,
+		class: token.isTrivia ? (token.kind === 'whitespace' ? 'whitespace' : 'comment') : token.tokenClass,
+	}));
 }
 
 /**
@@ -98,12 +136,21 @@ export function highlightFragment(source: string, kind?: Exclude<FragmentKind, '
 			// The space at the end of the prefix can join the whitespace at the start of the fragment.
 			const tokens = highlightTokens(result)
 				.filter((token) => token.end > prefix.length)
-				.map((token) => ({ ...token, start: Math.max(token.start, prefix.length) - prefix.length, end: token.end - prefix.length }));
+				.map((token) => ({
+					...token,
+					start: Math.max(token.start, prefix.length) - prefix.length,
+					end: token.end - prefix.length,
+				}));
 			return { kind: reading, tokens, errors: [] };
 		}
 		if (reading !== 'type' || kind !== undefined) {
 			const shift = (offset: number): number => Math.min(Math.max(offset - prefix.length, 0), source.length);
-			errors = result.errors.map((error) => ({ ...error, start: shift(error.start), end: shift(error.end), statement: 0 }));
+			errors = result.errors.map((error) => ({
+				...error,
+				start: shift(error.start),
+				end: shift(error.end),
+				statement: 0,
+			}));
 		}
 	}
 	const lexed = tokenize(source);

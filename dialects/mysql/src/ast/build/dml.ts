@@ -1,9 +1,30 @@
-import type { CstNodes } from '../../generated/cst.ts';
-import { unexpectedNode } from '../../../../../shared/ast/cst.ts';
-import { createNodeOf, createNodeOfAt, endOfParts, findNode, hasPart, nodeOf, nodePartsOf, partsOf, tokenOf, tokenPartsOf, type BuildContext } from '../cst.ts';
 import { textOf } from '../../../../../shared/ast/cst-walk.ts';
+import { unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import type { CstNodes } from '../../generated/cst.ts';
+import {
+	type BuildContext,
+	createNodeOf,
+	createNodeOfAt,
+	endOfParts,
+	findNode,
+	hasPart,
+	nodeOf,
+	nodePartsOf,
+	partsOf,
+	tokenOf,
+	tokenPartsOf,
+} from '../cst.ts';
 import type { Expression } from '../types/expressions.ts';
-import type { AssignmentTarget, Delete, DeleteTarget, Insert, SetItem, Update, Values, WriteModifier } from '../types/queries.ts';
+import type {
+	AssignmentTarget,
+	Delete,
+	DeleteTarget,
+	Insert,
+	SetItem,
+	Update,
+	Values,
+	WriteModifier,
+} from '../types/queries.ts';
 import { buildExpression, buildSortClause, buildValueList } from './expressions.ts';
 import { nameListOf, nameOf, qualifiedNameOf } from './names.ts';
 import { buildAlias, buildFromList, buildLimit, buildSelectStatement, buildWithClause } from './queries.ts';
@@ -24,7 +45,10 @@ function modifiersOf(nodes: readonly (CstNodes['delete_quick' | 'modifier_list']
 	return modifierOrder.filter((modifier) => words.some((word) => modifierNames[word] === modifier));
 }
 
-function hintOf(ctx: BuildContext, node: CstNodes['insert_target' | 'update_statement' | 'delete_statement']): string | null {
+function hintOf(
+	ctx: BuildContext,
+	node: CstNodes['insert_target' | 'update_statement' | 'delete_statement'],
+): string | null {
 	const hint = tokenPartsOf(node).find((token) => token.kind === 'HINT');
 	return hint === undefined ? null : textOf(ctx.source, hint);
 }
@@ -88,7 +112,13 @@ export function buildInsert(ctx: BuildContext, node: CstNodes['insert_statement'
 		modifiers: modifiersOf([findNode(target, 'modifier_list')]),
 		partitions: partition === null ? [] : nameListOf(ctx, partition),
 		assignments: setList === null ? [] : buildSetClauses(ctx, setList),
-		rowAlias: rowAlias === null ? null : createNodeOf(rowAlias, { kind: 'rowAlias', name: nameOf(ctx, nodeOf(rowAlias, 'identifier')), columns: rowColumns === null ? [] : nameListOf(ctx, rowColumns) }),
+		rowAlias: rowAlias === null
+			? null
+			: createNodeOf(rowAlias, {
+				kind: 'rowAlias',
+				name: nameOf(ctx, nodeOf(rowAlias, 'identifier')),
+				columns: rowColumns === null ? [] : nameListOf(ctx, rowColumns),
+			}),
 		onDuplicateKeyUpdate: update === null ? [] : buildSetClauses(ctx, update),
 	});
 }
@@ -99,10 +129,16 @@ function optionalExpression(ctx: BuildContext, clause: CstNodes['where_clause'] 
 }
 
 /** ORDER BY and LIMIT of UPDATE and DELETE. A grammar check rejects an offset there, as the servers do. */
-function sortAndLimit(ctx: BuildContext, node: CstNodes['update_statement' | 'delete_rest']): { orderBy: Update['orderBy']; limit: Expression | null } {
+function sortAndLimit(
+	ctx: BuildContext,
+	node: CstNodes['update_statement' | 'delete_rest'],
+): { orderBy: Update['orderBy']; limit: Expression | null } {
 	const sort = findNode(node, 'sort_clause');
 	const limit = findNode(node, 'select_limit');
-	return { orderBy: sort === null ? [] : buildSortClause(ctx, sort), limit: limit === null ? null : buildLimit(ctx, limit).limit };
+	return {
+		orderBy: sort === null ? [] : buildSortClause(ctx, sort),
+		limit: limit === null ? null : buildLimit(ctx, limit).limit,
+	};
 }
 
 export function buildUpdate(ctx: BuildContext, node: CstNodes['update_statement']): Update {
@@ -121,7 +157,10 @@ export function buildUpdate(ctx: BuildContext, node: CstNodes['update_statement'
 
 /** A table of a DELETE of several tables. `.*` adds nothing. */
 function buildDeleteTarget(ctx: BuildContext, node: CstNodes['delete_target']): DeleteTarget {
-	return createNodeOf(node, { kind: 'deleteTarget', name: qualifiedNameOf(ctx, findNode(node, 'qualified_name') ?? node) });
+	return createNodeOf(node, {
+		kind: 'deleteTarget',
+		name: qualifiedNameOf(ctx, findNode(node, 'qualified_name') ?? node),
+	});
 }
 
 export function buildDelete(ctx: BuildContext, node: CstNodes['delete_statement']): Delete {
@@ -137,7 +176,13 @@ export function buildDelete(ctx: BuildContext, node: CstNodes['delete_statement'
 		...sortAndLimit(ctx, rest),
 	} as const;
 	const list = findNode(rest, 'from_list');
-	if (list !== null) return createNodeOf(node, { ...fields, targets: nodePartsOf(rest, 'delete_target').map((item) => buildDeleteTarget(ctx, item)), from: buildFromList(ctx, list) });
+	if (list !== null) {
+		return createNodeOf(node, {
+			...fields,
+			targets: nodePartsOf(rest, 'delete_target').map((item) => buildDeleteTarget(ctx, item)),
+			from: buildFromList(ctx, list),
+		});
+	}
 	const parts = partsOf(rest);
 	const name = nodeOf(rest, 'qualified_name');
 	const partition = findNode(rest, 'name_list_in_parentheses');

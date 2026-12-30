@@ -1,7 +1,7 @@
+import { firstToken } from '../../../../shared/ast/cst.ts';
 import type { CheckError } from '../../../../shared/parser/dialect.ts';
 import type { CstElement, CstNode, CstToken } from '../../../../shared/parser/types.ts';
 import { unquote } from '../ast/build/names.ts';
-import { firstToken } from '../../../../shared/ast/cst.ts';
 
 /** The SQLSTATE of each MySQL error that a grammar check of a MySQL file reports, as the 9.7.4 server gives it. */
 const sqlStates: Readonly<Record<number, string>> = {
@@ -101,7 +101,13 @@ export function checkError(mysqlCode: number, message: string, element: CstEleme
 /** A syntax error at the first token of the element, where the servers stop. */
 export function syntaxError(element: CstElement, source: string): CheckError {
 	const token = firstToken(element) ?? element;
-	return { kind: 'syntax', message: `syntax error near "${source.slice(token.start, token.end)}"`, code: '42000', start: token.start, end: token.end };
+	return {
+		kind: 'syntax',
+		message: `syntax error near "${source.slice(token.start, token.end)}"`,
+		code: '42000',
+		start: token.start,
+		end: token.end,
+	};
 }
 
 export function isNode(element: CstElement | undefined, kind?: string): element is CstNode {
@@ -132,7 +138,9 @@ export function findNodes(node: CstNode, kind: string, isBoundary: (node: CstNod
 export function nameOf(element: CstElement, source: string): string {
 	const text = source.slice(element.start, element.end);
 	const quote = text[0];
-	if ((quote === '`' || quote === '"') && text.endsWith(quote) && text.length >= 2) return text.slice(1, -1).replaceAll(quote + quote, quote);
+	if ((quote === '`' || quote === '"') && text.endsWith(quote) && text.length >= 2) {
+		return text.slice(1, -1).replaceAll(quote + quote, quote);
+	}
 	return text;
 }
 

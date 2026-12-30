@@ -1,22 +1,48 @@
 import { readFileSync } from 'node:fs';
-import { readProductionTexts } from '../../shared/ast/cst.ts';
-import type { Tables } from '../../shared/parser/tables.ts';
-import type { CstNode } from '../../shared/parser/types.ts';
 import { statementKindOf } from '../../dialects/sqlite/src/ast/builder.ts';
 import { AstNotImplementedError, sqliteAstBuilder } from '../../dialects/sqlite/src/ast/index.ts';
+import { schema } from '../../dialects/sqlite/src/ast/schema.ts';
 import { parse, tokenize } from '../../dialects/sqlite/src/dialect.ts';
 import { createDocument } from '../../dialects/sqlite/src/document.ts';
 import { format, formatText } from '../../dialects/sqlite/src/format.ts';
-import { schema } from '../../dialects/sqlite/src/ast/schema.ts';
-import { nodeTableOf } from '../kit/node-schema.ts';
 import { tables } from '../../dialects/sqlite/src/generated/tables.ts';
 import { dequote } from '../../dialects/sqlite/src/lexer.ts';
+import { readProductionTexts } from '../../shared/ast/cst.ts';
+import type { Tables } from '../../shared/parser/tables.ts';
+import type { CstNode } from '../../shared/parser/types.ts';
+import type {
+	AstAuditRules,
+	DialectKit,
+	KeywordsWithoutEffect,
+	KitText,
+	Normalization,
+	SourceToken,
+} from '../kit/dialect.ts';
 import { isSameAstApartFromCase } from '../kit/format.ts';
-import type { AstAuditRules, DialectKit, KeywordsWithoutEffect, KitText, Normalization, SourceToken } from '../kit/dialect.ts';
+import { nodeTableOf } from '../kit/node-schema.ts';
 
 const literalKinds = new Set(['ID', 'STRING', 'INTEGER', 'FLOAT', 'QNUMBER', 'BLOB', 'VARIABLE']);
 /** The operator tokens of an expression, which the AST holds as the operator name. */
-const operatorKinds = new Set(['EQ', 'NE', 'LT', 'GT', 'LE', 'GE', 'BITAND', 'BITOR', 'LSHIFT', 'RSHIFT', 'PLUS', 'MINUS', 'STAR', 'SLASH', 'REM', 'CONCAT', 'PTR', 'BITNOT']);
+const operatorKinds = new Set([
+	'EQ',
+	'NE',
+	'LT',
+	'GT',
+	'LE',
+	'GE',
+	'BITAND',
+	'BITOR',
+	'LSHIFT',
+	'RSHIFT',
+	'PLUS',
+	'MINUS',
+	'STAR',
+	'SLASH',
+	'REM',
+	'CONCAT',
+	'PTR',
+	'BITNOT',
+]);
 /** The rules whose only token is a name, also a keyword through the fallback to ID. */
 const nameRules = new Set(['nm', 'as', 'typename', 'expr']);
 
@@ -40,7 +66,8 @@ function integerValue(text: string, isNegative: boolean): string {
 }
 
 function isAfterMinus(source: string, token: SourceToken): boolean {
-	return /-\s*$/.test(source.slice(Math.max(0, token.token.start - 20), token.token.start)) && token.ancestors.some((node) => node.children.some((child) => child.type === 'token' && child.kind === 'MINUS'));
+	return /-\s*$/.test(source.slice(Math.max(0, token.token.start - 20), token.token.start))
+		&& token.ancestors.some((node) => node.children.some((child) => child.type === 'token' && child.kind === 'MINUS'));
 }
 
 /** The clauses of a column or of the constraints of a table in the written order, each with a flag for a comma before it. */
@@ -51,8 +78,12 @@ function clausesOf(list: CstNode): { readonly clause: CstNode; readonly isAfterC
 		const separator = current.children.find((child) => child.kind === 'tconscomma');
 		for (const child of current.children) {
 			if (child.type !== 'node') continue;
-			if (child.kind === 'ccons' || child.kind === 'tcons') clauses.push({ clause: child, isAfterComma: separator !== undefined && separator.type === 'node' && separator.children.length > 0 });
-			else if (child.kind === 'conslist') pending.push(child);
+			if (child.kind === 'ccons' || child.kind === 'tcons') {
+				clauses.push({
+					clause: child,
+					isAfterComma: separator !== undefined && separator.type === 'node' && separator.children.length > 0,
+				});
+			} else if (child.kind === 'conslist') pending.push(child);
 		}
 	}
 	return clauses.sort((left, right) => left.clause.start - right.clause.start);
@@ -82,7 +113,14 @@ const normalizations: readonly Normalization[] = [
 		name: 'integer in decimal',
 		reason: 'An integer literal is a number, so 0x10 and 1_6 are 16, and a minus before it folds into it.',
 		applies: (token) => isNumber(token) && /^(0x[0-9a-f_]+|[0-9_]+)$/i.test(token.text),
-		alternatives: (token, source) => [integerValue(token.text, false), integerValue(token.text, true), ...(isAfterMinus(source, token) ? [`-${token.text.replaceAll('_', '')}`] : [])],
+		alternatives: (
+			token,
+			source,
+		) => [
+			integerValue(token.text, false),
+			integerValue(token.text, true),
+			...(isAfterMinus(source, token) ? [`-${token.text.replaceAll('_', '')}`] : []),
+		],
 	},
 	{
 		name: 'number without underscores',
@@ -99,7 +137,9 @@ const normalizations: readonly Normalization[] = [
 	{
 		name: 'star of a call',
 		reason: '`count(*)` has hasStar and no arguments.',
-		applies: (token) => token.token.kind === 'STAR' && token.ancestors[token.ancestors.length - 1].children.some((child) => child.kind === 'LP'),
+		applies: (token) =>
+			token.token.kind === 'STAR'
+			&& token.ancestors[token.ancestors.length - 1].children.some((child) => child.kind === 'LP'),
 		alternatives: () => [],
 	},
 	{
@@ -109,14 +149,17 @@ const normalizations: readonly Normalization[] = [
 			if (token.token.kind !== 'MINUS') return false;
 			const operand = token.ancestors[token.ancestors.length - 1].children[1];
 			const term = operand?.type === 'node' && operand.children.length === 1 ? operand.children[0] : undefined;
-			return term?.type === 'node' && term.kind === 'term' && ['INTEGER', 'FLOAT', 'QNUMBER'].includes(term.children[0].kind);
+			return term?.type === 'node' && term.kind === 'term'
+				&& ['INTEGER', 'FLOAT', 'QNUMBER'].includes(term.children[0].kind);
 		},
 		alternatives: () => [],
 	},
 	{
 		name: 'name without quotes',
 		reason: 'A name or a string keeps its spelling without its quotes.',
-		applies: (token) => token.token.kind !== 'BLOB' && token.token.kind !== 'VARIABLE' && !isNumber(token) && !operatorKinds.has(token.token.kind),
+		applies: (token) =>
+			token.token.kind !== 'BLOB' && token.token.kind !== 'VARIABLE' && !isNumber(token)
+			&& !operatorKinds.has(token.token.kind),
 		alternatives: (token) => [dequote(token.text)],
 	},
 	{
@@ -137,7 +180,9 @@ const normalizations: readonly Normalization[] = [
 		applies: (token) => parentKind(token) === 'typename',
 		alternatives: (token, source) => {
 			const typename = token.ancestors[token.ancestors.length - 1];
-			return typename.children[0] === token.token ? [typename.children.map((child) => dequote(source.slice(child.start, child.end))).join(' ')] : [];
+			return typename.children[0] === token.token
+				? [typename.children.map((child) => dequote(source.slice(child.start, child.end))).join(' ')]
+				: [];
 		},
 	},
 	{
@@ -166,7 +211,8 @@ const normalizations: readonly Normalization[] = [
 	},
 	{
 		name: 'constraint name without a constraint',
-		reason: 'A CONSTRAINT clause names the constraint after it. Without one, or with a second CONSTRAINT clause first, it names nothing.',
+		reason:
+			'A CONSTRAINT clause names the constraint after it. Without one, or with a second CONSTRAINT clause first, it names nothing.',
 		applies: (token) => parentKind(token) === 'nm' && namesNothing(token),
 		alternatives: () => [],
 	},
@@ -177,16 +223,20 @@ const normalizations: readonly Normalization[] = [
 			const [list, clause] = token.ancestors.slice(-2);
 			if (list?.kind !== 'carglist' || clause.children[0].kind !== 'COLLATE') return false;
 			const clauses = clausesOf(list);
-			return clauses.slice(clauses.findIndex((item) => item.clause === clause) + 1).some((item) => item.clause.children[0].kind === 'COLLATE');
+			return clauses.slice(clauses.findIndex((item) => item.clause === clause) + 1).some((item) =>
+				item.clause.children[0].kind === 'COLLATE'
+			);
 		},
 		alternatives: () => [],
 	},
 	{
 		name: 'alias inside parentheses',
-		reason: 'SQLite moves the only item of a FROM list in parentheses out of them, with the alias after the parentheses, and drops its own alias.',
+		reason:
+			'SQLite moves the only item of a FROM list in parentheses out of them, with the alias after the parentheses, and drops its own alias.',
 		applies: (token) => {
 			const [outer, inner, as] = token.ancestors.slice(-3);
-			return as?.kind === 'as' && inner?.kind === 'seltablist' && outer?.kind === 'seltablist' && (inner.children[0] as CstNode).children.length === 0;
+			return as?.kind === 'as' && inner?.kind === 'seltablist' && outer?.kind === 'seltablist'
+				&& (inner.children[0] as CstNode).children.length === 0;
 		},
 		alternatives: () => [],
 	},
@@ -217,11 +267,17 @@ const keywordsWithoutEffect: KeywordsWithoutEffect = {
 	distinct: { keywords: ['ALL'], reason: '`SELECT ALL` adds nothing.' },
 	sortorder: { keywords: ['ASC'], reason: 'ASC is the default order of ORDER BY.' },
 	joinop: { keywords: ['JOIN_KW'], reason: 'INNER and OUTER add nothing: `LEFT OUTER JOIN` is `LEFT JOIN`.' },
-	defer_subclause: { keywords: ['NOT', 'DEFERRABLE'], reason: 'Only `DEFERRABLE INITIALLY DEFERRED` defers the check, so `NOT DEFERRABLE` and `DEFERRABLE` add nothing.' },
+	defer_subclause: {
+		keywords: ['NOT', 'DEFERRABLE'],
+		reason: 'Only `DEFERRABLE INITIALLY DEFERRED` defers the check, so `NOT DEFERRABLE` and `DEFERRABLE` add nothing.',
+	},
 	expr: { keywords: ['IS'], reason: '`x IS NOT NULL` is `x NOT NULL`.' },
 	generated: { keywords: ['VIRTUAL'], reason: 'A generated column without STORED is virtual.' },
 	init_deferred_pred_opt: { keywords: ['IMMEDIATE'], reason: '`INITIALLY IMMEDIATE` is the default.' },
-	refarg: { keywords: ['MATCH', 'ON', 'INSERT'], reason: 'SQLite parses `MATCH name` and `ON INSERT action` of a foreign key and ignores them.' },
+	refarg: {
+		keywords: ['MATCH', 'ON', 'INSERT'],
+		reason: 'SQLite parses `MATCH name` and `ON INSERT action` of a foreign key and ignores them.',
+	},
 	trigger_time: { keywords: ['BEFORE'], reason: 'A trigger without a timing is BEFORE.' },
 	kwcolumn_opt: { keywords: ['COLUMNKW'], reason: 'COLUMN in ALTER TABLE adds nothing.' },
 	database_kw_opt: { keywords: ['DATABASE'], reason: 'DATABASE in ATTACH and DETACH adds nothing.' },
@@ -232,12 +288,21 @@ const keywordsWithoutEffect: KeywordsWithoutEffect = {
 
 /** The statements of the test files of SQLite with the answers of SQLite: true, or the message of the error. */
 function corpus(): KitText<Record<never, never>>[] {
-	const entries = JSON.parse(readFileSync(new URL('conformance/corpus.json', import.meta.url), 'utf8')) as Record<string, [number, string, true | string][]>;
-	return Object.values(entries).flatMap((list) => list.map(([, sql, answer]) => ({ sql, options: {}, isAccepted: answer === true })));
+	const entries = JSON.parse(readFileSync(new URL('conformance/corpus.json', import.meta.url), 'utf8')) as Record<
+		string,
+		[number, string, true | string][]
+	>;
+	return Object.values(entries).flatMap((list) =>
+		list.map(([, sql, answer]) => ({ sql, options: {}, isAccepted: answer === true }))
+	);
 }
 
 /** The audit rules of SQLite for the tables and the builder of SQLite or of a dialect that extends it, with the normalizations that the dialect adds. */
-export function sqliteAuditRules(grammarTables: Tables, builder: { hasBuilder(kind: string): boolean }, addedNormalizations: readonly Normalization[] = []): AstAuditRules {
+export function sqliteAuditRules(
+	grammarTables: Tables,
+	builder: { hasBuilder(kind: string): boolean },
+	addedNormalizations: readonly Normalization[] = [],
+): AstAuditRules {
 	const texts = readProductionTexts(grammarTables);
 	return {
 		statementNode: (statement) => (statementKindOf(texts, statement.cst) === null ? null : statement.cst),
@@ -245,7 +310,8 @@ export function sqliteAuditRules(grammarTables: Tables, builder: { hasBuilder(ki
 		hasBuilder: (kind) => builder.hasBuilder(kind),
 		isValueToken: (token, ancestors) => {
 			const parent = ancestors[ancestors.length - 1];
-			const isName = parent !== undefined && nameRules.has(parent.kind) && token.kind !== 'AS' && (parent.kind !== 'expr' || parent.children.length === 1);
+			const isName = parent !== undefined && nameRules.has(parent.kind) && token.kind !== 'AS'
+				&& (parent.kind !== 'expr' || parent.children.length === 1);
 			const isOperator = parent?.kind === 'expr' && operatorKinds.has(token.kind);
 			return literalKinds.has(token.kind) || isName || isOperator;
 		},
@@ -257,7 +323,8 @@ export function sqliteAuditRules(grammarTables: Tables, builder: { hasBuilder(ki
 			const parent = ancestors[ancestors.length - 1];
 			return parent.kind === 'nm' && ancestors.length > 1 ? ancestors[ancestors.length - 2].kind : parent.kind;
 		},
-		isStartProduction: (production) => grammarTables.symbolNames[grammarTables.r1[production]] === 'cmd' && builder.hasBuilder(texts[production]),
+		isStartProduction: (production) =>
+			grammarTables.symbolNames[grammarTables.r1[production]] === 'cmd' && builder.hasBuilder(texts[production]),
 	};
 }
 
@@ -275,8 +342,10 @@ export const kit: DialectKit = {
 	nodeTable: nodeTableOf(schema),
 	audit: sqliteAuditRules(tables, sqliteAstBuilder),
 	sharedNodeDifferences: {
-		'with a as (select 1), b as (select column_one, column_two from some_table where column_one is not null) select * from a, b where exists (select 1 from b)': 'SQLite reads a comma in FROM as a join.',
-		'select -1, - -1, a - -1, +b, count(*), f(a, b), t.*, x in (1, 2), x not in (select 1)': 'Postgres folds a minus before a number into the number, as Postgres does, so `- -1` is the number 1.',
+		'with a as (select 1), b as (select column_one, column_two from some_table where column_one is not null) select * from a, b where exists (select 1 from b)':
+			'SQLite reads a comma in FROM as a join.',
+		'select -1, - -1, a - -1, +b, count(*), f(a, b), t.*, x in (1, 2), x not in (select 1)':
+			'Postgres folds a minus before a number into the number, as Postgres does, so `- -1` is the number 1.',
 	},
 };
 
@@ -284,4 +353,7 @@ export const kit: DialectKit = {
  * SQLite reads TRUE and FALSE as names that fall back to the values when no column has the name, and the value of a PRAGMA
  * without regard to case. The keyword case writes them as keywords, which changes only their case.
  */
-export const isSameSqliteAst = isSameAstApartFromCase((kind, key, value) => (kind === 'columnReference' && key === 'name' && /^(true|false)$/i.test(value)) || (kind === 'pragma' && key === 'value'));
+export const isSameSqliteAst = isSameAstApartFromCase((kind, key, value) =>
+	(kind === 'columnReference' && key === 'name' && /^(true|false)$/i.test(value))
+	|| (kind === 'pragma' && key === 'value')
+);

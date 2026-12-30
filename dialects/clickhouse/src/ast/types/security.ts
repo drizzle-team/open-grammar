@@ -1,4 +1,4 @@
-import type { KindsOf, NodeOf, accessObjectType } from '../schema.ts';
+import type { accessObjectType, KindsOf, NodeOf } from '../schema.ts';
 import type { ClickhouseNodes } from './nodes.ts';
 
 /** The kinds of the objects of access management. ROW POLICY and POLICY are one kind, and PROFILE is SETTINGS PROFILE. */

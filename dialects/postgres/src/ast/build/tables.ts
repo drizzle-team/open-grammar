@@ -1,18 +1,41 @@
+import {
+	childOf,
+	createNode,
+	findChild,
+	findFilledChild,
+	hasToken,
+	unexpectedNode,
+} from '../../../../../shared/ast/cst.ts';
 import type { CstNodes } from '../../generated/cst.ts';
-import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
-import { childOf, createNode, findChild, findFilledChild, hasToken, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import { type BuildContext, childrenOfKind, wordOf } from '../cst.ts';
 import type { Expression } from '../types/expressions.ts';
 import type { QualifiedName } from '../types/node.ts';
-import type { CreateTable, CreateTableAs, OnCommitAction, PartitionElement, PartitionSpecification } from '../types/tables.ts';
+import type {
+	CreateTable,
+	CreateTableAs,
+	OnCommitAction,
+	PartitionElement,
+	PartitionSpecification,
+} from '../types/tables.ts';
 import { buildPartitionBound, buildTableElements } from './columns.ts';
 import { buildExpression } from './expressions.ts';
 import { buildFunctionExpression } from './functions.ts';
 import { buildQualifiedName, buildQualifiedNameList } from './names.ts';
 import { buildRelationExpression, buildSelectStatement } from './queries.ts';
-import { buildHasData, buildOptionalColumns, buildOptionalRelationOptions, buildPersistence, buildTableAccessMethod, buildTablespace } from './relations.ts';
+import {
+	buildHasData,
+	buildOptionalColumns,
+	buildOptionalRelationOptions,
+	buildPersistence,
+	buildTableAccessMethod,
+	buildTablespace,
+} from './relations.ts';
 
 /** The name and the ONLY flag of a relation_expr. `name *` is `name`. */
-export function buildRelationName(ctx: BuildContext, node: CstNodes['relation_expr']): { name: QualifiedName; isOnly: boolean } {
+export function buildRelationName(
+	ctx: BuildContext,
+	node: CstNodes['relation_expr'],
+): { name: QualifiedName; isOnly: boolean } {
 	const relation = buildRelationExpression(ctx, node, null, null);
 	return { name: relation.name, isOnly: relation.isOnly };
 }
@@ -23,7 +46,10 @@ export function buildOnCommit(node: CstNodes['OnCommitOption']): OnCommitAction 
 	return hasToken(node, 'DELETE_P') ? 'deleteRows' : 'preserveRows';
 }
 
-function buildPartitionSpecification(ctx: BuildContext, node: CstNodes['OptPartitionSpec']): PartitionSpecification | null {
+function buildPartitionSpecification(
+	ctx: BuildContext,
+	node: CstNodes['OptPartitionSpec'],
+): PartitionSpecification | null {
 	const spec = findChild(node, 'PartitionSpec');
 	if (spec === null) return null;
 	// Postgres compares the strategy without regard to case, so a quoted "LIST" is `list`.
@@ -106,4 +132,3 @@ export function buildCreateTableAs(ctx: BuildContext, node: CstNodes['CreateAsSt
 		hasData: buildHasData(childOf(node, 'opt_with_data')),
 	});
 }
-

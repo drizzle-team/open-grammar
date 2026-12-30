@@ -50,7 +50,8 @@ import {
  * relative to `dialects/duckdb/upstream/`.
  */
 export const upstreamFiles = {
-	'duckdb-v2.0.1/src/parser/peg/grammar/statements/explain.gram': 'e71b35b0bac8ea33edaaf71cbb6c62cad808d8f9be48b40a0122ce32270695d7',
+	'duckdb-v2.0.1/src/parser/peg/grammar/statements/explain.gram':
+		'e71b35b0bac8ea33edaaf71cbb6c62cad808d8f9be48b40a0122ce32270695d7',
 } as const;
 
 /**
@@ -58,10 +59,46 @@ export const upstreamFiles = {
  * EXPLAIN_OPTIONS from the parenthesis after EXPLAIN ANALYZE when no query starts after it.
  */
 export const EXPLAIN_OPTIONS = token('EXPLAIN_OPTIONS');
-export const analyzeWithOptions = addAlternatives(ExplainStmt, sequence(EXPLAIN, analyze_keyword, EXPLAIN_OPTIONS, explain_option_list, ')', ExplainableStmt));
+export const analyzeWithOptions = addAlternatives(
+	ExplainStmt,
+	sequence(EXPLAIN, analyze_keyword, EXPLAIN_OPTIONS, explain_option_list, ')', ExplainableStmt),
+);
 
 /** The keywords of type_func_name_keyword that are no column names, and so no expression, such as LEFT. */
-export const ExplainOptionKeyword = rule(() => choice(ANTI, ASOF, AT, AUTHORIZATION, BINARY, BY, COLLATION, CONCURRENTLY, CROSS, FREEZE, FULL, GLOB, ILIKE, INNER, IS, ISNULL, JOIN, LEFT, LIKE, NATURAL, NOTNULL, OUTER, OVERLAPS, POSITIONAL, RIGHT, SEMI, SIMILAR, TABLESAMPLE, UNPACK, VERBOSE));
+export const ExplainOptionKeyword = rule(() =>
+	choice(
+		ANTI,
+		ASOF,
+		AT,
+		AUTHORIZATION,
+		BINARY,
+		BY,
+		COLLATION,
+		CONCURRENTLY,
+		CROSS,
+		FREEZE,
+		FULL,
+		GLOB,
+		ILIKE,
+		INNER,
+		IS,
+		ISNULL,
+		JOIN,
+		LEFT,
+		LIKE,
+		NATURAL,
+		NOTNULL,
+		OUTER,
+		OVERLAPS,
+		POSITIONAL,
+		RIGHT,
+		SEMI,
+		SIMILAR,
+		TABLESAMPLE,
+		UNPACK,
+		VERBOSE,
+	)
+);
 
 /**
  * The value of an option is any expression, such as `FORMAT default`, and the transformer checks it. ON and the keywords of

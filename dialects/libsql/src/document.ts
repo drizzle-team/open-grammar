@@ -1,5 +1,10 @@
 import type { DocumentDialect } from '../../../shared/document/document-dialect.ts';
-import { createSqlDocument, type DocumentOptions, type EditorDialect, type SqlDocument as SharedSqlDocument } from '../../../shared/document/sql-document.ts';
+import {
+	createSqlDocument,
+	type DocumentOptions,
+	type EditorDialect,
+	type SqlDocument as SharedSqlDocument,
+} from '../../../shared/document/sql-document.ts';
 import type { SummaryWords } from '../../../shared/summary.ts';
 import { completionRules } from '../../sqlite/src/completion/marks.ts';
 import { readStatementNames, scopeAt } from '../../sqlite/src/completion/scope.ts';
@@ -18,7 +23,11 @@ import { problemRules } from './names.ts';
 
 export type { DocumentOptions } from '../../../shared/document/sql-document.ts';
 
-const libsqlSummaryWords: SummaryWords = { ...summaryWords, objectWords: new Set([...summaryWords.objectWords, 'FUNCTION']), effectOf: (statement) => effectOf(childFields, statement) };
+const libsqlSummaryWords: SummaryWords = {
+	...summaryWords,
+	objectWords: new Set([...summaryWords.objectWords, 'FUNCTION']),
+	effectOf: (statement) => effectOf(childFields, statement),
+};
 
 /** One libSQL SQL text with all results about it. */
 export interface SqlDocument extends SharedSqlDocument<Statement> {}
@@ -45,4 +54,10 @@ export function createDocument(source: string, options: DocumentOptions = {}): S
 }
 
 /** What the editor extension of `open-grammar/codemirror` needs of libSQL. */
-export const libsqlEditorDialect: EditorDialect = { createDocument, nameQuotes: completionRules.nameQuotes, lineComment: '--', defaultSearchPath: nameRules.defaultSearchPath, relationHint: problemRules.messages.relationHint };
+export const libsqlEditorDialect: EditorDialect = {
+	createDocument,
+	nameQuotes: completionRules.nameQuotes,
+	lineComment: '--',
+	defaultSearchPath: nameRules.defaultSearchPath,
+	relationHint: problemRules.messages.relationHint,
+};

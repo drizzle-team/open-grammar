@@ -1,5 +1,16 @@
 export type { ReferentialAction } from '../../../../../shared/ast/tables.ts';
-import type { KindsOf, NodeOf, alterTableObjectType, constraintDeferral, foreignKeyMatch, identityGeneration, onCommitAction, relationPersistence, tableLikeOption, triggerFiring } from '../schema.ts';
+import type {
+	alterTableObjectType,
+	constraintDeferral,
+	foreignKeyMatch,
+	identityGeneration,
+	KindsOf,
+	NodeOf,
+	onCommitAction,
+	relationPersistence,
+	tableLikeOption,
+	triggerFiring,
+} from '../schema.ts';
 import type { PostgresNodes } from './nodes.ts';
 
 /** `TEMP`, `TEMPORARY`, `LOCAL TEMP` and `GLOBAL TEMP` are all `temporary`. */

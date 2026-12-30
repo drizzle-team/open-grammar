@@ -1,10 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { AstBuildError, createDocument, utils, type AstNode, type Statement } from '../../../dialects/mysql/src/index.ts';
+import {
+	AstBuildError,
+	type AstNode,
+	createDocument,
+	type Statement,
+	utils,
+} from '../../../dialects/mysql/src/index.ts';
 import { assertSameAst, ast, statementData } from './helpers.ts';
 
 type ChildTypes<T> = T extends unknown ? { [K in keyof T]-?: K extends 'cst' ? never : NodesIn<T[K]> }[keyof T] : never;
-type NodesIn<V> = V extends readonly (infer Item)[] ? NodesIn<Item> : V extends { readonly kind: string; readonly start: number; readonly cst: unknown } ? V : never;
+type NodesIn<V> = V extends readonly (infer Item)[] ? NodesIn<Item>
+	: V extends { readonly kind: string; readonly start: number; readonly cst: unknown } ? V
+	: never;
 
 // A type-level test: the union holds every statement and every node type that a node of the union holds.
 const isClosed: [Exclude<ChildTypes<AstNode>, AstNode>] extends [never] ? true : false = true;
@@ -15,7 +23,12 @@ test('the MySQL node union holds every statement and every child node', () => {
 });
 
 test('keyword case, white space, comments and version comments for the version do not change the AST', () => {
-	assertSameAst(['SELECT a FROM t WHERE b IS NOT NULL', 'select a from t where b is not null', 'SeLeCt  a\n FROM\tt /* c */ WHERE b -- d\n IS NOT NULL', 'SELECT a FROM t /*!80000 WHERE b IS NOT NULL */']);
+	assertSameAst([
+		'SELECT a FROM t WHERE b IS NOT NULL',
+		'select a from t where b is not null',
+		'SeLeCt  a\n FROM\tt /* c */ WHERE b -- d\n IS NOT NULL',
+		'SELECT a FROM t /*!80000 WHERE b IS NOT NULL */',
+	]);
 	assert.deepEqual(statementData('SELECT a /*!99999 FROM t */'), statementData('SELECT a'));
 });
 
@@ -32,7 +45,10 @@ test('the JSON of an AST is pure data with positions and without the CST link', 
 test('the document builds each AST once, with its options, and throws for errors and for an empty statement', () => {
 	const document = createDocument("select 'a\\tb'; show tables; selec 1; ;", { sqlMode: 'NO_BACKSLASH_ESCAPES' });
 	assert.equal(document.ast(0), document.ast(document.statements[0]));
-	assert.deepEqual(statementData("select 'a\\tb'", { sqlMode: 'NO_BACKSLASH_ESCAPES' }), statementData("select 'a\\\\tb'"));
+	assert.deepEqual(
+		statementData("select 'a\\tb'", { sqlMode: 'NO_BACKSLASH_ESCAPES' }),
+		statementData("select 'a\\\\tb'"),
+	);
 	assert.equal(document.ast(1).kind, 'show');
 	assert.throws(() => document.ast(2), AstBuildError);
 	assert.throws(() => document.ast(3), AstBuildError);
@@ -46,7 +62,7 @@ test('every node of the AST links to its CST element', () => {
 		"ALTER USER USER() IDENTIFIED BY 'x'",
 		'RENAME USER a TO b, c TO d',
 		'SET DEFAULT ROLE ALL TO u',
-		"CREATE PROCEDURE p(a INT) BEGIN DECLARE x INT; SELECT a INTO x; END",
+		'CREATE PROCEDURE p(a INT) BEGIN DECLARE x INT; SELECT a INTO x; END',
 		'SHOW GRANTS FOR u USING r',
 	];
 	for (const sql of sources) {

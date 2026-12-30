@@ -3,7 +3,7 @@
 // (inlineSuggestionAt, tabActionOf, acceptInlineSpec, completionSource) and models the popup:
 // it opens on typing when the completion source gives a result, or by `open()`, and its first entry is selected.
 
-import { CompletionContext, insertCompletionText, type Completion } from '@codemirror/autocomplete';
+import { type Completion, CompletionContext, insertCompletionText } from '@codemirror/autocomplete';
 import { history, undo } from '@codemirror/commands';
 import type { Diagnostic } from '@codemirror/lint';
 import { EditorSelection, EditorState, type TransactionSpec } from '@codemirror/state';
@@ -14,18 +14,22 @@ import {
 	inlineSuggestionAt,
 	nameDiagnosticsOf,
 	parseStatusOf,
-	sqlEditor,
 	replacementSpec,
 	settleNameEffect,
 	shownInlineOf,
 	sqlDocumentOf,
-	tabActionOf,
+	sqlEditor,
 	type SqlEditorOptions,
 	type SuggestionCompletion,
+	tabActionOf,
 } from '../../codemirror/index.ts';
-import { reparseEffect } from '../../codemirror/state.ts';
 import { acceptInlineSpec, hideInlineEffect, insertTextOf } from '../../codemirror/inline.ts';
-import { postgresEditorDialect, type EditorDialect, type SchemaDescription } from '../../dialects/postgres/src/index.ts';
+import { reparseEffect } from '../../codemirror/state.ts';
+import {
+	type EditorDialect,
+	postgresEditorDialect,
+	type SchemaDescription,
+} from '../../dialects/postgres/src/index.ts';
 import type { SqlDocument } from '../../shared/document/sql-document.ts';
 
 export const CURSOR = '▏';
@@ -173,7 +177,11 @@ export class Editor {
 	type(text: string): this {
 		for (const character of text) {
 			const offset = this.offset;
-			this.#dispatch({ changes: { from: offset, to: this.state.selection.main.to, insert: character }, selection: { anchor: offset + character.length }, userEvent: 'input.type' });
+			this.#dispatch({
+				changes: { from: offset, to: this.state.selection.main.to, insert: character },
+				selection: { anchor: offset + character.length },
+				userEvent: 'input.type',
+			});
 			this.#refreshPopup();
 		}
 		return this;
@@ -187,7 +195,15 @@ export class Editor {
 			this.#dispatch(acceptInlineSpec(action.inline));
 		} else {
 			const list = this.document.suggest(this.offset);
-			this.#dispatch({ ...insertCompletionText(this.state, insertTextOf((action.completion as SuggestionCompletion).suggestion), list.replace.start, Math.max(list.replace.end, this.offset)), userEvent: 'input.complete' });
+			this.#dispatch({
+				...insertCompletionText(
+					this.state,
+					insertTextOf((action.completion as SuggestionCompletion).suggestion),
+					list.replace.start,
+					Math.max(list.replace.end, this.offset),
+				),
+				userEvent: 'input.complete',
+			});
 		}
 		this.#closePopup();
 		return true;
@@ -221,7 +237,10 @@ export class Editor {
 	}
 
 	moveTo(offset: number): this {
-		this.#dispatch({ selection: { anchor: Math.max(0, Math.min(offset, this.state.doc.length)) }, userEvent: 'select' });
+		this.#dispatch({
+			selection: { anchor: Math.max(0, Math.min(offset, this.state.doc.length)) },
+			userEvent: 'select',
+		});
 		this.#closePopup();
 		return this;
 	}
@@ -261,7 +280,11 @@ export class Editor {
 }
 
 /** A headless editor of a dialect, Postgres by default. `▏` in the text marks the cursor, and the end of the text is the default. */
-export function editor(initial: string, options: SqlEditorOptions = {}, dialect: EditorDialect = postgresEditorDialect): Editor {
+export function editor(
+	initial: string,
+	options: SqlEditorOptions = {},
+	dialect: EditorDialect = postgresEditorDialect,
+): Editor {
 	return new Editor(initial, options, dialect);
 }
 
@@ -271,9 +294,27 @@ export const schema = {
 		{
 			name: 'public',
 			relations: [
-				{ name: 'users', kind: 'table', columns: [{ name: 'id', type: 'integer' }, { name: 'name', type: 'text' }, { name: 'email', type: 'text' }, { name: 'created_at', type: 'timestamptz' }] },
-				{ name: 'orders', kind: 'table', columns: [{ name: 'id', type: 'integer' }, { name: 'user_id', type: 'integer' }, { name: 'status', type: 'text' }, { name: 'total', type: 'numeric' }] },
-				{ name: 'Order Items', kind: 'table', columns: [{ name: 'order_id', type: 'integer' }, { name: 'Unit Price', type: 'numeric' }] },
+				{
+					name: 'users',
+					kind: 'table',
+					columns: [{ name: 'id', type: 'integer' }, { name: 'name', type: 'text' }, { name: 'email', type: 'text' }, {
+						name: 'created_at',
+						type: 'timestamptz',
+					}],
+				},
+				{
+					name: 'orders',
+					kind: 'table',
+					columns: [{ name: 'id', type: 'integer' }, { name: 'user_id', type: 'integer' }, {
+						name: 'status',
+						type: 'text',
+					}, { name: 'total', type: 'numeric' }],
+				},
+				{
+					name: 'Order Items',
+					kind: 'table',
+					columns: [{ name: 'order_id', type: 'integer' }, { name: 'Unit Price', type: 'numeric' }],
+				},
 			],
 			functions: [{ name: 'order_count', signature: '(customer integer) returns bigint' }],
 			types: ['order_status'],

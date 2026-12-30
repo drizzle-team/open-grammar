@@ -1,14 +1,19 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parse, tokenize, type MysqlOptions } from '../../dialects/mysql/src/index.ts';
+import { type MysqlOptions, parse, tokenize } from '../../dialects/mysql/src/index.ts';
 
 function statementTexts(source: string, options?: MysqlOptions): string[] {
 	return parse(source, options).statements.map((statement) => source.slice(statement.start, statement.end));
 }
 
-function firstError(source: string, options?: MysqlOptions): { kind: string; message: string; code?: string; text: string } | undefined {
+function firstError(
+	source: string,
+	options?: MysqlOptions,
+): { kind: string; message: string; code?: string; text: string } | undefined {
 	const error = parse(source, options).errors[0];
-	return error === undefined ? undefined : { kind: error.kind, message: error.message, code: error.code, text: source.slice(error.start, error.end) };
+	return error === undefined
+		? undefined
+		: { kind: error.kind, message: error.message, code: error.code, text: source.slice(error.start, error.end) };
 }
 
 const programs = [
@@ -42,7 +47,9 @@ test('a program body is one statement, with and without DELIMITER lines', () => 
 });
 
 test('8.4 and later read $$ ... $$ and $tag$ ... $tag$ as the body of a JavaScript program, and 8.0 reads $$ as a name', () => {
-	const body = tokenize('AS $js$ a; $$ b $js$ x', { version: '9.7.4' }).tokens.filter((token) => !token.isTrivia).map((token) => token.kind);
+	const body = tokenize('AS $js$ a; $$ b $js$ x', { version: '9.7.4' }).tokens.filter((token) => !token.isTrivia).map((
+		token,
+	) => token.kind);
 	assert.deepEqual(body, ['AS', 'DOLLAR_QUOTED_STRING', 'IDENT']);
 	assert.equal(firstError('SELECT 1 AS $$x$$', { version: '8.0.46' }), undefined);
 	assert.equal(firstError('SELECT 1 AS $$x$$', { version: '8.4.13' })?.text, '$$x$$');
@@ -51,11 +58,21 @@ test('8.4 and later read $$ ... $$ and $tag$ ... $tag$ as the body of a JavaScri
 
 test('a statement ends at ;, and a DELIMITER line of the mysql client sets another delimiter', () => {
 	assert.deepEqual(statementTexts('SELECT 1; SELECT 2;; SELECT 3'), ['SELECT 1', 'SELECT 2', '', 'SELECT 3']);
-	const script = 'DELIMITER $$\nCREATE PROCEDURE p() BEGIN SELECT 1; END$$\nSELECT 2; SELECT 3 $$\ndelimiter ;\nSELECT 4;';
-	assert.deepEqual(statementTexts(script), ['CREATE PROCEDURE p() BEGIN SELECT 1; END', 'SELECT 2', 'SELECT 3', 'SELECT 4']);
-	const delimiterLines = tokenize(script).tokens.filter((token) => token.kind === 'line_comment').map((token) => script.slice(token.start, token.end));
+	const script =
+		'DELIMITER $$\nCREATE PROCEDURE p() BEGIN SELECT 1; END$$\nSELECT 2; SELECT 3 $$\ndelimiter ;\nSELECT 4;';
+	assert.deepEqual(statementTexts(script), [
+		'CREATE PROCEDURE p() BEGIN SELECT 1; END',
+		'SELECT 2',
+		'SELECT 3',
+		'SELECT 4',
+	]);
+	const delimiterLines = tokenize(script).tokens.filter((token) => token.kind === 'line_comment').map((token) =>
+		script.slice(token.start, token.end)
+	);
 	assert.deepEqual(delimiterLines, ['DELIMITER $$', 'delimiter ;']);
-	assert.deepEqual(statementTexts("SELECT 'a//b'\nDELIMITER //\nSELECT 1 //"), ["SELECT 'a//b'\nDELIMITER //\nSELECT 1 //"]);
+	assert.deepEqual(statementTexts("SELECT 'a//b'\nDELIMITER //\nSELECT 1 //"), [
+		"SELECT 'a//b'\nDELIMITER //\nSELECT 1 //",
+	]);
 });
 
 test('a program body keeps the ; between its statements', () => {

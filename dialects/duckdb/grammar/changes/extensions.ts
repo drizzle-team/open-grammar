@@ -33,7 +33,8 @@ import {
  * `normalizeSource` in generator/upstream-hash.ts. The path is relative to `dialects/duckdb/upstream/`.
  */
 export const upstreamFiles = {
-	'duckdb-v2.0.1/src/parser/peg/grammar/statements/load.gram': 'ba77e213af06e4b4f1861e5acc85456500104048c369d327575aa1696a9d2b28',
+	'duckdb-v2.0.1/src/parser/peg/grammar/statements/load.gram':
+		'ba77e213af06e4b4f1861e5acc85456500104048c369d327575aa1696a9d2b28',
 } as const;
 
 /** A label of a dotted name: words joined by dashes, such as `my-website`. */
@@ -43,7 +44,9 @@ export const DottedLabel = rule(() => choice(ColLabel, sequence(DottedLabel, '-'
  * A dotted name without quotes, such as `carlopi.github.io`. The PEG tokenizer reads it as one name when nothing separates
  * its parts, and the grammar checks reject whitespace or a comment between them.
  */
-export const DottedName = rule(() => choice(sequence(DottedLabel, '.', DottedLabel), sequence(DottedName, '.', DottedLabel)));
+export const DottedName = rule(() =>
+	choice(sequence(DottedLabel, '.', DottedLabel), sequence(DottedName, '.', DottedLabel))
+);
 
 /**
  * REPOSITORY, PREFIX, PUBLIC and KEYS are no keywords of DuckDB, and the PEG grammar matches them by their text. The token
@@ -58,26 +61,36 @@ export const KeysWord = rule(() => choice(KEY, IDENT));
 
 export const ExtensionRepositoryName = rule(() => choice(DottedName, ColIdOrString));
 
-export const RepositoryKeys = rule(() => sequence(optional(USING), PublicWord, KeysWord, list(Sconst, { separator: ',' })));
+export const RepositoryKeys = rule(() =>
+	sequence(optional(USING), PublicWord, KeysWord, list(Sconst, { separator: ',' }))
+);
 export const RepositoryPrefix = rule(() => sequence(optional(WITH), PrefixWord, Sconst, optional(RepositoryKeys)));
 
 /** Without a prefix, the name is the host of the publisher, which names the prefix itself. */
 export const ExtensionRepositoryDefinition = rule(() => sequence(ExtensionRepositoryName, optional(RepositoryPrefix)));
 
 /** IF NOT EXISTS has its own alternatives, because a repository can be named IF. */
-export const CreateExtensionRepositoryStmt = rule(() => choice(
-	sequence(CREATE, EXTENSION, REPOSITORY, ExtensionRepositoryDefinition),
-	sequence(CREATE, EXTENSION, REPOSITORY, IF, NOT, EXISTS, ExtensionRepositoryDefinition),
-	sequence(CREATE, OR, REPLACE, EXTENSION, REPOSITORY, ExtensionRepositoryDefinition),
-	sequence(CREATE, OR, REPLACE, EXTENSION, REPOSITORY, IF, NOT, EXISTS, ExtensionRepositoryDefinition),
-));
+export const CreateExtensionRepositoryStmt = rule(() =>
+	choice(
+		sequence(CREATE, EXTENSION, REPOSITORY, ExtensionRepositoryDefinition),
+		sequence(CREATE, EXTENSION, REPOSITORY, IF, NOT, EXISTS, ExtensionRepositoryDefinition),
+		sequence(CREATE, OR, REPLACE, EXTENSION, REPOSITORY, ExtensionRepositoryDefinition),
+		sequence(CREATE, OR, REPLACE, EXTENSION, REPOSITORY, IF, NOT, EXISTS, ExtensionRepositoryDefinition),
+	)
+);
 
-export const DropExtensionRepositoryStmt = rule(() => choice(
-	sequence(DROP, EXTENSION, REPOSITORY, ExtensionRepositoryName),
-	sequence(DROP, EXTENSION, REPOSITORY, IF, EXISTS, ExtensionRepositoryName),
-));
+export const DropExtensionRepositoryStmt = rule(() =>
+	choice(
+		sequence(DROP, EXTENSION, REPOSITORY, ExtensionRepositoryName),
+		sequence(DROP, EXTENSION, REPOSITORY, IF, EXISTS, ExtensionRepositoryName),
+	)
+);
 
-export const extensionRepositoryStatements = addAlternatives(stmt, CreateExtensionRepositoryStmt, DropExtensionRepositoryStmt);
+export const extensionRepositoryStatements = addAlternatives(
+	stmt,
+	CreateExtensionRepositoryStmt,
+	DropExtensionRepositoryStmt,
+);
 
 /** The repository of LOAD and INSTALL: a name, a string or the dotted name of a host. */
 export const ExtensionSource = rule(() => sequence(FROM, choice(ColId, Sconst, DottedName)));

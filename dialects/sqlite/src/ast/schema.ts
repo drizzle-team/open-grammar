@@ -1,4 +1,3 @@
-import { childFieldsOf, defineNodes, type NodeFrom, type NodeTypesOf } from '../../../../shared/ast/node-schema.ts';
 import {
 	allColumns,
 	booleanLiteral,
@@ -34,6 +33,7 @@ import {
 	stringLiteral,
 	windowReference,
 } from '../../../../shared/ast/expressions.ts';
+import { childFieldsOf, defineNodes, type NodeFrom, type NodeTypesOf } from '../../../../shared/ast/node-schema.ts';
 import {
 	insertTarget,
 	sharedAlias,
@@ -72,7 +72,14 @@ import {
 	sharedCreateTrigger,
 	sharedCreateView,
 } from '../../../../shared/ast/tables.ts';
-import { objectName, releaseSavepoint, rollbackToSavepoint, savepoint, sharedDrop, sharedExplain } from '../../../../shared/ast/utility.ts';
+import {
+	objectName,
+	releaseSavepoint,
+	rollbackToSavepoint,
+	savepoint,
+	sharedDrop,
+	sharedExplain,
+} from '../../../../shared/ast/utility.ts';
 import type { SqliteNodes } from './types/nodes.ts';
 
 export const conflictAction = ['rollback', 'abort', 'fail', 'ignore', 'replace'] as const;
@@ -80,19 +87,110 @@ export const conflictAction = ['rollback', 'abort', 'fail', 'ignore', 'replace']
 /** The nodes of the SQLite AST. The schema is the only source of their shapes: the types in `types/` and the checks of the tests read it. */
 export const schema = defineNodes({
 	groups: {
-		expression: ['integerLiteral', 'numericLiteral', 'stringLiteral', 'blobLiteral', 'booleanLiteral', 'nullLiteral', 'columnReference', 'allColumns', 'parameter', 'sqlValueFunction', 'binaryExpression', 'unaryExpression', 'and', 'or', 'not', 'nullTest', 'distinctFrom', 'like', 'patternMatch', 'between', 'inList', 'inSubquery', 'inTable', 'exists', 'scalarSubquery', 'row', 'case', 'cast', 'collate', 'functionCall', 'raise'],
+		expression: [
+			'integerLiteral',
+			'numericLiteral',
+			'stringLiteral',
+			'blobLiteral',
+			'booleanLiteral',
+			'nullLiteral',
+			'columnReference',
+			'allColumns',
+			'parameter',
+			'sqlValueFunction',
+			'binaryExpression',
+			'unaryExpression',
+			'and',
+			'or',
+			'not',
+			'nullTest',
+			'distinctFrom',
+			'like',
+			'patternMatch',
+			'between',
+			'inList',
+			'inSubquery',
+			'inTable',
+			'exists',
+			'scalarSubquery',
+			'row',
+			'case',
+			'cast',
+			'collate',
+			'functionCall',
+			'raise',
+		],
 		numberValue: ['integerLiteral', 'numericLiteral'],
 		selectStatement: ['select', 'values', 'setOperation'],
 		fromItem: ['relation', 'subquerySource', 'functionSource', 'join'],
 		setItem: ['assignment', 'multipleAssignment'],
 		preparableStatement: ['selectStatement'],
-		columnClause: ['columnNotNull', 'columnNull', 'columnPrimaryKey', 'columnUnique', 'columnCheck', 'columnDefault', 'columnGenerated', 'columnForeignKey'],
+		columnClause: [
+			'columnNotNull',
+			'columnNull',
+			'columnPrimaryKey',
+			'columnUnique',
+			'columnCheck',
+			'columnDefault',
+			'columnGenerated',
+			'columnForeignKey',
+		],
 		tableConstraint: ['primaryKeyConstraint', 'uniqueConstraint', 'checkConstraint', 'foreignKeyConstraint'],
 		triggerStep: ['insert', 'update', 'delete', 'selectStatement'],
-		alterTableAction: ['renameTable', 'addColumn', 'dropColumn', 'renameColumn', 'addConstraint', 'dropConstraint', 'alterColumnNotNull'],
-		tableStatement: ['createTable', 'createTableAs', 'createView', 'createIndex', 'createTrigger', 'createVirtualTable', 'alterTable'],
-		explainableStatement: ['selectStatement', 'insert', 'update', 'delete', 'tableStatement', 'beginTransaction', 'commitTransaction', 'rollbackTransaction', 'savepoint', 'releaseSavepoint', 'rollbackToSavepoint', 'drop', 'pragma', 'attach', 'detach', 'vacuum', 'reindex', 'analyze'],
-		utilityStatement: ['beginTransaction', 'commitTransaction', 'rollbackTransaction', 'savepoint', 'releaseSavepoint', 'rollbackToSavepoint', 'drop', 'explain', 'pragma', 'attach', 'detach', 'vacuum', 'reindex', 'analyze'],
+		alterTableAction: [
+			'renameTable',
+			'addColumn',
+			'dropColumn',
+			'renameColumn',
+			'addConstraint',
+			'dropConstraint',
+			'alterColumnNotNull',
+		],
+		tableStatement: [
+			'createTable',
+			'createTableAs',
+			'createView',
+			'createIndex',
+			'createTrigger',
+			'createVirtualTable',
+			'alterTable',
+		],
+		explainableStatement: [
+			'selectStatement',
+			'insert',
+			'update',
+			'delete',
+			'tableStatement',
+			'beginTransaction',
+			'commitTransaction',
+			'rollbackTransaction',
+			'savepoint',
+			'releaseSavepoint',
+			'rollbackToSavepoint',
+			'drop',
+			'pragma',
+			'attach',
+			'detach',
+			'vacuum',
+			'reindex',
+			'analyze',
+		],
+		utilityStatement: [
+			'beginTransaction',
+			'commitTransaction',
+			'rollbackTransaction',
+			'savepoint',
+			'releaseSavepoint',
+			'rollbackToSavepoint',
+			'drop',
+			'explain',
+			'pragma',
+			'attach',
+			'detach',
+			'vacuum',
+			'reindex',
+			'analyze',
+		],
 		statement: ['explainableStatement', 'explain'],
 		dataType: ['typeName'],
 		functionArgument: ['expression'],
@@ -454,4 +552,8 @@ export type NodeKind = keyof Schema['nodes'];
 export type KindsOf<Group extends keyof Schema['groups']> = Schema['groups'][Group][number];
 
 /** The fields of a node kind. An interface in `types/` extends it, so that the compiler prints a short name for the node. */
-export type NodeOf<Kind extends NodeKind, Types extends NodeTypesOf<Schema> = SqliteNodes> = NodeFrom<Kind, Schema['nodes'][Kind], Types>;
+export type NodeOf<Kind extends NodeKind, Types extends NodeTypesOf<Schema> = SqliteNodes> = NodeFrom<
+	Kind,
+	Schema['nodes'][Kind],
+	Types
+>;

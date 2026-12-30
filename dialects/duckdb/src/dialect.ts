@@ -1,6 +1,6 @@
 import type { Dialect } from '../../../shared/parser/dialect.ts';
 import { DialectParser } from '../../../shared/parser/parse.ts';
-import { grammarOf, type Grammar } from '../../../shared/parser/parser.ts';
+import { type Grammar, grammarOf } from '../../../shared/parser/parser.ts';
 import type { LexResult, ParseResult } from '../../../shared/parser/types.ts';
 import { createChecks } from './checks/index.ts';
 import { keywords } from './generated/keywords.ts';

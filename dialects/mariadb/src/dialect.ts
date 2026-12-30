@@ -1,8 +1,8 @@
 import type { Dialect } from '../../../shared/parser/dialect.ts';
 import { DialectParser } from '../../../shared/parser/parse.ts';
-import { grammarOf, type Grammar } from '../../../shared/parser/parser.ts';
+import { type Grammar, grammarOf } from '../../../shared/parser/parser.ts';
 import type { LexResult, LexToken, ParseResult } from '../../../shared/parser/types.ts';
-import { lexicalModeOf, tokenize as tokenizeMysql, type LexicalMode } from '../../mysql/src/lexer.ts';
+import { type LexicalMode, lexicalModeOf, tokenize as tokenizeMysql } from '../../mysql/src/lexer.ts';
 import { createSplitter, nextToken, programKinds, startsStoredProgram } from '../../mysql/src/split.ts';
 import { describeSyntaxError, recoveryCostsOf } from '../../mysql/src/token-filter.ts';
 import { checks } from './checks/index.ts';
@@ -67,7 +67,9 @@ export const mariadbGrammar: Grammar = grammarOf(tables);
 
 /** Parses MariaDB SQL into one CST per statement, with the first error of each statement that the server would report. */
 export function parse(source: string, options: MariadbOptions = {}): ParseResult {
-	const dialect = options.sqlMode === undefined && options.version === undefined ? mariadbDialect : createMariadbDialect(options);
+	const dialect = options.sqlMode === undefined && options.version === undefined
+		? mariadbDialect
+		: createMariadbDialect(options);
 	return new DialectParser(dialect, mariadbGrammar).parse(source);
 }
 

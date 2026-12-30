@@ -1,8 +1,8 @@
+import { childOf, findChild, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import type { QualifiedName } from '../../../../../shared/ast/node.ts';
+import type { ChildKind, ChildOf, ChildTokenKind } from '../../../../../shared/ast/typed-cst.ts';
 import type { CstElement, CstNode, CstToken } from '../../../../../shared/parser/types.ts';
 import type { CstNodes } from '../../generated/cst.ts';
-import { childOf, findChild, unexpectedNode } from '../../../../../shared/ast/cst.ts';
-import type { ChildKind, ChildOf, ChildTokenKind } from '../../../../../shared/ast/typed-cst.ts';
-import type { QualifiedName } from '../../../../../shared/ast/node.ts';
 import { dequote } from '../../lexer.ts';
 import type { BuildContext } from '../cst.ts';
 
@@ -48,7 +48,9 @@ export function namesOf(ctx: BuildContext, node: CstNodes['fullname' | 'expr' | 
 /** The child nodes, or the child nodes of the kind, in the written order. */
 export function childNodes<N extends CstNode, Kind extends ChildKind<N>>(node: N, kind?: Kind): ChildOf<N, Kind>[] {
 	const nodes: CstNode[] = [];
-	for (const child of node.children) if (child.type === 'node' && (kind === undefined || child.kind === kind)) nodes.push(child);
+	for (const child of node.children) {
+		if (child.type === 'node' && (kind === undefined || child.kind === kind)) nodes.push(child);
+	}
 	return nodes as ChildOf<N, Kind>[];
 }
 

@@ -1,9 +1,18 @@
-import { lexicalModeOf, mysqlLexicon, tokenize as tokenizeMysql, type Lexicon, type Operator } from '../../mysql/src/lexer.ts';
 import type { LexResult } from '../../../shared/parser/types.ts';
+import {
+	lexicalModeOf,
+	type Lexicon,
+	mysqlLexicon,
+	type Operator,
+	tokenize as tokenizeMysql,
+} from '../../mysql/src/lexer.ts';
 import { keywords as generatedKeywords } from './generated/keywords.ts';
 
 /** The keywords of MySQL and the words that SingleStore adds, in upper case. */
-export const keywords: ReadonlySet<string> = new Set([...mysqlLexicon.keywords, ...generatedKeywords.map((keyword) => keyword.token)]);
+export const keywords: ReadonlySet<string> = new Set([
+	...mysqlLexicon.keywords,
+	...generatedKeywords.map((keyword) => keyword.token),
+]);
 
 /**
  * The operators that SingleStore adds, from the pages "SQL Command Syntax", "CAST or CONVERT", "Vector Type" and
@@ -25,7 +34,11 @@ const singlestoreOperators: readonly Operator[] = [
 	[']', ']', 'punctuation'],
 ];
 
-export const singlestoreLexicon: Lexicon = { ...mysqlLexicon, keywords, operators: [...singlestoreOperators, ...mysqlLexicon.operators] };
+export const singlestoreLexicon: Lexicon = {
+	...mysqlLexicon,
+	keywords,
+	operators: [...singlestoreOperators, ...mysqlLexicon.operators],
+};
 
 /**
  * SingleStore reports the MySQL version 5.7.32 by default (engine variable compat_version on the page "List of Engine

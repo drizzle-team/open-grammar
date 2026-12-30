@@ -22,7 +22,10 @@ export const keywordListFiles: Readonly<Record<keyof KeywordLists, string>> = {
 export const keywordCategories = [
 	{ category: 'unreserved', rules: ['unreserved_keyword'] },
 	{ category: 'column_name', rules: ['col_name_keyword', 'other_keyword'] },
-	{ category: 'type_function_name', rules: ['func_name_keyword', 'type_name_keyword', 'other_keyword', 'type_func_name_keyword'] },
+	{
+		category: 'type_function_name',
+		rules: ['func_name_keyword', 'type_name_keyword', 'other_keyword', 'type_func_name_keyword'],
+	},
 	{ category: 'reserved', rules: ['reserved_keyword'] },
 ] as const;
 
@@ -41,7 +44,8 @@ export function stripSuffix(name: string): string {
 
 /** The lists sorted by `strip_p` of the token name, as generate_grammar.py sorts them before it writes a rule of a list. */
 export function sortLists(lists: KeywordLists): KeywordLists {
-	const sorted = (list: readonly string[]): string[] => [...list].sort((left, right) => compareText(stripSuffix(left), stripSuffix(right)));
+	const sorted = (list: readonly string[]): string[] =>
+		[...list].sort((left, right) => compareText(stripSuffix(left), stripSuffix(right)));
 	return {
 		unreserved: sorted(lists.unreserved),
 		columnName: sorted(lists.columnName),

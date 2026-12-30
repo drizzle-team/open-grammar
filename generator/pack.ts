@@ -1,6 +1,6 @@
 import type { Tables } from '../shared/parser/tables.ts';
 import { symbolNameOf } from './bison/bison.ts';
-import { explicitError, type Automaton } from './lalr.ts';
+import { type Automaton, explicitError } from './lalr.ts';
 
 interface Vector {
 	readonly froms: Int32Array;
@@ -127,7 +127,10 @@ export function packTables(automaton: Automaton): Tables {
 				if (other.width !== vectors[vectorIndex].width || other.froms.length !== froms.length) {
 					break;
 				}
-				if (order[previous] < stateCount && other.froms.every((from, index) => from === froms[index] && other.tos[index] === tos[index])) {
+				if (
+					order[previous] < stateCount
+					&& other.froms.every((from, index) => from === froms[index] && other.tos[index] === tos[index])
+				) {
 					match = order[previous];
 					break;
 				}
@@ -137,7 +140,7 @@ export function packTables(automaton: Automaton): Tables {
 				continue;
 			}
 		}
-		for (let base = lowestFree - froms[0]; ; base++) {
+		for (let base = lowestFree - froms[0];; base++) {
 			if (base + froms[froms.length - 1] >= capacity) {
 				grow(base + froms[froms.length - 1] + 1);
 			}
@@ -187,7 +190,9 @@ export function packTables(automaton: Automaton): Tables {
 		gotoOffsets[stateNumber + 1] = gotoNonterminals.length;
 	});
 
-	const fallback = grammar.fallbackTerminals === undefined ? {} : { fallback: Int32Array.from(grammar.fallbackTerminals) };
+	const fallback = grammar.fallbackTerminals === undefined
+		? {}
+		: { fallback: Int32Array.from(grammar.fallbackTerminals) };
 	const wildcard = grammar.wildcardTerminal < 0 ? {} : { wildcard: grammar.wildcardTerminal };
 	return {
 		...fallback,

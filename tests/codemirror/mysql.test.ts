@@ -1,10 +1,16 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
 import { insertBracket } from '@codemirror/autocomplete';
 import { toggleComment } from '@codemirror/commands';
 import { EditorState } from '@codemirror/state';
-import { sqlEditor, type EditorDialect } from '../../codemirror/index.ts';
-import { createDocument, createMysqlEditorDialect, mysqlEditorDialect, type SchemaDescription, type SqlDocument } from '../../dialects/mysql/src/index.ts';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { type EditorDialect, sqlEditor } from '../../codemirror/index.ts';
+import {
+	createDocument,
+	createMysqlEditorDialect,
+	mysqlEditorDialect,
+	type SchemaDescription,
+	type SqlDocument,
+} from '../../dialects/mysql/src/index.ts';
 import { postgresEditorDialect } from '../../dialects/postgres/src/index.ts';
 import { sqliteEditorDialect } from '../../dialects/sqlite/src/index.ts';
 import { editor } from './simulator.ts';
@@ -43,14 +49,21 @@ test('mysql: a name in backticks gets its gray text and Tab in backticks, and a 
 });
 
 test('mysql: an unknown column is a warning with the message of the server', () => {
-	assert.deepEqual(mysql('SELECT nam FROM users').warnings(), [{ text: 'nam', message: "Unknown column 'nam' in 'field list'", actions: [] }]);
+	assert.deepEqual(mysql('SELECT nam FROM users').warnings(), [{
+		text: 'nam',
+		message: "Unknown column 'nam' in 'field list'",
+		actions: [],
+	}]);
 });
 
 test('mysql: after each change of a DELIMITER script, each statement has the errors and the classes of a new document', () => {
-	const script = 'DELIMITER //\nCREATE PROCEDURE p () BEGIN SELECT 1; SELEC 2; END//\nDELIMITER ;\nSELECT 3;\nselect 4 from//\n';
+	const script =
+		'DELIMITER //\nCREATE PROCEDURE p () BEGIN SELECT 1; SELEC 2; END//\nDELIMITER ;\nSELECT 3;\nselect 4 from//\n';
 	const sql = mysql(script);
 	const facts = (document: Pick<SqlDocument, 'statements' | 'highlight'>) => ({
-		statements: document.statements.map((statement) => [statement.start, statement.end, statement.errors.map((error) => error.message)]),
+		statements: document.statements.map((
+			statement,
+		) => [statement.start, statement.end, statement.errors.map((error) => error.message)]),
 		classes: document.highlight().map((token) => `${token.start} ${token.class}`),
 	});
 	const changes = [
@@ -76,12 +89,19 @@ test('mysql: with ANSI_QUOTES a name in double quotes gets its gray text and Tab
 	assert.equal(createMysqlEditorDialect({ sqlMode: 'ANSI_QUOTES' }), ansi);
 	assert.equal(createMysqlEditorDialect({}), mysqlEditorDialect);
 	const text = '/*!99999 DELETE FROM t */ SELECT 1';
-	assert.deepEqual(createMysqlEditorDialect({ version: '9.7.4' }).createDocument(text).summary(0).writes, createDocument(text, { version: '9.7.4' }).summary(0).writes);
+	assert.deepEqual(
+		createMysqlEditorDialect({ version: '9.7.4' }).createDocument(text).summary(0).writes,
+		createDocument(text, { version: '9.7.4' }).summary(0).writes,
+	);
 	const quoted = editor('SELECT * FROM ▏', { schema }, ansi).type('"Ord');
 	assert.equal(quoted.inline(), 'er Items"');
 	quoted.tab();
 	assert.equal(quoted.text(), 'SELECT * FROM "Order Items"▏');
-	assert.deepEqual(editor('SELECT "nam" FROM users', { schema }, ansi).warnings(), [{ text: '"nam"', message: "Unknown column 'nam' in 'field list'", actions: [] }]);
+	assert.deepEqual(editor('SELECT "nam" FROM users', { schema }, ansi).warnings(), [{
+		text: '"nam"',
+		message: "Unknown column 'nam' in 'field list'",
+		actions: [],
+	}]);
 	const string = mysql('SELECT * FROM ▏').type('"Ord');
 	assert.equal(string.inline(), '');
 	assert.deepEqual(mysql('SELECT "nam" FROM users').warnings(), []);

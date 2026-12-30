@@ -3,15 +3,73 @@ import type { CstElement, CstNode, CstToken } from '../../../shared/parser/types
 import { showForms, systemCommands } from './checks/phrases.ts';
 
 /** The words after which a word list of ClickHouse names an object: a table, a database, a user, a role or an alias. */
-const nameWords: ReadonlySet<string> = new Set(['FROM', 'IN', 'ON', 'TO', 'TABLE', 'DATABASE', 'DICTIONARY', 'VIEW', 'USER', 'USERS', 'ROLE', 'ROLES', 'QUOTA', 'POLICY', 'PROFILE', 'AS', 'FOR', 'EXCEPT', 'NAMED', 'COLLECTION', 'FUNCTION', 'REPLICA', 'DISK']);
+const nameWords: ReadonlySet<string> = new Set([
+	'FROM',
+	'IN',
+	'ON',
+	'TO',
+	'TABLE',
+	'DATABASE',
+	'DICTIONARY',
+	'VIEW',
+	'USER',
+	'USERS',
+	'ROLE',
+	'ROLES',
+	'QUOTA',
+	'POLICY',
+	'PROFILE',
+	'AS',
+	'FOR',
+	'EXCEPT',
+	'NAMED',
+	'COLLECTION',
+	'FUNCTION',
+	'REPLICA',
+	'DISK',
+]);
 
 const ifWords: ReadonlySet<string> = new Set(['IF', 'NOT', 'EXISTS']);
 
 /** The words of SHOW besides its form: the object words of SHOW CREATE and the clauses. */
-const showWords: ReadonlySet<string> = new Set(['TABLE', 'DATABASE', 'DICTIONARY', 'VIEW', 'TEMPORARY', 'USER', 'ROLE', 'QUOTA', 'POLICY', 'ROW', 'PROFILE', 'SETTINGS', 'FROM', 'IN', 'LIKE', 'ILIKE', 'NOT', 'WHERE', 'LIMIT', 'FULL']);
+const showWords: ReadonlySet<string> = new Set([
+	'TABLE',
+	'DATABASE',
+	'DICTIONARY',
+	'VIEW',
+	'TEMPORARY',
+	'USER',
+	'ROLE',
+	'QUOTA',
+	'POLICY',
+	'ROW',
+	'PROFILE',
+	'SETTINGS',
+	'FROM',
+	'IN',
+	'LIKE',
+	'ILIKE',
+	'NOT',
+	'WHERE',
+	'LIMIT',
+	'FULL',
+]);
 
 /** The words of an expression after WHERE of SHOW that are operators. The other words there are columns. */
-const operatorWords: ReadonlySet<string> = new Set(['AND', 'OR', 'NOT', 'LIKE', 'ILIKE', 'IN', 'IS', 'NULL', 'BETWEEN', 'TRUE', 'FALSE', 'LIMIT']);
+const operatorWords: ReadonlySet<string> = new Set([
+	'AND',
+	'OR',
+	'NOT',
+	'LIKE',
+	'ILIKE',
+	'IN',
+	'IS',
+	'NULL',
+	'BETWEEN',
+	'TRUE',
+	'FALSE',
+	'LIMIT',
+]);
 
 const toPhrases = (list: readonly string[]): readonly (readonly string[])[] => list.map((phrase) => phrase.split(' '));
 const systemPhrases = toPhrases(systemCommands);
@@ -26,7 +84,9 @@ function tokensIn(element: CstElement, into: CstToken[] = []): CstToken[] {
 /** The length of the longest phrase at the start of the words. */
 function phraseLength(words: readonly string[], phrases: readonly (readonly string[])[]): number {
 	let best = 0;
-	for (const phrase of phrases) if (phrase.length > best && phrase.every((word, index) => words[index] === word)) best = phrase.length;
+	for (const phrase of phrases) {
+		if (phrase.length > best && phrase.every((word, index) => words[index] === word)) best = phrase.length;
+	}
 	return best;
 }
 
@@ -60,18 +120,24 @@ function* wordNames(node: CstNode, source: string): Iterable<CstToken> {
 				continue;
 			}
 			if (isSystem) {
-				if (!((word === 'ON' && words[index + 1] === 'CLUSTER') || (word === 'CLUSTER' && words[index - 1] === 'ON'))) yield token;
+				if (!((word === 'ON' && words[index + 1] === 'CLUSTER') || (word === 'CLUSTER' && words[index - 1] === 'ON'))) {
+					yield token;
+				}
 				continue;
 			}
 			if (word === 'WHERE') isWhere = true;
-			const isKeyword = isWhere ? operatorWords.has(word) || word === 'WHERE' : showWords.has(word) && !(index > end && nameWords.has(words[index - 1]) && words[index - 1] !== 'IN');
+			const isKeyword = isWhere
+				? operatorWords.has(word) || word === 'WHERE'
+				: showWords.has(word) && !(index > end && nameWords.has(words[index - 1]) && words[index - 1] !== 'IN');
 			if (!isKeyword) yield token;
 		}
 		return;
 	}
 	// CREATE, ALTER, DROP and MOVE of an access object or a named object name the objects first, after IF [NOT] EXISTS.
 	const list = node.children.find((child) => child.type === 'node' && child.kind === 'word_list');
-	let first = list === undefined || ['GRANT', 'REVOKE', 'SET', 'CHECK', 'EXECUTE'].includes(words[0]) ? -1 : tokens.indexOf(tokensIn(list)[0]);
+	let first = list === undefined || ['GRANT', 'REVOKE', 'SET', 'CHECK', 'EXECUTE'].includes(words[0])
+		? -1
+		: tokens.indexOf(tokensIn(list)[0]);
 	while (first >= 0 && ifWords.has(words[first])) first++;
 	const isGrant = words[0] === 'GRANT' || words[0] === 'REVOKE';
 	let depth = 0;
@@ -88,7 +154,11 @@ function* wordNames(node: CstNode, source: string): Iterable<CstToken> {
 		const next = tokens[index + 1];
 		if (token.kind === '(' || token.kind === '[') depth++;
 		else if (token.kind === ')' || token.kind === ']') depth--;
-		else if (token.tokenClass === 'identifier' || depth > 0 || previous?.kind === '.' || next?.kind === '.' || next?.kind === '=' || (next?.kind === '(' && !isGrant) || (isNameList && !ifWords.has(words[index]) && (nameWords.has(previous.kind) || previous.kind === ','))) {
+		else if (
+			token.tokenClass === 'identifier' || depth > 0 || previous?.kind === '.' || next?.kind === '.'
+			|| next?.kind === '=' || (next?.kind === '(' && !isGrant)
+			|| (isNameList && !ifWords.has(words[index]) && (nameWords.has(previous.kind) || previous.kind === ','))
+		) {
 			yield token;
 			continue;
 		}
@@ -111,7 +181,20 @@ export const highlightRules: HighlightRules = {
 	typeArgumentRules: new Set(['type_argument_list']),
 	literalRules: new Set(['constant', 'insert_source_optional_INSERT_DATA']),
 	literalClasses: { NULL: 'null', TRUE: 'boolean', FALSE: 'boolean', INSERT_DATA: 'data' },
-	callRules: { rules: new Set(['function_head', 'table_function', 'engine_clause', 'key_value_function', 'insert_target']), opening: '(', names: new Set(['name']) },
-	wordRules: new Set(['word_list', 'word_item', 'show_statement', 'system_statement', 'backup_statement', 'access_statement', 'named_object_statement', 'create_function_statement']),
+	callRules: {
+		rules: new Set(['function_head', 'table_function', 'engine_clause', 'key_value_function', 'insert_target']),
+		opening: '(',
+		names: new Set(['name']),
+	},
+	wordRules: new Set([
+		'word_list',
+		'word_item',
+		'show_statement',
+		'system_statement',
+		'backup_statement',
+		'access_statement',
+		'named_object_statement',
+		'create_function_statement',
+	]),
 	wordNames,
 };

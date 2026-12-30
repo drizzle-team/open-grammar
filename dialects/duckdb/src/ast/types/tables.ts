@@ -1,5 +1,13 @@
 export type { ObjectName } from '../../../../../shared/ast/utility.ts';
-import type { FieldsOf, KindsOf, NodeOf, constraintAttribute, dropObjectType, persistence, tableOptions } from '../schema.ts';
+import type {
+	constraintAttribute,
+	dropObjectType,
+	FieldsOf,
+	KindsOf,
+	NodeOf,
+	persistence,
+	tableOptions,
+} from '../schema.ts';
 import type { DuckdbNodes } from './nodes.ts';
 
 /**

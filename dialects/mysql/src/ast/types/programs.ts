@@ -1,4 +1,4 @@
-import type { KindsOf, NodeOf, eventStatus } from '../schema.ts';
+import type { eventStatus, KindsOf, NodeOf } from '../schema.ts';
 import type { MysqlNodes } from './nodes.ts';
 
 /** A parameter of a procedure or a function. The mode is null when not written, which is IN. */

@@ -1,6 +1,6 @@
+import { PGlite } from '@electric-sql/pglite';
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { PGlite } from '@electric-sql/pglite';
 import { tokenize } from '../../dialects/postgres/src/lexer.ts';
 import { splitStatements } from '../../dialects/postgres/src/split.ts';
 
@@ -8,7 +8,9 @@ function split(sql: string): { text: string; terminator: string | undefined }[] 
 	const { tokens } = tokenize(sql);
 	return splitStatements(tokens).map((range) => ({
 		text: range.end > range.start ? sql.slice(tokens[range.start].start, tokens[range.end - 1].end) : '',
-		terminator: range.terminator === undefined ? undefined : sql.slice(tokens[range.terminator].start, tokens[range.terminator].end),
+		terminator: range.terminator === undefined
+			? undefined
+			: sql.slice(tokens[range.terminator].start, tokens[range.terminator].end),
 	}));
 }
 
@@ -53,7 +55,10 @@ describe('splitStatements', () => {
 	});
 
 	test('does not split at ";" inside strings, identifiers or comments', () => {
-		assert.deepEqual(statementTexts(`select ';', ";", $$;$$ /* ; */ -- ;\n; select 2`), [`select ';', ";", $$;$$`, 'select 2']);
+		assert.deepEqual(statementTexts(`select ';', ";", $$;$$ /* ; */ -- ;\n; select 2`), [
+			`select ';', ";", $$;$$`,
+			'select 2',
+		]);
 	});
 
 	test('does not split inside BEGIN ATOMIC ... END', () => {
@@ -62,7 +67,8 @@ describe('splitStatements', () => {
 	});
 
 	test('handles CASE ... END and END used as a label inside a body', () => {
-		const body = `CREATE OR REPLACE PROCEDURE p() LANGUAGE sql BEGIN ATOMIC select case when true then 1 end, 1 as end, t.end from t; insert into t values (1); END`;
+		const body =
+			`CREATE OR REPLACE PROCEDURE p() LANGUAGE sql BEGIN ATOMIC select case when true then 1 end, 1 as end, t.end from t; insert into t values (1); END`;
 		assert.deepEqual(statementTexts(`${body}; select 3`), [body, 'select 3']);
 	});
 
@@ -79,7 +85,10 @@ describe('splitStatements', () => {
 	});
 
 	test('BEGIN ATOMIC outside a routine does not start a body', () => {
-		assert.deepEqual(statementTexts('select begin atomic from t; select 2'), ['select begin atomic from t', 'select 2']);
+		assert.deepEqual(statementTexts('select begin atomic from t; select 2'), [
+			'select begin atomic from t',
+			'select 2',
+		]);
 		assert.deepEqual(statementTexts('BEGIN; select 1; END'), ['BEGIN', 'select 1', 'END']);
 	});
 });

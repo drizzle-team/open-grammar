@@ -16,10 +16,10 @@
 //   scope that a variable does not have (error 1238).
 // - The privileges of SHOW PRIVILEGES, the static and the dynamic ones, in upper case.
 
+import type mysql from 'mysql2/promise';
 import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type mysql from 'mysql2/promise';
 import { servers, startServer } from '../../../tests/mysql/conformance/servers.ts';
 
 const repositoryDir = resolve(fileURLToPath(import.meta.url), '..', '..', '..', '..');
@@ -70,10 +70,15 @@ async function namesOf(version: string): Promise<ServerNames> {
 			if (match === null || leftOutCategories.has(category) || functions.has(match[1])) continue;
 			if (await isCallable(connection, match[1])) functions.set(match[1], category);
 		}
-		const engines = (await rowsOf(connection, 'SHOW ENGINES')).filter((row) => row.Support !== 'NO').map((row) => String(row.Engine));
+		const engines = (await rowsOf(connection, 'SHOW ENGINES')).filter((row) => row.Support !== 'NO').map((row) =>
+			String(row.Engine)
+		);
 		const characterSets = (await rowsOf(connection, 'SHOW CHARACTER SET')).map((row) => String(row.Charset));
 		const collations = (await rowsOf(connection, 'SHOW COLLATION')).map((row) => String(row.Collation));
-		const names = (await rowsOf(connection, 'select variable_name as name from performance_schema.global_variables union select variable_name from performance_schema.session_variables')).map((row) => String(row.name).toLowerCase());
+		const names = (await rowsOf(
+			connection,
+			'select variable_name as name from performance_schema.global_variables union select variable_name from performance_schema.session_variables',
+		)).map((row) => String(row.name).toLowerCase());
 		const variables = new Map<string, 'global' | 'session' | 'both'>();
 		const hasScope = async (scope: string, name: string): Promise<boolean> => {
 			try {
@@ -102,8 +107,10 @@ const found: ServerNames[] = [];
 for (const version of versions) found.push(await namesOf(version));
 
 /** The versions that have an entry, as a bit for each version in the order of `versions`. */
-const maskOf = (has: (names: ServerNames) => boolean): number => found.reduce((mask, names, index) => (has(names) ? mask | (1 << index) : mask), 0);
-const sorted = (lists: (names: ServerNames) => Iterable<string>): string[] => [...new Set(found.flatMap((names) => [...lists(names)]))].sort();
+const maskOf = (has: (names: ServerNames) => boolean): number =>
+	found.reduce((mask, names, index) => (has(names) ? mask | (1 << index) : mask), 0);
+const sorted = (lists: (names: ServerNames) => Iterable<string>): string[] =>
+	[...new Set(found.flatMap((names) => [...lists(names)]))].sort();
 
 const functionNames = sorted((names) => names.functions.keys());
 const functionEntries = functionNames.map((name) => `\t['${name}', ${maskOf((names) => names.functions.has(name))}],`);
@@ -128,7 +135,9 @@ const list = (names: readonly string[]): string => {
 
 writeFileSync(
 	join(repositoryDir, 'dialects', 'mysql', 'src', 'completion', 'data.ts'),
-	`// This file is written by \`node dialects/mysql/tools/completion-data.ts\` from the servers ${versions.join(', ')}. Do not edit it.
+	`// This file is written by \`node dialects/mysql/tools/completion-data.ts\` from the servers ${
+		versions.join(', ')
+	}. Do not edit it.
 
 /** The supported versions, in the order of the bits of the version masks below. */
 export const dataVersions: readonly string[] = ${JSON.stringify(versions).replaceAll(',', ', ')};

@@ -5,8 +5,8 @@
 // The connection comes from the environment: SINGLESTORE_HOST (default 127.0.0.1), SINGLESTORE_PORT (default 3306),
 // SINGLESTORE_USER (default root) and SINGLESTORE_PASSWORD. Nothing of it is written to a file.
 
-import { readFileSync, writeFileSync } from 'node:fs';
 import mysql from 'mysql2/promise';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { tokenize } from '../../../dialects/singlestore/src/index.ts';
 
 export type Answer =
@@ -35,12 +35,19 @@ const selfTest: readonly { readonly sql: string; readonly isAccepted: boolean }[
 ];
 
 function isServerError(error: unknown): error is { errno: number; sqlMessage: string } {
-	return typeof error === 'object' && error !== null && typeof (error as { errno?: unknown }).errno === 'number' && typeof (error as { sqlMessage?: unknown }).sqlMessage === 'string';
+	return typeof error === 'object' && error !== null && typeof (error as { errno?: unknown }).errno === 'number'
+		&& typeof (error as { sqlMessage?: unknown }).sqlMessage === 'string';
 }
 
 function environment(name: string, fallback?: string): string {
 	const value = process.env[name] ?? fallback;
-	if (value === undefined) throw new Error(`The variable ${name} is not set. Set it to the ${name.slice('SINGLESTORE_'.length).toLowerCase()} of the SingleStore server, then run the tool again.`);
+	if (value === undefined) {
+		throw new Error(
+			`The variable ${name} is not set. Set it to the ${
+				name.slice('SINGLESTORE_'.length).toLowerCase()
+			} of the SingleStore server, then run the tool again.`,
+		);
+	}
 	return value;
 }
 
@@ -50,7 +57,13 @@ function environment(name: string, fallback?: string): string {
  * procedure, and does not call it.
  */
 async function ask(connection: mysql.Connection, method: Method, sql: string): Promise<Answer> {
-	if (method === 'procedure' && isProgram(sql)) return { accepted: null, code: null, message: 'A body cannot hold this statement, so a temporary procedure cannot decide it.' };
+	if (method === 'procedure' && isProgram(sql)) {
+		return {
+			accepted: null,
+			code: null,
+			message: 'A body cannot hold this statement, so a temporary procedure cannot decide it.',
+		};
+	}
 	try {
 		if (method === 'prepare') {
 			const statement = await connection.prepare(sql);
@@ -69,7 +82,8 @@ async function ask(connection: mysql.Connection, method: Method, sql: string): P
 function isProgram(sql: string): boolean {
 	const kinds = tokenize(sql).tokens.filter((token) => !token.isTrivia).map((token) => token.kind);
 	if (kinds[0] === 'DO') return true;
-	return ['CREATE', 'ALTER', 'DROP'].includes(kinds[0]) && kinds.slice(1, 6).some((kind) => kind === 'PROCEDURE' || kind === 'FUNCTION' || kind === 'AGGREGATE');
+	return ['CREATE', 'ALTER', 'DROP'].includes(kinds[0])
+		&& kinds.slice(1, 6).some((kind) => kind === 'PROCEDURE' || kind === 'FUNCTION' || kind === 'AGGREGATE');
 }
 
 async function chooseMethod(connection: mysql.Connection): Promise<Method> {
@@ -77,12 +91,16 @@ async function chooseMethod(connection: mysql.Connection): Promise<Method> {
 		const answers = await Promise.all(selfTest.map(async (item) => (await ask(connection, method, item.sql)).accepted));
 		if (answers.every((accepted, index) => accepted === selfTest[index].isAccepted)) return method;
 	}
-	throw new Error('Neither PREPARE nor a temporary procedure gives the expected answers of the self-test. Find another way to parse without running, then change this tool.');
+	throw new Error(
+		'Neither PREPARE nor a temporary procedure gives the expected answers of the self-test. Find another way to parse without running, then change this tool.',
+	);
 }
 
 async function main(): Promise<void> {
 	const output = process.argv[2];
-	if (output === undefined) throw new Error('Give the path of the output file: node tests/singlestore/conformance/oracle.ts output.json');
+	if (output === undefined) {
+		throw new Error('Give the path of the output file: node tests/singlestore/conformance/oracle.ts output.json');
+	}
 	const pages = JSON.parse(readFileSync(new URL('statements.json', import.meta.url), 'utf8')) as PageStatements[];
 	const connection = await mysql.createConnection({
 		host: environment('SINGLESTORE_HOST', '127.0.0.1'),
@@ -102,7 +120,9 @@ async function main(): Promise<void> {
 		}
 		writeFileSync(output, `${JSON.stringify({ version, warnLevel, method, pages: results }, null, '\t')}\n`);
 		const undecided = results.flatMap((item) => item.answers).filter((item) => item.answer.accepted === null).length;
-		console.log(`SingleStore ${version}, warn_level ${warnLevel}, method ${method}: wrote ${results.length} pages to ${output}, ${undecided} statements undecided.`);
+		console.log(
+			`SingleStore ${version}, warn_level ${warnLevel}, method ${method}: wrote ${results.length} pages to ${output}, ${undecided} statements undecided.`,
+		);
 	} finally {
 		await connection.end();
 	}

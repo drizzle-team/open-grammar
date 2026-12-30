@@ -11,7 +11,9 @@ const schema: SchemaDescription = {
 				{
 					name: 't',
 					kind: 'table',
-					columns: [{ name: 'a' }, { name: 'arr' }, { name: 'n.x' }, { name: 'n.y' }, { name: 'tup' }, { name: 'm' }, { name: 'j' }],
+					columns: [{ name: 'a' }, { name: 'arr' }, { name: 'n.x' }, { name: 'n.y' }, { name: 'tup' }, { name: 'm' }, {
+						name: 'j',
+					}],
 				},
 				{ name: 'u', kind: 'table', columns: [{ name: 'a' }, { name: 'b' }] },
 				{ name: 'v', kind: 'table', columns: [{ name: 'a' }, { name: 'c' }] },
@@ -43,11 +45,25 @@ test('an unknown column, table or qualifier gives the message and the code of th
 });
 
 test('every clause of a query checks its names', () => {
-	for (const clause of ['WHERE zz', 'PREWHERE zz', 'GROUP BY zz', 'HAVING zz', 'ORDER BY zz', 'QUALIFY zz', 'LIMIT 1 BY zz']) {
+	for (
+		const clause of [
+			'WHERE zz',
+			'PREWHERE zz',
+			'GROUP BY zz',
+			'HAVING zz',
+			'ORDER BY zz',
+			'QUALIFY zz',
+			'LIMIT 1 BY zz',
+		]
+	) {
 		assert.deepEqual(messagesOf(`SELECT a FROM t ${clause}`), ['Unknown expression identifier `zz`'], clause);
 	}
-	assert.deepEqual(messagesOf('SELECT count() OVER w FROM t WINDOW w AS (PARTITION BY zz)'), ['Unknown expression identifier `zz`']);
-	assert.deepEqual(messagesOf('SELECT * FROM t JOIN u ON t.a = v.a JOIN v ON 1'), ['Unknown expression identifier `v.a`']);
+	assert.deepEqual(messagesOf('SELECT count() OVER w FROM t WINDOW w AS (PARTITION BY zz)'), [
+		'Unknown expression identifier `zz`',
+	]);
+	assert.deepEqual(messagesOf('SELECT * FROM t JOIN u ON t.a = v.a JOIN v ON 1'), [
+		'Unknown expression identifier `v.a`',
+	]);
 });
 
 test('an alias counts in every clause and in other select items, also inside an expression and in a subquery', () => {
@@ -129,7 +145,7 @@ test('statements outside a query check their table and columns with the messages
 		['DESCRIBE TABLE nosuch', ['Table p.nosuch does not exist']],
 		['CHECK TABLE nosuch', ['Table p.nosuch does not exist']],
 		['EXISTS TABLE nosuch', []],
-		['RENAME TABLE nosuch TO x', ['Table `p`.`nosuch` doesn\'t exist']],
+		['RENAME TABLE nosuch TO x', ["Table `p`.`nosuch` doesn't exist"]],
 		['ALTER TABLE nosuch ADD COLUMN q Int8', ['Could not find table: nosuch']],
 		['ALTER TABLE u DROP COLUMN zz', ['Wrong column name. Cannot find column `zz` to drop']],
 		['ALTER TABLE u DROP COLUMN IF EXISTS zz', []],
@@ -141,7 +157,7 @@ test('statements outside a query check their table and columns with the messages
 		['DELETE FROM u WHERE zz = 1', ['Unknown expression identifier `zz`']],
 		['CREATE VIEW vv AS SELECT zz FROM u', ['Unknown expression identifier `zz`']],
 		['CREATE TABLE x2 ENGINE = Memory AS SELECT zz FROM u', ['Unknown expression identifier `zz`']],
-		['CREATE TABLE x1 AS nosuch', ['Table `nosuch` doesn\'t exist']],
+		['CREATE TABLE x1 AS nosuch', ["Table `nosuch` doesn't exist"]],
 		['INSERT INTO u (zz) VALUES (1)', ['No such column zz in table u']],
 		['INSERT INTO u SELECT zz FROM u', ['Unknown expression identifier `zz`']],
 		['CREATE INDEX i ON nosuch (a) TYPE minmax', ['Could not find table: nosuch']],

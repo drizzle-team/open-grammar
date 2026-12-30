@@ -1,18 +1,28 @@
+import { firstToken } from '../../../../shared/ast/cst.ts';
+import { tokensOf } from '../../../../shared/ast/cst.ts';
 import type { CheckError } from '../../../../shared/parser/dialect.ts';
 import type { CstElement, CstNode } from '../../../../shared/parser/types.ts';
+import { alternativeOf, childrenOfKind, hasTokens, integerOf, nodeAt, valueOf, wordOf } from '../ast/cst.ts';
 import {
-	type AlternativeCheck,
+	attributeBits,
+	attributeNoInherit,
+	attributeNotEnforced,
+	attributeNotValid,
+	attributes,
+	support,
+} from './constraints.ts';
+import {
 	always,
 	checkColumnQualifiers,
 	type CheckedProduction,
+	checkError,
 	checkFunctionName,
 	checkIndirection,
 	checkQualifiedName,
 	child,
 	dottedNames,
-	type ErrorExtras,
-	checkError,
 	errorAtOffset,
+	type ErrorExtras,
 	featureNotSupported,
 	helpers,
 	ifNotEmpty,
@@ -27,10 +37,6 @@ import {
 	syntaxError,
 	tooManyDottedNames,
 } from './helpers.ts';
-import { alternativeOf, childrenOfKind, hasTokens, integerOf, isNode, nodeAt, valueOf, wordOf } from '../ast/cst.ts';
-import { firstToken } from '../../../../shared/ast/cst.ts';
-import { tokensOf } from '../../../../shared/ast/cst.ts';
-import { type AttributeSupport, attributeBits, attributeNoInherit, attributeNotEnforced, attributeNotValid, attributes, support } from './constraints.ts';
 
 // The grammar checks of the rules that only the statement kinds outside the query dialect reach.
 const duplicateObject = '42710';
@@ -46,20 +52,34 @@ function checkAnyName(source: string, node: CstNode, index: number): CheckError 
 const domainCheckSupport = support(false, false, false, true, true);
 const domainNotNullSupport = support(false, false, false, false, false);
 
-function checkCreateConstraintTrigger(_source: string, node: CstNode, alternatives: Int16Array): CheckError | undefined {
+function checkCreateConstraintTrigger(
+	_source: string,
+	node: CstNode,
+	alternatives: Int16Array,
+): CheckError | undefined {
 	const spec = nodeAt(node, 10);
 	const bits = attributeBits(alternatives, spec);
-	const fail = (marking: string): CheckError => checkError(node, spec, `constraint triggers cannot be marked ${marking}`, featureNotSupported);
+	const fail = (marking: string): CheckError =>
+		checkError(node, spec, `constraint triggers cannot be marked ${marking}`, featureNotSupported);
 	if (bits & attributeNotValid) return fail('NOT VALID');
 	if (bits & attributeNoInherit) return fail('NO INHERIT');
 	if (bits & attributeNotEnforced) return fail('NOT ENFORCED');
-	if (hasTokens(child(node, 1))) return checkError(node, child(node, 0), 'CREATE OR REPLACE CONSTRAINT TRIGGER is not supported', featureNotSupported);
+	if (hasTokens(child(node, 1))) {
+		return checkError(
+			node,
+			child(node, 0),
+			'CREATE OR REPLACE CONSTRAINT TRIGGER is not supported',
+			featureNotSupported,
+		);
+	}
 	return undefined;
 }
 
 function checkAlterConstraint(_source: string, node: CstNode, alternatives: Int16Array): CheckError | undefined {
 	const spec = nodeAt(node, 3);
-	if (attributeBits(alternatives, spec) & attributeNotValid) return checkError(node, spec, 'constraints cannot be altered to be NOT VALID', featureNotSupported);
+	if (attributeBits(alternatives, spec) & attributeNotValid) {
+		return checkError(node, spec, 'constraints cannot be altered to be NOT VALID', featureNotSupported);
+	}
 	return undefined;
 }
 
@@ -73,7 +93,13 @@ const argumentModeVariadic = 4;
 function argumentMode(alternatives: Int16Array, functionArgument: CstNode): number {
 	const argumentClass = childrenOfKind(functionArgument, 'arg_class')[0];
 	if (argumentClass === undefined) return argumentModeDefault;
-	return [argumentModeIn, argumentModeOut, argumentModeInOut, argumentModeInOut, argumentModeVariadic][alternativeOf(alternatives, argumentClass)];
+	return [
+		argumentModeIn,
+		argumentModeOut,
+		argumentModeInOut,
+		argumentModeInOut,
+		argumentModeVariadic,
+	][alternativeOf(alternatives, argumentClass)];
 }
 
 function isOutputArgument(alternatives: Int16Array, functionArgument: CstNode): boolean {
@@ -117,7 +143,10 @@ function checkOrderedSetArguments(source: string, node: CstNode, alternatives: I
 	const firstOrdered = nodeAt(ordered[0], 0);
 	const lastDirectType = lastDirect.children[lastDirect.children.length - 1];
 	const firstOrderedType = firstOrdered.children[firstOrdered.children.length - 1];
-	if (ordered.length !== 1 || argumentMode(alternatives, firstOrdered) !== argumentModeVariadic || typeKey(source, lastDirectType) !== typeKey(source, firstOrderedType)) {
+	if (
+		ordered.length !== 1 || argumentMode(alternatives, firstOrdered) !== argumentModeVariadic
+		|| typeKey(source, lastDirectType) !== typeKey(source, firstOrderedType)
+	) {
 		return checkError(
 			node,
 			firstOrdered,
@@ -135,7 +164,12 @@ function checkTableFunctionArguments(_source: string, node: CstNode, alternative
 	for (const argument of childrenOfKind(list, 'func_arg_with_default')) {
 		const functionArgument = nodeAt(argument, 0);
 		if (isOutputArgument(alternatives, functionArgument)) {
-			return checkError(node, functionArgument, "OUT and INOUT arguments aren't allowed in TABLE functions", syntaxError);
+			return checkError(
+				node,
+				functionArgument,
+				"OUT and INOUT arguments aren't allowed in TABLE functions",
+				syntaxError,
+			);
 		}
 	}
 	return undefined;
@@ -177,14 +211,31 @@ function publicationObjectOf(alternatives: Int16Array, spec: CstNode): Publicati
 	};
 	const hasColumns = optional('opt_column_list');
 	const hasWhere = optional('OptWhereClause');
-	const at = (index: number): { location: number; end: number } => ({ location: spec.children[index].start, end: spec.children[index].end });
+	const at = (index: number): { location: number; end: number } => ({
+		location: spec.children[index].start,
+		end: spec.children[index].end,
+	});
 	switch (alternative) {
 		case 0:
 			return { type: publicationTable, hasName: false, hasTable: true, hasColumns, hasWhere, location: 0, end: 0 };
 		case 1:
-			return { type: publicationTablesInSchema, hasName: true, hasTable: false, hasColumns: false, hasWhere: false, ...at(3) };
+			return {
+				type: publicationTablesInSchema,
+				hasName: true,
+				hasTable: false,
+				hasColumns: false,
+				hasWhere: false,
+				...at(3),
+			};
 		case 2:
-			return { type: publicationTablesInCurrentSchema, hasName: false, hasTable: false, hasColumns: false, hasWhere: false, ...at(3) };
+			return {
+				type: publicationTablesInCurrentSchema,
+				hasName: false,
+				hasTable: false,
+				hasColumns: false,
+				hasWhere: false,
+				...at(3),
+			};
 		case 3: {
 			const hasTable = hasColumns || hasWhere;
 			return { type: publicationContinuation, hasName: !hasTable, hasTable, hasColumns, hasWhere, ...at(0) };
@@ -192,9 +243,24 @@ function publicationObjectOf(alternatives: Int16Array, spec: CstNode): Publicati
 		case 4:
 			return { type: publicationContinuation, hasName: false, hasTable: true, hasColumns, hasWhere, ...at(0) };
 		case 5:
-			return { type: publicationContinuation, hasName: false, hasTable: true, hasColumns, hasWhere, location: 0, end: 0 };
+			return {
+				type: publicationContinuation,
+				hasName: false,
+				hasTable: true,
+				hasColumns,
+				hasWhere,
+				location: 0,
+				end: 0,
+			};
 		default:
-			return { type: publicationContinuation, hasName: false, hasTable: false, hasColumns: false, hasWhere: false, ...at(0) };
+			return {
+				type: publicationContinuation,
+				hasName: false,
+				hasTable: false,
+				hasColumns: false,
+				hasWhere: false,
+				...at(0),
+			};
 	}
 }
 
@@ -204,7 +270,9 @@ function publicationError(object: PublicationObject, message: string, extras?: E
 
 /** preprocess_pubobj_list, on the pub_obj_list at the given child index. */
 function checkPublicationObjects(alternatives: Int16Array, node: CstNode, index: number): CheckError | undefined {
-	const objects = childrenOfKind(nodeAt(node, index), 'PublicationObjSpec').map((spec) => publicationObjectOf(alternatives, spec));
+	const objects = childrenOfKind(nodeAt(node, index), 'PublicationObjSpec').map((spec) =>
+		publicationObjectOf(alternatives, spec)
+	);
 	if (objects[0].type === publicationContinuation) {
 		return publicationError(objects[0], 'invalid publication object list', {
 			detail: 'One of TABLE or TABLES IN SCHEMA must be specified before a standalone table or schema name.',
@@ -217,7 +285,9 @@ function checkPublicationObjects(alternatives: Int16Array, node: CstNode, index:
 			if (!object.hasName && !object.hasTable) return publicationError(object, 'invalid table name');
 		} else if (type === publicationTablesInSchema || type === publicationTablesInCurrentSchema) {
 			if (object.hasTable && object.hasWhere) return publicationError(object, 'WHERE clause not allowed for schema');
-			if (object.hasTable && object.hasColumns) return publicationError(object, 'column specification not allowed for schema');
+			if (object.hasTable && object.hasColumns) {
+				return publicationError(object, 'column specification not allowed for schema');
+			}
 			if (object.hasName) type = publicationTablesInSchema;
 			else if (!object.hasTable) type = publicationTablesInCurrentSchema;
 			else return publicationError(object, 'invalid schema name');
@@ -273,17 +343,25 @@ function checkPartitionBound(source: string, node: CstNode): CheckError | undefi
 	for (const element of childrenOfKind(nodeAt(node, 4), 'hash_partbound_elem')) {
 		const name = wordOf(source, element.children[0]);
 		if (name === 'modulus') {
-			if (isModulusSeen) return checkError(node, element, 'modulus for hash partition provided more than once', duplicateObject);
+			if (isModulusSeen) {
+				return checkError(node, element, 'modulus for hash partition provided more than once', duplicateObject);
+			}
 			isModulusSeen = true;
 		} else if (name === 'remainder') {
-			if (isRemainderSeen) return checkError(node, element, 'remainder for hash partition provided more than once', duplicateObject);
+			if (isRemainderSeen) {
+				return checkError(node, element, 'remainder for hash partition provided more than once', duplicateObject);
+			}
 			isRemainderSeen = true;
 		} else {
 			return checkError(node, element, `unrecognized hash partition bound specification "${name}"`, syntaxError);
 		}
 	}
-	if (!isModulusSeen) return checkError(node, child(node, 2), 'modulus for hash partition must be specified', syntaxError);
-	if (!isRemainderSeen) return checkError(node, child(node, 2), 'remainder for hash partition must be specified', syntaxError);
+	if (!isModulusSeen) {
+		return checkError(node, child(node, 2), 'modulus for hash partition must be specified', syntaxError);
+	}
+	if (!isRemainderSeen) {
+		return checkError(node, child(node, 2), 'remainder for hash partition must be specified', syntaxError);
+	}
 	return undefined;
 }
 
@@ -291,7 +369,9 @@ function checkRoleId(source: string, node: CstNode, alternatives: Int16Array): C
 	const spec = nodeAt(node, 0);
 	switch (alternativeOf(alternatives, spec)) {
 		case 0:
-			return wordOf(source, spec) === 'public' ? checkError(node, spec, 'role name "public" is reserved', reservedName) : undefined;
+			return wordOf(source, spec) === 'public'
+				? checkError(node, spec, 'role name "public" is reserved', reservedName)
+				: undefined;
 		case 1:
 			return checkError(node, spec, 'CURRENT_ROLE cannot be used as a role name here', reservedName);
 		case 2:
@@ -325,12 +405,32 @@ export const statementChecks: readonly CheckedProduction[] = [
 		helpers: none,
 		check: (source, node) => {
 			const option = wordOf(source, node);
-			return roleOptions.has(option) ? undefined : checkError(node, node, `unrecognized role option "${option}"`, syntaxError);
+			return roleOptions.has(option)
+				? undefined
+				: checkError(node, node, `unrecognized role option "${option}"`, syntaxError);
 		},
 	},
-	{ rule: 'CreateSchemaStmt', alternative: 2, hash: 'deeb79361ca5fb46d0a265e347ff29e411cdd4b266e58f933defb467b134caf6', helpers: none, check: ifNotEmpty(8, 'CREATE SCHEMA IF NOT EXISTS cannot include schema elements', featureNotSupported) },
-	{ rule: 'CreateSchemaStmt', alternative: 3, hash: '55d8c77398aef0f42e6ac719a223412bcda127cf601a8ea4e5b1ef60160fa755', helpers: none, check: ifNotEmpty(6, 'CREATE SCHEMA IF NOT EXISTS cannot include schema elements', featureNotSupported) },
-	{ rule: 'set_rest_more', alternative: 3, hash: '7c6f2c251ea4f8dbf177b12aa0a6633c93f332a9355ca66efde3331ea8891341', helpers: none, check: always('current database cannot be changed', featureNotSupported, 1) },
+	{
+		rule: 'CreateSchemaStmt',
+		alternative: 2,
+		hash: 'deeb79361ca5fb46d0a265e347ff29e411cdd4b266e58f933defb467b134caf6',
+		helpers: none,
+		check: ifNotEmpty(8, 'CREATE SCHEMA IF NOT EXISTS cannot include schema elements', featureNotSupported),
+	},
+	{
+		rule: 'CreateSchemaStmt',
+		alternative: 3,
+		hash: '55d8c77398aef0f42e6ac719a223412bcda127cf601a8ea4e5b1ef60160fa755',
+		helpers: none,
+		check: ifNotEmpty(6, 'CREATE SCHEMA IF NOT EXISTS cannot include schema elements', featureNotSupported),
+	},
+	{
+		rule: 'set_rest_more',
+		alternative: 3,
+		hash: '7c6f2c251ea4f8dbf177b12aa0a6633c93f332a9355ca66efde3331ea8891341',
+		helpers: none,
+		check: always('current database cannot be changed', featureNotSupported, 1),
+	},
 	{
 		rule: 'zone_value',
 		alternative: 2,
@@ -353,7 +453,13 @@ export const statementChecks: readonly CheckedProduction[] = [
 			return checkError(node, child(node, 2), 'column number must be in range from 1 to 32767', invalidParameterValue);
 		},
 	},
-	{ rule: 'alter_table_cmd', alternative: 25, hash: 'a508097ab25f01ac3f4eb15ebe1a197c893a68077917ff372651b539c0f2ba12', helpers: helpers('processCASbits'), check: checkAlterConstraint },
+	{
+		rule: 'alter_table_cmd',
+		alternative: 25,
+		hash: 'a508097ab25f01ac3f4eb15ebe1a197c893a68077917ff372651b539c0f2ba12',
+		helpers: helpers('processCASbits'),
+		check: checkAlterConstraint,
+	},
 	{
 		rule: 'alter_identity_column_option',
 		alternative: 2,
@@ -362,11 +468,25 @@ export const statementChecks: readonly CheckedProduction[] = [
 		check: (_source, node) => {
 			const option = nodeAt(node, 1);
 			const name = unsupportedIdentityOptions.get(firstToken(option)!.kind);
-			return name === undefined ? undefined : checkError(node, option, `sequence option "${name}" not supported here`, syntaxError);
+			return name === undefined
+				? undefined
+				: checkError(node, option, `sequence option "${name}" not supported here`, syntaxError);
 		},
 	},
-	{ rule: 'PartitionBoundSpec', alternative: 0, hash: 'd593d6e11288e543ca5cffc351e9b736d41ee387c1704e37fed2e4532f25685f', helpers: none, check: checkPartitionBound },
-	{ rule: 'AlterCompositeTypeStmt', alternative: 0, hash: '0e410d4fce1029365315fbdd9cbce1f44171a04afb9aa7f9470977a11548b553', helpers: helpers('makeRangeVarFromAnyName'), check: (source, node) => checkAnyName(source, node, 2) },
+	{
+		rule: 'PartitionBoundSpec',
+		alternative: 0,
+		hash: 'd593d6e11288e543ca5cffc351e9b736d41ee387c1704e37fed2e4532f25685f',
+		helpers: none,
+		check: checkPartitionBound,
+	},
+	{
+		rule: 'AlterCompositeTypeStmt',
+		alternative: 0,
+		hash: '0e410d4fce1029365315fbdd9cbce1f44171a04afb9aa7f9470977a11548b553',
+		helpers: helpers('makeRangeVarFromAnyName'),
+		check: (source, node) => checkAnyName(source, node, 2),
+	},
 	{
 		rule: 'CopyStmt',
 		alternative: 0,
@@ -377,7 +497,9 @@ export const statementChecks: readonly CheckedProduction[] = [
 				return checkError(node, child(node, 7), 'STDIN/STDOUT not allowed with PROGRAM', syntaxError);
 			}
 			if (firstToken(child(node, 4))!.kind === 'TO' && hasTokens(child(node, 10))) {
-				return checkError(node, child(node, 10), 'WHERE clause not allowed with COPY TO', syntaxError, { hint: 'Try the COPY (SELECT ... WHERE ...) TO variant.' });
+				return checkError(node, child(node, 10), 'WHERE clause not allowed with COPY TO', syntaxError, {
+					hint: 'Try the COPY (SELECT ... WHERE ...) TO variant.',
+				});
 			}
 			return undefined;
 		},
@@ -394,10 +516,34 @@ export const statementChecks: readonly CheckedProduction[] = [
 			return undefined;
 		},
 	},
-	{ rule: 'columnOptions', alternative: 0, hash: 'b0a1653683ec467e8cb709f2d03c42a4eff959a9c286b213ac5f4e1e714bb1b7', helpers: helpers('SplitColQualList'), check: (_source, node, alternatives) => checkColumnQualifiers(alternatives, node, 1) },
-	{ rule: 'columnOptions', alternative: 1, hash: '84f5030237ca326fb5bb86975720e44f2cb3fb8e53b9cd07a6960836a656004c', helpers: helpers('SplitColQualList'), check: (_source, node, alternatives) => checkColumnQualifiers(alternatives, node, 3) },
-	{ rule: 'DomainConstraintElem', alternative: 0, hash: '50220c2a0393a1df68bd63380e7ec07fa7ba713f2ec10d24af3de26465af977c', helpers: helpers('processCASbits'), check: attributes(4, 'CHECK', domainCheckSupport) },
-	{ rule: 'DomainConstraintElem', alternative: 1, hash: 'b7e9680770129fe1463afd6fe4b0ccfbcc2fb9b46413cc64ef40fc4f6d0b02c1', helpers: helpers('processCASbits'), check: attributes(2, 'NOT NULL', domainNotNullSupport) },
+	{
+		rule: 'columnOptions',
+		alternative: 0,
+		hash: 'b0a1653683ec467e8cb709f2d03c42a4eff959a9c286b213ac5f4e1e714bb1b7',
+		helpers: helpers('SplitColQualList'),
+		check: (_source, node, alternatives) => checkColumnQualifiers(alternatives, node, 1),
+	},
+	{
+		rule: 'columnOptions',
+		alternative: 1,
+		hash: '84f5030237ca326fb5bb86975720e44f2cb3fb8e53b9cd07a6960836a656004c',
+		helpers: helpers('SplitColQualList'),
+		check: (_source, node, alternatives) => checkColumnQualifiers(alternatives, node, 3),
+	},
+	{
+		rule: 'DomainConstraintElem',
+		alternative: 0,
+		hash: '50220c2a0393a1df68bd63380e7ec07fa7ba713f2ec10d24af3de26465af977c',
+		helpers: helpers('processCASbits'),
+		check: attributes(4, 'CHECK', domainCheckSupport),
+	},
+	{
+		rule: 'DomainConstraintElem',
+		alternative: 1,
+		hash: 'b7e9680770129fe1463afd6fe4b0ccfbcc2fb9b46413cc64ef40fc4f6d0b02c1',
+		helpers: helpers('processCASbits'),
+		check: attributes(2, 'NOT NULL', domainNotNullSupport),
+	},
 	{
 		rule: 'PartitionSpec',
 		alternative: 0,
@@ -406,11 +552,28 @@ export const statementChecks: readonly CheckedProduction[] = [
 		check: (source, node) => {
 			const strategy = wordOf(source, node.children[2]);
 			if (['list', 'range', 'hash'].some((word) => isSameWordIgnoringCase(strategy, word))) return undefined;
-			return checkError(node, child(node, 2), `unrecognized partitioning strategy "${strategy}"`, invalidParameterValue);
+			return checkError(
+				node,
+				child(node, 2),
+				`unrecognized partitioning strategy "${strategy}"`,
+				invalidParameterValue,
+			);
 		},
 	},
-	{ rule: 'create_extension_opt_item', alternative: 2, hash: '0bc5c027ce57c52cafe23a1e5d546e4d642248ee16cea83ea5553618697b10b7', helpers: none, check: always('CREATE EXTENSION ... FROM is no longer supported', featureNotSupported, 0) },
-	{ rule: 'CreateTrigStmt', alternative: 1, hash: '7f2e7f5110698e9292dbbe573c597e290727739234a2ecdcccaefe11bfbb96e8', helpers: helpers('processCASbits'), check: checkCreateConstraintTrigger },
+	{
+		rule: 'create_extension_opt_item',
+		alternative: 2,
+		hash: '0bc5c027ce57c52cafe23a1e5d546e4d642248ee16cea83ea5553618697b10b7',
+		helpers: none,
+		check: always('CREATE EXTENSION ... FROM is no longer supported', featureNotSupported, 0),
+	},
+	{
+		rule: 'CreateTrigStmt',
+		alternative: 1,
+		hash: '7f2e7f5110698e9292dbbe573c597e290727739234a2ecdcccaefe11bfbb96e8',
+		helpers: helpers('processCASbits'),
+		check: checkCreateConstraintTrigger,
+	},
 	{
 		rule: 'TriggerEvents',
 		alternative: 1,
@@ -423,46 +586,158 @@ export const statementChecks: readonly CheckedProduction[] = [
 			if (!events.slice(0, -1).some((event) => firstToken(event)!.kind === lastKind)) return undefined;
 			// After a single INSERT, DELETE or TRUNCATE the parser reduces without reading the next token.
 			const isReadAhead = lastKind === 'UPDATE';
-			return isReadAhead ? scannerErrorAfter(source, node, 'duplicate trigger events specified') : scannerError(source, 'duplicate trigger events specified', firstToken(last));
+			return isReadAhead
+				? scannerErrorAfter(source, node, 'duplicate trigger events specified')
+				: scannerError(source, 'duplicate trigger events specified', firstToken(last));
 		},
 	},
-	{ rule: 'CreateAssertionStmt', alternative: 0, hash: '0eabf152ecbbc92abb5d3bf6821a6ec5c8d6adc1d40d1f915d86ed614dda9198', helpers: none, check: always('CREATE ASSERTION is not yet implemented', featureNotSupported, 0) },
-	{ rule: 'DefineStmt', alternative: 5, hash: '3e03fb3dad6a902b36e32f48edda96dbc11f1ad5326689f484cf122fe35c180d', helpers: helpers('makeRangeVarFromAnyName'), check: (source, node) => checkAnyName(source, node, 2) },
-	{ rule: 'AlterEnumStmt', alternative: 4, hash: '866a0fa706ae178b9defccb2316b0143b7394c858fb93263aeb49efdbf41c806', helpers: none, check: always('dropping an enum value is not implemented', featureNotSupported, 3) },
-	{ rule: 'CreateFunctionStmt', alternative: 1, hash: 'f4aa57db66054a55b61a92d8f1f49c57ee35e8e56165b6d61cc2783c27eae6a4', helpers: helpers('mergeTableFuncParameters'), check: checkTableFunctionArguments },
-	{ rule: 'function_with_argtypes', alternative: 3, hash: '7a1c6cd1428b6442c2e44e18cddda3072e5f2e41daaeaf03c8b0f62e292d44d5', helpers: helpers('check_func_name'), check: checkFunctionName },
+	{
+		rule: 'CreateAssertionStmt',
+		alternative: 0,
+		hash: '0eabf152ecbbc92abb5d3bf6821a6ec5c8d6adc1d40d1f915d86ed614dda9198',
+		helpers: none,
+		check: always('CREATE ASSERTION is not yet implemented', featureNotSupported, 0),
+	},
+	{
+		rule: 'DefineStmt',
+		alternative: 5,
+		hash: '3e03fb3dad6a902b36e32f48edda96dbc11f1ad5326689f484cf122fe35c180d',
+		helpers: helpers('makeRangeVarFromAnyName'),
+		check: (source, node) => checkAnyName(source, node, 2),
+	},
+	{
+		rule: 'AlterEnumStmt',
+		alternative: 4,
+		hash: '866a0fa706ae178b9defccb2316b0143b7394c858fb93263aeb49efdbf41c806',
+		helpers: none,
+		check: always('dropping an enum value is not implemented', featureNotSupported, 3),
+	},
+	{
+		rule: 'CreateFunctionStmt',
+		alternative: 1,
+		hash: 'f4aa57db66054a55b61a92d8f1f49c57ee35e8e56165b6d61cc2783c27eae6a4',
+		helpers: helpers('mergeTableFuncParameters'),
+		check: checkTableFunctionArguments,
+	},
+	{
+		rule: 'function_with_argtypes',
+		alternative: 3,
+		hash: '7a1c6cd1428b6442c2e44e18cddda3072e5f2e41daaeaf03c8b0f62e292d44d5',
+		helpers: helpers('check_func_name'),
+		check: checkFunctionName,
+	},
 	{
 		rule: 'aggr_arg',
 		alternative: 0,
 		hash: '745de118507817b10caa7bd814f2eb7f339df554ca6a1fb814216fbfc2648c7c',
 		helpers: none,
-		check: (_source, node, alternatives) => (isOutputArgument(alternatives, nodeAt(node, 0)) ? checkError(node, node, 'aggregates cannot have output arguments', featureNotSupported) : undefined),
+		check: (
+			_source,
+			node,
+			alternatives,
+		) => (isOutputArgument(alternatives, nodeAt(node, 0))
+			? checkError(node, node, 'aggregates cannot have output arguments', featureNotSupported)
+			: undefined),
 	},
-	{ rule: 'aggr_args', alternative: 3, hash: '9d2836a7deb8c3560ec083b9575803d5363a55ef5815d1c2881578a4bf7d59fd', helpers: helpers('makeOrderedSetArgs'), check: checkOrderedSetArguments },
+	{
+		rule: 'aggr_args',
+		alternative: 3,
+		hash: '9d2836a7deb8c3560ec083b9575803d5363a55ef5815d1c2881578a4bf7d59fd',
+		helpers: helpers('makeOrderedSetArgs'),
+		check: checkOrderedSetArguments,
+	},
 	{
 		rule: 'oper_argtypes',
 		alternative: 0,
 		hash: '3bddf1cc028c4b21522692d18163959ab9fc2a6e47c481ddeabfaf87be972025',
 		helpers: none,
-		check: always('missing argument', syntaxError, 2, { hint: 'Use NONE to denote the missing argument of a unary operator.' }),
+		check: always('missing argument', syntaxError, 2, {
+			hint: 'Use NONE to denote the missing argument of a unary operator.',
+		}),
 	},
-	{ rule: 'RenameStmt', alternative: 54, hash: '9627cb72233df39ac445e85792c8103539761287634b906dcbc95c4e0d7372c7', helpers: helpers('makeRangeVarFromAnyName'), check: (source, node) => checkAnyName(source, node, 2) },
-	{ rule: 'CreatePublicationStmt', alternative: 1, hash: '580118e04b539a67f4a1ee2eb7557e1519a394ef14e4e9cf8741e679415ccd13', helpers: helpers('preprocess_pub_all_objtype_list'), check: (_source, node, alternatives) => checkPublicationAllObjects(alternatives, node, 4) },
-	{ rule: 'CreatePublicationStmt', alternative: 2, hash: '0e413a925628f646d6aab65c3894cb91a7e8cf8608f4db54008a4027f43bd38d', helpers: helpers('preprocess_pubobj_list'), check: (_source, node, alternatives) => checkPublicationObjects(alternatives, node, 4) },
+	{
+		rule: 'RenameStmt',
+		alternative: 54,
+		hash: '9627cb72233df39ac445e85792c8103539761287634b906dcbc95c4e0d7372c7',
+		helpers: helpers('makeRangeVarFromAnyName'),
+		check: (source, node) => checkAnyName(source, node, 2),
+	},
+	{
+		rule: 'CreatePublicationStmt',
+		alternative: 1,
+		hash: '580118e04b539a67f4a1ee2eb7557e1519a394ef14e4e9cf8741e679415ccd13',
+		helpers: helpers('preprocess_pub_all_objtype_list'),
+		check: (_source, node, alternatives) => checkPublicationAllObjects(alternatives, node, 4),
+	},
+	{
+		rule: 'CreatePublicationStmt',
+		alternative: 2,
+		hash: '0e413a925628f646d6aab65c3894cb91a7e8cf8608f4db54008a4027f43bd38d',
+		helpers: helpers('preprocess_pubobj_list'),
+		check: (_source, node, alternatives) => checkPublicationObjects(alternatives, node, 4),
+	},
 	{
 		rule: 'PublicationObjSpec',
 		alternative: 4,
 		hash: 'daf36fc096ec13620cb8a16de789b0add57461fa90e17d7c84afa9de55d6b4d2',
 		helpers: helpers('makeRangeVarFromQualifiedName', 'check_qualified_name'),
-		check: (source, node, alternatives) => checkQualifiedName(alternatives, source, node, 0, 1, hasTokens(child(node, 3))),
+		check: (source, node, alternatives) =>
+			checkQualifiedName(alternatives, source, node, 0, 1, hasTokens(child(node, 3))),
 	},
-	{ rule: 'AlterPublicationStmt', alternative: 1, hash: '39d617162af2134cdba8083016b390dbf622ed4fbd8d8b4e770c9e829c366c8f', helpers: helpers('preprocess_pubobj_list'), check: (_source, node, alternatives) => checkPublicationObjects(alternatives, node, 4) },
-	{ rule: 'AlterPublicationStmt', alternative: 2, hash: '104a9c25fb7ac6d04f2a184ec8bcbce6a5ad6fd58ff4c731fa9637e9b4112401', helpers: helpers('preprocess_pubobj_list'), check: (_source, node, alternatives) => checkPublicationObjects(alternatives, node, 4) },
-	{ rule: 'AlterPublicationStmt', alternative: 3, hash: 'eccb91e4e8be6f37bd97ce4f4fe53ae3fe962e0aa113ec6c11c3e27370dd31ef', helpers: helpers('preprocess_pub_all_objtype_list'), check: (_source, node, alternatives) => checkPublicationAllObjects(alternatives, node, 4) },
-	{ rule: 'AlterPublicationStmt', alternative: 4, hash: '0f6d341e4bf03a60dc9c9736defaff72c7028670840147c6fb8d002a9103c7fd', helpers: helpers('preprocess_pubobj_list'), check: (_source, node, alternatives) => checkPublicationObjects(alternatives, node, 4) },
-	{ rule: 'CreateDomainStmt', alternative: 0, hash: 'a4f76cf2e878dbcfd3da5aaacd03d14a2d839bac4f9c7223c60e60ea1241cc35', helpers: helpers('SplitColQualList'), check: (_source, node, alternatives) => checkColumnQualifiers(alternatives, node, 5) },
-	{ rule: 'RoleId', alternative: 0, hash: 'a23404a1abbad364faf651b2c8b5b73841e91761392baebcb031348373e3b205', helpers: none, check: checkRoleId },
-	{ rule: 'PLpgSQL_Expr', alternative: 0, hash: '84027055a5114ac42d8c1433240c345a3cedf10c2343229d1ad7e6c218bce4a8', helpers: none, check: checkPlpgsqlExpression },
-	{ rule: 'PLAssignStmt', alternative: 0, hash: 'c03a50b7ca9d1c787af35b44bff9d230086330f409df8c7dc614541bb9d9855b', helpers: helpers('check_indirection'), check: (source, node, alternatives) => checkIndirection(alternatives, source, node, nodeAt(node, 1)) },
+	{
+		rule: 'AlterPublicationStmt',
+		alternative: 1,
+		hash: '39d617162af2134cdba8083016b390dbf622ed4fbd8d8b4e770c9e829c366c8f',
+		helpers: helpers('preprocess_pubobj_list'),
+		check: (_source, node, alternatives) => checkPublicationObjects(alternatives, node, 4),
+	},
+	{
+		rule: 'AlterPublicationStmt',
+		alternative: 2,
+		hash: '104a9c25fb7ac6d04f2a184ec8bcbce6a5ad6fd58ff4c731fa9637e9b4112401',
+		helpers: helpers('preprocess_pubobj_list'),
+		check: (_source, node, alternatives) => checkPublicationObjects(alternatives, node, 4),
+	},
+	{
+		rule: 'AlterPublicationStmt',
+		alternative: 3,
+		hash: 'eccb91e4e8be6f37bd97ce4f4fe53ae3fe962e0aa113ec6c11c3e27370dd31ef',
+		helpers: helpers('preprocess_pub_all_objtype_list'),
+		check: (_source, node, alternatives) => checkPublicationAllObjects(alternatives, node, 4),
+	},
+	{
+		rule: 'AlterPublicationStmt',
+		alternative: 4,
+		hash: '0f6d341e4bf03a60dc9c9736defaff72c7028670840147c6fb8d002a9103c7fd',
+		helpers: helpers('preprocess_pubobj_list'),
+		check: (_source, node, alternatives) => checkPublicationObjects(alternatives, node, 4),
+	},
+	{
+		rule: 'CreateDomainStmt',
+		alternative: 0,
+		hash: 'a4f76cf2e878dbcfd3da5aaacd03d14a2d839bac4f9c7223c60e60ea1241cc35',
+		helpers: helpers('SplitColQualList'),
+		check: (_source, node, alternatives) => checkColumnQualifiers(alternatives, node, 5),
+	},
+	{
+		rule: 'RoleId',
+		alternative: 0,
+		hash: 'a23404a1abbad364faf651b2c8b5b73841e91761392baebcb031348373e3b205',
+		helpers: none,
+		check: checkRoleId,
+	},
+	{
+		rule: 'PLpgSQL_Expr',
+		alternative: 0,
+		hash: '84027055a5114ac42d8c1433240c345a3cedf10c2343229d1ad7e6c218bce4a8',
+		helpers: none,
+		check: checkPlpgsqlExpression,
+	},
+	{
+		rule: 'PLAssignStmt',
+		alternative: 0,
+		hash: 'c03a50b7ca9d1c787af35b44bff9d230086330f409df8c7dc614541bb9d9855b',
+		helpers: helpers('check_indirection'),
+		check: (source, node, alternatives) => checkIndirection(alternatives, source, node, nodeAt(node, 1)),
+	},
 ];
-

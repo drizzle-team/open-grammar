@@ -1,16 +1,16 @@
 // The start rule and the statement kinds. The splitter cuts the batches into statements with these tables: a statement
 // ends where the next token cannot continue it (dialects/mssql/src/split.ts), so the start rule is one statement.
 import { choice, left, list, optional, precedenceName, rule, sequence } from '../../../generator/rules.ts';
+import * as d from './definitions.ts';
 import * as k from './keywords.ts';
+import { qualified_name } from './names.ts';
 import { create_function, create_procedure, create_trigger, create_view } from './programs.ts';
 import * as p from './programs.ts';
-import { qualified_name } from './names.ts';
 import { select_statement, with_clause } from './queries.ts';
+import * as s from './security.ts';
 import * as tables from './tables.ts';
 import * as t from './tokens.ts';
 import * as w from './writes.ts';
-import * as d from './definitions.ts';
-import * as s from './security.ts';
 
 /**
  * Gives a statement that could continue the weakest binding, so the statement continues where it can, as the rules of
@@ -19,7 +19,24 @@ import * as s from './security.ts';
  */
 export const STATEMENT_END = precedenceName('STATEMENT_END');
 /** The tokens that continue a statement that could end before them. */
-export const statementPrecedence = [left(STATEMENT_END), left(';', t.QUERY_PARENTHESIS, k.FETCH, k.COLLATE, k.ADD, k.SET, k.ROLLBACK, t.WITH_CTE, k.ENABLE, k.DISABLE, k.SELECT, k.AS, t.DROP_CLAUSE)];
+export const statementPrecedence = [
+	left(STATEMENT_END),
+	left(
+		';',
+		t.QUERY_PARENTHESIS,
+		k.FETCH,
+		k.COLLATE,
+		k.ADD,
+		k.SET,
+		k.ROLLBACK,
+		t.WITH_CTE,
+		k.ENABLE,
+		k.DISABLE,
+		k.SELECT,
+		k.AS,
+		t.DROP_CLAUSE,
+	),
+];
 
 /** One statement of a batch, GO, or nothing between two semicolons. */
 export const statement_or_empty = rule(() => optional(batch_statement));
@@ -31,7 +48,18 @@ export const statement_or_empty = rule(() => optional(batch_statement));
  */
 export const batch_statement = rule(() => choice(statement, module_statement, go_command, procedure_call));
 
-export const module_statement = rule(() => choice(create_procedure, create_function, create_trigger, create_view, d.create_schema, d.create_rule, d.create_default, d.create_materialized_view));
+export const module_statement = rule(() =>
+	choice(
+		create_procedure,
+		create_function,
+		create_trigger,
+		create_view,
+		d.create_schema,
+		d.create_rule,
+		d.create_default,
+		d.create_materialized_view,
+	)
+);
 
 /** GO of the client, with the count of runs of the batch. */
 export const go_command = rule(() => sequence(t.GO, optional(t.INTEGER)));
@@ -96,8 +124,10 @@ export const statement = rule(() =>
 		s.key_statement,
 		s.trigger_state_statement,
 		s.broker_statement,
-	),
+	)
 );
 
 /** INSERT, UPDATE, DELETE and MERGE after CTEs. A SELECT takes its CTEs in select_statement. */
-export const cte_statement = rule(() => sequence(with_clause, choice(w.insert_statement, w.update_statement, w.delete_statement, w.merge_statement)));
+export const cte_statement = rule(() =>
+	sequence(with_clause, choice(w.insert_statement, w.update_statement, w.delete_statement, w.merge_statement))
+);

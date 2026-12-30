@@ -1,7 +1,14 @@
+import {
+	childOf,
+	createNode,
+	findChild,
+	hasToken,
+	productionOf,
+	unexpectedNode,
+} from '../../../../../shared/ast/cst.ts';
 import type { ProductionText } from '../../../../../shared/ast/typed-cst.ts';
 import type { CstNodes } from '../../generated/cst.ts';
-import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
-import { childOf, createNode, findChild, hasToken, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import { type BuildContext, childrenOfKind, wordOf } from '../cst.ts';
 import type { FunctionCall } from '../types/expressions.ts';
 import type {
 	AlterSystem,
@@ -26,7 +33,11 @@ import { buildUtilityOptionList } from './utility-options.ts';
 
 /** Builds a VariableSetStmt. `SET SESSION` is `SET`. */
 export function buildSet(ctx: BuildContext, node: CstNodes['VariableSetStmt']): SetStatement {
-	return createNode<SetStatement>(node, { kind: 'set', isLocal: hasToken(node, 'LOCAL'), setting: buildSetRest(ctx, childOf(node, 'set_rest')) });
+	return createNode<SetStatement>(node, {
+		kind: 'set',
+		isLocal: hasToken(node, 'LOCAL'),
+		setting: buildSetRest(ctx, childOf(node, 'set_rest')),
+	});
 }
 
 /** Builds a VariableResetStmt. */
@@ -46,13 +57,18 @@ export function buildShow(ctx: BuildContext, node: CstNodes['VariableShowStmt'])
 	const variable = findChild(node, 'var_name');
 	const special = shownNames[productionOf(ctx, node)];
 	if (variable === null && special === undefined) throw unexpectedNode(node);
-	return createNode<Show>(node, { kind: 'show', name: variable === null ? [special!] : buildQualifiedName(ctx, variable) });
+	return createNode<Show>(node, {
+		kind: 'show',
+		name: variable === null ? [special!] : buildQualifiedName(ctx, variable),
+	});
 }
 
 /** Builds an AlterSystemStmt. */
 export function buildAlterSystem(ctx: BuildContext, node: CstNodes['AlterSystemStmt']): AlterSystem {
 	const set = findChild(node, 'generic_set');
-	const setting = set === null ? buildResetRest(ctx, childOf(node, 'generic_reset')) : (buildSetRest(ctx, set) as SetValue | SetDefault);
+	const setting = set === null
+		? buildResetRest(ctx, childOf(node, 'generic_reset'))
+		: (buildSetRest(ctx, set) as SetValue | SetDefault);
 	return createNode<AlterSystem>(node, { kind: 'alterSystem', setting });
 }
 
@@ -91,7 +107,10 @@ export function buildListen(ctx: BuildContext, node: CstNodes['ListenStmt']): Li
 
 export function buildUnlisten(ctx: BuildContext, node: CstNodes['UnlistenStmt']): Unlisten {
 	const channel = findChild(node, 'ColId');
-	return createNode<Unlisten>(node, { kind: 'unlisten', channel: channel === null ? null : wordOf(ctx.source, channel) });
+	return createNode<Unlisten>(node, {
+		kind: 'unlisten',
+		channel: channel === null ? null : wordOf(ctx.source, channel),
+	});
 }
 
 export function buildNotify(ctx: BuildContext, node: CstNodes['NotifyStmt']): Notify {

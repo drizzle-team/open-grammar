@@ -14,7 +14,14 @@ test('a dot after a name or a number is tuple access, so a.1.2 holds two numbers
 });
 
 test('numbers have separators, hex and binary forms and exponents, and a number with letters is a word', () => {
-	assert.deepEqual(kinds('1_000 0x1F 0b101 1e-3 0x1p3 1abc'), ['NUMBER 1_000', 'NUMBER 0x1F', 'NUMBER 0b101', 'NUMBER 1e-3', 'NUMBER 0x1p3', 'IDENT 1abc']);
+	assert.deepEqual(kinds('1_000 0x1F 0b101 1e-3 0x1p3 1abc'), [
+		'NUMBER 1_000',
+		'NUMBER 0x1F',
+		'NUMBER 0b101',
+		'NUMBER 1e-3',
+		'NUMBER 0x1p3',
+		'IDENT 1abc',
+	]);
 	assert.deepEqual(tokenize('1.5abc').errors.map((error) => error.start), [0]);
 });
 
@@ -33,7 +40,13 @@ test('strings and names in quotes take backslash escapes and doubled quotes', ()
 });
 
 test('comments are --, //, # before a space or !, and block comments that nest', () => {
-	assert.deepEqual(kinds('1 -- a\n2 // b\n3 # c\n4 /* x /* y */ z */ 5'), ['NUMBER 1', 'NUMBER 2', 'NUMBER 3', 'NUMBER 4', 'NUMBER 5']);
+	assert.deepEqual(kinds('1 -- a\n2 // b\n3 # c\n4 /* x /* y */ z */ 5'), [
+		'NUMBER 1',
+		'NUMBER 2',
+		'NUMBER 3',
+		'NUMBER 4',
+		'NUMBER 5',
+	]);
 	assert.deepEqual(tokenize('#x').errors.length, 1);
 });
 
@@ -42,8 +55,21 @@ test('a query parameter is a name and a type in braces', () => {
 });
 
 test('the inline data of an INSERT is one token after VALUES or after the name of the format', () => {
-	assert.deepEqual(kinds("INSERT INTO t VALUES (1, ';'), (2); SELECT 1"), ['INSERT INSERT', 'INTO INTO', 'IDENT t', 'VALUES VALUES', "INSERT_DATA (1, ';'), (2)", '; ;', 'SELECT SELECT', 'NUMBER 1']);
-	assert.deepEqual(kinds('INSERT INTO t FORMAT CSV\n1,2;3\n\nSELECT 1').slice(-3), ['INSERT_DATA 1,2;3', 'SELECT SELECT', 'NUMBER 1']);
+	assert.deepEqual(kinds("INSERT INTO t VALUES (1, ';'), (2); SELECT 1"), [
+		'INSERT INSERT',
+		'INTO INTO',
+		'IDENT t',
+		'VALUES VALUES',
+		"INSERT_DATA (1, ';'), (2)",
+		'; ;',
+		'SELECT SELECT',
+		'NUMBER 1',
+	]);
+	assert.deepEqual(kinds('INSERT INTO t FORMAT CSV\n1,2;3\n\nSELECT 1').slice(-3), [
+		'INSERT_DATA 1,2;3',
+		'SELECT SELECT',
+		'NUMBER 1',
+	]);
 	assert.deepEqual(kinds('INSERT INTO values VALUES (1)').slice(-1), ['INSERT_DATA (1)']);
 	assert.ok(!kinds('INSERT INTO t SELECT 1 FORMAT CSV').some((token) => token.startsWith('INSERT_DATA')));
 	assert.deepEqual(kinds("INSERT INTO t SELECT * FROM input('a Int8') FORMAT CSV 1").slice(-1), ['INSERT_DATA 1']);

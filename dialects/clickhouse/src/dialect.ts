@@ -1,10 +1,10 @@
 import type { Dialect } from '../../../shared/parser/dialect.ts';
 import { DialectParser } from '../../../shared/parser/parse.ts';
-import { grammarOf, type Grammar } from '../../../shared/parser/parser.ts';
+import { type Grammar, grammarOf } from '../../../shared/parser/parser.ts';
 import type { LexResult, ParseResult } from '../../../shared/parser/types.ts';
 import { checks } from './checks/index.ts';
 import { tables } from './generated/tables.ts';
-import { tokenize as tokenizeClickhouse, type LexicalMode } from './lexer.ts';
+import { type LexicalMode, tokenize as tokenizeClickhouse } from './lexer.ts';
 import { splitStatements } from './split.ts';
 import { describeSyntaxError, filterTokens, recoveryCosts } from './token-filter.ts';
 
@@ -41,7 +41,9 @@ export const clickhouseGrammar: Grammar = grammarOf(tables);
 
 /** Parses ClickHouse SQL into one CST per statement, with the first error of each statement. */
 export function parse(source: string, options: ClickhouseOptions = {}): ParseResult {
-	const dialect = options.settingsAfterFormatInInsert === undefined && options.implicitSelect === undefined ? clickhouseDialect : createClickhouseDialect(options);
+	const dialect = options.settingsAfterFormatInInsert === undefined && options.implicitSelect === undefined
+		? clickhouseDialect
+		: createClickhouseDialect(options);
 	return new DialectParser(dialect, clickhouseGrammar).parse(source);
 }
 

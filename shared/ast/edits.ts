@@ -18,10 +18,14 @@ export function applyEdits(source: string, edits: readonly TextEdit[]): string {
 	let position = 0;
 	for (const edit of sorted) {
 		if (edit.start < 0 || edit.end < edit.start || edit.end > source.length) {
-			throw new Error(`The edit from ${edit.start} to ${edit.end} is outside of the text of length ${source.length}. Give an edit with 0 <= start <= end <= ${source.length}.`);
+			throw new Error(
+				`The edit from ${edit.start} to ${edit.end} is outside of the text of length ${source.length}. Give an edit with 0 <= start <= end <= ${source.length}.`,
+			);
 		}
 		if (edit.start < position) {
-			throw new Error(`The edit from ${edit.start} to ${edit.end} overlaps an edit that ends at ${position}. Merge the two edits into one edit.`);
+			throw new Error(
+				`The edit from ${edit.start} to ${edit.end} overlaps an edit that ends at ${position}. Merge the two edits into one edit.`,
+			);
 		}
 		result += source.slice(position, edit.start) + edit.text;
 		position = edit.end;

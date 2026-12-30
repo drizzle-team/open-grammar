@@ -1,19 +1,49 @@
-import type { CstNodes } from '../../generated/cst.ts';
-import { childOf, findChild, findFilledChild, hasToken, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
-import { createNodeOf, createNodeOfAt, type BuildContext, type CommandNode, type TriggerCommandNode } from '../cst.ts';
+import {
+	childOf,
+	findChild,
+	findFilledChild,
+	hasToken,
+	productionOf,
+	unexpectedNode,
+} from '../../../../../shared/ast/cst.ts';
 import type { ChildKind } from '../../../../../shared/ast/typed-cst.ts';
+import type { CstNodes } from '../../generated/cst.ts';
+import { type BuildContext, type CommandNode, createNodeOf, createNodeOfAt, type TriggerCommandNode } from '../cst.ts';
 import type { Expression } from '../types/expressions.ts';
-import type { ConflictAction, Delete, Insert, OnConflict, Relation, ReturningClause, SetItem, Update, WithClause } from '../types/queries.ts';
+import type {
+	ConflictAction,
+	Delete,
+	Insert,
+	OnConflict,
+	Relation,
+	ReturningClause,
+	SetItem,
+	Update,
+	WithClause,
+} from '../types/queries.ts';
 import { buildExpression } from './expressions.ts';
 import { childNodes, firstToken, levelsOf, nameOf, tokenOf } from './names.ts';
-import { buildFrom, buildIndexElements, buildOptionalWithClause, buildSelectStatement, buildTargetList } from './queries.ts';
+import {
+	buildFrom,
+	buildIndexElements,
+	buildOptionalWithClause,
+	buildSelectStatement,
+	buildTargetList,
+} from './queries.ts';
 
-type DeleteNode = CommandNode<'with DELETE FROM xfullname indexed_opt where_opt_ret'> | TriggerCommandNode<'DELETE FROM xfullname tridxby where_opt scanpt'>;
+type DeleteNode =
+	| CommandNode<'with DELETE FROM xfullname indexed_opt where_opt_ret'>
+	| TriggerCommandNode<'DELETE FROM xfullname tridxby where_opt scanpt'>;
 
-type UpdateNode = CommandNode<'with UPDATE orconf xfullname indexed_opt SET setlist from where_opt_ret'> | TriggerCommandNode<'UPDATE orconf xfullname tridxby SET setlist from where_opt scanpt'>;
+type UpdateNode =
+	| CommandNode<'with UPDATE orconf xfullname indexed_opt SET setlist from where_opt_ret'>
+	| TriggerCommandNode<'UPDATE orconf xfullname tridxby SET setlist from where_opt scanpt'>;
 
 type InsertNode =
-	| CommandNode<'with insert_cmd INTO xfullname idlist_opt select upsert' | 'with insert_cmd INTO xfullname idlist_opt DEFAULT VALUES returning'>
+	| CommandNode<
+		| 'with insert_cmd INTO xfullname idlist_opt select upsert'
+		| 'with insert_cmd INTO xfullname idlist_opt DEFAULT VALUES returning'
+	>
 	| TriggerCommandNode<'scanpt insert_cmd INTO xfullname idlist_opt select upsert scanpt'>;
 
 /** The action of `resolvetype`. */
@@ -41,14 +71,21 @@ export function optionalConflictAction(node: CstNodes['orconf' | 'onconf']): Con
 }
 
 /** `xfullname`: `name`, `schema.name`, and either with `AS alias`. */
-function targetName(ctx: BuildContext, node: CstNodes['xfullname']): { readonly name: string[]; readonly nameEnd: number; readonly alias: CstNodes['nm'] | null } {
+function targetName(
+	ctx: BuildContext,
+	node: CstNodes['xfullname'],
+): { readonly name: string[]; readonly nameEnd: number; readonly alias: CstNodes['nm'] | null } {
 	const parts = childNodes(node, 'nm');
 	const alias = hasToken(node, 'AS') ? parts.pop()! : null;
 	return { name: parts.map((part) => nameOf(ctx, part)), nameEnd: parts[parts.length - 1].end, alias };
 }
 
 /** The table of UPDATE and DELETE, with the index clause after it. */
-function buildTargetRelation(ctx: BuildContext, node: CstNodes['xfullname'], indexClause: CstNodes['indexed_opt' | 'tridxby']): Relation {
+function buildTargetRelation(
+	ctx: BuildContext,
+	node: CstNodes['xfullname'],
+	indexClause: CstNodes['indexed_opt' | 'tridxby'],
+): Relation {
 	const { name, alias } = targetName(ctx, node);
 	const index = findFilledChild(indexClause, 'indexed_by');
 	return createNodeOfAt(node, node.start, index === null ? node.end : index.end, {
@@ -61,10 +98,16 @@ function buildTargetRelation(ctx: BuildContext, node: CstNodes['xfullname'], ind
 }
 
 /** `RETURNING selcollist` in the node, or null. */
-function buildReturning(ctx: BuildContext, node: CstNodes['where_opt_ret' | 'where_opt' | 'returning' | 'upsert']): ReturningClause | null {
+function buildReturning(
+	ctx: BuildContext,
+	node: CstNodes['where_opt_ret' | 'where_opt' | 'returning' | 'upsert'],
+): ReturningClause | null {
 	const list = findChild(node, 'selcollist');
 	if (list === null) return null;
-	return createNodeOfAt(node, tokenOf(node, 'RETURNING').start, list.end, { kind: 'returning', targets: buildTargetList(ctx, list) });
+	return createNodeOfAt(node, tokenOf(node, 'RETURNING').start, list.end, {
+		kind: 'returning',
+		targets: buildTargetList(ctx, list),
+	});
 }
 
 /** The items of `setlist`, which nests once per item. */
@@ -73,11 +116,21 @@ export function buildSetList(ctx: BuildContext, node: CstNodes['setlist']): SetI
 		const value = buildExpression(ctx, childOf(level, 'expr'));
 		const names = findChild(level, 'idlist');
 		if (names !== null) {
-			const targets = childNodes(names, 'nm').map((item) => createNodeOf(item, { kind: 'assignmentTarget', name: nameOf(ctx, item) }));
-			return createNodeOfAt(level, tokenOf(level, 'LP').start, level.end, { kind: 'multipleAssignment', targets, value });
+			const targets = childNodes(names, 'nm').map((item) =>
+				createNodeOf(item, { kind: 'assignmentTarget', name: nameOf(ctx, item) })
+			);
+			return createNodeOfAt(level, tokenOf(level, 'LP').start, level.end, {
+				kind: 'multipleAssignment',
+				targets,
+				value,
+			});
 		}
 		const name = childOf(level, 'nm');
-		return createNodeOfAt(level, name.start, level.end, { kind: 'assignment', target: createNodeOf(name, { kind: 'assignmentTarget', name: nameOf(ctx, name) }), value });
+		return createNodeOfAt(level, name.start, level.end, {
+			kind: 'assignment',
+			target: createNodeOf(name, { kind: 'assignmentTarget', name: nameOf(ctx, name) }),
+			value,
+		});
 	});
 }
 
@@ -85,7 +138,10 @@ export function buildSetList(ctx: BuildContext, node: CstNodes['setlist']): SetI
  * `where_opt_ret`, or `where_opt` in a trigger step: the WHERE condition and the RETURNING clause.
  * A step of a trigger has `tridxby` for the index clause, which a grammar check keeps empty, and no WITH.
  */
-function whereAndReturning(ctx: BuildContext, node: DeleteNode | UpdateNode): { readonly where: Expression | null; readonly returning: ReturningClause | null } {
+function whereAndReturning(
+	ctx: BuildContext,
+	node: DeleteNode | UpdateNode,
+): { readonly where: Expression | null; readonly returning: ReturningClause | null } {
 	const clause = findChild(node, 'where_opt_ret') ?? childOf(node, 'where_opt');
 	const where = findChild(clause, 'expr');
 	return { where: where === null ? null : buildExpression(ctx, where), returning: buildReturning(ctx, clause) };
@@ -97,7 +153,11 @@ function optionalWith(ctx: BuildContext, node: DeleteNode | UpdateNode | InsertN
 }
 
 function targetRelation(ctx: BuildContext, node: DeleteNode | UpdateNode): Relation {
-	return buildTargetRelation(ctx, childOf(node, 'xfullname'), findChild(node, 'indexed_opt') ?? childOf(node, 'tridxby'));
+	return buildTargetRelation(
+		ctx,
+		childOf(node, 'xfullname'),
+		findChild(node, 'indexed_opt') ?? childOf(node, 'tridxby'),
+	);
 }
 
 export function buildDelete(ctx: BuildContext, node: DeleteNode): Delete {
@@ -136,19 +196,38 @@ function buildOnConflict(ctx: BuildContext, node: CstNodes['upsert']): OnConflic
 	const sorting = findChild(node, 'sortlist');
 	const wheres = childNodes(node, 'where_opt');
 	const isUpdate = hasToken(node, 'UPDATE');
-	const whereOf = (where: CstNodes['where_opt'] | undefined): Expression | null => (where === undefined || where.children.length === 0 ? null : buildExpression(ctx, childOf(where, 'expr')));
+	const whereOf = (
+		where: CstNodes['where_opt'] | undefined,
+	):
+		| Expression
+		| null => (where === undefined || where.children.length === 0
+			? null
+			: buildExpression(ctx, childOf(where, 'expr')));
 	let target = null;
 	if (sorting !== null) {
 		const targetWhere = wheres[0];
-		target = createNodeOfAt(node, tokenOf(node, 'LP').start, targetWhere.children.length > 0 ? targetWhere.end : tokenOf(node, 'RP').end, { kind: 'conflictTarget', elements: buildIndexElements(ctx, sorting, false), where: whereOf(targetWhere) });
+		target = createNodeOfAt(
+			node,
+			tokenOf(node, 'LP').start,
+			targetWhere.children.length > 0 ? targetWhere.end : tokenOf(node, 'RP').end,
+			{ kind: 'conflictTarget', elements: buildIndexElements(ctx, sorting, false), where: whereOf(targetWhere) },
+		);
 	}
-	return createNodeOfAt(node, node.start, endBeforeKind(node, node.children.some((child) => child.type === 'node' && child.kind === 'upsert') ? 'upsert' : 'returning'), {
-		kind: 'onConflict',
-		target,
-		action: isUpdate ? 'update' : 'nothing',
-		assignments: isUpdate ? buildSetList(ctx, childOf(node, 'setlist')) : [],
-		where: isUpdate ? whereOf(wheres[sorting === null ? 0 : 1]) : null,
-	});
+	return createNodeOfAt(
+		node,
+		node.start,
+		endBeforeKind(
+			node,
+			node.children.some((child) => child.type === 'node' && child.kind === 'upsert') ? 'upsert' : 'returning',
+		),
+		{
+			kind: 'onConflict',
+			target,
+			action: isUpdate ? 'update' : 'nothing',
+			assignments: isUpdate ? buildSetList(ctx, childOf(node, 'setlist')) : [],
+			where: isUpdate ? whereOf(wheres[sorting === null ? 0 : 1]) : null,
+		},
+	);
 }
 
 export function buildInsert(ctx: BuildContext, node: InsertNode): Insert {
@@ -160,7 +239,10 @@ export function buildInsert(ctx: BuildContext, node: InsertNode): Insert {
 	const upserts: OnConflict[] = [];
 	let returning: ReturningClause | null = null;
 	// The clauses nest on the right, one level per ON CONFLICT clause, so the walk is a loop.
-	for (let current: CstNodes['upsert' | 'returning'] | null = findChild(node, 'upsert') ?? childOf(node, 'returning'); current !== null; ) {
+	for (
+		let current: CstNodes['upsert' | 'returning'] | null = findChild(node, 'upsert') ?? childOf(node, 'returning');
+		current !== null;
+	) {
 		if (current.kind === 'returning' || productionOf(ctx, current) === 'RETURNING selcollist') {
 			returning = buildReturning(ctx, current);
 			break;
@@ -174,7 +256,11 @@ export function buildInsert(ctx: BuildContext, node: InsertNode): Insert {
 		with: optionalWith(ctx, node),
 		table: createNodeOfAt(tableNode, tableNode.start, nameEnd, { kind: 'insertTarget', name }),
 		alias: alias === null ? null : nameOf(ctx, alias),
-		columns: columns === null ? [] : childNodes(childOf(columns, 'idlist'), 'nm').map((item) => createNodeOf(item, { kind: 'assignmentTarget', name: nameOf(ctx, item) })),
+		columns: columns === null
+			? []
+			: childNodes(childOf(columns, 'idlist'), 'nm').map((item) =>
+				createNodeOf(item, { kind: 'assignmentTarget', name: nameOf(ctx, item) })
+			),
 		query: query === null ? null : buildSelectStatement(ctx, query),
 		returning,
 		conflictAction: hasToken(command, 'REPLACE') ? 'replace' : optionalConflictAction(childOf(command, 'orconf')),

@@ -17,7 +17,9 @@ function readTokenKinds(tables: Tables): Map<number, number[]> {
 	for (let terminal = firstTokenTerminal; terminal < tables.terminalCount; terminal++) {
 		if (wildcard !== undefined && terminal !== wildcard) add(wildcard, terminal);
 		if (fallback === undefined) continue;
-		for (let target = fallback[terminal]; target >= 0 && target !== terminal; target = fallback[target]) add(target, terminal);
+		for (let target = fallback[terminal]; target >= 0 && target !== terminal; target = fallback[target]) {
+			add(target, terminal);
+		}
 	}
 	return kinds;
 }
@@ -38,9 +40,15 @@ export function renderCstTypesModule(tables: Tables, header: string, typesModule
 
 	const rulesByName = new Map<string, number[]>();
 	// Rule 1 is `$accept`, which gives no node.
-	for (let rule = 2; rule <= tables.ruleCount; rule++) rulesByName.set(ruleNames[rule], [...(rulesByName.get(ruleNames[rule]) ?? []), rule]);
+	for (let rule = 2; rule <= tables.ruleCount; rule++) {
+		rulesByName.set(ruleNames[rule], [...(rulesByName.get(ruleNames[rule]) ?? []), rule]);
+	}
 
-	const lines = [...tokenKinds].map(([symbol, kinds]) => `type ${tables.symbolNames[symbol]}_token = Token<${kinds.map((kind) => quote(tables.symbolNames[kind])).join(' | ')}>;`);
+	const lines = [...tokenKinds].map(([symbol, kinds]) =>
+		`type ${tables.symbolNames[symbol]}_token = Token<${
+			kinds.map((kind) => quote(tables.symbolNames[kind])).join(' | ')
+		}>;`
+	);
 	for (const [name, rules] of rulesByName) {
 		const ownTypes = rules.map((rule) => {
 			const types = Array.from(rightSideOfRule(tables, rule), typeOf);
@@ -49,10 +57,16 @@ export function renderCstTypesModule(tables: Tables, header: string, typesModule
 			if (splicePositions[rule] === 2) types.pop();
 			return types;
 		});
-		if (rules.some((rule) => splicePositions[rule] !== 0)) lines.push(`type ${name}_item = ${[...new Set(ownTypes.flat())].join(' | ')};`);
+		if (rules.some((rule) => splicePositions[rule] !== 0)) {
+			lines.push(`type ${name}_item = ${[...new Set(ownTypes.flat())].join(' | ')};`);
+		}
 		const members = rules.map((rule, index) => {
 			const inner = `...${name}_item[]`;
-			const types = splicePositions[rule] === 1 ? [inner, ...ownTypes[index]] : splicePositions[rule] === 2 ? [...ownTypes[index], inner] : ownTypes[index];
+			const types = splicePositions[rule] === 1
+				? [inner, ...ownTypes[index]]
+				: splicePositions[rule] === 2
+				? [...ownTypes[index], inner]
+				: ownTypes[index];
 			const text = Array.from(rightSideOfRule(tables, rule), (symbol) => tables.symbolNames[symbol]).join(' ');
 			return `\n\t| Production<'${name}', ${rule}, ${quote(text)}, readonly [${types.join(', ')}]>`;
 		});

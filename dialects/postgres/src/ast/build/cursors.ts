@@ -1,6 +1,6 @@
-import type { CstNodes } from '../../generated/cst.ts';
-import { integerOf, wordOf, type BuildContext } from '../cst.ts';
 import { childOf, createNode, findChild, hasToken, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import type { CstNodes } from '../../generated/cst.ts';
+import { type BuildContext, integerOf, wordOf } from '../cst.ts';
 import type { CloseCursor, CursorOption, DeclareCursor, Fetch } from '../types/utility.ts';
 import { buildSelectStatement } from './queries.ts';
 

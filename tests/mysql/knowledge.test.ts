@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createDocument, type SchemaDescription } from '../../dialects/mysql/src/index.ts';
 
-const schema: SchemaDescription = { searchPath: ['shop'], schemas: [{ name: 'shop', relations: [{ name: 't', kind: 'table', columns: [{ name: 'a' }, { name: 'b' }] }] }] };
+const schema: SchemaDescription = {
+	searchPath: ['shop'],
+	schemas: [{ name: 'shop', relations: [{ name: 't', kind: 'table', columns: [{ name: 'a' }, { name: 'b' }] }] }],
+};
 
 function problems(text: string): string[] {
 	return createDocument(text, { schema }).nameProblems().map((problem) => problem.message);
@@ -16,7 +19,12 @@ function definitions(text: string): [string, string | undefined, string[]][] {
 }
 
 test('ALTER TABLE adds, changes and renames the columns of a table of the text, and a column that it adds is known', () => {
-	assert.deepEqual(definitions('create table n (id int, body text); alter table n add (title text, index (title)), change body content text, modify id bigint, rename column id to key_id'), [['n', 'table', ['key_id', 'content', 'title']]]);
+	assert.deepEqual(
+		definitions(
+			'create table n (id int, body text); alter table n add (title text, index (title)), change body content text, modify id bigint, rename column id to key_id',
+		),
+		[['n', 'table', ['key_id', 'content', 'title']]],
+	);
 	assert.deepEqual(problems('alter table t add column c int; select a, c from t'), []);
 	assert.deepEqual(problems('alter table t change b d int; select d from t'), []);
 	assert.deepEqual(problems('alter table t add column c int; select x from t'), ["Unknown column 'x' in 'field list'"]);
@@ -24,8 +32,12 @@ test('ALTER TABLE adds, changes and renames the columns of a table of the text, 
 
 test('CREATE VIEW and ALTER VIEW define a view with the columns of the query, and its name problems are checked', () => {
 	assert.deepEqual(definitions('create view v (x, y) as select 1, 2'), [['v', 'view', ['x', 'y']]]);
-	assert.deepEqual(definitions('create view v as select 1 as x; alter view v as select 2 as z'), [['v', 'view', ['z']]]);
-	assert.deepEqual(problems('create view v as select a from t; select a, x from v'), ["Unknown column 'x' in 'field list'"]);
+	assert.deepEqual(definitions('create view v as select 1 as x; alter view v as select 2 as z'), [['v', 'view', [
+		'z',
+	]]]);
+	assert.deepEqual(problems('create view v as select a from t; select a, x from v'), [
+		"Unknown column 'x' in 'field list'",
+	]);
 	assert.deepEqual(problems('create view v as select missing from t'), ["Unknown column 'missing' in 'field list'"]);
 });
 
@@ -45,7 +57,9 @@ test('RENAME TABLE and DROP change the relations of the text, and a database of 
 
 test('a procedure and a function of the text are known, and their parameters, variables, cursors, labels and the rows of a trigger give no name problem', () => {
 	assert.deepEqual(
-		createDocument('create procedure p() select 1; create function f(x int) returns int return x; create function g returns string soname "g.so"').knowledge.functions.map((item) => item.name),
+		createDocument(
+			'create procedure p() select 1; create function f(x int) returns int return x; create function g returns string soname "g.so"',
+		).knowledge.functions.map((item) => item.name),
 		['p', 'f', 'g'],
 	);
 	const bodies = [

@@ -1,6 +1,17 @@
 // Expressions. One rule takes every operator, and the precedence levels decide the grouping, from the manual page
 // "Operator Precedence" and the views of tests/mysql/conformance/structure.json.
-import { bindsLike, choice, left, list, nonAssociative, optional, precedenceName, right, rule, sequence } from '../../../generator/rules.ts';
+import {
+	bindsLike,
+	choice,
+	left,
+	list,
+	nonAssociative,
+	optional,
+	precedenceName,
+	right,
+	rule,
+	sequence,
+} from '../../../generator/rules.ts';
 import { function_call } from './functions.ts';
 import * as k from './keywords.ts';
 import { column_ref, encoding_name, identifier } from './names.ts';
@@ -85,12 +96,15 @@ export const expression = rule(() =>
 		bindsLike(k.MEMBER, sequence(expression, k.MEMBER, optional(k.OF), '(', operand, ')')),
 		...arithmetic(() => expression),
 		bindsLike(t.ASSIGN, sequence(t.USER_VARIABLE, t.ASSIGN, expression)),
-	),
+	)
 );
 
 /** A predicate after an expression, with and without NOT before it. Both bind like the keyword of the predicate. */
 function negatable(keyword: typeof k.IN, predicate: ReturnType<typeof sequence>) {
-	return [bindsLike(keyword, sequence(expression, predicate)), bindsLike(keyword, sequence(expression, t.NOT_PREDICATE, predicate))];
+	return [
+		bindsLike(keyword, sequence(expression, predicate)),
+		bindsLike(keyword, sequence(expression, t.NOT_PREDICATE, predicate)),
+	];
 }
 
 /** The operators of numbers and bits, and INTERVAL with `+` and `-`, over the rule that `operandRule` gives. */
@@ -146,7 +160,7 @@ export const operand = rule(() =>
 		sequence(k.EXISTS, select_with_parens),
 		sequence(t.LEFT_BRACE, identifier, expression, t.RIGHT_BRACE),
 		case_expression,
-	),
+	)
 );
 
 export const expression_list = rule(() => list(expression, { separator: ',' }));
@@ -155,11 +169,18 @@ export const expression_list = rule(() => list(expression, { separator: ',' }));
 export const value_list = rule(() => list(choice(expression, k.DEFAULT), { separator: ',' }));
 
 /** A user variable, or a system variable: `@@name`, `@@global.name`, `@@session.name` or `@@local.name`. */
-export const variable = rule(() => choice(t.USER_VARIABLE, sequence(t.AT_SIGN, choice(identifier, t.STRING_LITERAL)), sequence(t.AT_AT, column_ref)));
+export const variable = rule(() =>
+	choice(t.USER_VARIABLE, sequence(t.AT_SIGN, choice(identifier, t.STRING_LITERAL)), sequence(t.AT_AT, column_ref))
+);
 
 /** Adjacent strings form one string. */
 export const string_constant = rule(() =>
-	choice(t.STRING_LITERAL, t.NATIONAL_STRING, sequence(t.CHARSET_INTRODUCER, t.STRING_LITERAL), sequence(string_constant, t.STRING_LITERAL)),
+	choice(
+		t.STRING_LITERAL,
+		t.NATIONAL_STRING,
+		sequence(t.CHARSET_INTRODUCER, t.STRING_LITERAL),
+		sequence(string_constant, t.STRING_LITERAL),
+	)
 );
 
 export const constant = rule(() =>
@@ -173,7 +194,7 @@ export const constant = rule(() =>
 		k.TRUE,
 		k.FALSE,
 		sequence(choice(k.DATE, k.TIME, k.TIMESTAMP), t.STRING_LITERAL),
-	),
+	)
 );
 
 export const interval_unit = rule(() =>
@@ -198,10 +219,10 @@ export const interval_unit = rule(() =>
 		k.DAY_MINUTE,
 		k.DAY_HOUR,
 		k.YEAR_MONTH,
-	),
+	)
 );
 
 export const case_expression = rule(() =>
-	sequence(k.CASE, optional(expression), list(when_clause), optional(sequence(k.ELSE, expression)), k.END),
+	sequence(k.CASE, optional(expression), list(when_clause), optional(sequence(k.ELSE, expression)), k.END)
 );
 export const when_clause = rule(() => sequence(k.WHEN, expression, k.THEN, expression));

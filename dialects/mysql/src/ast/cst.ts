@@ -1,8 +1,8 @@
-import type { CstElement, CstNode, CstToken } from '../../../../shared/parser/types.ts';
-import { createNode, createNodeAt, unexpectedNode, type SourceContext } from '../../../../shared/ast/cst.ts';
-import type { LexicalMode } from '../lexer.ts';
+import { createNode, createNodeAt, type SourceContext, unexpectedNode } from '../../../../shared/ast/cst.ts';
 import type { ElementOfKind, PartKind, PartNodeOf, PartOf, PartTokenKind } from '../../../../shared/ast/typed-cst.ts';
+import type { CstElement, CstNode, CstToken } from '../../../../shared/parser/types.ts';
 import type { CstNodes } from '../generated/cst.ts';
+import type { LexicalMode } from '../lexer.ts';
 import type { AstNode } from './types/nodes.ts';
 import type { Statement } from './types/statement.ts';
 
@@ -19,7 +19,12 @@ export function createNodeOf<K extends AstNode['kind']>(cst: CstElement, fields:
 }
 
 /** Creates the MySQL node of the kind of the fields, with explicit offsets. */
-export function createNodeOfAt<K extends AstNode['kind']>(cst: CstElement, start: number, end: number, fields: FieldsOf<K>): NodeOfKind<K> {
+export function createNodeOfAt<K extends AstNode['kind']>(
+	cst: CstElement,
+	start: number,
+	end: number,
+	fields: FieldsOf<K>,
+): NodeOfKind<K> {
 	return createNodeAt<NodeOfKind<K>>(cst, start, end, fields);
 }
 
@@ -27,7 +32,9 @@ export function createNodeOfAt<K extends AstNode['kind']>(cst: CstElement, start
 export type StatementBuilder = (ctx: BuildContext, node: CstNode) => Statement;
 
 /** The builders of the statement kinds, keyed by the rule name of the statement, such as `select_statement`. */
-export type BuildersByKind = { readonly [Kind in keyof CstNodes]?: (ctx: BuildContext, node: CstNodes[Kind]) => Statement };
+export type BuildersByKind = {
+	readonly [Kind in keyof CstNodes]?: (ctx: BuildContext, node: CstNodes[Kind]) => Statement;
+};
 
 /** The data that every MySQL builder needs. */
 export interface BuildContext extends SourceContext {
@@ -78,7 +85,10 @@ export function partsOf<N extends CstNode>(node: N): PartOf<N>[] {
 
 /** The parts of the node that are nodes of the kind. */
 export function nodePartsOf<N extends CstNode, Kind extends PartKind<N>>(node: N, kind: Kind): PartNodeOf<N, Kind>[] {
-	return partsOf(node).filter((part) => part.type === 'node' && part.kind === kind) as CstElement[] as PartNodeOf<N, Kind>[];
+	return partsOf(node).filter((part) => part.type === 'node' && part.kind === kind) as CstElement[] as PartNodeOf<
+		N,
+		Kind
+	>[];
 }
 
 /** The first part of the node that is a node of the kind, or null. */
@@ -130,12 +140,18 @@ export function endOfParts(node: CstNode, parts: readonly CstElement[]): number 
 }
 
 /** True for a part that is a node of the kind. */
-export function isNodePart<E extends CstElement, K extends E['kind']>(part: E | undefined, kind: K): part is ElementOfKind<E, 'node', K> {
+export function isNodePart<E extends CstElement, K extends E['kind']>(
+	part: E | undefined,
+	kind: K,
+): part is ElementOfKind<E, 'node', K> {
 	return part !== undefined && part.type === 'node' && part.kind === kind;
 }
 
 /** True for a part that is a token of one of the kinds. */
-export function isTokenPart<E extends CstElement, K extends E['kind']>(part: E | undefined, ...kinds: K[]): part is ElementOfKind<E, 'token', K> {
+export function isTokenPart<E extends CstElement, K extends E['kind']>(
+	part: E | undefined,
+	...kinds: K[]
+): part is ElementOfKind<E, 'token', K> {
 	return part !== undefined && part.type === 'token' && (kinds as readonly string[]).includes(part.kind);
 }
 

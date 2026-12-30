@@ -153,4 +153,7 @@ export interface SuggestionContext extends Pick<ScopeCompletion, 'prefix' | 'qua
  * Takes the finished suggestion list and returns the list that `suggest` gives. It can remove, reorder, change and add entries.
  * The document calls it for every `suggest` call, also when the list is empty.
  */
-export type ArrangeSuggestions = (suggestions: readonly Suggestion[], context: SuggestionContext) => readonly Suggestion[];
+export type ArrangeSuggestions = (
+	suggestions: readonly Suggestion[],
+	context: SuggestionContext,
+) => readonly Suggestion[];

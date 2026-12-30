@@ -43,14 +43,28 @@ function isKeywordCharacter(code: number): boolean {
 	return isLetter(code) || code === 95;
 }
 
-const singleCharacters: Readonly<Record<string, string>> = { '(': 'LP', ')': 'RP', ';': 'SEMI', '+': 'PLUS', '*': 'STAR', '%': 'REM', ',': 'COMMA', '&': 'BITAND', '~': 'BITNOT' };
+const singleCharacters: Readonly<Record<string, string>> = {
+	'(': 'LP',
+	')': 'RP',
+	';': 'SEMI',
+	'+': 'PLUS',
+	'*': 'STAR',
+	'%': 'REM',
+	',': 'COMMA',
+	'&': 'BITAND',
+	'~': 'BITNOT',
+};
 
 const illegal = 'ILLEGAL';
 const space = 'SPACE';
 const comment = 'COMMENT';
 
 /** The kind and the end of the token at `start`, as `sqlite3GetToken` finds them. */
-function scanToken(source: string, start: number, keywords: ReadonlyMap<string, string>): { kind: string; end: number } {
+function scanToken(
+	source: string,
+	start: number,
+	keywords: ReadonlyMap<string, string>,
+): { kind: string; end: number } {
 	const at = (index: number): number => (index < source.length ? source.charCodeAt(index) : 0);
 	const code = at(start);
 	const character = source[start];
@@ -165,8 +179,7 @@ function scanVariable(source: string, start: number): { kind: string; end: numbe
 		if (isIdCharacter(code)) {
 			count++;
 		} else if (code === 40 && count > 0) {
-			do index++;
-			while (index < source.length && !isSpace(at(index)) && at(index) !== 41);
+			do index++; while (index < source.length && !isSpace(at(index)) && at(index) !== 41);
 			if (at(index) === 41) index++;
 			else kind = illegal;
 			break;
@@ -185,7 +198,7 @@ function scanNumber(source: string, start: number): { kind: string; end: number 
 	let kind = 'INTEGER';
 	let index = start;
 	const digits = (isAllowed: (code: number) => boolean): void => {
-		for (; ; index++) {
+		for (;; index++) {
 			if (isAllowed(at(index))) continue;
 			if (at(index) !== 95) return;
 			kind = 'QNUMBER';
@@ -202,7 +215,10 @@ function scanNumber(source: string, start: number): { kind: string; end: number 
 			digits(isDigit);
 		}
 		const next = at(index + 1);
-		if ((at(index) === 101 || at(index) === 69) && (isDigit(next) || ((next === 43 || next === 45) && isDigit(at(index + 2))))) {
+		if (
+			(at(index) === 101 || at(index) === 69)
+			&& (isDigit(next) || ((next === 43 || next === 45) && isDigit(at(index + 2))))
+		) {
 			if (kind === 'INTEGER') kind = 'FLOAT';
 			index += 2;
 			digits(isDigit);
@@ -215,9 +231,35 @@ function scanNumber(source: string, start: number): { kind: string; end: number 
 	return { kind, end: index };
 }
 
-const operatorKinds = new Set(['PLUS', 'MINUS', 'STAR', 'SLASH', 'REM', 'EQ', 'NE', 'LT', 'LE', 'GT', 'GE', 'LSHIFT', 'RSHIFT', 'BITAND', 'BITOR', 'BITNOT', 'CONCAT', 'PTR']);
+const operatorKinds = new Set([
+	'PLUS',
+	'MINUS',
+	'STAR',
+	'SLASH',
+	'REM',
+	'EQ',
+	'NE',
+	'LT',
+	'LE',
+	'GT',
+	'GE',
+	'LSHIFT',
+	'RSHIFT',
+	'BITAND',
+	'BITOR',
+	'BITNOT',
+	'CONCAT',
+	'PTR',
+]);
 const punctuationKinds = new Set(['LP', 'RP', 'COMMA', 'SEMI', 'DOT']);
-const constantClasses: Readonly<Record<string, TokenClass>> = { STRING: 'string', BLOB: 'string', INTEGER: 'number', FLOAT: 'number', QNUMBER: 'number', VARIABLE: 'parameter' };
+const constantClasses: Readonly<Record<string, TokenClass>> = {
+	STRING: 'string',
+	BLOB: 'string',
+	INTEGER: 'number',
+	FLOAT: 'number',
+	QNUMBER: 'number',
+	VARIABLE: 'parameter',
+};
 
 /** The token class of a token kind for highlighting. The class of an ID depends on its first character. */
 export function tokenClassOf(kind: string, firstCharacter: string): TokenClass {
@@ -244,10 +286,22 @@ export function tokenizeWith(keywords: ReadonlyMap<string, string>, source: stri
 		if (kind === space) {
 			tokens.push({ kind: 'whitespace', start, end, tokenClass: 'whitespace', isTrivia: true });
 		} else if (kind === comment) {
-			tokens.push({ kind: source[start] === '-' ? 'line_comment' : 'block_comment', start, end, tokenClass: 'comment', isTrivia: true });
+			tokens.push({
+				kind: source[start] === '-' ? 'line_comment' : 'block_comment',
+				start,
+				end,
+				tokenClass: 'comment',
+				isTrivia: true,
+			});
 		} else if (kind === illegal) {
 			tokens.push({ kind: 'invalid', start, end, tokenClass: 'invalid', isTrivia: false });
-			errors.push({ kind: 'lexical', message: `unrecognized token: "${source.slice(start, end)}"`, start, end, statement: 0 });
+			errors.push({
+				kind: 'lexical',
+				message: `unrecognized token: "${source.slice(start, end)}"`,
+				start,
+				end,
+				statement: 0,
+			});
 		} else {
 			tokens.push({ kind, start, end, tokenClass: tokenClassOf(kind, source[start]), isTrivia: false });
 		}

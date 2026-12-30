@@ -10,17 +10,29 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createDocument, type SchemaDescription } from '../../../dialects/mysql/src/index.ts';
 import { keywords } from '../../../dialects/mysql/src/keywords.ts';
+import { createRandom } from '../../kit/random.ts';
 import { dataDir } from './conformance.ts';
 import { servers, startServer } from './servers.ts';
-import { createRandom } from '../../kit/random.ts';
 
 export const completionOraclePath = join(dataDir, 'completion-oracle.json');
 
 /** The tables of the generated joins. */
-export const joinTables: Readonly<Record<string, readonly string[]>> = { ta: ['id', 'a1', 'a2'], tb: ['id', 'b1', 'b2'], tc: ['id', 'c1', 'c2'], td: ['id', 'd1', 'd2'] };
+export const joinTables: Readonly<Record<string, readonly string[]>> = {
+	ta: ['id', 'a1', 'a2'],
+	tb: ['id', 'b1', 'b2'],
+	tc: ['id', 'c1', 'c2'],
+	td: ['id', 'd1', 'd2'],
+};
 const database = 'sql_completion';
 export const joinSchema: SchemaDescription = {
-	schemas: [{ name: database, relations: Object.entries(joinTables).map(([name, columns]) => ({ name, kind: 'table', columns: columns.map((column) => ({ name: column })) })) }],
+	schemas: [{
+		name: database,
+		relations: Object.entries(joinTables).map(([name, columns]) => ({
+			name,
+			kind: 'table',
+			columns: columns.map((column) => ({ name: column })),
+		})),
+	}],
 	searchPath: [database],
 };
 
@@ -47,9 +59,22 @@ function generateJoin(random: () => number): { readonly text: string; readonly a
 		}
 		const left = item(depth + 1);
 		const right = item(depth + 1);
-		const kind = pick(['join', 'inner join', 'left join', 'right join', 'cross join', 'straight_join', 'natural join', 'using', 'plain', 'comma']);
+		const kind = pick([
+			'join',
+			'inner join',
+			'left join',
+			'right join',
+			'cross join',
+			'straight_join',
+			'natural join',
+			'using',
+			'plain',
+			'comma',
+		]);
 		const wrapped = right.includes(' join ') || right.includes(',') ? `(${right})` : right;
-		if (kind === 'natural join' || kind === 'plain') return `${left} ${kind === 'plain' ? 'join' : 'natural join'} ${wrapped}`;
+		if (kind === 'natural join' || kind === 'plain') {
+			return `${left} ${kind === 'plain' ? 'join' : 'natural join'} ${wrapped}`;
+		}
 		if (kind === 'comma') return `(${left}, ${wrapped})`;
 		if (kind === 'using') return `${left} join ${wrapped} using (id)`;
 		const condition = random() < 0.2 ? `exists (select 1 from ${table()} where @)` : '@';
@@ -89,7 +114,11 @@ export function joinCases(): JoinCase[] {
 		const document = createDocument(withCursor('true'), { schema: joinSchema });
 		const visible = new Set(document.scopeAt(offset).relations.map((relation) => relation.alias ?? ''));
 		const references: { alias: string; sql: string }[] = [];
-		for (const [alias, name] of join.aliases) for (const column of name === '' ? ['x'] : joinTables[name]) references.push({ alias, sql: withCursor(`${alias}.${column} is not null`) });
+		for (const [alias, name] of join.aliases) {
+			for (const column of name === '' ? ['x'] : joinTables[name]) {
+				references.push({ alias, sql: withCursor(`${alias}.${column} is not null`) });
+			}
+		}
 		const suggestions = document
 			.suggest(offset)
 			.suggestions.filter((entry) => entry.kind === 'column')
@@ -101,14 +130,34 @@ export function joinCases(): JoinCase[] {
 }
 
 /** The names of the read-back check: each keyword, and names that need backticks for another reason. */
-export const quotedNames: readonly string[] = [...[...keywords].map((word) => word.toLowerCase()), 'count', 'now', 'subdate', '1a', '1e5', '1e', '0x1f', '0b1', '123', '1.5', 'a b', 'a-b', 'ümlaut', '$x', 'a$'];
+export const quotedNames: readonly string[] = [
+	...[...keywords].map((word) => word.toLowerCase()),
+	'count',
+	'now',
+	'subdate',
+	'1a',
+	'1e5',
+	'1e',
+	'0x1f',
+	'0b1',
+	'123',
+	'1.5',
+	'a b',
+	'a-b',
+	'ümlaut',
+	'$x',
+	'a$',
+];
 
 /**
  * The statements of the read-back check of a column name as the completion inserts it, and as it is written without backticks.
  * The column with the index `index` in `quotedNames` holds the value `index + 1` in the one row of the table.
  */
 export function readBackStatements(inserted: string, index: number): readonly string[] {
-	return [`select ${inserted} as v from t`, `select v from (select ${inserted} as v from t where ${inserted} = ${index + 1}) d`];
+	return [
+		`select ${inserted} as v from t`,
+		`select v from (select ${inserted} as v from t where ${inserted} = ${index + 1}) d`,
+	];
 }
 
 /** The answers. A read-back statement has the rows that it gives as JSON, or null when the server rejects it. */
@@ -130,9 +179,16 @@ async function askServers(): Promise<void> {
 	}
 	const readBack = new Set<string>();
 	for (const [index, name] of quotedNames.entries()) {
-		for (const written of [name, `\`${name.replaceAll('`', '``')}\``]) for (const sql of readBackStatements(written, index)) readBack.add(sql);
+		for (const written of [name, `\`${name.replaceAll('`', '``')}\``]) {
+			for (const sql of readBackStatements(written, index)) {
+				readBack.add(sql);
+			}
+		}
 	}
-	const answers: { joins: Record<string, boolean>; readBack: Record<string, Record<string, string | null>> } = { joins: {}, readBack: {} };
+	const answers: { joins: Record<string, boolean>; readBack: Record<string, Record<string, string | null>> } = {
+		joins: {},
+		readBack: {},
+	};
 	for (const server of servers) {
 		const running = await startServer(server);
 		const connection = await running.connect();
@@ -140,8 +196,12 @@ async function askServers(): Promise<void> {
 			await connection.query(`DROP DATABASE IF EXISTS ${database}`);
 			await connection.query(`CREATE DATABASE ${database}`);
 			await connection.query(`USE ${database}`);
-			for (const [name, columns] of Object.entries(joinTables)) await connection.query(`CREATE TABLE ${name} (${columns.map((column) => `${column} int`).join(', ')})`);
-			await connection.query(`CREATE TABLE t (${quotedNames.map((name) => `\`${name.replaceAll('`', '``')}\` int`).join(', ')})`);
+			for (const [name, columns] of Object.entries(joinTables)) {
+				await connection.query(`CREATE TABLE ${name} (${columns.map((column) => `${column} int`).join(', ')})`);
+			}
+			await connection.query(
+				`CREATE TABLE t (${quotedNames.map((name) => `\`${name.replaceAll('`', '``')}\` int`).join(', ')})`,
+			);
 			await connection.query(`INSERT INTO t VALUES (${quotedNames.map((_, index) => index + 1).join(', ')})`);
 			const accepts = async (sql: string): Promise<boolean> => {
 				try {
@@ -162,7 +222,7 @@ async function askServers(): Promise<void> {
 				}
 			}
 			answers.readBack[server.version] = versionAnswers;
-			if (server.version === '9.7.4') for (const sql of joinStatements) answers.joins[sql] = await accepts(sql);
+			if (server.version === '9.7.4') { for (const sql of joinStatements) answers.joins[sql] = await accepts(sql); }
 			await connection.query(`DROP DATABASE ${database}`);
 		} finally {
 			await connection.end();

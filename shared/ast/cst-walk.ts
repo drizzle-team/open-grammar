@@ -1,6 +1,6 @@
 import type { CstElement, CstNode, TriviaKind } from '../parser/types.ts';
-import type { NodeBase } from './node.ts';
 import { tokensOf } from './cst.ts';
+import type { NodeBase } from './node.ts';
 
 export { tokensOf };
 
@@ -22,7 +22,10 @@ export type CstVisitResult = 'skip' | 'stop' | undefined | void;
 
 export type CstVisitFunction<T extends CstElement> = (node: T, path: CstPath<T>) => CstVisitResult;
 
-export type CstKindVisitor = CstVisitFunction<CstNode> | { readonly enter?: CstVisitFunction<CstNode>; readonly exit?: CstVisitFunction<CstNode> };
+export type CstKindVisitor = CstVisitFunction<CstNode> | {
+	readonly enter?: CstVisitFunction<CstNode>;
+	readonly exit?: CstVisitFunction<CstNode>;
+};
 
 /**
  * A function per rule name, called on enter, or `{ enter, exit }`. `enter` and `exit` are called for every node and token.
@@ -51,7 +54,9 @@ class CstPathInstance implements CstPath {
 
 	get ancestors(): readonly CstNode[] {
 		const ancestors: CstNode[] = [];
-		for (let current = this.parentPath; current !== null; current = current.parentPath) ancestors.push(current.node as CstNode);
+		for (let current = this.parentPath; current !== null; current = current.parentPath) {
+			ancestors.push(current.node as CstNode);
+		}
 		return ancestors.reverse();
 	}
 
@@ -68,7 +73,10 @@ interface Frame {
 	readonly isExit: boolean;
 }
 
-function handlersOf(visitor: CstVisitor, element: CstElement): { enter?: CstVisitFunction<CstNode>; exit?: CstVisitFunction<CstNode> } | undefined {
+function handlersOf(
+	visitor: CstVisitor,
+	element: CstElement,
+): { enter?: CstVisitFunction<CstNode>; exit?: CstVisitFunction<CstNode> } | undefined {
 	if (element.type === 'token' || element.kind === 'enter' || element.kind === 'exit') return undefined;
 	const handler = visitor[element.kind];
 	return typeof handler === 'function' ? { enter: handler } : handler;
@@ -95,7 +103,9 @@ export function walk(element: CstElement, visitor: CstVisitor): void {
 		if (specific === 'stop') return;
 		stack.push({ path, isExit: true });
 		if (general === 'skip' || specific === 'skip' || current.type === 'token') continue;
-		for (let index = current.children.length - 1; index >= 0; index--) stack.push({ path: new CstPathInstance(current.children[index], path, index), isExit: false });
+		for (let index = current.children.length - 1; index >= 0; index--) {
+			stack.push({ path: new CstPathInstance(current.children[index], path, index), isExit: false });
+		}
 	}
 }
 
@@ -142,7 +152,10 @@ export function some(element: CstElement, test: (element: CstElement, path: CstP
  * The deepest element that holds the offset, a token if one holds it, with its path, or null when the element does not hold it.
  * An element holds the offsets from its start to its end. When two children touch at the offset, the one that starts there wins.
  */
-export function nodeAt(element: CstElement, offset: number): { readonly node: CstElement; readonly path: CstPath } | null {
+export function nodeAt(
+	element: CstElement,
+	offset: number,
+): { readonly node: CstElement; readonly path: CstPath } | null {
 	if (offset < element.start || offset > element.end) return null;
 	let path = new CstPathInstance(element, null, null);
 	for (;;) {
@@ -174,7 +187,14 @@ export function commentsOf(source: string, element: CstElement): CstComment[] {
 	const comments: CstComment[] = [];
 	for (const token of tokensOf(element)) {
 		for (const trivia of token.leading) {
-			if (trivia.kind !== 'whitespace') comments.push({ kind: trivia.kind, start: trivia.start, end: trivia.end, text: source.slice(trivia.start, trivia.end) });
+			if (trivia.kind !== 'whitespace') {
+				comments.push({
+					kind: trivia.kind,
+					start: trivia.start,
+					end: trivia.end,
+					text: source.slice(trivia.start, trivia.end),
+				});
+			}
 		}
 	}
 	return comments;

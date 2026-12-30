@@ -1,7 +1,23 @@
+import {
+	childOf,
+	createNode,
+	findChild,
+	findFilledChild,
+	hasToken,
+	matchProduction,
+	sourceText,
+	unexpectedNode,
+} from '../../../../../shared/ast/cst.ts';
 import type { CstNodes } from '../../generated/cst.ts';
-import { childrenOfKind, integerOf, valueOf, wordOf, type BuildContext } from '../cst.ts';
-import { childOf, createNode, findChild, findFilledChild, hasToken, matchProduction, sourceText, unexpectedNode } from '../../../../../shared/ast/cst.ts';
-import type { AlterEventTrigger, CreateEventTrigger, CreateTrigger, EventTriggerCondition, TriggerEvent, TriggerTransition } from '../types/routines.ts';
+import { type BuildContext, childrenOfKind, integerOf, valueOf, wordOf } from '../cst.ts';
+import type {
+	AlterEventTrigger,
+	CreateEventTrigger,
+	CreateTrigger,
+	EventTriggerCondition,
+	TriggerEvent,
+	TriggerTransition,
+} from '../types/routines.ts';
 import { buildConstraintAttributes } from './columns.ts';
 import { buildExpression, buildStringLiteral } from './expressions.ts';
 import { buildNameList, buildQualifiedName } from './names.ts';
@@ -54,8 +70,12 @@ export function buildCreateTrigger(ctx: BuildContext, node: CstNodes['CreateTrig
 		when: condition === null ? null : buildExpression(ctx, condition),
 		function: buildQualifiedName(ctx, childOf(node, 'func_name')),
 		arguments: buildTriggerArguments(ctx, childOf(node, 'TriggerFuncArgs')),
-		referencedTable: referencedTable === null ? null : buildQualifiedName(ctx, childOf(referencedTable, 'qualified_name')),
-		deferral: isConstraint ? buildConstraintAttributes(childOf(node, 'ConstraintAttributeSpec')).deferral : 'notDeferrable',
+		referencedTable: referencedTable === null
+			? null
+			: buildQualifiedName(ctx, childOf(referencedTable, 'qualified_name')),
+		deferral: isConstraint
+			? buildConstraintAttributes(childOf(node, 'ConstraintAttributeSpec')).deferral
+			: 'notDeferrable',
 	});
 }
 
@@ -74,7 +94,7 @@ function buildTransitions(ctx: BuildContext, node: CstNodes['TriggerReferencing'
 			row: hasToken(childOf(item, 'TransitionOldOrNew'), 'NEW') ? 'new' : 'old',
 			isTable: hasToken(childOf(item, 'TransitionRowOrTable'), 'TABLE'),
 			name: wordOf(ctx.source, childOf(item, 'TransitionRelName')),
-		}),
+		})
 	);
 }
 
@@ -103,16 +123,17 @@ export function buildCreateEventTrigger(ctx: BuildContext, node: CstNodes['Creat
 		kind: 'createEventTrigger',
 		name: wordOf(ctx.source, childOf(node, 'name')),
 		event: wordOf(ctx.source, childOf(node, 'ColLabel')),
-		conditions:
-			conditions === null
-				? []
-				: childrenOfKind(conditions, 'event_trigger_when_item').map((item) =>
-						createNode<EventTriggerCondition>(item, {
-							kind: 'eventTriggerCondition',
-							variable: wordOf(ctx.source, childOf(item, 'ColId')),
-							values: childOf(item, 'event_trigger_value_list').children.flatMap((value) => (value.type === 'token' && value.kind === 'SCONST' ? [valueOf(ctx.source, value)] : [])),
-						}),
-					),
+		conditions: conditions === null
+			? []
+			: childrenOfKind(conditions, 'event_trigger_when_item').map((item) =>
+				createNode<EventTriggerCondition>(item, {
+					kind: 'eventTriggerCondition',
+					variable: wordOf(ctx.source, childOf(item, 'ColId')),
+					values: childOf(item, 'event_trigger_value_list').children.flatMap((
+						value,
+					) => (value.type === 'token' && value.kind === 'SCONST' ? [valueOf(ctx.source, value)] : [])),
+				})
+			),
 		function: buildQualifiedName(ctx, childOf(node, 'func_name')),
 	});
 }
@@ -123,6 +144,12 @@ export function buildAlterEventTrigger(ctx: BuildContext, node: CstNodes['AlterE
 	return createNode<AlterEventTrigger>(node, {
 		kind: 'alterEventTrigger',
 		name: wordOf(ctx.source, childOf(node, 'name')),
-		firing: hasToken(firing, 'DISABLE_P') ? 'disabled' : hasToken(firing, 'REPLICA') ? 'replica' : hasToken(firing, 'ALWAYS') ? 'always' : 'origin',
+		firing: hasToken(firing, 'DISABLE_P')
+			? 'disabled'
+			: hasToken(firing, 'REPLICA')
+			? 'replica'
+			: hasToken(firing, 'ALWAYS')
+			? 'always'
+			: 'origin',
 	});
 }

@@ -74,7 +74,14 @@ export function lookaheadKind(pendingKind: string, nextKind: string | undefined)
 
 function scannerError(source: string, message: string, token: LexToken | undefined): ParseError {
 	if (token === undefined) {
-		return { kind: 'lexical', message: `${message} at end of input`, code: syntaxErrorCode, start: source.length, end: source.length, statement: 0 };
+		return {
+			kind: 'lexical',
+			message: `${message} at end of input`,
+			code: syntaxErrorCode,
+			start: source.length,
+			end: source.length,
+			statement: 0,
+		};
 	}
 	return {
 		kind: 'lexical',
@@ -155,10 +162,9 @@ export function decodeUnicodeEscapes(
 	const escapeCode = escape.charCodeAt(0);
 	const errorAt = (index: number, message: string, hint?: string): { value: string; error: ParseError } => {
 		const offset = sourceOffsetAfterBytes(source, token.start, utf8Length(literal, index) + 3);
-		const error: ParseError =
-			hint === undefined
-				? { kind: 'lexical', message, code: syntaxErrorCode, start: offset, end: offset, statement: 0 }
-				: { kind: 'lexical', message, hint, code: syntaxErrorCode, start: offset, end: offset, statement: 0 };
+		const error: ParseError = hint === undefined
+			? { kind: 'lexical', message, code: syntaxErrorCode, start: offset, end: offset, statement: 0 }
+			: { kind: 'lexical', message, hint, code: syntaxErrorCode, start: offset, end: offset, statement: 0 };
 		return { value: '', error };
 	};
 	let value = '';
@@ -244,7 +250,13 @@ export function filterTokens(source: string, tokens: readonly LexToken[]): Filte
 		const kind = token.kind;
 		const next = index + 1 < count ? tokens[index + 1] : undefined;
 		if (kind !== 'UIDENT' && kind !== 'USCONST') {
-			output.push({ kind: lookaheadKind(kind, next?.kind), start: token.start, end: token.end, tokenIndex: index, tokenCount: 1 });
+			output.push({
+				kind: lookaheadKind(kind, next?.kind),
+				start: token.start,
+				end: token.end,
+				tokenIndex: index,
+				tokenCount: 1,
+			});
 			continue;
 		}
 
@@ -277,7 +289,13 @@ export function filterTokens(source: string, tokens: readonly LexToken[]): Filte
 				value = resultKind === 'IDENT' ? truncateIdentifier(decoded.value) : decoded.value;
 			}
 		}
-		const filtered: { -readonly [K in keyof FilteredToken]: FilteredToken[K] } = { kind: resultKind, start: token.start, end: last.end, tokenIndex: index, tokenCount };
+		const filtered: { -readonly [K in keyof FilteredToken]: FilteredToken[K] } = {
+			kind: resultKind,
+			start: token.start,
+			end: last.end,
+			tokenIndex: index,
+			tokenCount,
+		};
 		if (value !== undefined) {
 			filtered.value = value;
 		}
@@ -315,14 +333,43 @@ export function filterWithReadEnd(source: string, tokens: readonly LexToken[]): 
  * The syntax error of Postgres for a token without an action, or for the end of the input.
  * The text is the source text of the grammar token. For U&"..." UESCAPE '...' that is all three source tokens with the trivia between them.
  */
-export function describeSyntaxError(source: string, token: GrammarToken | null): { readonly message: string; readonly code: string } {
+export function describeSyntaxError(
+	source: string,
+	token: GrammarToken | null,
+): { readonly message: string; readonly code: string } {
 	if (token === null) return { message: 'syntax error at end of input', code: syntaxErrorCode };
 	return { message: `syntax error at or near "${source.slice(token.start, token.end)}"`, code: syntaxErrorCode };
 }
 
 /** Terminals of gram.y that the lexer and the filter never give to the parser from plain SQL text. */
-const unproducedTerminals = new Set(['UIDENT', 'USCONST', 'UMINUS', 'FORMAT_LA', 'NOT_LA', 'NULLS_LA', 'WITH_LA', 'WITHOUT_LA']);
-const operatorTerminals = new Set(['Op', 'TYPECAST', 'COLON_EQUALS', 'EQUALS_GREATER', 'LESS_EQUALS', 'GREATER_EQUALS', 'NOT_EQUALS', '<', '>', '=', '+', '-', '*', '/', '%', '^']);
+const unproducedTerminals = new Set([
+	'UIDENT',
+	'USCONST',
+	'UMINUS',
+	'FORMAT_LA',
+	'NOT_LA',
+	'NULLS_LA',
+	'WITH_LA',
+	'WITHOUT_LA',
+]);
+const operatorTerminals = new Set([
+	'Op',
+	'TYPECAST',
+	'COLON_EQUALS',
+	'EQUALS_GREATER',
+	'LESS_EQUALS',
+	'GREATER_EQUALS',
+	'NOT_EQUALS',
+	'<',
+	'>',
+	'=',
+	'+',
+	'-',
+	'*',
+	'/',
+	'%',
+	'^',
+]);
 const constantClasses: Readonly<Record<string, TokenClass>> = {
 	ICONST: 'number',
 	FCONST: 'number',

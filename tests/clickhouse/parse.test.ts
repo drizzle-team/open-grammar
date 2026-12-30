@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { parse } from '../../dialects/clickhouse/src/index.ts';
 import { keywords } from '../../dialects/clickhouse/src/generated/keywords.ts';
+import { parse } from '../../dialects/clickhouse/src/index.ts';
 
 const errors = (sql: string, options = {}) => parse(sql, options).errors.map((error) => `${error.code} ${error.start}`);
 
 test('every keyword of the grammar is a keyword of the parser, and the restricted ones are the words of ParserAlias', () => {
-	const parserWords = new Set((JSON.parse(readFileSync(new URL('conformance/keywords.json', import.meta.url), 'utf8')) as string[]).flatMap((keyword) => keyword.toUpperCase().split(' ')));
+	const parserWords = new Set(
+		(JSON.parse(readFileSync(new URL('conformance/keywords.json', import.meta.url), 'utf8')) as string[]).flatMap((
+			keyword,
+		) => keyword.toUpperCase().split(' ')),
+	);
 	assert.deepEqual(keywords.map((keyword) => keyword.name.toUpperCase()).filter((word) => !parserWords.has(word)), []);
 	assert.equal(keywords.filter((keyword) => !keyword.isBareLabel).length, 47);
 });
@@ -27,7 +31,7 @@ test('an alias without AS cannot be a restricted word', () => {
 
 test('INTERVAL and CASE are names when no construct follows them', () => {
 	assert.deepEqual(errors('SELECT interval FROM t'), []);
-	assert.deepEqual(errors('SELECT interval x, interval 1 + 2 day, interval \'1 day\''), []);
+	assert.deepEqual(errors("SELECT interval x, interval 1 + 2 day, interval '1 day'"), []);
 	assert.deepEqual(errors('SELECT case FROM t WHERE case'), []);
 });
 

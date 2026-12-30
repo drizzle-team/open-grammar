@@ -2,14 +2,22 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { childFieldsOf, defineNodes, type NodeFrom } from '../../../shared/ast/node-schema.ts';
 import { checkShape } from '../../kit/ast-audit.ts';
-import { nodeTableOf, type NodeTable } from '../../kit/node-schema.ts';
+import { type NodeTable, nodeTableOf } from '../../kit/node-schema.ts';
 
 const schema = defineNodes({
 	groups: { expression: ['not', 'slice'], groupingElement: ['expression', 'cube'] },
 	nodes: {
 		not: { operand: 'expression' },
 		slice: { lower: 'expression?', bounds: 'number?[]' },
-		cube: { rows: 'expression[][]', items: 'groupingElement[]?', side: ['left', 'right', null], origin: { words: ['none', null], or: 'not' }, events: { listOf: ['a', 'b'] }, name: 'qualifiedName?', value: { anyOf: ['not', 'string', 'number?'] } },
+		cube: {
+			rows: 'expression[][]',
+			items: 'groupingElement[]?',
+			side: ['left', 'right', null],
+			origin: { words: ['none', null], or: 'not' },
+			events: { listOf: ['a', 'b'] },
+			name: 'qualifiedName?',
+			value: { anyOf: ['not', 'string', 'number?'] },
+		},
 	},
 });
 type Cube = NodeFrom<'cube', typeof schema.nodes.cube, Nodes>;
@@ -32,7 +40,10 @@ test('the child fields of a schema are the fields that can hold nodes, in the or
 test('the table of a schema has the kinds of each group, the lists, the words and the nulls', () => {
 	assert.deepEqual(nodeTableOf(schema), {
 		not: { operand: { kinds: ['not', 'slice'] } },
-		slice: { lower: { kinds: ['not', 'slice'], canBeNull: true }, bounds: { values: ['number'], listDepth: 1, canItemBeNull: true } },
+		slice: {
+			lower: { kinds: ['not', 'slice'], canBeNull: true },
+			bounds: { values: ['number'], listDepth: 1, canItemBeNull: true },
+		},
 		cube: {
 			rows: { kinds: ['not', 'slice'], listDepth: 2 },
 			items: { kinds: ['cube', 'not', 'slice'], listDepth: 1, canBeNull: true },
@@ -69,7 +80,16 @@ test('the shape check rejects a node that differs from the table', () => {
 		},
 	};
 	const item = { kind: 'item', start: 0, end: 1 };
-	const root = { kind: 'root', start: 0, end: 1, child: null, rows: [[item], []], bounds: [1, null], value: 'x', word: 'a' };
+	const root = {
+		kind: 'root',
+		start: 0,
+		end: 1,
+		child: null,
+		rows: [[item], []],
+		bounds: [1, null],
+		value: 'x',
+		word: 'a',
+	};
 	const errorsOf = (changes: object): string[] => {
 		const errors: string[] = [];
 		checkShape({ ...root, ...changes }, table, null, 'root', errors);

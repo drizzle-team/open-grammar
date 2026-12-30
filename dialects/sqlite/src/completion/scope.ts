@@ -1,10 +1,23 @@
-import type { CstElement, CstNode, CstToken } from '../../../../shared/parser/types.ts';
-import { hasToken, tokensOf } from '../../../../shared/ast/cst.ts';
-import { childOfKind, hasMissingToken, pathTo, rangeOf, resolvedRelation } from '../../../../shared/completion/index.ts';
 import { findAll } from '../../../../shared/ast/cst-walk.ts';
-import { isSameName as isSameNameOf, type JoinSides, type Scope, type ScopeRelation, type SelectAlias, type UsingJoin } from '../../../../shared/names/index.ts';
+import { hasToken, tokensOf } from '../../../../shared/ast/cst.ts';
 import type { TextRange } from '../../../../shared/ast/node.ts';
+import {
+	childOfKind,
+	hasMissingToken,
+	pathTo,
+	rangeOf,
+	resolvedRelation,
+} from '../../../../shared/completion/index.ts';
 import type { StatementNames } from '../../../../shared/knowledge/index.ts';
+import {
+	isSameName as isSameNameOf,
+	type JoinSides,
+	type Scope,
+	type ScopeRelation,
+	type SelectAlias,
+	type UsingJoin,
+} from '../../../../shared/names/index.ts';
+import type { CstElement, CstNode, CstToken } from '../../../../shared/parser/types.ts';
 import { childNodes } from '../ast/build/names.ts';
 import { dequote } from '../lexer.ts';
 import { nameRules } from '../names.ts';
@@ -35,7 +48,7 @@ function changeKindOf(node: CstNode): 'insert' | 'update' | 'delete' | undefined
 /** The items of a list that nests on the left, such as `wqlist`, `idlist` or `eidlist`: the nodes of the item kind in source order. */
 function listItems(list: CstNode | undefined, itemKind: string): CstNode[] {
 	const items: CstNode[] = [];
-	for (let current = list; current !== undefined; ) {
+	for (let current = list; current !== undefined;) {
 		const own = childNodes(current).filter((child) => child.kind === itemKind);
 		const inner = childOfKind(current, current.kind);
 		items.unshift(...own);
@@ -47,7 +60,7 @@ function listItems(list: CstNode | undefined, itemKind: string): CstNode[] {
 /** The FROM items of a `seltablist`, left to right. Each item is a `seltablist` node whose own part follows its `stl_prefix`. */
 function itemsOf(list: CstNode): CstNode[] {
 	const items: CstNode[] = [];
-	for (let current: CstNode | undefined = list; current !== undefined; ) {
+	for (let current: CstNode | undefined = list; current !== undefined;) {
 		items.unshift(current);
 		const prefix = childOfKind(current, 'stl_prefix');
 		current = prefix !== undefined ? childOfKind(prefix, 'seltablist') : undefined;
@@ -57,7 +70,9 @@ function itemsOf(list: CstNode): CstNode[] {
 
 /** The children of a FROM item without the items before it and without its ON or USING. */
 function ownParts(item: CstNode): CstElement[] {
-	return item.children.filter((child) => child.type === 'token' || (child.kind !== 'stl_prefix' && child.kind !== 'on_using'));
+	return item.children.filter((child) =>
+		child.type === 'token' || (child.kind !== 'stl_prefix' && child.kind !== 'on_using')
+	);
 }
 
 class ScopeReader {
@@ -116,7 +131,13 @@ class ScopeReader {
 		if (tokens.length === 0 || tokens.includes(this.placeholder)) return undefined;
 		const first = names.find((node) => tokensOf(node).length > 0) as CstNode;
 		const last = names.filter((node) => tokensOf(node).length > 0).at(-1) as CstNode;
-		const relation: MutableRelation = { kind: 'table', name: this.nameOf(tokens[tokens.length - 1]), start: place.start, end: place.end, nameRange: { start: first.start, end: last.end } };
+		const relation: MutableRelation = {
+			kind: 'table',
+			name: this.nameOf(tokens[tokens.length - 1]),
+			start: place.start,
+			end: place.end,
+			nameRange: { start: first.start, end: last.end },
+		};
 		if (tokens.length >= 2) relation.schema = this.nameOf(tokens[0]);
 		const aliasName = this.nameIn(alias);
 		if (aliasName !== undefined) relation.alias = aliasName;
@@ -149,10 +170,17 @@ class ScopeReader {
 		if (select !== undefined) {
 			if (this.path.has(select)) return;
 			const aliasName = this.nameIn(alias);
-			into.push({ kind: 'subquery', ...place, ...this.output(select), ...(aliasName !== undefined ? { alias: aliasName } : {}) });
+			into.push({
+				kind: 'subquery',
+				...place,
+				...this.output(select),
+				...(aliasName !== undefined ? { alias: aliasName } : {}),
+			});
 			return;
 		}
-		const names = [childOfKind(item, 'nm'), childOfKind(item, 'dbnm')].filter((node): node is CstNode => node !== undefined);
+		const names = [childOfKind(item, 'nm'), childOfKind(item, 'dbnm')].filter((node): node is CstNode =>
+			node !== undefined
+		);
 		if (hasToken(item, 'LP')) {
 			const relation = this.table(place, names, alias);
 			if (relation !== undefined) into.push({ ...relation, kind: 'function' });
@@ -178,7 +206,11 @@ class ScopeReader {
 	joinWords(item: CstNode): string[] {
 		const prefix = childOfKind(item, 'stl_prefix');
 		const joinop = prefix !== undefined ? childOfKind(prefix, 'joinop') : undefined;
-		return joinop === undefined ? [] : tokensOf(joinop).filter((token) => token.kind !== 'JOIN' && token.kind !== 'COMMA').map((token) => this.nameOf(token).toUpperCase());
+		return joinop === undefined
+			? []
+			: tokensOf(joinop).filter((token) => token.kind !== 'JOIN' && token.kind !== 'COMMA').map((token) =>
+				this.nameOf(token).toUpperCase()
+			);
 	}
 
 	/**
@@ -189,7 +221,9 @@ class ScopeReader {
 	 */
 	visibleFrom(list: CstNode): { relations: ScopeRelation[]; joinSides?: JoinSides } | undefined {
 		const items = itemsOf(list);
-		const index = items.findIndex((item) => ownParts(item).some((part) => this.path.has(part)) || this.path.has(childOfKind(item, 'on_using') as CstElement));
+		const index = items.findIndex((item) =>
+			ownParts(item).some((part) => this.path.has(part)) || this.path.has(childOfKind(item, 'on_using') as CstElement)
+		);
 		if (index < 0) return undefined;
 		const item = items[index];
 		const inner = childOfKind(item, 'seltablist');
@@ -199,18 +233,31 @@ class ScopeReader {
 		const onUsing = childOfKind(item, 'on_using');
 		if (onUsing !== undefined && this.path.has(onUsing)) {
 			const isOuter = this.joinWords(item).some((word) => word === 'LEFT' || word === 'RIGHT' || word === 'FULL');
-			const hasRightJoin = items.some((other) => this.joinWords(other).some((word) => word === 'RIGHT' || word === 'FULL'));
+			const hasRightJoin = items.some((other) =>
+				this.joinWords(other).some((word) => word === 'RIGHT' || word === 'FULL')
+			);
 			const relations: ScopeRelation[] = [];
 			const seesRight = !isOuter && !hasRightJoin;
 			for (const visible of seesRight ? items : items.slice(0, index + 1)) this.item(visible, relations);
-			if (!seesRight) for (const hidden of items.slice(index + 1)) this.item(hidden, this.hiddenRelations);
+			if (!seesRight) { for (const hidden of items.slice(index + 1)) this.item(hidden, this.hiddenRelations); }
 			const left: ScopeRelation[] = [];
 			for (const before of items.slice(0, index)) this.item(before, left);
 			const right: ScopeRelation[] = [];
 			this.item(item, right);
 			const expression = childOfKind(onUsing, 'expr');
-			const isWholeCondition = expression !== undefined && tokensOf(expression).length === 1 && tokensOf(expression)[0] === this.placeholder;
-			return { relations, ...(isWholeCondition && left.length > 0 && right.length > 0 ? { joinSides: { left: left.map((relation) => this.resolved(relation)), right: right.map((relation) => this.resolved(relation)) } } : {}) };
+			const isWholeCondition = expression !== undefined && tokensOf(expression).length === 1
+				&& tokensOf(expression)[0] === this.placeholder;
+			return {
+				relations,
+				...(isWholeCondition && left.length > 0 && right.length > 0
+					? {
+						joinSides: {
+							left: left.map((relation) => this.resolved(relation)),
+							right: right.map((relation) => this.resolved(relation)),
+						},
+					}
+					: {}),
+			};
 		}
 		const relations: ScopeRelation[] = [];
 		if (hasToken(item, 'LP') && this.path.has(childOfKind(item, 'exprlist') as CstElement)) {
@@ -227,7 +274,9 @@ class ScopeReader {
 		const withList = childOfKind(query, 'wqlist');
 		if (withList !== undefined) this.readExpressions(listItems(withList, 'wqitem'));
 		let body: CstNode | undefined = childOfKind(query, 'selectnowith');
-		while (body !== undefined && body.kind === 'selectnowith') body = childOfKind(body, 'selectnowith') ?? childOfKind(body, 'oneselect');
+		while (body !== undefined && body.kind === 'selectnowith') {
+			body = childOfKind(body, 'selectnowith') ?? childOfKind(body, 'oneselect');
+		}
 		const result = body !== undefined ? this.selectOutput(body) : {};
 		this.expressions = around;
 		return result;
@@ -278,8 +327,13 @@ class ScopeReader {
 			if (expression === undefined) continue;
 			const tokens = tokensOf(expression);
 			const last = tokens[tokens.length - 1];
-			const isReference = expression.children.every((child) => child.type === 'token' ? child.kind === 'DOT' || child.tokenClass !== 'punctuation' : child.kind === 'nm');
-			if (last === undefined || last === this.placeholder || !isReference || tokens.some((token) => token.tokenClass === 'string' || token.tokenClass === 'number')) continue;
+			const isReference = expression.children.every((child) =>
+				child.type === 'token' ? child.kind === 'DOT' || child.tokenClass !== 'punctuation' : child.kind === 'nm'
+			);
+			if (
+				last === undefined || last === this.placeholder || !isReference
+				|| tokens.some((token) => token.tokenClass === 'string' || token.tokenClass === 'number')
+			) continue;
 			columns.push(this.nameOf(last));
 		}
 		return { columns, ...(starRelations.length > 0 ? { starRelations } : {}) };
@@ -291,17 +345,30 @@ class ScopeReader {
 		const own: ScopeRelation[] = [];
 		for (const item of items) {
 			const name = this.nameIn(childOfKind(item, 'withnm'));
-			if (name !== undefined && !own.some((expression) => isSameName(expression.name as string, name))) own.push({ kind: 'cte', name, ...rangeOf(item), nameRange: rangeOf(childOfKind(item, 'withnm') as CstNode) });
+			if (name !== undefined && !own.some((expression) => isSameName(expression.name as string, name))) {
+				own.push({ kind: 'cte', name, ...rangeOf(item), nameRange: rangeOf(childOfKind(item, 'withnm') as CstNode) });
+			}
 		}
-		const combined = (): ScopeRelation[] => [...own, ...outer.filter((expression) => !own.some((inner) => isSameName(inner.name as string, expression.name as string)))];
+		const combined = (): ScopeRelation[] => [
+			...own,
+			...outer.filter((expression) =>
+				!own.some((inner) => isSameName(inner.name as string, expression.name as string))
+			),
+		];
 		this.expressions = combined();
 		for (const item of items) {
 			const name = this.nameIn(childOfKind(item, 'withnm'));
-			const index = own.findIndex((expression) => name !== undefined && expression.name === name && expression.start === item.start);
+			const index = own.findIndex((expression) =>
+				name !== undefined && expression.name === name && expression.start === item.start
+			);
 			if (index < 0) continue;
 			const columns = this.nameList(childOfKind(childOfKind(item, 'eidlist_opt') ?? item, 'eidlist'), 'eidlist');
 			const select = childOfKind(item, 'select');
-			const output = childOfKind(childOfKind(item, 'eidlist_opt') ?? item, 'eidlist') !== undefined ? { columns } : select !== undefined && !this.path.has(select) ? this.output(select) : {};
+			const output = childOfKind(childOfKind(item, 'eidlist_opt') ?? item, 'eidlist') !== undefined
+				? { columns }
+				: select !== undefined && !this.path.has(select)
+				? this.output(select)
+				: {};
 			own[index] = { ...own[index], ...output };
 			this.expressions = combined();
 		}
@@ -333,7 +400,11 @@ class ScopeReader {
 				return visible.joinSides;
 			}
 			// RETURNING of UPDATE sees only the target.
-			const returning = [childOfKind(node, 'where_opt_ret'), childOfKind(node, 'upsert'), childOfKind(node, 'returning')].some((part) => part !== undefined && this.isInReturning(part));
+			const returning = [
+				childOfKind(node, 'where_opt_ret'),
+				childOfKind(node, 'upsert'),
+				childOfKind(node, 'returning'),
+			].some((part) => part !== undefined && this.isInReturning(part));
 			this.pushTarget(childOfKind(node, 'xfullname'), into);
 			if (list !== undefined && !returning) this.fromItems(list, into);
 			this.excluded(node, into);
@@ -356,17 +427,28 @@ class ScopeReader {
 	writtenTable(node: CstNode): ScopeRelation | undefined {
 		if (!this.path.has(node)) return undefined;
 		for (const element of this.path) {
-			if (element.type !== 'node' || (element.kind !== 'ccons' && element.kind !== 'tcons') || !hasToken(element, 'REFERENCES')) continue;
+			if (
+				element.type !== 'node' || (element.kind !== 'ccons' && element.kind !== 'tcons')
+				|| !hasToken(element, 'REFERENCES')
+			) continue;
 			const name = childOfKind(element, 'nm');
-			if (name !== undefined && this.path.has(childOfKind(element, 'eidlist_opt') as CstElement)) return this.table(rangeOf(element), [name], undefined);
+			if (name !== undefined && this.path.has(childOfKind(element, 'eidlist_opt') as CstElement)) {
+				return this.table(rangeOf(element), [name], undefined);
+			}
 		}
 		const create = childOfKind(node, 'create_table');
 		const args = childOfKind(node, 'create_table_args');
 		if (create !== undefined && args !== undefined && !hasToken(args, 'AS') && this.path.has(args)) {
-			return this.table(rangeOf(create), [childOfKind(create, 'nm'), childOfKind(create, 'dbnm')].filter((part): part is CstNode => part !== undefined), undefined);
+			return this.table(
+				rangeOf(create),
+				[childOfKind(create, 'nm'), childOfKind(create, 'dbnm')].filter((part): part is CstNode => part !== undefined),
+				undefined,
+			);
 		}
 		const altered = childOfKind(node, 'fullname');
-		return hasToken(node, 'ALTER') && altered !== undefined ? this.table(rangeOf(altered), [altered], undefined) : undefined;
+		return hasToken(node, 'ALTER') && altered !== undefined
+			? this.table(rangeOf(altered), [altered], undefined)
+			: undefined;
 	}
 
 	/** The relations of a `from` or a `seltablist` that the placeholder sees, and the sides of its join for a whole ON condition. */
@@ -395,7 +477,9 @@ class ScopeReader {
 		for (const upsert of findAll(node, 'upsert')) {
 			if (target === undefined || !hasToken(upsert, 'UPDATE')) continue;
 			const update = upsert.children.findIndex((child) => child.type === 'token' && child.kind === 'UPDATE');
-			const own = upsert.children.slice(update + 1).filter((child) => child.type === 'token' || child.kind !== 'upsert');
+			const own = upsert.children.slice(update + 1).filter((child) =>
+				child.type === 'token' || child.kind !== 'upsert'
+			);
 			if (own.some((child) => this.path.has(child))) into.push({ ...target, alias: 'excluded' });
 		}
 	}
@@ -412,7 +496,7 @@ function descendantsOfIndex(node: CstNode): CstNode[] | undefined {
 /** The items of a `selcollist`, in source order. */
 function selectItems(list: CstNode): CstNode[] {
 	const items: CstNode[] = [];
-	for (let current: CstNode | undefined = list; current !== undefined; ) {
+	for (let current: CstNode | undefined = list; current !== undefined;) {
 		items.unshift(current);
 		const prefix = childOfKind(current, 'sclp');
 		current = prefix !== undefined ? childOfKind(prefix, 'selcollist') : undefined;
@@ -424,7 +508,8 @@ function selectItems(list: CstNode): CstNode[] {
 function triggerRows(reader: ScopeReader, statement: CstNode): ScopeRelation[] {
 	const declaration = childOfKind(statement, 'trigger_decl');
 	if (declaration === undefined) return [];
-	const isInBody = reader.path.has(childOfKind(statement, 'trigger_cmd_list') as CstElement) || reader.path.has(childOfKind(declaration, 'when_clause') as CstElement);
+	const isInBody = reader.path.has(childOfKind(statement, 'trigger_cmd_list') as CstElement)
+		|| reader.path.has(childOfKind(declaration, 'when_clause') as CstElement);
 	const fullname = childOfKind(declaration, 'fullname');
 	const table = fullname !== undefined ? reader.table(rangeOf(fullname), [fullname], undefined) : undefined;
 	if (!isInBody || table === undefined) return [];
@@ -467,7 +552,9 @@ function aliasQueryOf(ancestors: readonly CstNode[]): CstNode | undefined {
  */
 export function scopeAt(source: string, root: CstNode, placeholder: CstToken): Scope {
 	const path: CstElement[] = [];
-	if (!pathTo(root, placeholder, path)) return { relations: [], commonTableExpressions: [], selectAliases: [], usingJoins: [] };
+	if (!pathTo(root, placeholder, path)) {
+		return { relations: [], commonTableExpressions: [], selectAliases: [], usingJoins: [] };
+	}
 	const onPath = new Set<CstElement>(path);
 	const reader = new ScopeReader(source, placeholder, onPath);
 	const ancestors = path.slice(0, -1).reverse() as CstNode[];
@@ -487,19 +574,30 @@ export function scopeAt(source: string, root: CstNode, placeholder: CstToken): S
 		if (ancestor.kind === 'cmd') found.push(...triggerRows(reader, ancestor));
 		relations.push(...found.map((relation) => reader.resolved(relation)));
 	}
-	const usingJoins = reader.usingJoins.filter((join) => relations.some((relation) => relation.start >= join.start && relation.end <= join.end));
+	const usingJoins = reader.usingJoins.filter((join) =>
+		relations.some((relation) => relation.start >= join.start && relation.end <= join.end)
+	);
 	const aliasQuery = aliasQueryOf(ancestors);
 	const selectAliases: SelectAlias[] = [];
 	const list = aliasQuery !== undefined ? childOfKind(aliasQuery, 'selcollist') : undefined;
 	for (const item of list !== undefined ? selectItems(list) : []) {
 		// An item after a comma that the recovery inserted is a guess, such as `frm users` in `select * frm users`.
-		if (childOfKind(item, 'sclp')?.children.some((child) => child.type === 'token' && child.isMissing === true)) continue;
+		if (childOfKind(item, 'sclp')?.children.some((child) => child.type === 'token' && child.isMissing === true)) {
+			continue;
+		}
 		const name = reader.nameIn(childOfKind(item, 'as'));
 		const expression = childOfKind(item, 'expr');
 		if (name !== undefined && expression !== undefined) selectAliases.push({ name, expression: rangeOf(expression) });
 	}
 	const hiddenRelations = reader.hiddenRelations.map((relation) => reader.resolved(relation));
-	return { relations, commonTableExpressions, selectAliases, usingJoins, ...(joinSides !== undefined ? { joinSides } : {}), ...(hiddenRelations.length > 0 ? { hiddenRelations } : {}) };
+	return {
+		relations,
+		commonTableExpressions,
+		selectAliases,
+		usingJoins,
+		...(joinSides !== undefined ? { joinSides } : {}),
+		...(hiddenRelations.length > 0 ? { hiddenRelations } : {}),
+	};
 }
 
 /** The node kinds whose FROM items or target `ScopeReader.queryRelations` reads. */
@@ -508,7 +606,15 @@ const relationNodeKinds: ReadonlySet<string> = new Set(['oneselect', 'cmd', 'tri
 /** Reads the relations and the column references of a whole statement, without a cursor. */
 export function readStatementNames(source: string, root: CstNode): StatementNames {
 	// A token that is not in the tree, so that no name counts as the cursor.
-	const absent: CstToken = { type: 'token', kind: 'ID', tokenClass: 'identifier', start: -1, end: -1, leading: [], isMissing: true };
+	const absent: CstToken = {
+		type: 'token',
+		kind: 'ID',
+		tokenClass: 'identifier',
+		start: -1,
+		end: -1,
+		leading: [],
+		isMissing: true,
+	};
 	const reader = new ScopeReader(source, absent, new Set());
 	const found: ScopeRelation[] = [];
 	const commonTableExpressionNames: string[] = [];
@@ -531,18 +637,26 @@ export function readStatementNames(source: string, root: CstNode): StatementName
 		if (element.kind === 'wqitem') {
 			const name = reader.nameIn(childOfKind(element, 'withnm'));
 			if (name !== undefined) commonTableExpressionNames.push(name);
-			outputNames.push(...reader.nameList(childOfKind(childOfKind(element, 'eidlist_opt') ?? element, 'eidlist'), 'eidlist'));
+			outputNames.push(
+				...reader.nameList(childOfKind(childOfKind(element, 'eidlist_opt') ?? element, 'eidlist'), 'eidlist'),
+			);
 		}
 		if (element.kind === 'selcollist') {
 			const alias = reader.nameIn(childOfKind(element, 'as'));
 			if (alias !== undefined) outputNames.push(alias);
 		}
-		if (element.kind === 'expr' && element.children.length === 1 && element.children[0].type === 'token') unqualified.push({ reference: element, level: own });
-		for (let index = element.children.length - 1; index >= 0; index--) pending.push({ element: element.children[index], level: own });
+		if (element.kind === 'expr' && element.children.length === 1 && element.children[0].type === 'token') {
+			unqualified.push({ reference: element, level: own });
+		}
+		for (let index = element.children.length - 1; index >= 0; index--) {
+			pending.push({ element: element.children[index], level: own });
+		}
 	}
 
 	const isReal = (relation: ScopeRelation): boolean =>
-		relation.kind === 'table' && !(relation.schema === undefined && commonTableExpressionNames.some((name) => isSameName(name, relation.name as string)));
+		relation.kind === 'table'
+		&& !(relation.schema === undefined
+			&& commonTableExpressionNames.some((name) => isSameName(name, relation.name as string)));
 	const relations = found.filter(isReal);
 	const columns: { relation: ScopeRelation; name: string }[] = [];
 	for (const { reference, level } of unqualified) {
@@ -550,40 +664,59 @@ export function readStatementNames(source: string, root: CstNode): StatementName
 		const token = reference.children[0] as CstToken;
 		if (token.tokenClass !== 'identifier' && token.tokenClass !== 'quoted_identifier') continue;
 		const name = reader.nameOf(token);
-		if (outputNames.some((output) => isSameName(output, name)) || nameRules.systemColumns.has(nameRules.nameKey(name))) continue;
+		if (
+			outputNames.some((output) => isSameName(output, name)) || nameRules.systemColumns.has(nameRules.nameKey(name))
+		) continue;
 		columns.push({ relation: level[0], name });
 	}
 	for (const reference of findAll(root, 'expr')) {
 		const names = childNodes(reference, 'nm');
-		if (names.length < 2 || names.length !== reference.children.length - (names.length - 1) || hasMissingToken(reference)) continue;
+		if (
+			names.length < 2 || names.length !== reference.children.length - (names.length - 1) || hasMissingToken(reference)
+		) continue;
 		const parts = names.map((name) => reader.nameIn(name));
 		if (parts.some((part) => part === undefined)) continue;
 		const [schema, qualifier, name] = parts.length === 3 ? (parts as string[]) : [undefined, ...(parts as string[])];
 		const relation = relations.find((candidate) =>
 			candidate.alias !== undefined
 				? schema === undefined && isSameName(candidate.alias, qualifier as string)
-				: isSameName(candidate.name as string, qualifier as string) && (schema === undefined || (candidate.schema !== undefined && isSameName(candidate.schema, schema))),
+				: isSameName(candidate.name as string, qualifier as string)
+					&& (schema === undefined || (candidate.schema !== undefined && isSameName(candidate.schema, schema)))
 		);
-		if (relation !== undefined && !nameRules.systemColumns.has(nameRules.nameKey(name as string))) columns.push({ relation, name: name as string });
+		if (relation !== undefined && !nameRules.systemColumns.has(nameRules.nameKey(name as string))) {
+			columns.push({ relation, name: name as string });
+		}
 	}
 	// The column list of INSERT and the SET targets of UPDATE belong to the target, the first relation of the statement.
 	for (const { node, relations: own } of targets) {
 		const target = own.find(isReal);
 		const change = changeKindOf(node);
 		if (target === undefined || change === undefined) continue;
-		if (change === 'insert') for (const name of reader.nameList(childOfKind(childOfKind(node, 'idlist_opt') ?? node, 'idlist'), 'nm')) columns.push({ relation: target, name });
+		if (change === 'insert') {
+			for (const name of reader.nameList(childOfKind(childOfKind(node, 'idlist_opt') ?? node, 'idlist'), 'nm')) {
+				columns.push({ relation: target, name });
+			}
+		}
 		const setlist = childOfKind(node, 'setlist');
 		if (change === 'update' && setlist !== undefined) {
 			for (const item of listItems(setlist, 'nm')) {
 				const name = reader.nameIn(item);
 				if (name !== undefined) columns.push({ relation: target, name });
 			}
-			for (const list of findAll(setlist, 'idlist')) for (const name of reader.nameList(list, 'nm')) columns.push({ relation: target, name });
+			for (const list of findAll(setlist, 'idlist')) {
+				for (const name of reader.nameList(list, 'nm')) columns.push({ relation: target, name });
+			}
 		}
 	}
 
 	const create = findAll(root, 'create_table')[0];
-	const createdName = create !== undefined ? reader.table(rangeOf(create), [childOfKind(create, 'nm'), childOfKind(create, 'dbnm')].filter((node): node is CstNode => node !== undefined), undefined) : undefined;
+	const createdName = create !== undefined
+		? reader.table(
+			rangeOf(create),
+			[childOfKind(create, 'nm'), childOfKind(create, 'dbnm')].filter((node): node is CstNode => node !== undefined),
+			undefined,
+		)
+		: undefined;
 	if (create === undefined || createdName === undefined) return { relations, columns };
 	const createdColumns: { name: string; type?: string }[] = [];
 	const args = findAll(root, 'create_table_args')[0];
@@ -592,7 +725,9 @@ export function readStatementNames(source: string, root: CstNode): StatementName
 		if (name === undefined) continue;
 		const typeNode = childOfKind(definition, 'typetoken');
 		const typeTokens = typeNode !== undefined ? tokensOf(typeNode) : [];
-		const type = typeTokens.length > 0 ? source.slice(typeTokens[0].start, typeTokens[typeTokens.length - 1].end).replace(/\s+/g, ' ') : undefined;
+		const type = typeTokens.length > 0
+			? source.slice(typeTokens[0].start, typeTokens[typeTokens.length - 1].end).replace(/\s+/g, ' ')
+			: undefined;
 		createdColumns.push(type !== undefined ? { name, type } : { name });
 	}
 	return { relations, columns, created: { relation: createdName, columns: createdColumns } };

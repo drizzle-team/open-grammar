@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readDocument, type DocumentKnowledge, type KnownRelation, type TextRange } from '../shared/postgres.ts';
+import { type DocumentKnowledge, type KnownRelation, readDocument, type TextRange } from '../shared/postgres.ts';
 
 function relationOf(knowledge: DocumentKnowledge, name: string, schema?: string): KnownRelation | undefined {
 	return knowledge.relations.find((relation) => relation.name === name && relation.schema === schema);
@@ -9,15 +9,21 @@ function relationOf(knowledge: DocumentKnowledge, name: string, schema?: string)
 /** The columns of a relation as "name type origin", or "name origin" without a type. */
 function columnsOf(text: string, name: string, schema?: string, ignore?: TextRange): string[] | undefined {
 	const relation = relationOf(readDocument(text, ignore), name, schema);
-	return relation?.columns.map((column) => [column.name, column.type, column.origin].filter((part) => part !== undefined).join(' '));
+	return relation?.columns.map((column) =>
+		[column.name, column.type, column.origin].filter((part) => part !== undefined).join(' ')
+	);
 }
 
 function names(text: string): string[] {
-	return readDocument(text).relations.map((relation) => (relation.schema !== undefined ? `${relation.schema}.${relation.name}` : relation.name));
+	return readDocument(text).relations.map((
+		relation,
+	) => (relation.schema !== undefined ? `${relation.schema}.${relation.name}` : relation.name));
 }
 
 test('document: CREATE TABLE gives its columns with the written types', () => {
-	const knowledge = readDocument('create table audit_log (id bigint primary key, "Actor" text, at timestamp with time zone, tags varchar(20)[])');
+	const knowledge = readDocument(
+		'create table audit_log (id bigint primary key, "Actor" text, at timestamp with time zone, tags varchar(20)[])',
+	);
 	assert.deepEqual(relationOf(knowledge, 'audit_log'), {
 		name: 'audit_log',
 		kind: 'table',
@@ -33,7 +39,11 @@ test('document: CREATE TABLE gives its columns with the written types', () => {
 });
 
 test('document: names are downcased unless quoted, and no schema is guessed', () => {
-	assert.deepEqual(names('CREATE TABLE Users (Id int); CREATE TABLE "Mixed" (a int); SELECT * FROM Public.Orders'), ['users', 'Mixed', 'public.orders']);
+	assert.deepEqual(names('CREATE TABLE Users (Id int); CREATE TABLE "Mixed" (a int); SELECT * FROM Public.Orders'), [
+		'users',
+		'Mixed',
+		'public.orders',
+	]);
 	assert.deepEqual(columnsOf('CREATE TABLE Users (Id int)', 'users'), ['id int definition']);
 });
 
@@ -58,9 +68,17 @@ test('document: a temporary table is a table', () => {
 });
 
 test('document: a view gives the output names of its query, or its column list', () => {
-	assert.deepEqual(columnsOf('create view v as select id, name as label, count(*), price::numeric from items', 'v'), ['id definition', 'label definition', 'count definition', 'price definition']);
+	assert.deepEqual(columnsOf('create view v as select id, name as label, count(*), price::numeric from items', 'v'), [
+		'id definition',
+		'label definition',
+		'count definition',
+		'price definition',
+	]);
 	assert.deepEqual(columnsOf('create view v (x, y) as select a, b from items', 'v'), ['x definition', 'y definition']);
-	assert.equal(relationOf(readDocument('create materialized view m as select 1 as one'), 'm')?.kind, 'materialized view');
+	assert.equal(
+		relationOf(readDocument('create materialized view m as select 1 as one'), 'm')?.kind,
+		'materialized view',
+	);
 });
 
 test('document: CREATE TABLE AS and SELECT INTO take the columns, also through * of a known table', () => {
@@ -78,28 +96,44 @@ test('document: LIKE, INHERITS, PARTITION OF and OF type take the columns that t
 		create table copied (like base, note text);
 		create table part partition of base for values from (1) to (10);
 		create table typed of pair`;
-	assert.deepEqual(columnsOf(text, 'child'), ['id int definition', 'created_at timestamptz definition', 'extra text definition']);
-	assert.deepEqual(columnsOf(text, 'copied'), ['id int definition', 'created_at timestamptz definition', 'note text definition']);
+	assert.deepEqual(columnsOf(text, 'child'), [
+		'id int definition',
+		'created_at timestamptz definition',
+		'extra text definition',
+	]);
+	assert.deepEqual(columnsOf(text, 'copied'), [
+		'id int definition',
+		'created_at timestamptz definition',
+		'note text definition',
+	]);
 	assert.deepEqual(columnsOf(text, 'part'), ['id int definition', 'created_at timestamptz definition']);
 	assert.deepEqual(columnsOf(text, 'typed'), ['left_value int definition', 'right_value int definition']);
 	assert.equal(relationOf(readDocument(text), 'child')?.isComplete, true);
 });
 
 test('document: a foreign table and a sequence', () => {
-	const knowledge = readDocument('create foreign table remote_users (id int, name text) server s; create sequence order_numbers');
+	const knowledge = readDocument(
+		'create foreign table remote_users (id int, name text) server s; create sequence order_numbers',
+	);
 	assert.equal(relationOf(knowledge, 'remote_users')?.kind, 'foreign table');
-	assert.deepEqual(columnsOf('create foreign table remote_users (id int) server s', 'remote_users'), ['id int definition']);
+	assert.deepEqual(columnsOf('create foreign table remote_users (id int) server s', 'remote_users'), [
+		'id int definition',
+	]);
 	assert.equal(relationOf(knowledge, 'order_numbers')?.kind, 'sequence');
 });
 
 test('document: CREATE SCHEMA gives the schema, and its elements are in it', () => {
-	const knowledge = readDocument('create schema billing create table invoices (id int) create view open_invoices as select id from invoices');
+	const knowledge = readDocument(
+		'create schema billing create table invoices (id int) create view open_invoices as select id from invoices',
+	);
 	assert.deepEqual(knowledge.schemas, [{ name: 'billing', origin: 'definition' }]);
 	assert.deepEqual(names('create schema billing create table invoices (id int)'), ['billing.invoices']);
 });
 
 test('document: DROP SCHEMA removes the schema and its objects, and RENAME moves them', () => {
-	assert.deepEqual(names('create schema s; create table s.t (a int); create table u (a int); drop schema s cascade'), ['u']);
+	assert.deepEqual(names('create schema s; create table s.t (a int); create table u (a int); drop schema s cascade'), [
+		'u',
+	]);
 	const renamed = readDocument('create schema s; create table s.t (a int); alter schema s rename to r');
 	assert.deepEqual(renamed.schemas, [{ name: 'r', origin: 'definition' }]);
 	assert.deepEqual(renamed.relations.map((relation) => relation.schema), ['r']);
@@ -138,23 +172,39 @@ test('document: functions, procedures and aggregates with a short signature', ()
 });
 
 test('document: a schema-qualified call is a known function, an unqualified call is not', () => {
-	assert.deepEqual(readDocument('select util.slugify(name), lower(name), pg_catalog.upper(name) from t').functions, [{ name: 'slugify', schema: 'util', origin: 'usage' }]);
+	assert.deepEqual(readDocument('select util.slugify(name), lower(name), pg_catalog.upper(name) from t').functions, [{
+		name: 'slugify',
+		schema: 'util',
+		origin: 'usage',
+	}]);
 });
 
 test('document: INSERT gives its column list and the ON CONFLICT columns', () => {
-	const text = 'insert into events (kind, payload) values (1, 2) on conflict (event_id) do update set seen = excluded.seen, count = events.count + 1';
-	assert.deepEqual(columnsOf(text, 'events'), ['kind usage', 'payload usage', 'event_id usage', 'seen usage', 'count usage']);
+	const text =
+		'insert into events (kind, payload) values (1, 2) on conflict (event_id) do update set seen = excluded.seen, count = events.count + 1';
+	assert.deepEqual(columnsOf(text, 'events'), [
+		'kind usage',
+		'payload usage',
+		'event_id usage',
+		'seen usage',
+		'count usage',
+	]);
 });
 
 test('document: UPDATE SET, WHERE and MERGE give columns of the target', () => {
-	assert.deepEqual(columnsOf('update accounts set balance = balance - 1 where id = 7', 'accounts'), ['balance usage', 'id usage']);
-	const merge = 'merge into stock s using deliveries d on d.item = s.item when matched then update set amount = s.amount + d.amount when not matched then insert (item, amount) values (d.item, d.amount)';
+	assert.deepEqual(columnsOf('update accounts set balance = balance - 1 where id = 7', 'accounts'), [
+		'balance usage',
+		'id usage',
+	]);
+	const merge =
+		'merge into stock s using deliveries d on d.item = s.item when matched then update set amount = s.amount + d.amount when not matched then insert (item, amount) values (d.item, d.amount)';
 	assert.deepEqual(columnsOf(merge, 'stock'), ['item usage', 'amount usage']);
 	assert.deepEqual(columnsOf(merge, 'deliveries'), ['item usage', 'amount usage']);
 });
 
 test('document: a qualified reference gives the column of the relation that the alias or the name stands for', () => {
-	const text = 'select u.name, orders.total, public.items.price from users u join orders on orders.user_id = u.id, public.items';
+	const text =
+		'select u.name, orders.total, public.items.price from users u join orders on orders.user_id = u.id, public.items';
 	assert.deepEqual(columnsOf(text, 'users'), ['id usage', 'name usage']);
 	assert.deepEqual(columnsOf(text, 'orders'), ['user_id usage', 'total usage']);
 	assert.deepEqual(columnsOf(text, 'items', 'public'), ['price usage']);
@@ -167,11 +217,15 @@ test('document: an unqualified column belongs to the relation only when FROM hol
 });
 
 test('document: a correlated subquery resolves the outer alias', () => {
-	assert.deepEqual(columnsOf('select * from users u where exists (select 1 from orders o where o.user_id = u.id)', 'users'), ['id usage']);
+	assert.deepEqual(
+		columnsOf('select * from users u where exists (select 1 from orders o where o.user_id = u.id)', 'users'),
+		['id usage'],
+	);
 });
 
 test('document: no column is learned from a CTE, a subquery or a function in FROM', () => {
-	const text = 'with recent as (select id from orders) select r.id, r.extra, s.x, g.n from recent r, (select 1 as x) s, generate_series(1, 2) g(n)';
+	const text =
+		'with recent as (select id from orders) select r.id, r.extra, s.x, g.n from recent r, (select 1 as x) s, generate_series(1, 2) g(n)';
 	assert.deepEqual(names(text), ['orders']);
 	assert.deepEqual(columnsOf(text, 'orders'), ['id usage']);
 	assert.deepEqual(columnsOf('with recent as (select 1 as total) select total from recent', 'recent'), undefined);
@@ -187,7 +241,13 @@ test('document: CREATE INDEX, REFERENCES, COMMENT ON COLUMN and ALTER TABLE name
 		create table lines (order_id int references orders (id));
 		comment on column orders.total is 'Sum';
 		alter table orders alter column status set default 'new'`;
-	assert.deepEqual(columnsOf(text, 'orders'), ['user_id usage', 'note usage', 'id usage', 'total usage', 'status usage']);
+	assert.deepEqual(columnsOf(text, 'orders'), [
+		'user_id usage',
+		'note usage',
+		'id usage',
+		'total usage',
+		'status usage',
+	]);
 });
 
 test('document: TRUNCATE, LOCK and COPY name relations', () => {

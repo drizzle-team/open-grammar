@@ -1,9 +1,17 @@
-import type { CstElement, CstNode } from '../../../shared/parser/types.ts';
-import { childrenOf, formatText as formatWith, innermost, isOfKind, type FormatDialect, type FormatOptions, type FormatRules } from '../../../shared/format/format.ts';
+import {
+	childrenOf,
+	type FormatDialect,
+	type FormatOptions,
+	type FormatRules,
+	formatText as formatWith,
+	innermost,
+	isOfKind,
+} from '../../../shared/format/format.ts';
 import { GramLayout, type GramRuleNames } from '../../../shared/format/gram-layout.ts';
-import { concat, group, hardLine, indent, join, line, type Layout } from '../../../shared/format/layout.ts';
-import { highlightRules } from './highlight.ts';
+import { concat, group, hardLine, indent, join, type Layout, line } from '../../../shared/format/layout.ts';
+import type { CstElement, CstNode } from '../../../shared/parser/types.ts';
 import { parse, tokenize } from './dialect.ts';
+import { highlightRules } from './highlight.ts';
 
 export type { FormatOptions };
 
@@ -13,8 +21,24 @@ const rules: FormatRules = {
 	highlight: highlightRules,
 	punctuation: { SINGLE_COLON: ':', SORTED_LIST: '(', EXPLAIN_OPTIONS: '(' },
 	attachedParenthesisRules: new Set([
-		'func_application', 'func_expr_common_subexpr', 'AexprConst', 'SimpleTypename', 'BitWithLength', 'CharacterWithLength', 'ConstDatetime',
-		'opt_repeatable_clause', 'row', 'qualified_row', 'c_expr', 'rollup_clause', 'cube_clause', 'qual_Op', 'qual_all_Op', 'subquery_Op', 'Typename', 'param_list',
+		'func_application',
+		'func_expr_common_subexpr',
+		'AexprConst',
+		'SimpleTypename',
+		'BitWithLength',
+		'CharacterWithLength',
+		'ConstDatetime',
+		'opt_repeatable_clause',
+		'row',
+		'qualified_row',
+		'c_expr',
+		'rollup_clause',
+		'cube_clause',
+		'qual_Op',
+		'qual_all_Op',
+		'subquery_Op',
+		'Typename',
+		'param_list',
 	]),
 	attachedRules: new Set(['opt_type_modifiers', 'opt_float', 'func_args', 'opt_func_arguments', 'param_list']),
 	separateWords: new Set(['FOR', 'WHEN', 'AS', ',']),
@@ -24,7 +48,15 @@ const rules: FormatRules = {
 	signRules: new Set(['a_expr', 'b_expr', 'NumericOnly', 'SignedIconst', 'opt_slice_bound']),
 	expressionRules: new Set(['a_expr', 'b_expr']),
 	breakingOperators: new Set(['+', '-', '*', '/', '%', '^', 'Op', 'POWER_OF', 'INTEGER_DIVISION', 'BITWISE_OPERATOR']),
-	clauseRules: new Set(['select_no_parens', 'simple_select', 'values_clause', 'InsertStmt', 'UpdateStmt', 'DeleteStmt', 'MergeIntoStmt']),
+	clauseRules: new Set([
+		'select_no_parens',
+		'simple_select',
+		'values_clause',
+		'InsertStmt',
+		'UpdateStmt',
+		'DeleteStmt',
+		'MergeIntoStmt',
+	]),
 	columnListRules: new Set(['OptTableElementList', 'TableElementList']),
 	optionListRules: new Set(),
 	ownLineRules: new Set(),
@@ -57,13 +89,38 @@ const names: GramRuleNames = {
 	writeTarget: 'relation_expr_opt_alias',
 	withClause: 'with_clause',
 	fromClauses: new Set(['from_clause', 'using_clause']),
-	clauses: new Set(['where_clause', 'group_clause', 'having_clause', 'window_clause', 'qualify_clause', 'sample_clause', 'sort_clause', 'returning_clause']),
+	clauses: new Set([
+		'where_clause',
+		'group_clause',
+		'having_clause',
+		'window_clause',
+		'qualify_clause',
+		'sample_clause',
+		'sort_clause',
+		'returning_clause',
+	]),
 	whereOrCurrent: 'where_or_current_clause',
 	onConflict: 'opt_on_conflict',
 	setList: 'set_clause_list_opt_comma',
 	clauseParts: new Set([
-		'with_clause', 'from_clause', 'using_clause', 'where_clause', 'group_clause', 'having_clause', 'window_clause', 'qualify_clause', 'sample_clause', 'sort_clause',
-		'returning_clause', 'where_or_current_clause', 'opt_on_conflict', 'merge_match_list', 'select_clause', 'select_no_parens', 'simple_select', 'values_clause',
+		'with_clause',
+		'from_clause',
+		'using_clause',
+		'where_clause',
+		'group_clause',
+		'having_clause',
+		'window_clause',
+		'qualify_clause',
+		'sample_clause',
+		'sort_clause',
+		'returning_clause',
+		'where_or_current_clause',
+		'opt_on_conflict',
+		'merge_match_list',
+		'select_clause',
+		'select_no_parens',
+		'simple_select',
+		'values_clause',
 	]),
 	joinedTable: 'joined_table',
 	joinQualifier: 'join_qual',
@@ -98,9 +155,14 @@ class DuckdbLayout extends GramLayout {
 		if (previous === '*' && next === 'COLUMNS') return '';
 		if (next === '(' && parent.kind === 'tablesample_entry') return isOfKind(left, 'opt_sample_func') ? '' : ' ';
 		// The lexer reads `**-` as the operator `**` and a sign, and `** -` as the operator POWER_OF.
-		if (previousToken.tokenClass === 'operator' && (next === '-' || next === '+') && previousToken.end === nextToken.start) return '';
+		if (
+			previousToken.tokenClass === 'operator' && (next === '-' || next === '+') && previousToken.end === nextToken.start
+		) return '';
 		// A list literal is no subscript, so it has a space after a word.
-		if (next === '[' && this.parenthesisOwner(right.type === 'node' ? right : parent) === 'list_expr' && !['(', '[', '{', '.'].includes(previous)) return ' ';
+		if (
+			next === '[' && this.parenthesisOwner(right.type === 'node' ? right : parent) === 'list_expr'
+			&& !['(', '[', '{', '.'].includes(previous)
+		) return ' ';
 		return super.separator(left, right, parent);
 	}
 
@@ -114,7 +176,10 @@ class DuckdbLayout extends GramLayout {
 	statementClauses(node: CstNode, children: readonly CstElement[]): Layout[] {
 		if (node.kind === 'MergeIntoStmt') return this.merge(node, children);
 		if (node.kind === 'simple_select' && this.isToken(children[0], 'FROM')) return this.fromFirst(node, children);
-		if (node.kind === 'simple_select' && children[0].type === 'node' && (children[0].kind === 'pivot_keyword' || children[0].kind === 'unpivot_keyword')) return this.pivot(node, children);
+		if (
+			node.kind === 'simple_select' && children[0].type === 'node'
+			&& (children[0].kind === 'pivot_keyword' || children[0].kind === 'unpivot_keyword')
+		) return this.pivot(node, children);
 		return super.statementClauses(node, children);
 	}
 
@@ -159,7 +224,11 @@ class DuckdbLayout extends GramLayout {
 		const qualifier = children[using + 2] as CstNode;
 		const [on, condition] = childrenOf(qualifier);
 		const table = this.sequence(children.slice(using, using + 2), node);
-		result.push(this.isToken(on, 'ON') ? group(table, indent(line, this.build(on), ' ', this.content(condition))) : concat([table, ' ', this.build(qualifier)]));
+		result.push(
+			this.isToken(on, 'ON')
+				? group(table, indent(line, this.build(on), ' ', this.content(condition)))
+				: concat([table, ' ', this.build(qualifier)]),
+		);
 		for (const child of children.slice(using + 3)) result.push(...this.clausePart(child));
 		return result;
 	}
@@ -170,7 +239,10 @@ class DuckdbLayout extends GramLayout {
 			const clause = innermost(item) as CstNode;
 			const parts = childrenOf(clause);
 			const then = parts.findIndex((part) => this.isToken(part, 'THEN'));
-			return group(this.sequence(parts.slice(0, then + 1), clause), indent(line, this.sequence(parts.slice(then + 1), clause)));
+			return group(
+				this.sequence(parts.slice(0, then + 1), clause),
+				indent(line, this.sequence(parts.slice(then + 1), clause)),
+			);
 		});
 	}
 }

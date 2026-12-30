@@ -1,6 +1,6 @@
-import { rightSideOfRule, type Tables } from '../../../../shared/parser/tables.ts';
-import { firstToken, type BuildContext as SharedBuildContext } from '../../../../shared/ast/cst.ts';
+import { type BuildContext as SharedBuildContext, firstToken } from '../../../../shared/ast/cst.ts';
 import type { ChildAt, ChildKind, ChildOf } from '../../../../shared/ast/typed-cst.ts';
+import { rightSideOfRule, type Tables } from '../../../../shared/parser/tables.ts';
 import type { CstElement, CstNode, CstToken, LexToken } from '../../../../shared/parser/types.ts';
 import { tokenize, tokenValue } from '../lexer.ts';
 import { filterTokens } from '../token-filter.ts';
@@ -32,7 +32,9 @@ export function readAlternativeIndexes(tables: Tables, reference: Tables = table
 }
 
 function productionText(tables: Tables, rule: number): string {
-	return `${tables.symbolNames[tables.r1[rule]]}: ${Array.from(rightSideOfRule(tables, rule), (symbol) => tables.symbolNames[symbol]).join(' ')}`;
+	return `${tables.symbolNames[tables.r1[rule]]}: ${
+		Array.from(rightSideOfRule(tables, rule), (symbol) => tables.symbolNames[symbol]).join(' ')
+	}`;
 }
 
 /** The alternative index of the production of a node, counted from 0 over the alternatives of its rule. Pass `readAlternativeIndexes` the tables of the node. */
@@ -63,7 +65,13 @@ export function locationOf(element: CstElement): number {
  * has a nonterminal between the items or more than 3 symbols, as in `values_clause , ( expr_list )`.
  * A test computes the set from the tables.
  */
-export const nestedListKinds: ReadonlySet<string> = new Set(['opt_array_bounds', 'pub_except_obj_list', 'routine_body_stmt_list', 'transform_type_list', 'values_clause']);
+export const nestedListKinds: ReadonlySet<string> = new Set([
+	'opt_array_bounds',
+	'pub_except_obj_list',
+	'routine_body_stmt_list',
+	'transform_type_list',
+	'values_clause',
+]);
 
 /**
  * The child nodes of a node that have the given kind, for example the items of a list node.
@@ -125,7 +133,13 @@ export function valueOf(source: string, token: CstToken): string {
 		const value = filterTokens(text, covered).tokens[0]?.value;
 		if (value !== undefined) return value;
 	}
-	return tokenValue(source, { kind: token.kind, start: token.start, end: token.end, tokenClass: token.tokenClass, isTrivia: false });
+	return tokenValue(source, {
+		kind: token.kind,
+		start: token.start,
+		end: token.end,
+		tokenClass: token.tokenClass,
+		isTrivia: false,
+	});
 }
 
 /** The value of the only token of a word node such as ColId, name or NonReservedWord. */
@@ -154,7 +168,14 @@ function leftmost(first: number, second: number): number {
 }
 
 /** The SQL/JSON functions whose parse nodes have no case in exprLocation, so they have no location. */
-const unlocatedFunctionKeywords = new Set(['JSON', 'JSON_EXISTS', 'JSON_QUERY', 'JSON_SCALAR', 'JSON_SERIALIZE', 'JSON_VALUE']);
+const unlocatedFunctionKeywords = new Set([
+	'JSON',
+	'JSON_EXISTS',
+	'JSON_QUERY',
+	'JSON_SCALAR',
+	'JSON_SERIALIZE',
+	'JSON_VALUE',
+]);
 
 function hasSubscript(alternatives: Int16Array, indirection: CstElement): boolean {
 	if (indirection.type === 'token') return false;
@@ -193,7 +214,9 @@ export function expressionLocation(alternatives: Int16Array, element: CstElement
 		if (current.kind === 'c_expr') {
 			switch (alternatives[current.production]) {
 				case 0:
-					return first.type === 'node' && first.children.length === 2 && hasSubscript(alternatives, first.children[1]) ? passed : leftmost(passed, current.start);
+					return first.type === 'node' && first.children.length === 2 && hasSubscript(alternatives, first.children[1])
+						? passed
+						: leftmost(passed, current.start);
 				case 2:
 					return hasTokens(current.children[1]) ? passed : leftmost(passed, current.start);
 				case 3:
@@ -202,7 +225,8 @@ export function expressionLocation(alternatives: Int16Array, element: CstElement
 					continue;
 				case 5: {
 					const inner = first.type === 'node' ? first.children[0] : undefined;
-					const isUnlocated = isNode(inner) && inner.kind === 'func_expr_common_subexpr' && unlocatedFunctionKeywords.has(firstToken(inner)?.kind ?? '');
+					const isUnlocated = isNode(inner) && inner.kind === 'func_expr_common_subexpr'
+						&& unlocatedFunctionKeywords.has(firstToken(inner)?.kind ?? '');
 					return isUnlocated ? passed : leftmost(passed, current.start);
 				}
 				case 7:
@@ -217,7 +241,9 @@ export function expressionLocation(alternatives: Int16Array, element: CstElement
 			continue;
 		}
 		const second = current.children[1];
-		if (first.type === 'node' && first.kind === 'row') return leftmost(passed, leftmost(second.start, rowLocation(alternatives, first)));
+		if (first.type === 'node' && first.kind === 'row') {
+			return leftmost(passed, leftmost(second.start, rowLocation(alternatives, first)));
+		}
 		if (!isExpression(first)) return leftmost(passed, current.start);
 		if (second.type === 'token' && second.kind === 'AT') {
 			const third = current.children[2];

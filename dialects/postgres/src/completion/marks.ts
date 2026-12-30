@@ -101,7 +101,9 @@ export const completionRules: CompletionRules = {
 	// EXISTS is the one call that `c_expr` holds.
 	callKeywords: ['EXISTS'],
 	lookaheadSources,
-	lookaheadForms: Object.fromEntries(Object.entries(lookaheadSources).map(([lookahead, source]) => [source, [source, lookahead]])),
+	lookaheadForms: Object.fromEntries(
+		Object.entries(lookaheadSources).map(([lookahead, source]) => [source, [source, lookahead]]),
+	),
 	lookaheadKind,
 	dotKind: '.',
 	nameQuotes: { '"': '"' },
@@ -109,7 +111,10 @@ export const completionRules: CompletionRules = {
 		if (position === 'name' && last !== undefined && schemaKeywordTokens.has(last)) return 'schema';
 		if (position === 'cursor' && last === 'DECLARE') return 'name';
 		// ALTER TABLE names an existing column after RENAME COLUMN, DROP COLUMN and ALTER COLUMN.
-		if (position === 'name' && last === 'COLUMN' && before[0]?.kind === 'ALTER' && (beforeLast === 'RENAME' || beforeLast === 'DROP' || beforeLast === 'ALTER')) return 'column';
+		if (
+			position === 'name' && last === 'COLUMN' && before[0]?.kind === 'ALTER'
+			&& (beforeLast === 'RENAME' || beforeLast === 'DROP' || beforeLast === 'ALTER')
+		) return 'column';
 		if (position === 'name') return sessionNameKindAfter(beforeLast, last);
 		return undefined;
 	},
@@ -117,8 +122,26 @@ export const completionRules: CompletionRules = {
 	// The list for a schema description without functions: a description with functions names the built-in ones too.
 	builtInFunctions: {
 		names: [
-			'count', 'sum', 'avg', 'min', 'max', 'round', 'abs', 'lower', 'upper', 'length', 'now', 'date_trunc', 'to_char', 'concat', 'string_agg', 'array_agg',
-			'jsonb_agg', 'jsonb_build_object', 'row_number', 'gen_random_uuid',
+			'count',
+			'sum',
+			'avg',
+			'min',
+			'max',
+			'round',
+			'abs',
+			'lower',
+			'upper',
+			'length',
+			'now',
+			'date_trunc',
+			'to_char',
+			'concat',
+			'string_agg',
+			'array_agg',
+			'jsonb_agg',
+			'jsonb_build_object',
+			'row_number',
+			'gen_random_uuid',
 		],
 		isInEveryDatabase: false,
 	},

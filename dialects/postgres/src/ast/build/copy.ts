@@ -1,6 +1,6 @@
-import type { CstNodes } from '../../generated/cst.ts';
-import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
 import { childOf, createNode, findChild, hasToken, productionOf } from '../../../../../shared/ast/cst.ts';
+import type { CstNodes } from '../../generated/cst.ts';
+import { type BuildContext, childrenOfKind, wordOf } from '../cst.ts';
 import type { StringLiteral } from '../types/expressions.ts';
 import type { Copy, UtilityOption } from '../types/utility.ts';
 import { buildStringLiteral } from './expressions.ts';
@@ -17,16 +17,24 @@ export function buildCopy(ctx: BuildContext, node: CstNodes['CopyStmt']): Copy {
 	const options: UtilityOption[] = [];
 	const binary = findChild(node, 'opt_binary');
 	if (binary !== null && binary.children.length > 0) {
-		options.push(stringOption(binary, 'format', createNode<StringLiteral>(binary, { kind: 'stringLiteral', value: 'binary' })));
+		options.push(
+			stringOption(binary, 'format', createNode<StringLiteral>(binary, { kind: 'stringLiteral', value: 'binary' })),
+		);
 	}
 	const delimiter = findChild(node, 'copy_delimiter');
-	if (delimiter !== null && delimiter.children.length > 0) options.push(stringOption(delimiter, 'delimiter', buildStringLiteral(ctx, childOf(delimiter, 'Sconst'))));
+	if (delimiter !== null && delimiter.children.length > 0) {
+		options.push(stringOption(delimiter, 'delimiter', buildStringLiteral(ctx, childOf(delimiter, 'Sconst'))));
+	}
 	const copyOptions = childOf(node, 'copy_options');
 	const genericList = findChild(copyOptions, 'copy_generic_opt_list');
 	if (genericList !== null) {
 		options.push(...buildCopyGenericOptions(ctx, genericList));
 	} else {
-		options.push(...childrenOfKind(childOf(copyOptions, 'copy_opt_list'), 'copy_opt_item').map((item) => buildCopyOldOption(ctx, item)));
+		options.push(
+			...childrenOfKind(childOf(copyOptions, 'copy_opt_list'), 'copy_opt_item').map((item) =>
+				buildCopyOldOption(ctx, item)
+			),
+		);
 	}
 	const relation = findChild(node, 'qualified_name');
 	const columnList = findChild(node, 'opt_column_list');

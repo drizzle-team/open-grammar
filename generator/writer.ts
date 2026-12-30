@@ -1,7 +1,7 @@
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { findCalls, skipBraces, skipComment, skipQuoted, type CFunction } from './c-text.ts';
+import { type CFunction, findCalls, skipBraces, skipComment, skipQuoted } from './c-text.ts';
 import type { Grammar, KeywordDeclaration, Production } from './grammar-reader.ts';
 import { punctuationWords } from './rules.ts';
 import { upstreamHash } from './upstream-hash.ts';
@@ -33,14 +33,19 @@ function indentComment(comment: SourceComment, tabs: string): string {
 		.map((line, index) => {
 			if (index === 0) return `${tabs}${line}`;
 			if (line.trim() === '') return '';
-			return !comment.isTrailing && line.startsWith(comment.indent) ? `${tabs}${line.slice(comment.indent.length)}` : `${tabs} ${line.trimStart()}`;
+			return !comment.isTrailing && line.startsWith(comment.indent)
+				? `${tabs}${line.slice(comment.indent.length)}`
+				: `${tabs} ${line.trimStart()}`;
 		})
 		.join('\n');
 }
 
 /** Comments on their own lines, with the empty lines of the source between them. */
 export function commentLines(comments: readonly SourceComment[], tabs: string, isFirstSpaced = false): string[] {
-	return comments.flatMap((comment, index) => [...((index > 0 || isFirstSpaced) && comment.hasBlankLineBefore ? [''] : []), indentComment(comment, tabs)]);
+	return comments.flatMap((
+		comment,
+		index,
+	) => [...((index > 0 || isFirstSpaced) && comment.hasBlankLineBefore ? [''] : []), indentComment(comment, tabs)]);
 }
 
 export function trailingText(comments: readonly SourceComment[], tabs: string): string {
@@ -64,14 +69,14 @@ export interface RuleComments {
 /** A piece of TypeScript that the printer puts on one line or splits over several lines. */
 export type Code =
 	| {
-			readonly call: string;
-			readonly args: readonly Code[];
-			readonly isFlat?: boolean;
-			/** Several arguments per line, up to the line width. */
-			readonly isFilled?: boolean;
-			/** The comments of each argument. They put each argument on its own line. */
-			readonly comments?: readonly AlternativeComments[];
-	  }
+		readonly call: string;
+		readonly args: readonly Code[];
+		readonly isFlat?: boolean;
+		/** Several arguments per line, up to the line width. */
+		readonly isFilled?: boolean;
+		/** The comments of each argument. They put each argument on its own line. */
+		readonly comments?: readonly AlternativeComments[];
+	}
 	| string;
 
 const lineWidth = 120;
@@ -105,14 +110,13 @@ export function printCode(code: Code, indent: number, prefixLength: number): str
 		return `${code.call}(${printCode(code.args[0], indent, prefixLength + code.call.length + 1)})`;
 	}
 	const tabs = '\t'.repeat(indent + 1);
-	const lines =
-		code.isFilled === true
-			? fillLines(code.args.map(flatText), tabs)
-			: code.args.flatMap((arg, index) => {
-					const comments = code.comments?.[index];
-					const line = `${tabs}${printCode(arg, indent + 1, 0)},${trailingText(comments?.trailing ?? [], tabs)}`;
-					return [...commentLines(comments?.leading ?? [], tabs), line];
-				});
+	const lines = code.isFilled === true
+		? fillLines(code.args.map(flatText), tabs)
+		: code.args.flatMap((arg, index) => {
+			const comments = code.comments?.[index];
+			const line = `${tabs}${printCode(arg, indent + 1, 0)},${trailingText(comments?.trailing ?? [], tabs)}`;
+			return [...commentLines(comments?.leading ?? [], tabs), line];
+		});
 	return `${code.call}(\n${lines.join('\n')}\n${'\t'.repeat(indent)})`;
 }
 
@@ -135,8 +139,14 @@ export function ruleBody(
 ): Code {
 	const sequenceOf = (alternative: Alternative): Code => {
 		const items = alternative.symbols.map(symbol);
-		const plain: Code = items.length === 0 ? 'nothing' : items.length === 1 ? items[0] : { call: 'sequence', args: items, isFlat: true };
-		return alternative.precedenceSymbol === undefined ? plain : { call: 'bindsLike', args: [symbol(alternative.precedenceSymbol), plain] };
+		const plain: Code = items.length === 0
+			? 'nothing'
+			: items.length === 1
+			? items[0]
+			: { call: 'sequence', args: items, isFlat: true };
+		return alternative.precedenceSymbol === undefined
+			? plain
+			: { call: 'bindsLike', args: [symbol(alternative.precedenceSymbol), plain] };
 	};
 	const choiceOf = (list: readonly Alternative[]): Code => {
 		if (list.length === 1) return sequenceOf(list[0]);
@@ -148,13 +158,20 @@ export function ruleBody(
 		const [first, second] = alternatives;
 		const repeated = second.symbols;
 		const item = first.symbols[0];
-		if (first.symbols.length === 1 && item !== ruleName && repeated[0] === ruleName && repeated[repeated.length - 1] === item) {
+		if (
+			first.symbols.length === 1 && item !== ruleName && repeated[0] === ruleName
+			&& repeated[repeated.length - 1] === item
+		) {
 			if (repeated.length === 2) return { call: 'list', args: [symbol(item)] };
-			if (repeated.length === 3 && isTerminal(repeated[1])) return { call: 'list', args: [symbol(item), `{ separator: ${symbol(repeated[1])} }`] };
+			if (repeated.length === 3 && isTerminal(repeated[1])) {
+				return { call: 'list', args: [symbol(item), `{ separator: ${symbol(repeated[1])} }`] };
+			}
 		}
 	}
 	const last = alternatives[alternatives.length - 1];
-	const isOptional = canUseShortForms && alternatives.length >= 2 && last.symbols.length === 0 && last.precedenceSymbol === undefined && alternatives.slice(0, -1).every((alternative) => alternative.symbols.length > 0);
+	const isOptional = canUseShortForms && alternatives.length >= 2 && last.symbols.length === 0
+		&& last.precedenceSymbol === undefined
+		&& alternatives.slice(0, -1).every((alternative) => alternative.symbols.length > 0);
 	if (isOptional) return { call: 'optional', args: [choiceOf(alternatives.slice(0, -1))] };
 	return choiceOf(alternatives);
 }
@@ -224,7 +241,12 @@ function scanItems(source: string, start: number, end: number): ScanItem[] {
 			kind = 'punctuation';
 			itemEnd = offset + 1;
 		}
-		items.push({ kind, text: source.slice(offset, itemEnd), start: offset, hasBlankLineBefore: blankLine.test(source.slice(previousEnd, offset)) });
+		items.push({
+			kind,
+			text: source.slice(offset, itemEnd),
+			start: offset,
+			hasBlankLineBefore: blankLine.test(source.slice(previousEnd, offset)),
+		});
 		previousEnd = itemEnd;
 		offset = itemEnd;
 	}
@@ -280,10 +302,16 @@ function readDeclarations(source: string, sourceName: string): { declarations: D
 			if (comment.isTrailing && last !== undefined) last.trailing.push(comment);
 			else pending.push(comment);
 		} else if (item.kind === 'directive') {
-			if (!['%token', '%left', '%right', '%nonassoc'].includes(item.text)) throw new Error(`The token part of ${sourceName} has the declaration ${item.text}, which the import cannot write.`);
+			if (!['%token', '%left', '%right', '%nonassoc'].includes(item.text)) {
+				throw new Error(
+					`The token part of ${sourceName} has the declaration ${item.text}, which the import cannot write.`,
+				);
+			}
 			declarations.push({ directive: item.text, symbols: [] });
 		} else if (item.kind === 'word' || item.kind === 'quoted') {
-			if (current === undefined) throw new Error(`The token part of ${sourceName} has the symbol ${item.text} before any declaration.`);
+			if (current === undefined) {
+				throw new Error(`The token part of ${sourceName} has the symbol ${item.text} before any declaration.`);
+			}
 			current.symbols.push({ name: item.text, leading: pending, trailing: [] });
 			pending = [];
 		} else if (item.kind !== 'tag' && item.kind !== 'number') {
@@ -321,8 +349,16 @@ function readRuleComments(source: string): { definitions: RuleDefinition[]; afte
 			if (current === undefined || (!comment.isTrailing && hasContent)) pending.push(comment);
 			else if (comment.isTrailing) alternative().trailing.push(comment);
 			else alternative().leading.push(comment);
-		} else if (item.kind === 'word' && /^\s*:/.test(source.slice(item.start + item.text.length, item.start + item.text.length + 64))) {
-			current = { above: pending, hasBlankLineBefore: pending.length > 0 && item.hasBlankLineBefore, alternatives: [{ leading: [], trailing: [] }], after: [] };
+		} else if (
+			item.kind === 'word'
+			&& /^\s*:/.test(source.slice(item.start + item.text.length, item.start + item.text.length + 64))
+		) {
+			current = {
+				above: pending,
+				hasBlankLineBefore: pending.length > 0 && item.hasBlankLineBefore,
+				alternatives: [{ leading: [], trailing: [] }],
+				after: [],
+			};
 			definitions.push({ name: item.text, line: lineCount(source.slice(0, item.start)) + 1, comments: current });
 			pending = [];
 			hasContent = false;
@@ -363,16 +399,38 @@ export function readOperatorTexts(scanText: string): Map<string, string> {
 		patterns.set(match[1], match[2].startsWith('"') ? match[2].slice(1, -1) : match[2].replace(/\\(.)/g, '$1'));
 	}
 	const texts = new Map<string, string>();
-	for (const match of scanText.matchAll(/^\{([a-z_]+)\}\s*\{(?:\s*\/\*(?:(?!\*\/)[^])*\*\/)?\s*SET_YYLLOC\(\);\s*return ([A-Z_]+);\s*\}/gm)) {
+	for (
+		const match of scanText.matchAll(
+			/^\{([a-z_]+)\}\s*\{(?:\s*\/\*(?:(?!\*\/)[^])*\*\/)?\s*SET_YYLLOC\(\);\s*return ([A-Z_]+);\s*\}/gm,
+		)
+	) {
 		const text = patterns.get(match[1]);
 		if (text !== undefined && text.length > 1 && !texts.has(match[2])) texts.set(match[2], text);
 	}
 	return texts;
 }
 
-const exportHelperNames = ['rule', 'continueRule', 'sequence', 'choice', 'optional', 'list', 'nothing', 'bindsLike', 'left', 'right', 'nonAssociative', 'keyword', 'token', 'precedenceName', 'baseGrammar', 'BaseGrammar'];
+const exportHelperNames = [
+	'rule',
+	'continueRule',
+	'sequence',
+	'choice',
+	'optional',
+	'list',
+	'nothing',
+	'bindsLike',
+	'left',
+	'right',
+	'nonAssociative',
+	'keyword',
+	'token',
+	'precedenceName',
+	'baseGrammar',
+	'BaseGrammar',
+];
 const reservedWords = new Set(
-	'await break case catch class const continue debugger default delete do else enum export extends false finally for function if implements import in instanceof interface let new null package private protected public return static super switch this throw true try typeof var void while with yield'.split(' '),
+	'await break case catch class const continue debugger default delete do else enum export extends false finally for function if implements import in instanceof interface let new null package private protected public return static super switch this throw true try typeof var void while with yield'
+		.split(' '),
 );
 
 /** The places of the keywords of one category: the rules and tokens for a keyword that can be an alias without AS, and for one that cannot. */
@@ -414,7 +472,11 @@ function tokenExportNames(file: BisonGrammarFile): Map<string, string> {
 	const keywordOf = new Map(keywords.map((keyword) => [keyword.token, keyword]));
 	const taken = new Set([...grammar.nonterminals, ...exportHelperNames, ...ownNames]);
 	for (const name of grammar.nonterminals) {
-		if (reservedWords.has(name) || exportHelperNames.includes(name) || ownNames.includes(name)) throw new Error(`The rule ${name} has a name that the file cannot export. Rename the import of the helper or the constant in ${importFile}.`);
+		if (reservedWords.has(name) || exportHelperNames.includes(name) || ownNames.includes(name)) {
+			throw new Error(
+				`The rule ${name} has a name that the file cannot export. Rename the import of the helper or the constant in ${importFile}.`,
+			);
+		}
 	}
 	const result = new Map<string, string>();
 	for (const terminal of grammar.terminals) {
@@ -424,16 +486,24 @@ function tokenExportNames(file: BisonGrammarFile): Map<string, string> {
 		const textName = keyword?.name.toUpperCase();
 		const name = textName !== undefined && !taken.has(textName) && !reservedWords.has(textName) ? textName : terminal;
 		if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || taken.has(name) || reservedWords.has(name)) {
-			throw new Error(`The token ${terminal} gets the constant name ${name}, which is not free. Rename the rule, the helper or the constant in ${importFile}.`);
+			throw new Error(
+				`The token ${terminal} gets the constant name ${name}, which is not free. Rename the rule, the helper or the constant in ${importFile}.`,
+			);
 		}
 		taken.add(name);
 		result.set(terminal, name);
 	}
 	for (const keyword of keywords) {
-		if (!result.has(keyword.token)) throw new Error(`The keyword ${keyword.name} has the token ${keyword.token}, which ${sourceName} does not declare.`);
+		if (!result.has(keyword.token)) {
+			throw new Error(
+				`The keyword ${keyword.name} has the token ${keyword.token}, which ${sourceName} does not declare.`,
+			);
+		}
 	}
 	for (const terminal of operatorTexts.keys()) {
-		if (grammar.terminals.includes(terminal) && keywordOf.has(terminal)) throw new Error(`The keyword token ${terminal} has a fixed text in scan.l.`);
+		if (grammar.terminals.includes(terminal) && keywordOf.has(terminal)) {
+			throw new Error(`The keyword token ${terminal} has a fixed text in scan.l.`);
+		}
 	}
 	return result;
 }
@@ -464,23 +534,43 @@ export function renderBisonGrammarFile(file: BisonGrammarFile): string {
 	const isTerminal = (name: string): boolean => !alternativesOf.has(name);
 	const statementRules = file.statementRules.filter((name) => alternativesOf.has(name));
 	// The modes of the parse are the alternatives of the start rule that begin with a token, such as MODE_TYPE_NAME.
-	const modes = [...new Set((alternativesOf.get(grammar.startSymbol) ?? []).map((production) => production.symbols[0]).filter((name) => name !== undefined && isTerminal(name)))];
+	const modes = [
+		...new Set(
+			(alternativesOf.get(grammar.startSymbol) ?? []).map((production) => production.symbols[0]).filter((name) =>
+				name !== undefined && isTerminal(name)
+			),
+		),
+	];
 	const usedHelpers = new Set<string>(['rule', 'baseGrammar']);
 	const symbol = (name: string): string => {
 		if (!isTerminal(name)) return name;
 		const text = name.startsWith("'") ? name.slice(1, -1) : operatorTexts.get(name);
 		if (text !== undefined) {
-			if (!Object.hasOwn(punctuationWords, text)) throw new Error(`The token ${name} has the text ${text}, which punctuationWords in generator/rules.ts does not list. Add a word for it.`);
+			if (!Object.hasOwn(punctuationWords, text)) {
+				throw new Error(
+					`The token ${name} has the text ${text}, which punctuationWords in generator/rules.ts does not list. Add a word for it.`,
+				);
+			}
 			return quote(text);
 		}
 		return exportNames.get(name)!;
 	};
 
 	const { declarations, after: afterDeclarations } = readDeclarations(source, sourceName);
-	const declared = new Set(declarations.filter((item) => item.directive === '%token').flatMap((item) => item.symbols.map((entry) => entry.name)));
+	const declared = new Set(
+		declarations.filter((item) => item.directive === '%token').flatMap((item) =>
+			item.symbols.map((entry) => entry.name)
+		),
+	);
 	const declaredOrder = grammar.terminals.filter((name) => declared.has(name));
-	const writtenOrder = declarations.filter((item) => item.directive === '%token').flatMap((item) => item.symbols.map((entry) => entry.name));
-	if (writtenOrder.join(' ') !== declaredOrder.join(' ')) throw new Error(`The %token lines of ${sourceName} declare a token twice or in an order that the import does not expect.`);
+	const writtenOrder = declarations.filter((item) => item.directive === '%token').flatMap((item) =>
+		item.symbols.map((entry) => entry.name)
+	);
+	if (writtenOrder.join(' ') !== declaredOrder.join(' ')) {
+		throw new Error(
+			`The %token lines of ${sourceName} declare a token twice or in an order that the import does not expect.`,
+		);
+	}
 
 	const tokenLines: string[] = [];
 	for (const entry of declarations.filter((item) => item.directive === '%token').flatMap((item) => item.symbols)) {
@@ -490,18 +580,29 @@ export function renderBisonGrammarFile(file: BisonGrammarFile): string {
 		if (keyword !== undefined) {
 			usedHelpers.add('keyword');
 			const tokenName = keyword.token === keyword.name.toUpperCase() ? '' : `, ${quote(keyword.token)}`;
-			call = `keyword(${quote(keyword.name)}, '${keyword.category}', '${keyword.isBareLabel ? 'bare label' : 'as label'}'${tokenName})`;
+			call = `keyword(${quote(keyword.name)}, '${keyword.category}', '${
+				keyword.isBareLabel ? 'bare label' : 'as label'
+			}'${tokenName})`;
 		} else {
 			usedHelpers.add('token');
 			const text = operatorTexts.get(entry.name);
 			call = `token(${quote(entry.name)}${text === undefined ? '' : `, ${quote(text)}`})`;
 		}
-		tokenLines.push(...commentLines(entry.leading, '', true), `export const ${name} = ${call};${trailingText(entry.trailing, '')}`);
+		tokenLines.push(
+			...commentLines(entry.leading, '', true),
+			`export const ${name} = ${call};${trailingText(entry.trailing, '')}`,
+		);
 	}
 
 	const levels = declarations.filter((item) => item.directive !== '%token');
-	const associativityHelpers: Record<string, string> = { '%left': 'left', '%right': 'right', '%nonassoc': 'nonAssociative' };
-	const precedenceNames = levels.flatMap((level) => level.symbols.map((entry) => entry.name)).filter((name) => !name.startsWith("'") && !declared.has(name) && !operatorTexts.has(name));
+	const associativityHelpers: Record<string, string> = {
+		'%left': 'left',
+		'%right': 'right',
+		'%nonassoc': 'nonAssociative',
+	};
+	const precedenceNames = levels.flatMap((level) => level.symbols.map((entry) => entry.name)).filter((name) =>
+		!name.startsWith("'") && !declared.has(name) && !operatorTexts.has(name)
+	);
 	const levelLines: string[] = [];
 	levels.forEach((level, index) => {
 		const helper = associativityHelpers[level.directive];
@@ -509,7 +610,9 @@ export function renderBisonGrammarFile(file: BisonGrammarFile): string {
 		const [first, ...others] = level.symbols;
 		const trailing = [...level.symbols.flatMap((entry) => entry.trailing), ...others.flatMap((entry) => entry.leading)];
 		if (index > 0) levelLines.push(...commentLines(first.leading, '\t', true));
-		levelLines.push(`\t${helper}(${level.symbols.map((entry) => symbol(entry.name)).join(', ')}),${trailingText(trailing, '\t')}`);
+		levelLines.push(
+			`\t${helper}(${level.symbols.map((entry) => symbol(entry.name)).join(', ')}),${trailingText(trailing, '\t')}`,
+		);
 	});
 	if (precedenceNames.length > 0) usedHelpers.add('precedenceName');
 
@@ -525,15 +628,25 @@ export function renderBisonGrammarFile(file: BisonGrammarFile): string {
 	for (const { name, line, comments } of definitions) {
 		const done = written.get(name) ?? { part: 0, alternatives: 0 };
 		const part = done.part + 1;
-		const alternatives = alternativesOf.get(name)!.slice(done.alternatives, done.alternatives + comments.alternatives.length);
+		const alternatives = alternativesOf.get(name)!.slice(
+			done.alternatives,
+			done.alternatives + comments.alternatives.length,
+		);
 		written.set(name, { part, alternatives: done.alternatives + comments.alternatives.length });
 		// A short form makes the node of the whole rule, so a rule with several parts has a choice in each part.
-		const placed = placeComments(ruleBody(name, alternatives, symbol, isTerminal, partCounts.get(name) === 1), comments);
+		const placed = placeComments(
+			ruleBody(name, alternatives, symbol, isTerminal, partCounts.get(name) === 1),
+			comments,
+		);
 		collectHelpers(placed.code, usedHelpers);
 		const partName = `${name}_${part}`;
-		if (part > 1 && (definedRules.has(partName) || exportNames.has(partName))) throw new Error(`The second definition of the rule ${name} gets the constant name ${partName}, which is taken.`);
+		if (part > 1 && (definedRules.has(partName) || exportNames.has(partName))) {
+			throw new Error(`The second definition of the rule ${name} gets the constant name ${partName}, which is taken.`);
+		}
 		if (part > 1) usedHelpers.add('continueRule');
-		const prefix = part === 1 ? `export const ${name} = rule(() => ` : `export const ${partName} = continueRule(${name}, () => `;
+		const prefix = part === 1
+			? `export const ${name} = rule(() => `
+			: `export const ${partName} = continueRule(${name}, () => `;
 		ruleBlocks.push(
 			'',
 			...commentLines(comments.above, ''),
@@ -609,7 +722,9 @@ export function renderHashes(grammar: Grammar, helpers: readonly CFunction[], he
 		' * A hash is `upstreamHash` of the rule text and the action text, so whitespace and C comments do not count.',
 		' */',
 		'export const productionHashes: Readonly<Record<string, readonly string[]>> = {',
-		...[...productionHashes].map(([ruleName, hashes]) => `\t${propertyName(ruleName)}: [${hashes.map((hash) => `'${hash}'`).join(', ')}],`),
+		...[...productionHashes].map(([ruleName, hashes]) =>
+			`\t${propertyName(ruleName)}: [${hashes.map((hash) => `'${hash}'`).join(', ')}],`
+		),
 		'};',
 		'',
 		'/** The `upstreamHash` of each C helper function in the epilogue of the grammar. */',
@@ -628,10 +743,11 @@ const errorCalls = ['ereport', 'parser_yyerror'];
 export function findCheckingHelpers(helpers: readonly CFunction[]): Map<string, string[]> {
 	const callsOf = new Map(helpers.map((helper) => [helper.name, findCalls(helper.text)]));
 	const reasons = new Map<string, string[]>();
-	for (let isChanged = true; isChanged; ) {
+	for (let isChanged = true; isChanged;) {
 		isChanged = false;
 		for (const [name, calls] of callsOf) {
-			const triggers = [...calls].filter((call) => errorCalls.includes(call) || (call !== name && reasons.has(call))).sort();
+			const triggers = [...calls].filter((call) => errorCalls.includes(call) || (call !== name && reasons.has(call)))
+				.sort();
 			if (triggers.length > (reasons.get(name)?.length ?? 0)) {
 				reasons.set(name, triggers);
 				isChanged = true;
@@ -644,8 +760,13 @@ export function findCheckingHelpers(helpers: readonly CFunction[]): Map<string, 
 function dedent(text: string): string {
 	const lines = text.split('\n');
 	const indents = lines.slice(1).filter((line) => line.trim() !== '').map((line) => /^[\t ]*/.exec(line)![0]);
-	const common = indents.reduce((shortest, indent) => (indent.length < shortest.length ? indent : shortest), indents[0] ?? '');
-	return lines.map((line, index) => (index > 0 && line.startsWith(common) ? line.slice(common.length) : line)).join('\n');
+	const common = indents.reduce(
+		(shortest, indent) => (indent.length < shortest.length ? indent : shortest),
+		indents[0] ?? '',
+	);
+	return lines.map((line, index) => (index > 0 && line.startsWith(common) ? line.slice(common.length) : line)).join(
+		'\n',
+	);
 }
 
 /**
@@ -656,7 +777,12 @@ function dedent(text: string): string {
 export function renderChecks(
 	grammar: Grammar,
 	helpers: readonly CFunction[],
-	text: { readonly fileName: string; readonly writtenBy: string; readonly location: (production: Production) => string; readonly helperLine: (line: number) => string },
+	text: {
+		readonly fileName: string;
+		readonly writtenBy: string;
+		readonly location: (production: Production) => string;
+		readonly helperLine: (line: number) => string;
+	},
 ): string {
 	const checkingHelpers = findCheckingHelpers(helpers);
 	const entries: string[] = [];
@@ -666,7 +792,9 @@ export function renderChecks(
 		if (triggers.length === 0) continue;
 		entries.push(
 			[
-				`### ${entries.length + 1}. \`${production.ruleName}\`, alternative ${production.alternativeIndex}, ${text.location(production)}`,
+				`### ${entries.length + 1}. \`${production.ruleName}\`, alternative ${production.alternativeIndex}, ${
+					text.location(production)
+				}`,
 				'',
 				`Checks: ${triggers.map((trigger) => `\`${trigger}\``).join(', ')}`,
 				'',
@@ -683,15 +811,19 @@ export function renderChecks(
 	}
 	const helperRows = helpers
 		.filter((helper) => checkingHelpers.has(helper.name))
-		.map((helper) => `| \`${helper.name}\` | ${text.helperLine(grammar.epilogueLine + helper.line - 1)} | ${checkingHelpers.get(helper.name)!.map((call) => `\`${call}\``).join(', ')} |`);
+		.map((helper) =>
+			`| \`${helper.name}\` | ${text.helperLine(grammar.epilogueLine + helper.line - 1)} | ${
+				checkingHelpers.get(helper.name)!.map((call) => `\`${call}\``).join(', ')
+			} |`
+		);
 	return [
 		`# Grammar checks in the actions of ${text.fileName}`,
 		'',
 		text.writtenBy,
 		'',
-		`It lists the ${entries.length} productions whose action calls \`ereport\`, \`parser_yyerror\`, \`strcmp\` or \`pg_strcasecmp\`, ` +
-			'or a helper function of the epilogue that reports an error. A helper counts when it calls `ereport` or `parser_yyerror`, ' +
-			'or when it calls another helper that counts.',
+		`It lists the ${entries.length} productions whose action calls \`ereport\`, \`parser_yyerror\`, \`strcmp\` or \`pg_strcasecmp\`, `
+		+ 'or a helper function of the epilogue that reports an error. A helper counts when it calls `ereport` or `parser_yyerror`, '
+		+ 'or when it calls another helper that counts.',
 		'',
 		'The alternative index counts from 0 over all alternatives of the rule, in the order of the file.',
 		'',

@@ -30,7 +30,11 @@ test('a chain of joins without conditions, which the CST nests on the right, bui
 test('chains of joins with conditions, of both kinds of joins, and of commas build', () => {
 	const withConditions = build(`SELECT 1 FROM t0 ${repeat(count, (index) => `JOIN t${index + 1} ON 1`, ' ')}`);
 	assert.equal(withConditions.kind === 'select' && leftDepth(withConditions.from[0]), count);
-	const mixed = build(`SELECT 1 FROM t0 ${repeat(count, (index) => (index % 2 === 0 ? `JOIN t${index + 1}` : `JOIN t${index + 1} ON 1`), ' ')}`);
+	const mixed = build(
+		`SELECT 1 FROM t0 ${
+			repeat(count, (index) => (index % 2 === 0 ? `JOIN t${index + 1}` : `JOIN t${index + 1} ON 1`), ' ')
+		}`,
+	);
 	assert.equal(mixed.kind === 'select' && leftDepth(mixed.from[0]), count);
 	const commas = build(`SELECT 1 FROM ${repeat(count, (index) => `t${index}`, ', ')}`);
 	assert.equal(commas.kind === 'select' && commas.from.length, count);

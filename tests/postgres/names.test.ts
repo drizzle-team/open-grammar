@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { buildAst } from '../../dialects/postgres/src/ast/index.ts';
 import type { Statement } from '../../dialects/postgres/src/ast/types/statement.ts';
-import type { SchemaDescription } from '../../shared/names/index.ts';
 import { parse } from '../../dialects/postgres/src/dialect.ts';
-import { createDocument, utils, type AstNode, type NameProblem } from '../../dialects/postgres/src/index.ts';
+import { type AstNode, createDocument, type NameProblem, utils } from '../../dialects/postgres/src/index.ts';
 import { expression as expressionDefinition } from '../../dialects/postgres/src/query/ast.ts';
 import { parseAst } from '../../dialects/postgres/src/query/parse.ts';
+import type { SchemaDescription } from '../../shared/names/index.ts';
 import { createRandom } from '../kit/random.ts';
 
 const { analyze } = utils.names;
@@ -30,7 +30,11 @@ const schema: SchemaDescription = {
 			],
 			functions: [],
 		},
-		{ name: 'other', relations: [{ name: 't', kind: 'table', columns: [{ name: 'id' }, { name: 'e' }] }], functions: [] },
+		{
+			name: 'other',
+			relations: [{ name: 't', kind: 'table', columns: [{ name: 'id' }, { name: 'e' }] }],
+			functions: [],
+		},
 	],
 };
 
@@ -45,13 +49,23 @@ test('a column resolves to the relation that holds it, with the rest of the path
 	const ast = astOf('select (t.c).f, x.a, d from t, u as x');
 	const analysis = analyze(ast, { schema });
 	const [first, second, third] = findAll(ast, 'columnReference').map((node) => analysis.resolve(node));
-	assert.equal(first.kind === 'column' && `${first.relation.referenceName}.${first.column}:${first.fields.join('.')}`, 't.c:f');
-	assert.equal(second.kind === 'column' && `${second.relation.name}:${second.relation.alias}:${second.column}`, 'u:x:a');
+	assert.equal(
+		first.kind === 'column' && `${first.relation.referenceName}.${first.column}:${first.fields.join('.')}`,
+		't.c:f',
+	);
+	assert.equal(
+		second.kind === 'column' && `${second.relation.name}:${second.relation.alias}:${second.column}`,
+		'u:x:a',
+	);
 	assert.equal(third.kind === 'column' && third.relation.referenceName, 'x');
 });
 
 test('an unqualified name in two relations is ambiguous, and a missing name is unresolved', () => {
-	assert.deepEqual(columnKinds('select a, b, nope from t join u on true'), ['a=ambiguous', 'b=column', 'nope=unresolved']);
+	assert.deepEqual(columnKinds('select a, b, nope from t join u on true'), [
+		'a=ambiguous',
+		'b=column',
+		'nope=unresolved',
+	]);
 	assert.deepEqual(columnKinds('select t.nope, x.a from t'), ['t.nope=unresolved', 'x.a=unresolved']);
 });
 
@@ -66,7 +80,10 @@ test('CTEs: earlier CTEs are visible, WITH RECURSIVE sees all, and a CTE hides a
 	assert.equal(analyze(later, { schema }).resolve(findAll(later, 'relation')[0]).kind, 'relation');
 	const recursive = astOf('with recursive s as (select * from r), r as (select 1) select * from s');
 	assert.equal(analyze(recursive, { schema }).resolve(findAll(recursive, 'relation')[0]).kind, 'cte');
-	assert.deepEqual(columnKinds('with recursive r (n) as (select 1 union all select n + 1 from r) select n, r.n from r'), ['n=column', 'n=column', 'r.n=column']);
+	assert.deepEqual(
+		columnKinds('with recursive r (n) as (select 1 union all select n + 1 from r) select n, r.n from r'),
+		['n=column', 'n=column', 'r.n=column'],
+	);
 });
 
 test('a data-modifying CTE gives the RETURNING columns and writes its table', () => {
@@ -91,7 +108,12 @@ test('ORDER BY prefers an output name, and GROUP BY prefers an input column', ()
 	});
 	assert.deepEqual(kinds, ['column:b', 'column:c', 'column:a', 'output', 'output', 'output']);
 	assert.deepEqual(columnKinds('select a, b as a from t order by a'), ['a=column', 'b=column', 'a=ambiguous']);
-	assert.deepEqual(columnKinds('select a from t union select a from u order by a, b'), ['a=column', 'a=column', 'a=output', 'b=unresolved']);
+	assert.deepEqual(columnKinds('select a from t union select a from u order by a, b'), [
+		'a=column',
+		'a=column',
+		'a=output',
+		'b=unresolved',
+	]);
 });
 
 test('LATERAL, functions in FROM, and the items to the left', () => {
@@ -106,30 +128,48 @@ test('JOIN USING merges a column, and a join alias hides the joined tables', () 
 	const ast = astOf('select id, x.a from (t join u using (id)) as x');
 	const analysis = analyze(ast, { schema });
 	const [id, a] = findAll(ast, 'columnReference').map((node) => analysis.resolve(node));
-	assert.equal(id.kind === 'column' && `${id.relation.name}:${id.mergedWith.map((relation) => relation.name).join()}`, 't:u');
+	assert.equal(
+		id.kind === 'column' && `${id.relation.name}:${id.mergedWith.map((relation) => relation.name).join()}`,
+		't:u',
+	);
 	assert.equal(a.kind, 'ambiguous');
 	assert.deepEqual(columnKinds('select t.a from (t join u using (id)) as x'), ['t.a=unresolved']);
 	assert.deepEqual(columnKinds('select j.id, j.a from t join u using (id) as j'), ['j.id=column', 'j.a=unresolved']);
 });
 
 test('RETURNING sees OLD and NEW, ON CONFLICT sees excluded, and the targets of the DML statements', () => {
-	assert.deepEqual(columnKinds('insert into t as x (id) values (1) on conflict (id) do update set a = excluded.a returning old.a, new.b, x.c, t.c'), [
-		'excluded.a=column',
-		'old.a=column',
-		'new.b=column',
-		'x.c=column',
-		't.c=unresolved',
-	]);
+	assert.deepEqual(
+		columnKinds(
+			'insert into t as x (id) values (1) on conflict (id) do update set a = excluded.a returning old.a, new.b, x.c, t.c',
+		),
+		[
+			'excluded.a=column',
+			'old.a=column',
+			'new.b=column',
+			'x.c=column',
+			't.c=unresolved',
+		],
+	);
 	assert.deepEqual(columnKinds('insert into t (id) select t.a from u'), ['t.a=unresolved']);
-	assert.deepEqual(columnKinds('update t set a = u.a from u where u.id = t.id returning u.d'), ['u.a=column', 'u.id=column', 't.id=column', 'u.d=column']);
+	assert.deepEqual(columnKinds('update t set a = u.a from u where u.id = t.id returning u.d'), [
+		'u.a=column',
+		'u.id=column',
+		't.id=column',
+		'u.d=column',
+	]);
 	assert.deepEqual(columnKinds('update t set a = s.x from (select t.b as x) s'), ['s.x=column', 't.b=unresolved']);
 	assert.deepEqual(columnKinds('delete from t using u where u.id = t.id'), ['u.id=column', 't.id=column']);
-	assert.deepEqual(columnKinds('merge into t using u on t.id = u.id when matched then update set a = u.a when not matched then insert (id) values (t.a) when not matched by source then delete'), [
-		't.id=column',
-		'u.id=column',
-		'u.a=column',
-		't.a=unresolved',
-	]);
+	assert.deepEqual(
+		columnKinds(
+			'merge into t using u on t.id = u.id when matched then update set a = u.a when not matched then insert (id) values (t.a) when not matched by source then delete',
+		),
+		[
+			't.id=column',
+			'u.id=column',
+			'u.a=column',
+			't.a=unresolved',
+		],
+	);
 	const ast = astOf('insert into t (id, nope) values (1, 2)');
 	const analysis = analyze(ast, { schema });
 	assert.deepEqual(
@@ -143,26 +183,51 @@ test('whole rows, system columns, column alias lists, VALUES and window names', 
 	assert.deepEqual(columnKinds('select ctid from tv'), ['ctid=unresolved']);
 	assert.deepEqual(columnKinds('select ctid from t join u on true'), ['ctid=unresolved']);
 	assert.deepEqual(columnKinds('select x1, a, id from t as x(x1)'), ['x1=column', 'a=column', 'id=unresolved']);
-	assert.deepEqual(columnKinds('select column1, column2, column3 from (values (1, 2)) v'), ['column1=column', 'column2=column', 'column3=unresolved']);
-	assert.deepEqual(columnKinds('select x, y from (select a, a from t) s (x)'), ['x=column', 'y=unresolved', 'a=column', 'a=column']);
+	assert.deepEqual(columnKinds('select column1, column2, column3 from (values (1, 2)) v'), [
+		'column1=column',
+		'column2=column',
+		'column3=unresolved',
+	]);
+	assert.deepEqual(columnKinds('select x, y from (select a, a from t) s (x)'), [
+		'x=column',
+		'y=unresolved',
+		'a=column',
+		'a=column',
+	]);
 	const ast = astOf('select sum(a) over w, sum(a) over (w3) from t window w as (order by a), w2 as (w)');
 	const analysis = analyze(ast, { schema });
 	assert.deepEqual(
-		[...findAll(ast, 'windowReference'), ...findAll(ast, 'windowSpecification').filter((node) => node.referenceName !== null)].map((node) => analysis.resolve(node).kind),
+		[
+			...findAll(ast, 'windowReference'),
+			...findAll(ast, 'windowSpecification').filter((node) => node.referenceName !== null),
+		].map((node) => analysis.resolve(node).kind),
 		['window', 'unresolved', 'window'],
 	);
 });
 
 test('SELECT * of a CTE or a subquery expands to the inner columns, and set operations take the names of the left side', () => {
 	assert.deepEqual(columnKinds('with c as (select * from t) select c.b, c.d from c'), ['c.b=column', 'c.d=unresolved']);
-	assert.deepEqual(columnKinds('select s.d, s.b from (select * from t join u using (id)) s'), ['s.d=column', 's.b=column']);
-	assert.deepEqual(columnKinds('select x, a from (select a as x from t union select d from u) s'), ['x=column', 'a=unresolved', 'a=column', 'd=column']);
+	assert.deepEqual(columnKinds('select s.d, s.b from (select * from t join u using (id)) s'), [
+		's.d=column',
+		's.b=column',
+	]);
+	assert.deepEqual(columnKinds('select x, a from (select a as x from t union select d from u) s'), [
+		'x=column',
+		'a=unresolved',
+		'a=column',
+		'd=column',
+	]);
 });
 
 test('a missing column after a relation name is unknown when the schema has no function list, because t.f can call f(t)', () => {
 	assert.deepEqual(columnKinds('select t.nope, t.count from t'), ['t.nope=unresolved', 't.count=unknown']);
-	const withoutFunctions: SchemaDescription = { schemas: schema.schemas.map(({ functions, ...namespace }) => namespace) };
-	assert.deepEqual(columnKinds('select t.nope, nope from t', { schema: withoutFunctions }), ['t.nope=unknown', 'nope=unresolved']);
+	const withoutFunctions: SchemaDescription = {
+		schemas: schema.schemas.map(({ functions, ...namespace }) => namespace),
+	};
+	assert.deepEqual(columnKinds('select t.nope, nope from t', { schema: withoutFunctions }), [
+		't.nope=unknown',
+		'nope=unresolved',
+	]);
 });
 
 test('the search path, pg_catalog and schema-qualified names', () => {
@@ -173,11 +238,23 @@ test('the search path, pg_catalog and schema-qualified names', () => {
 			const result = analysis.resolve(node);
 			return result.kind === 'relation' ? `${result.schema}.${result.name}:${result.status}` : result.kind;
 		}),
-		['public.t:found', 'null.pg_class:unknown', 'null.pg_nope:unknown', 'other.t:found', 'null.nope:missing', 'information_schema.tables:unknown', 'nope.x:unknown'],
+		[
+			'public.t:found',
+			'null.pg_class:unknown',
+			'null.pg_nope:unknown',
+			'other.t:found',
+			'null.nope:missing',
+			'information_schema.tables:unknown',
+			'nope.x:unknown',
+		],
 	);
 	const otherFirst = analyze(astOf('select * from t'), { schema: { ...schema, searchPath: ['other', 'public'] } });
 	assert.equal(otherFirst.relations()[0].schema, 'other');
-	assert.deepEqual(columnKinds('select public.t.a, other.t.e, t.e from t, other.t'), ['public.t.a=column', 'other.t.e=column', 't.e=ambiguous']);
+	assert.deepEqual(columnKinds('select public.t.a, other.t.e, t.e from t, other.t'), [
+		'public.t.a=column',
+		'other.t.e=column',
+		't.e=ambiguous',
+	]);
 });
 
 /** The status of each relation in FROM, as `name:status`. */
@@ -269,21 +346,47 @@ test('an expression gives the output column name of Postgres', () => {
 });
 
 test('the output column name is undefined when it depends on the columns of a table', () => {
-	for (const expression of ['(select * from one)', '(select * from one)::text', 'case when a > 0 then 1 else (select * from one) end', '(table one)', 't.*', '(t).*']) {
+	for (
+		const expression of [
+			'(select * from one)',
+			'(select * from one)::text',
+			'case when a > 0 then 1 else (select * from one) end',
+			'(table one)',
+			't.*',
+			'(t).*',
+		]
+	) {
 		assert.equal(outputNameOf(expression), undefined, expression);
 	}
 });
 
 test('a subquery with * over an unknown table gives a column with an unknown name', () => {
-	for (const subquery of ['(select * from auth.one)', '(select * from auth.one)::text', '(case when true then 1 else (select * from auth.one) end)']) {
+	for (
+		const subquery of [
+			'(select * from auth.one)',
+			'(select * from auth.one)::text',
+			'(case when true then 1 else (select * from auth.one) end)',
+		]
+	) {
 		assert.deepEqual(columnKinds(`select s.z from (select ${subquery}) s`), ['s.z=unknown'], subquery);
 	}
 });
 
 test('a schema that the description does not hold, and a name with a database, are unknown', () => {
-	assert.deepEqual(relationStatuses('select * from auth.users, otherdb.public.t, public.nope', schema), ['auth.users:unknown', 'otherdb.public.t:unknown', 'public.nope:missing']);
-	assert.deepEqual(columnKinds('select nick, auth.users.nick from auth.users'), ['nick=unknown', 'auth.users.nick=unknown']);
-	assert.deepEqual(columnKinds('select nick, otherdb.public.t.nick, otherdb.public.t.a from otherdb.public.t'), ['nick=unknown', 'otherdb.public.t.nick=unknown', 'otherdb.public.t.a=unknown']);
+	assert.deepEqual(relationStatuses('select * from auth.users, otherdb.public.t, public.nope', schema), [
+		'auth.users:unknown',
+		'otherdb.public.t:unknown',
+		'public.nope:missing',
+	]);
+	assert.deepEqual(columnKinds('select nick, auth.users.nick from auth.users'), [
+		'nick=unknown',
+		'auth.users.nick=unknown',
+	]);
+	assert.deepEqual(columnKinds('select nick, otherdb.public.t.nick, otherdb.public.t.a from otherdb.public.t'), [
+		'nick=unknown',
+		'otherdb.public.t.nick=unknown',
+		'otherdb.public.t.a=unknown',
+	]);
 	assert.equal(utils.names.findRelation(['otherdb', 'public', 't'], schema).relation, null);
 });
 
@@ -556,7 +659,15 @@ interface OracleCounts {
 }
 
 /** The node kinds that name something. */
-const referenceKinds: ReadonlySet<string> = new Set(['columnReference', 'allColumns', 'assignmentTarget', 'relation', 'insert', 'windowReference', 'windowSpecification']);
+const referenceKinds: ReadonlySet<string> = new Set([
+	'columnReference',
+	'allColumns',
+	'assignmentTarget',
+	'relation',
+	'insert',
+	'windowReference',
+	'windowSpecification',
+]);
 
 type Expected = 'unresolved' | 'ambiguous' | 'missing';
 
@@ -576,7 +687,9 @@ function expectedOf(code: string, message: string): Expected | undefined {
 function kindOf(analysis: ReturnType<typeof analyze>, node: AstNode): string {
 	if (node.kind === 'relation' || node.kind === 'insert') {
 		const result = analysis.resolve(node);
-		return result.kind === 'relation' ? (result.status === 'missing' ? 'missing' : result.status === 'unknown' ? 'unknown' : 'found') : 'cte';
+		return result.kind === 'relation'
+			? (result.status === 'missing' ? 'missing' : result.status === 'unknown' ? 'unknown' : 'found')
+			: 'cte';
 	}
 	if (node.kind === 'windowSpecification' && node.referenceName === null) return 'none';
 	return analysis.resolve(node as Parameters<typeof analysis.resolve>[0]).kind;
@@ -587,7 +700,11 @@ function hasKnownGap(ast: AstNode): boolean {
 	let hasGap = false;
 	walk(ast, {
 		enter(node) {
-			if (node.kind === 'functionSource' || node.kind === 'rowsFrom' || node.kind === 'allFieldsSelection' || (node.kind === 'relation' && node.name[node.name.length - 1].startsWith('pg_')) || (node.kind === 'relation' && node.name[0] === 'information_schema')) hasGap = true;
+			if (
+				node.kind === 'functionSource' || node.kind === 'rowsFrom' || node.kind === 'allFieldsSelection'
+				|| (node.kind === 'relation' && node.name[node.name.length - 1].startsWith('pg_'))
+				|| (node.kind === 'relation' && node.name[0] === 'information_schema')
+			) hasGap = true;
 		},
 	});
 	return hasGap;
@@ -597,12 +714,18 @@ function hasKnownGap(ast: AstNode): boolean {
 function isFunctionStyle(node: AstNode, description: SchemaDescription): boolean {
 	if (node.kind !== 'columnReference' || node.name.length < 2) return false;
 	const name = node.name[node.name.length - 1];
-	return ['row_to_json', 'count', 'to_json'].includes(name) || description.schemas.some((namespace) => namespace.functions?.some((item) => item.name === name));
+	return ['row_to_json', 'count', 'to_json'].includes(name)
+		|| description.schemas.some((namespace) => namespace.functions?.some((item) => item.name === name));
 }
 
 const preparePrefix = 'prepare oracle_statement as ';
 
-async function compareWithOracle(db: PGlite, description: SchemaDescription, statements: readonly string[], counts: OracleCounts): Promise<void> {
+async function compareWithOracle(
+	db: PGlite,
+	description: SchemaDescription,
+	statements: readonly string[],
+	counts: OracleCounts,
+): Promise<void> {
 	for (const sql of statements) {
 		const isDefinition = /^create /i.test(sql);
 		let error: { code: string; message: string; position: number | null } | null = null;
@@ -616,7 +739,11 @@ async function compareWithOracle(db: PGlite, description: SchemaDescription, sta
 		} catch (caught) {
 			const failure = caught as { code: string; message: string; position?: string };
 			const prefixLength = isDefinition ? 'begin; '.length : preparePrefix.length;
-			error = { code: failure.code, message: failure.message, position: failure.position === undefined ? null : Number(failure.position) - 1 - prefixLength };
+			error = {
+				code: failure.code,
+				message: failure.message,
+				position: failure.position === undefined ? null : Number(failure.position) - 1 - prefixLength,
+			};
 			if (isDefinition) await db.exec('rollback');
 		}
 		const ast = astOf(sql);
@@ -633,10 +760,15 @@ async function compareWithOracle(db: PGlite, description: SchemaDescription, sta
 			counts.accepted++;
 			for (const node of references) {
 				const kind = kindOf(analysis, node);
-				if (kind === 'unresolved' || kind === 'ambiguous' || kind === 'missing') counts.failures.push({ sql, problem: `Postgres accepts, but ${sql.slice(node.start, node.end)} is ${kind}` });
+				if (kind === 'unresolved' || kind === 'ambiguous' || kind === 'missing') {
+					counts.failures.push({ sql, problem: `Postgres accepts, but ${sql.slice(node.start, node.end)} is ${kind}` });
+				}
 				if (kind !== 'unknown') continue;
 				if (isGapAllowed || isFunctionStyle(node, description)) counts.acceptedUnknownGaps++;
-				else counts.failures.push({ sql, problem: `Postgres accepts, and ${sql.slice(node.start, node.end)} is unknown` });
+				else {counts.failures.push({
+						sql,
+						problem: `Postgres accepts, and ${sql.slice(node.start, node.end)} is unknown`,
+					});}
 			}
 			continue;
 		}
@@ -649,31 +781,47 @@ async function compareWithOracle(db: PGlite, description: SchemaDescription, sta
 		}
 		counts.rejectedByName++;
 		const offset = error.position;
-		const node = references.filter((item) => item.start <= offset && offset < item.end).sort((left, right) => right.start - left.start || left.end - right.end)[0];
+		const node = references.filter((item) =>
+			item.start <= offset && offset < item.end
+		).sort((left, right) => right.start - left.start || left.end - right.end)[0];
 		if (node === undefined) {
 			counts.positionNotFound++;
 			continue;
 		}
 		const kind = kindOf(analysis, node);
-		if (kind === expected) continue;
+		if (kind === expected) {
+			continue;
+		}
 		if (kind === 'unknown' && isGapAllowed) {
 			counts.unknownGaps++;
 			continue;
 		}
-		counts.failures.push({ sql, problem: `Postgres: ${error.message}; analyze gives ${kind} for ${sql.slice(node.start, node.end)}` });
+		counts.failures.push({
+			sql,
+			problem: `Postgres: ${error.message}; analyze gives ${kind} for ${sql.slice(node.start, node.end)}`,
+		});
 	}
 }
 
 /** The schema description of the user schemas, read from the catalog. */
 async function describeSchema(db: PGlite): Promise<SchemaDescription> {
-	const kinds: Record<string, 'table' | 'view' | 'materialized view' | 'foreign table' | 'sequence'> = { r: 'table', p: 'table', v: 'view', m: 'materialized view', f: 'foreign table', S: 'sequence' };
+	const kinds: Record<string, 'table' | 'view' | 'materialized view' | 'foreign table' | 'sequence'> = {
+		r: 'table',
+		p: 'table',
+		v: 'view',
+		m: 'materialized view',
+		f: 'foreign table',
+		S: 'sequence',
+	};
 	const columns = await db.query<{ schema: string; relation: string; kind: string; column: string | null }>(`
 		select n.nspname as schema, c.relname as relation, c.relkind as kind, a.attname as column
 		from pg_class c join pg_namespace n on n.oid = c.relnamespace
 		left join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
 		where n.nspname in ('public', 'other') and c.relkind in ('r', 'p', 'v', 'm', 'f', 'S')
 		order by 1, 2, a.attnum`);
-	const functions = await db.query<{ schema: string; name: string }>(`select n.nspname as schema, p.proname as name from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'other')`);
+	const functions = await db.query<{ schema: string; name: string }>(
+		`select n.nspname as schema, p.proname as name from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'other')`,
+	);
 	const schemas = ['public', 'other'].map((name) => {
 		const relations = new Map<string, { name: string; kind: (typeof kinds)[string]; columns: { name: string }[] }>();
 		for (const row of columns.rows.filter((item) => item.schema === name)) {
@@ -681,12 +829,24 @@ async function describeSchema(db: PGlite): Promise<SchemaDescription> {
 			if (row.column !== null) relation.columns.push({ name: row.column });
 			relations.set(row.relation, relation);
 		}
-		return { name, relations: [...relations.values()], functions: functions.rows.filter((item) => item.schema === name).map((item) => ({ name: item.name })) };
+		return {
+			name,
+			relations: [...relations.values()],
+			functions: functions.rows.filter((item) => item.schema === name).map((item) => ({ name: item.name })),
+		};
 	});
 	return { schemas };
 }
 
-const generatorTables: Record<string, readonly string[]> = { t: ['id', 'a', 'c'], u: ['id', 'a', 't_id'], w: ['id', 'e', 'f', 't_id'], items: ['id', 't_id', 'qty'], 'other.t': ['id', 'e'], tv: ['id', 'a'], old: ['id', 'z'] };
+const generatorTables: Record<string, readonly string[]> = {
+	t: ['id', 'a', 'c'],
+	u: ['id', 'a', 't_id'],
+	w: ['id', 'e', 'f', 't_id'],
+	items: ['id', 't_id', 'qty'],
+	'other.t': ['id', 'e'],
+	tv: ['id', 'a'],
+	old: ['id', 'z'],
+};
 const extraNames = ['nope', 'ctid', 'xmin', 'b', 'd', 'g', 'z', 'q'];
 
 /** Statements over the oracle schema with valid and invalid names. The columns that the generator compares are all integers. */
@@ -722,7 +882,9 @@ function generateStatements(count: number, seed: number): string[] {
 				const inner = columns.slice(0, 1 + Math.floor(random() * columns.length));
 				const isLateral = index > 0 && random() < 0.5;
 				const outer = sources.length > 0 ? sources[sources.length - 1] : undefined;
-				const correlation = outer !== undefined && random() < 0.5 ? ` where ${outer.name}.${pick([...outer.columns, 'nope'])} is not null` : '';
+				const correlation = outer !== undefined && random() < 0.5
+					? ` where ${outer.name}.${pick([...outer.columns, 'nope'])} is not null`
+					: '';
 				text = `${isLateral ? 'lateral ' : ''}(select ${inner.join(', ')} from ${table}${correlation}) as s${index}`;
 				columns = inner;
 				sources.push({ text, name: `s${index}`, columns });
@@ -739,7 +901,9 @@ function generateStatements(count: number, seed: number): string[] {
 				else if (joinKind === 'cross') from += ` cross join ${text}`;
 				else if (joinKind === 'natural') from += ` natural join ${text}`;
 				else if (joinKind === 'using') from += ` join ${text} using (${pick(['id', 't_id', 'a', 'nope'])})`;
-				else from += ` ${joinKind === 'left' ? 'left join' : 'join'} ${text} on ${current.name}.${pick(current.columns)} = ${pick(sources.slice(0, index)).name}.${pick([...previous.columns, 'nope'])}`;
+				else {from += ` ${joinKind === 'left' ? 'left join' : 'join'} ${text} on ${current.name}.${
+						pick(current.columns)
+					} = ${pick(sources.slice(0, index)).name}.${pick([...previous.columns, 'nope'])}`;}
 			}
 		}
 		const reference = (): string => {
@@ -751,12 +915,17 @@ function generateStatements(count: number, seed: number): string[] {
 			if (roll < 0.92) return `${pick(['t', 'u', 'x', 'c', 's9'])}.${pick(['id', 'a', 'e'])}`;
 			return `${source.name}.${pick(extraNames)}`;
 		};
-		const targets = Array.from({ length: 1 + Math.floor(random() * 3) }, () => (random() < 0.3 ? `${reference()} as o${Math.floor(random() * 3)}` : reference()));
+		const targets = Array.from(
+			{ length: 1 + Math.floor(random() * 3) },
+			() => (random() < 0.3 ? `${reference()} as o${Math.floor(random() * 3)}` : reference()),
+		);
 		if (random() < 0.1) targets.push(random() < 0.5 ? '*' : `${pick(sources).name}.*`);
 		let sql = `${withClause}select ${targets.join(', ')} from ${from}`;
 		const conditions: string[] = [];
 		if (random() < 0.5) conditions.push(`${reference()} is not null`);
-		if (random() < 0.2) conditions.push(`exists (select 1 from ${pick(['t', 'u', 'w'])} z where z.id = ${reference()})`);
+		if (random() < 0.2) {
+			conditions.push(`exists (select 1 from ${pick(['t', 'u', 'w'])} z where z.id = ${reference()})`);
+		}
 		if (conditions.length > 0) sql += ` where ${conditions.join(' and ')}`;
 		if (random() < 0.3) sql += ` order by ${pick(['o0', 'o1', reference()])}`;
 		statements.push(sql);
@@ -779,12 +948,25 @@ after(async () => {
 });
 
 function newCounts(): OracleCounts {
-	return { accepted: 0, rejectedByName: 0, rejectedOther: new Map(), references: 0, unknownGaps: 0, acceptedUnknownGaps: 0, positionNotFound: 0, failures: [] };
+	return {
+		accepted: 0,
+		rejectedByName: 0,
+		rejectedOther: new Map(),
+		references: 0,
+		unknownGaps: 0,
+		acceptedUnknownGaps: 0,
+		positionNotFound: 0,
+		failures: [],
+	};
 }
 
 function summary(counts: OracleCounts, total: number): string {
 	const other = [...counts.rejectedOther].map(([code, count]) => `${code} ${count}`).join(', ');
-	return `${total} statements: ${counts.accepted} accepted, ${counts.rejectedByName} rejected for a name, ${[...counts.rejectedOther.values()].reduce((sum, count) => sum + count, 0)} rejected otherwise (${other}); ${counts.references} references; ${counts.unknownGaps + counts.acceptedUnknownGaps} unknown in known gaps; ${counts.positionNotFound} error positions without a reference; ${counts.failures.length} failures`;
+	return `${total} statements: ${counts.accepted} accepted, ${counts.rejectedByName} rejected for a name, ${
+		[...counts.rejectedOther.values()].reduce((sum, count) => sum + count, 0)
+	} rejected otherwise (${other}); ${counts.references} references; ${
+		counts.unknownGaps + counts.acceptedUnknownGaps
+	} unknown in known gaps; ${counts.positionNotFound} error positions without a reference; ${counts.failures.length} failures`;
 }
 
 test('the hand-written statements agree with Postgres', async () => {
@@ -825,7 +1007,10 @@ async function viewDependencies(query: string): Promise<string[] | null> {
 }
 
 test('the relations of accepted views agree with pg_depend', async () => {
-	const queries = [...handWritten.filter((sql) => /^(select|with)/.test(sql) && !/(insert|update|delete|merge) /.test(sql)), ...generateStatements(400, 11)];
+	const queries = [
+		...handWritten.filter((sql) => /^(select|with)/.test(sql) && !/(insert|update|delete|merge) /.test(sql)),
+		...generateStatements(400, 11),
+	];
 	let compared = 0;
 	const differences: string[] = [];
 	for (const query of queries) {
@@ -837,7 +1022,9 @@ test('the relations of accepted views agree with pg_depend', async () => {
 			.filter((usage) => usage.status === 'found')
 			.map((usage) => `${usage.schema}.${usage.name}`)
 			.sort();
-		const theirs = dependencies.filter((name) => !name.startsWith('pg_catalog.') && !name.startsWith('information_schema.'));
+		const theirs = dependencies.filter((name) =>
+			!name.startsWith('pg_catalog.') && !name.startsWith('information_schema.')
+		);
 		if (ours.join() !== theirs.join()) differences.push(`${query}: ${ours.join()} / ${theirs.join()}`);
 	}
 	console.log(`Views: ${compared} accepted views compared with pg_depend, ${differences.length} differences`);
@@ -887,7 +1074,16 @@ interface ProblemCounts {
 }
 
 async function compareProblems(statements: readonly string[]): Promise<ProblemCounts> {
-	const counts: ProblemCounts = { accepted: 0, rejectedByName: 0, matched: 0, missed: 0, unverified: 0, hintsEqual: 0, hintsDifferent: [], failures: [] };
+	const counts: ProblemCounts = {
+		accepted: 0,
+		rejectedByName: 0,
+		matched: 0,
+		missed: 0,
+		unverified: 0,
+		hintsEqual: 0,
+		hintsDifferent: [],
+		failures: [],
+	};
 	for (const sql of statements) {
 		const isDefinition = /^create /i.test(sql);
 		let error: { code: string; message: string; hint?: string; position: number | null } | null = null;
@@ -900,7 +1096,12 @@ async function compareProblems(statements: readonly string[]): Promise<ProblemCo
 		} catch (caught) {
 			const failure = caught as { code: string; message: string; hint?: string; position?: string };
 			const prefixLength = isDefinition ? 'begin; '.length : preparePrefix.length;
-			error = { code: failure.code, message: failure.message, hint: failure.hint, position: failure.position === undefined ? null : Number(failure.position) - 1 - prefixLength };
+			error = {
+				code: failure.code,
+				message: failure.message,
+				hint: failure.hint,
+				position: failure.position === undefined ? null : Number(failure.position) - 1 - prefixLength,
+			};
 			if (isDefinition) await db.exec('rollback');
 		}
 		const problems: readonly NameProblem[] = createDocument(sql, { schema: description }).nameProblems();
@@ -915,7 +1116,9 @@ async function compareProblems(statements: readonly string[]): Promise<ProblemCo
 			continue;
 		}
 		counts.rejectedByName++;
-		const same = problems.find((problem) => problem.start === error.position || (error.position === null && problem.message === error.message));
+		const same = problems.find((problem) =>
+			problem.start === error.position || (error.position === null && problem.message === error.message)
+		);
 		if (same === undefined) {
 			if (process.env.SHOW_MISSED) console.log(`missed: ${sql} | ${error.message}`);
 			counts.missed++;
@@ -1034,8 +1237,16 @@ const definitionStatements = [
 
 test('the name problems of the statements outside queries agree with Postgres', async () => {
 	// LIKE and COMMENT ON COLUMN take a composite type too, so their relation is missing only when the description lists the types.
-	const types = await db.query<{ schema: string; name: string }>(`select n.nspname as schema, t.typname as name from pg_type t join pg_namespace n on n.oid = t.typnamespace where n.nspname in ('public', 'other')`);
-	const withTypes: SchemaDescription = { ...description, schemas: description.schemas.map((namespace) => ({ ...namespace, types: types.rows.filter((row) => row.schema === namespace.name).map((row) => row.name) })) };
+	const types = await db.query<{ schema: string; name: string }>(
+		`select n.nspname as schema, t.typname as name from pg_type t join pg_namespace n on n.oid = t.typnamespace where n.nspname in ('public', 'other')`,
+	);
+	const withTypes: SchemaDescription = {
+		...description,
+		schemas: description.schemas.map((namespace) => ({
+			...namespace,
+			types: types.rows.filter((row) => row.schema === namespace.name).map((row) => row.name),
+		})),
+	};
 	const failures: string[] = [];
 	let matched = 0;
 	for (const sql of definitionStatements) {
@@ -1059,7 +1270,15 @@ test('the name problems of the statements outside queries agree with Postgres', 
 	assert.deepEqual(failures, []);
 	assert.ok(matched >= 40, `${matched} matched`);
 	// The description holds no indexes, ALTER TABLE can rename an index, and the text can create the relation in another schema of the search path.
-	for (const sql of ['alter index nosuch rename to z', 'alter table nosuch rename to z', 'comment on index nosuch is $$x$$', 'reindex index nosuch', 'alter table nosuch set schema other']) {
+	for (
+		const sql of [
+			'alter index nosuch rename to z',
+			'alter table nosuch rename to z',
+			'comment on index nosuch is $$x$$',
+			'reindex index nosuch',
+			'alter table nosuch set schema other',
+		]
+	) {
 		assert.deepEqual(createDocument(sql, { schema: description }).nameProblems(), [], sql);
 	}
 });

@@ -1,15 +1,21 @@
+import { cstOf, find, findAll } from '../../../shared/ast/cst-walk.ts';
+import { tokensOf } from '../../../shared/ast/cst.ts';
+import type { SelectStatement } from '../../../shared/ast/dialects.ts';
+import type { QualifiedName } from '../../../shared/ast/node.ts';
 import type { NameRules } from '../../../shared/names/index.ts';
+import type { CstToken } from '../../../shared/parser/types.ts';
+import type {
+	NamedColumn,
+	NamedRelation,
+	ProblemMessage,
+	ProblemRules,
+	StatementNames,
+} from '../../../shared/problems/name-problems.ts';
 import { childFields } from './ast/schema.ts';
 import type { Expression } from './ast/types/expressions.ts';
-import type { SelectStatement } from '../../../shared/ast/dialects.ts';
-import { keywords } from './generated/keywords.ts';
-import type { NamedColumn, NamedRelation, ProblemMessage, ProblemRules, StatementNames } from '../../../shared/problems/name-problems.ts';
-import type { QualifiedName } from '../../../shared/ast/node.ts';
-import type { CstToken } from '../../../shared/parser/types.ts';
-import { cstOf, find, findAll } from '../../../shared/ast/cst-walk.ts';
 import type { AstNode } from './ast/types/nodes.ts';
 import type { Statement } from './ast/types/statement.ts';
-import { tokensOf } from '../../../shared/ast/cst.ts';
+import { keywords } from './generated/keywords.ts';
 
 /** A statement whose names the database does not check, or that names nothing that the schema description holds. */
 const noNames: StatementNames = { hasQueries: false, relations: [] };
@@ -24,11 +30,44 @@ const systemColumns: ReadonlySet<string> = new Set(['ctid', 'xmin', 'cmin', 'xma
  * The list comes from a test of every function name of `pg_catalog` against Postgres.
  */
 const rowFunctionNames: ReadonlySet<string> = new Set([
-	'any_out', 'any_value', 'anycompatible_out', 'anycompatiblenonarray_out', 'anyelement_out', 'anynonarray_out', 'array_agg', 'concat', 'count',
-	'error_on_null', 'hash_record', 'json_agg', 'json_agg_strict', 'json_build_array', 'json_build_object', 'jsonb_agg', 'jsonb_agg_strict',
-	'jsonb_build_array', 'jsonb_build_object', 'max', 'min', 'num_nonnulls', 'num_nulls', 'pg_collation_for', 'pg_column_compression',
-	'pg_column_size', 'pg_column_toast_chunk_id', 'pg_restore_attribute_stats', 'pg_restore_extended_stats', 'pg_restore_relation_stats',
-	'pg_typeof', 'quote_literal', 'quote_nullable', 'record_out', 'record_send', 'row_to_json', 'to_json', 'to_jsonb',
+	'any_out',
+	'any_value',
+	'anycompatible_out',
+	'anycompatiblenonarray_out',
+	'anyelement_out',
+	'anynonarray_out',
+	'array_agg',
+	'concat',
+	'count',
+	'error_on_null',
+	'hash_record',
+	'json_agg',
+	'json_agg_strict',
+	'json_build_array',
+	'json_build_object',
+	'jsonb_agg',
+	'jsonb_agg_strict',
+	'jsonb_build_array',
+	'jsonb_build_object',
+	'max',
+	'min',
+	'num_nonnulls',
+	'num_nulls',
+	'pg_collation_for',
+	'pg_column_compression',
+	'pg_column_size',
+	'pg_column_toast_chunk_id',
+	'pg_restore_attribute_stats',
+	'pg_restore_extended_stats',
+	'pg_restore_relation_stats',
+	'pg_typeof',
+	'quote_literal',
+	'quote_nullable',
+	'record_out',
+	'record_send',
+	'row_to_json',
+	'to_json',
+	'to_jsonb',
 ]);
 
 const sqlValueFunctionNames: Readonly<Record<string, string>> = {
@@ -95,12 +134,17 @@ const fixedNames: Readonly<Record<string, string>> = {
  * Postgres finds it. A weak name of a cast or CASE gives way to a strong name inside it. Strength 2 without a name means
  * that the name depends on columns that are not known.
  */
-function figureName(expression: Expression, firstOutputName: (query: SelectStatement) => string | undefined): [string | undefined, number] {
+function figureName(
+	expression: Expression,
+	firstOutputName: (query: SelectStatement) => string | undefined,
+): [string | undefined, number] {
 	switch (expression.kind) {
 		case 'columnReference':
 			return [expression.name[expression.name.length - 1], 2];
 		case 'allColumns':
-			return expression.qualifier.length > 0 ? [expression.qualifier[expression.qualifier.length - 1], 2] : [undefined, 0];
+			return expression.qualifier.length > 0
+				? [expression.qualifier[expression.qualifier.length - 1], 2]
+				: [undefined, 0];
 		case 'indirection':
 			for (let index = expression.path.length - 1; index >= 0; index--) {
 				const step = expression.path[index];
@@ -119,7 +163,9 @@ function figureName(expression: Expression, firstOutputName: (query: SelectState
 		case 'collate':
 			return figureName(expression.expression, firstOutputName);
 		case 'case': {
-			const inner: [string | undefined, number] = expression.defaultResult === null ? [undefined, 0] : figureName(expression.defaultResult, firstOutputName);
+			const inner: [string | undefined, number] = expression.defaultResult === null
+				? [undefined, 0]
+				: figureName(expression.defaultResult, firstOutputName);
 			return inner[1] <= 1 ? ['case', 1] : inner;
 		}
 		case 'scalarSubquery':
@@ -161,7 +207,15 @@ export const nameRules: NameRules = {
 	canOutputNameBeAmbiguous: true,
 	isSetOperationOrderLimitedToOutputs: true,
 	areSystemColumnsVisibleThroughJoins: false,
-	transparentStatements: new Set(['explain', 'prepare', 'declareCursor', 'createView', 'createMaterializedView', 'createTableAs', 'createSchema']),
+	transparentStatements: new Set([
+		'explain',
+		'prepare',
+		'declareCursor',
+		'createView',
+		'createMaterializedView',
+		'createTableAs',
+		'createSchema',
+	]),
 	isDatabaseSchema: false,
 	valuesColumnName: (index) => `column${index + 1}`,
 	outputName(expression: Expression, firstOutputName) {
@@ -179,7 +233,13 @@ function problem(code: string, message: string): ProblemMessage {
 	return { message, code };
 }
 
-const droppedObjectWords: Readonly<Record<string, string>> = { table: 'table', view: 'view', materializedView: 'materialized view', foreignTable: 'foreign table', sequence: 'sequence' };
+const droppedObjectWords: Readonly<Record<string, string>> = {
+	table: 'table',
+	view: 'view',
+	materializedView: 'materialized view',
+	foreignTable: 'foreign table',
+	sequence: 'sequence',
+};
 
 /** The hint of an unknown relation with a close name. It is the only text of the name problems that Postgres does not give. */
 function relationHint(name: string): string {
@@ -196,7 +256,9 @@ function nameTokens(node: AstNode): CstToken[] | null {
 function ruleTokens(node: AstNode, ruleName: string): CstToken[][] {
 	return findAll(cstOf(node), ruleName)
 		.map(tokensOf)
-		.filter((tokens) => tokens.length > 0 && tokens[0].start >= node.start && tokens[tokens.length - 1].end <= node.end);
+		.filter((tokens) =>
+			tokens.length > 0 && tokens[0].start >= node.start && tokens[tokens.length - 1].end <= node.end
+		);
 }
 
 /** The relation kinds of the schema description. An index is not in it. */
@@ -215,21 +277,36 @@ function foreignKeyColumn(name: string): ProblemMessage {
 }
 
 /** The columns with the tokens of the nodes of the rule in the node, in the same order. */
-function columnsAt(node: AstNode, ruleName: string, names: readonly string[], message: (name: string) => ProblemMessage): NamedColumn[] {
+function columnsAt(
+	node: AstNode,
+	ruleName: string,
+	names: readonly string[],
+	message: (name: string) => ProblemMessage,
+): NamedColumn[] {
 	const places = ruleTokens(node, ruleName);
 	return names.flatMap((name, index) => {
 		const tokens = places[index];
-		return tokens === undefined ? [] : [{ name, start: tokens[0].start, end: tokens[tokens.length - 1].end, message: message(name) }];
+		return tokens === undefined
+			? []
+			: [{ name, start: tokens[0].start, end: tokens[tokens.length - 1].end, message: message(name) }];
 	});
 }
 
 /** A relation of a `relation` node. */
-function relationNode(node: Extract<AstNode, { kind: 'relation' }>, columns: readonly NamedColumn[] = []): NamedRelation {
+function relationNode(
+	node: Extract<AstNode, { kind: 'relation' }>,
+	columns: readonly NamedColumn[] = [],
+): NamedRelation {
 	return { name: node.name, tokens: nameTokens(node) ?? tokensOf(cstOf(node)), columns };
 }
 
 /** The relation with the name at the place of the `qualified_name` of the node with the index. */
-function relationAt(node: AstNode, name: QualifiedName, index = 0, message?: NamedRelation['message']): NamedRelation[] {
+function relationAt(
+	node: AstNode,
+	name: QualifiedName,
+	index = 0,
+	message?: NamedRelation['message'],
+): NamedRelation[] {
 	const tokens = ruleTokens(node, 'qualified_name')[index];
 	return tokens === undefined ? [] : [{ name, tokens, ...(message === undefined ? {} : { message }) }];
 }
@@ -240,11 +317,27 @@ function relations(list: readonly NamedRelation[], hasQueries = false): Statemen
 
 /** The referenced tables and columns of the foreign keys of a column or a table constraint. */
 function foreignKeyNames(node: AstNode): NamedRelation[] {
-	if (node.kind === 'columnForeignKey') return relationAt(node, node.table).map((relation) => ({ ...relation, columns: columnsAt(node, 'columnElem', node.columns, foreignKeyColumn) }));
+	if (node.kind === 'columnForeignKey') {
+		return relationAt(node, node.table).map((relation) => ({
+			...relation,
+			columns: columnsAt(node, 'columnElem', node.columns, foreignKeyColumn),
+		}));
+	}
 	if (node.kind === 'foreignKeyConstraint') {
 		// The referenced columns are the last column names of the constraint.
 		const places = ruleTokens(node, 'columnElem').slice(node.columns.length);
-		const columns = node.referencedColumns.flatMap((name, index) => (places[index] === undefined ? [] : [{ name, start: places[index][0].start, end: places[index][places[index].length - 1].end, message: foreignKeyColumn(name) }]));
+		const columns = node.referencedColumns.flatMap((
+			name,
+			index,
+		) => (places[index] === undefined
+			? []
+			: [{
+				name,
+				start: places[index][0].start,
+				end: places[index][places[index].length - 1].end,
+				message: foreignKeyColumn(name),
+			}])
+		);
 		return relationAt(node, node.referencedTable).map((relation) => ({ ...relation, columns }));
 	}
 	if (node.kind === 'columnDefinition') return node.references.flatMap(foreignKeyNames);
@@ -261,10 +354,15 @@ function alterTableNames(statement: Extract<Statement, { kind: 'alterTable' }>):
 	for (const action of statement.actions) {
 		if ('column' in action && typeof action.column === 'string') {
 			needsTable = true;
-			if (!(action.kind === 'dropColumn' && action.hasIfExists)) columns.push(...columnsAt(action, 'ColId', [action.column], (column) => columnOfRelation(column, name)));
+			if (!(action.kind === 'dropColumn' && action.hasIfExists)) {
+				columns.push(...columnsAt(action, 'ColId', [action.column], (column) => columnOfRelation(column, name)));
+			}
 			continue;
 		}
-		if (action.kind === 'addConstraint' || action.kind === 'addColumn' || action.kind === 'alterInherit' || action.kind === 'attachPartition') needsTable = true;
+		if (
+			action.kind === 'addConstraint' || action.kind === 'addColumn' || action.kind === 'alterInherit'
+			|| action.kind === 'attachPartition'
+		) needsTable = true;
 		if (action.kind === 'addConstraint') {
 			others.push(...foreignKeyNames(action.constraint));
 		} else if (action.kind === 'addColumn') {
@@ -281,12 +379,23 @@ function alterTableNames(statement: Extract<Statement, { kind: 'alterTable' }>):
 function renameNames(statement: Extract<Statement, { kind: 'rename' | 'alterObjectSchema' }>): StatementNames {
 	if (statement.hasIfExists) return noNames;
 	const { object } = statement;
-	if (statement.kind === 'rename' && statement.objectType === 'column' && object.kind === 'objectMember' && object.relation.kind === 'relation') {
+	if (
+		statement.kind === 'rename' && statement.objectType === 'column' && object.kind === 'objectMember'
+		&& object.relation.kind === 'relation'
+	) {
 		const relation = object.relation;
-		return relations([relationNode(relation, columnsAt(statement, 'name', [object.name], (column) => problemRules.messages.unknownColumn(column, 'other')).slice(-1))]);
+		return relations([
+			relationNode(
+				relation,
+				columnsAt(statement, 'name', [object.name], (column) => problemRules.messages.unknownColumn(column, 'other'))
+					.slice(-1),
+			),
+		]);
 	}
 	// ALTER TABLE can rename an index too, and the description holds no index.
-	return namedRelationTypes.has(statement.objectType) && statement.objectType !== 'table' && object.kind === 'relation' ? relations([relationNode(object)]) : noNames;
+	return namedRelationTypes.has(statement.objectType) && statement.objectType !== 'table' && object.kind === 'relation'
+		? relations([relationNode(object)])
+		: noNames;
 }
 
 function commentNames(statement: Extract<Statement, { kind: 'comment' }>): StatementNames {
@@ -298,7 +407,15 @@ function commentNames(statement: Extract<Statement, { kind: 'comment' }>): State
 	const relation = object.name.slice(0, -1);
 	const column = object.name[object.name.length - 1];
 	const last = tokens[tokens.length - 1];
-	return relations([{ name: relation, tokens: tokens.slice(0, -2), canBeType: true, canNameSystemColumns: true, columns: last === undefined ? [] : [{ name: column, start: last.start, end: last.end, message: columnOfRelation(column, relation) }] }]);
+	return relations([{
+		name: relation,
+		tokens: tokens.slice(0, -2),
+		canBeType: true,
+		canNameSystemColumns: true,
+		columns: last === undefined
+			? []
+			: [{ name: column, start: last.start, end: last.end, message: columnOfRelation(column, relation) }],
+	}]);
 }
 
 function grantNames(statement: Extract<Statement, { kind: 'grant' | 'revoke' }>): StatementNames {
@@ -309,8 +426,10 @@ function grantNames(statement: Extract<Statement, { kind: 'grant' | 'revoke' }>)
 			relationAt(statement, name, index).map((relation) => ({
 				...relation,
 				canNameSystemColumns: true,
-				columns: statement.privileges.flatMap((privilege) => columnsAt(privilege, 'columnElem', privilege.columns, (column) => columnOfRelation(column, name))),
-			})),
+				columns: statement.privileges.flatMap((privilege) =>
+					columnsAt(privilege, 'columnElem', privilege.columns, (column) => columnOfRelation(column, name))
+				),
+			}))
 		),
 	);
 }
@@ -322,19 +441,34 @@ function createIndexNames(statement: Extract<Statement, { kind: 'createIndex' }>
 	const elements = [...statement.elements, ...statement.include];
 	// An expression of the table name alone, as in `((t))`, is the whole row, and the AST gives it as a column.
 	const tableName = statement.table[statement.table.length - 1];
-	const columns = elements.flatMap((element) => (element.column === null || element.column === tableName ? [] : columnsAt(element, 'ColId', [element.column], (column) => problemRules.messages.unknownColumn(column, 'other'))));
-	const expressions = [...elements.flatMap((element) => (element.expression === null ? [] : [element.expression])), ...(statement.where === null ? [] : [statement.where])];
+	const columns = elements.flatMap((
+		element,
+	) => (element.column === null || element.column === tableName
+		? []
+		: columnsAt(element, 'ColId', [element.column], (column) => problemRules.messages.unknownColumn(column, 'other')))
+	);
+	const expressions = [
+		...elements.flatMap((element) => (element.expression === null ? [] : [element.expression])),
+		...(statement.where === null ? [] : [statement.where]),
+	];
 	return relations([{ ...table, columns, expressions }]);
 }
 
-function createTableNames(statement: Extract<Statement, { kind: 'createTable' | 'createForeignTable' }>): StatementNames {
+function createTableNames(
+	statement: Extract<Statement, { kind: 'createTable' | 'createForeignTable' }>,
+): StatementNames {
 	if (statement.hasIfNotExists) return noNames;
 	const list: NamedRelation[] = [];
 	let index = 1;
 	if (statement.partitionOf !== null) list.push(...relationAt(statement, statement.partitionOf, index++));
-	for (const item of [...statement.columns, ...statement.constraints, ...statement.likes].sort((left, right) => left.start - right.start)) {
-		if (item.kind === 'tableLike') list.push(...relationAt(item, item.table).map((relation) => ({ ...relation, canBeType: true })));
-		else list.push(...foreignKeyNames(item));
+	for (
+		const item of [...statement.columns, ...statement.constraints, ...statement.likes].sort((left, right) =>
+			left.start - right.start
+		)
+	) {
+		if (item.kind === 'tableLike') {
+			list.push(...relationAt(item, item.table).map((relation) => ({ ...relation, canBeType: true })));
+		} else list.push(...foreignKeyNames(item));
 	}
 	const inheritTokens = ruleTokens(statement, 'qualified_name').slice(-statement.inherits.length);
 	statement.inherits.forEach((name, position) => {
@@ -353,7 +487,11 @@ function sequenceOwnerNames(node: Extract<Statement, { kind: 'createSequence' | 
 	const column = ownedBy[ownedBy.length - 1];
 	const tokens = tokensOf(option).slice(2);
 	const last = tokens[tokens.length - 1];
-	return [{ name: relation, tokens: tokens.slice(0, -2), columns: [{ name: column, start: last.start, end: last.end, message: columnOfRelation(column, relation) }] }];
+	return [{
+		name: relation,
+		tokens: tokens.slice(0, -2),
+		columns: [{ name: column, start: last.start, end: last.end, message: columnOfRelation(column, relation) }],
+	}];
 }
 
 /**
@@ -379,22 +517,53 @@ function statementNames(statement: Statement): StatementNames {
 		case 'createMaterializedView':
 			return statement.hasIfNotExists ? noNames : queryNames;
 		case 'copy':
-			return relations(statement.relation === null ? [] : [relationNode(statement.relation, columnsAt(statement, 'columnElem', statement.columns, (column) => columnOfRelation(column, statement.relation?.name ?? [])))], true);
+			return relations(
+				statement.relation === null
+					? []
+					: [relationNode(
+						statement.relation,
+						columnsAt(
+							statement,
+							'columnElem',
+							statement.columns,
+							(column) => columnOfRelation(column, statement.relation?.name ?? []),
+						),
+					)],
+				true,
+			);
 		case 'truncate':
 		case 'lock':
 			return relations(statement.relations.map((relation) => relationNode(relation)));
 		case 'vacuum':
 		case 'analyze':
-			return relations(statement.relations.map((item) => relationNode(item.relation, columnsAt(item, 'name', item.columns, (column) => columnOfRelation(column, item.relation.name)))));
+			return relations(
+				statement.relations.map((item) =>
+					relationNode(
+						item.relation,
+						columnsAt(item, 'name', item.columns, (column) => columnOfRelation(column, item.relation.name)),
+					)
+				),
+			);
 		case 'refreshMaterializedView':
 			return relations([relationNode(statement.relation)]);
 		case 'reindex':
 		case 'repack':
-			return statement.relation !== null && (statement.kind === 'repack' || statement.target === 'table') ? relations([relationNode(statement.relation)]) : noNames;
+			return statement.relation !== null && (statement.kind === 'repack' || statement.target === 'table')
+				? relations([relationNode(statement.relation)])
+				: noNames;
 		case 'drop': {
 			if (statement.hasIfExists || !relationTypes.has(statement.objectType)) return noNames;
 			const objectType = statement.objectType;
-			return relations(statement.objects.flatMap((object) => (object.kind === 'objectName' ? [{ name: object.name, tokens: tokensOf(cstOf(object)), message: () => problemRules.messages.unknownDroppedRelation(objectType, object.name.join('.'), null) }] : [])));
+			return relations(
+				statement.objects.flatMap((object) => (object.kind === 'objectName'
+					? [{
+						name: object.name,
+						tokens: tokensOf(cstOf(object)),
+						message: () => problemRules.messages.unknownDroppedRelation(objectType, object.name.join('.'), null),
+					}]
+					: [])
+				),
+			);
 		}
 		case 'alterTable':
 			return alterTableNames(statement);
@@ -409,23 +578,57 @@ function statementNames(statement: Statement): StatementNames {
 		case 'createIndex':
 			return createIndexNames(statement);
 		case 'createTrigger':
-			return relations(relationAt(statement, statement.table).map((relation) => ({ ...relation, columns: columnsAt(statement, 'columnElem', statement.updateColumns, (column) => columnOfRelation(column, statement.table)) })));
+			return relations(
+				relationAt(statement, statement.table).map((relation) => ({
+					...relation,
+					columns: columnsAt(
+						statement,
+						'columnElem',
+						statement.updateColumns,
+						(column) => columnOfRelation(column, statement.table),
+					),
+				})),
+			);
 		case 'createTable':
 		case 'createForeignTable':
 			return createTableNames(statement);
 		case 'createPolicy':
-			return relations([{ name: statement.table, tokens: nameTokens(statement) ?? [], canNameSystemColumns: true, expressions: [statement.using, statement.withCheck].filter((item) => item !== null) }]);
+			return relations([{
+				name: statement.table,
+				tokens: nameTokens(statement) ?? [],
+				canNameSystemColumns: true,
+				expressions: [statement.using, statement.withCheck].filter((item) => item !== null),
+			}]);
 		case 'alterPolicy':
 		case 'createRule':
 			return relations([{ name: statement.table, tokens: nameTokens(statement) ?? [] }]);
 		case 'createStatistics': {
 			const [from] = statement.from;
 			if (statement.hasIfNotExists || statement.from.length !== 1 || from.kind !== 'relation') return noNames;
-			const columns = statement.elements.flatMap((element) => (element.column === null ? [] : columnsAt(element, 'ColId', [element.column], (column) => problemRules.messages.unknownColumn(column, 'other'))));
+			const columns = statement.elements.flatMap((
+				element,
+			) => (element.column === null
+				? []
+				: columnsAt(
+					element,
+					'ColId',
+					[element.column],
+					(column) => problemRules.messages.unknownColumn(column, 'other'),
+				))
+			);
 			return relations([relationNode(from, columns)]);
 		}
 		case 'createPublication':
-			return relations(statement.objects.flatMap((object) => (object.kind === 'publicationTable' ? [{ name: object.name, tokens: nameTokens(object) ?? [], columns: columnsAt(object, 'columnElem', object.columns, (column) => columnOfRelation(column, object.name)) }] : [])));
+			return relations(
+				statement.objects.flatMap((object) => (object.kind === 'publicationTable'
+					? [{
+						name: object.name,
+						tokens: nameTokens(object) ?? [],
+						columns: columnsAt(object, 'columnElem', object.columns, (column) => columnOfRelation(column, object.name)),
+					}]
+					: [])
+				),
+			);
 		case 'createSequence':
 			return statement.hasIfNotExists ? noNames : relations(sequenceOwnerNames(statement));
 		case 'alterSequence':
@@ -553,16 +756,25 @@ export const problemRules: ProblemRules = {
 	statementNames,
 	relationNameTokens: nameTokens,
 	messages: {
-		ambiguousOutputColumn: (clause, name) => problem('42702', `${clause === 'distinctOn' ? 'DISTINCT ON' : clause === 'orderBy' ? 'ORDER BY' : 'GROUP BY'} ${quotedName(name)} is ambiguous`),
+		ambiguousOutputColumn: (clause, name) =>
+			problem(
+				'42702',
+				`${clause === 'distinctOn' ? 'DISTINCT ON' : clause === 'orderBy' ? 'ORDER BY' : 'GROUP BY'} ${
+					quotedName(name)
+				} is ambiguous`,
+			),
 		ambiguousColumn: (name) => problem('42702', `column reference ${quotedName(name)} is ambiguous`),
 		ambiguousRelation: (name) => problem('42P09', `table reference ${quotedName(name)} is ambiguous`),
 		unknownColumn: (name) => problem('42703', `column ${quotedName(name)} does not exist`),
 		unknownQualifiedColumn: (qualifier, name) => problem('42703', `column ${qualifier}.${name} does not exist`),
-		unknownTargetColumn: (name, relation) => problem('42703', `column ${quotedName(name)} of relation ${quotedName(relation)} does not exist`),
+		unknownTargetColumn: (name, relation) =>
+			problem('42703', `column ${quotedName(name)} of relation ${quotedName(relation)} does not exist`),
 		missingEntry: (qualifier) => problem('42P01', `missing FROM-clause entry for table ${quotedName(qualifier)}`),
-		invalidEntry: (qualifier) => problem('42P01', `invalid reference to FROM-clause entry for table ${quotedName(qualifier)}`),
+		invalidEntry: (qualifier) =>
+			problem('42P01', `invalid reference to FROM-clause entry for table ${quotedName(qualifier)}`),
 		unknownRelation: (name) => problem('42P01', `relation ${quotedName(name)} does not exist`),
-		unknownDroppedRelation: (objectType, name) => problem('42P01', `${droppedObjectWords[objectType]} ${quotedName(name)} does not exist`),
+		unknownDroppedRelation: (objectType, name) =>
+			problem('42P01', `${droppedObjectWords[objectType]} ${quotedName(name)} does not exist`),
 		qualifyColumnHint: 'Try using a table-qualified name.',
 		qualifySystemColumnHint: 'To reference that column, you must use a table-qualified name.',
 		lateralColumnHint: 'To reference that column, you must mark this subquery with LATERAL.',
@@ -571,7 +783,9 @@ export const problemRules: ProblemRules = {
 		columnHint(labels) {
 			const quoted = labels.map(quotedName);
 			if (quoted.length === 1) return `Perhaps you meant to reference the column ${quoted[0]}.`;
-			if (quoted.length === 2) return `Perhaps you meant to reference the column ${quoted[0]} or the column ${quoted[1]}.`;
+			if (quoted.length === 2) {
+				return `Perhaps you meant to reference the column ${quoted[0]} or the column ${quoted[1]}.`;
+			}
 			return undefined;
 		},
 		relationHint,
@@ -579,7 +793,11 @@ export const problemRules: ProblemRules = {
 };
 
 /** Keywords that cannot be a table or column name without quotes. */
-const quotedKeywords = new Set(keywords.filter((keyword) => keyword.category === 'reserved' || keyword.category === 'type_function_name').map((keyword) => keyword.name));
+const quotedKeywords = new Set(
+	keywords.filter((keyword) => keyword.category === 'reserved' || keyword.category === 'type_function_name').map((
+		keyword,
+	) => keyword.name),
+);
 
 /** A name that the lexer reads back as the same identifier without quotes. */
 export function needsQuotes(name: string): boolean {

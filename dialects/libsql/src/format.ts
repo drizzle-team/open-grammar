@@ -1,14 +1,20 @@
-import { formatText as formatWith, type FormatDialect, type FormatOptions } from '../../../shared/format/format.ts';
-import { SqliteLayout, sqliteFormatRules } from '../../sqlite/src/format-layout.ts';
+import { type FormatDialect, type FormatOptions, formatText as formatWith } from '../../../shared/format/format.ts';
+import { sqliteFormatRules, SqliteLayout } from '../../sqlite/src/format-layout.ts';
 import { highlightRulesOf } from '../../sqlite/src/highlight.ts';
-import { tables } from './generated/tables.ts';
 import { parse, tokenize } from './dialect.ts';
+import { tables } from './generated/tables.ts';
 
 export type { FormatOptions };
 
-const breakingParts = { ...sqliteFormatRules.breakingParts, cmd: new Set([...sqliteFormatRules.breakingParts.cmd, 'indextype']) };
+const breakingParts = {
+	...sqliteFormatRules.breakingParts,
+	cmd: new Set([...sqliteFormatRules.breakingParts.cmd, 'indextype']),
+};
 
-const libsqlFormat: FormatDialect = { rules: { ...sqliteFormatRules, breakingParts, parse, tokenize, highlight: highlightRulesOf(tables) }, builder: SqliteLayout };
+const libsqlFormat: FormatDialect = {
+	rules: { ...sqliteFormatRules, breakingParts, parse, tokenize, highlight: highlightRulesOf(tables) },
+	builder: SqliteLayout,
+};
 
 /**
  * Formats a libSQL SQL text. See `formatText` of the shared formatter.

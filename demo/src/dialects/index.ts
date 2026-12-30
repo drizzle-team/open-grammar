@@ -6,7 +6,9 @@ import type { ArrangeSuggestions, Dialect, EditorDialect, SchemaDescription, Ter
 export type DialectName = string;
 
 /** The dialects in the order of the list, with the names in the texts of the page. */
-export const dialectChoices: readonly { readonly name: DialectName; readonly title: string }[] = dialects.filter((dialect) => dialect.hasEditor).map((dialect) => ({ name: dialect.name, title: dialect.title }));
+export const dialectChoices: readonly { readonly name: DialectName; readonly title: string }[] = dialects.filter((
+	dialect,
+) => dialect.hasEditor).map((dialect) => ({ name: dialect.name, title: dialect.title }));
 
 /** The database of a dialect that the demo can run statements in. */
 export interface DemoDatabase {
@@ -38,7 +40,11 @@ export type DemoDialectFile = Omit<DemoDialect, 'name' | 'title'>;
 
 // Each dialect is its own chunk, which loads when the dialect is chosen. A dialect without a file here uses its entry point
 // and the example query of the list.
-const dialectFiles = import.meta.glob<{ readonly dialect: DemoDialectFile }>(['./*.ts', '!./index.ts', '!./sqlite-samples.ts']);
+const dialectFiles = import.meta.glob<{ readonly dialect: DemoDialectFile }>([
+	'./*.ts',
+	'!./index.ts',
+	'!./sqlite-samples.ts',
+]);
 const entryPoints = import.meta.glob<Record<string, unknown>>('../../../dialects/*/src/index.ts');
 
 export async function loadDialect(name: DialectName): Promise<DemoDialect> {

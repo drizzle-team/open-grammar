@@ -6,4 +6,6 @@ import { delete_statement, insert_statement, replace_statement, update_statement
 /** One statement without its terminator. A text of only white space and comments is an empty statement. */
 export const statement_or_empty = rule(() => optional(statement));
 
-export const statement = rule(() => choice(select_statement, insert_statement, replace_statement, update_statement, delete_statement));
+export const statement = rule(() =>
+	choice(select_statement, insert_statement, replace_statement, update_statement, delete_statement)
+);

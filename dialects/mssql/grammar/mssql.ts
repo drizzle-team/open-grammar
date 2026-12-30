@@ -21,9 +21,28 @@ const keywordTokens = Object.values(keywords) as Token[];
  * modules in the order of this list, then the lines.
  */
 export const mssqlGrammar = baseGrammar({
-	modules: [definitions, expressions, keywords, names, options, programs, queries, security, statements, tables, tokens, types, writes],
+	modules: [
+		definitions,
+		expressions,
+		keywords,
+		names,
+		options,
+		programs,
+		queries,
+		security,
+		statements,
+		tables,
+		tokens,
+		types,
+		writes,
+	],
 	start: statements.statement_or_empty,
-	precedence: [...statements.statementPrecedence, ...programs.programPrecedence, ...queries.queryPrecedence, ...expressions.expressionPrecedence],
+	precedence: [
+		...statements.statementPrecedence,
+		...programs.programPrecedence,
+		...queries.queryPrecedence,
+		...expressions.expressionPrecedence,
+	],
 	expectedConflicts: 0,
 	// A keyword of a change set gets its fallback from its category.
 	keywordCategories: {

@@ -1,20 +1,87 @@
-import { acceptCompletion, autocompletion, hasNextSnippetField, insertCompletionText, nextSnippetField, selectedCompletion, type CompletionContext, type CompletionResult, type CompletionSource } from '@codemirror/autocomplete';
-import { linter, type Diagnostic } from '@codemirror/lint';
-import { EditorState, Prec, type Extension, type StateEffect } from '@codemirror/state';
-import { Decoration, EditorView, keymap, ViewPlugin, WidgetType, type Command, type DecorationSet, type ViewUpdate } from '@codemirror/view';
-import type { ParseError } from '../shared/parser/types.ts';
+import {
+	acceptCompletion,
+	autocompletion,
+	type CompletionContext,
+	type CompletionResult,
+	type CompletionSource,
+	hasNextSnippetField,
+	insertCompletionText,
+	nextSnippetField,
+	selectedCompletion,
+} from '@codemirror/autocomplete';
+import { type Diagnostic, linter } from '@codemirror/lint';
+import { EditorState, type Extension, Prec, type StateEffect } from '@codemirror/state';
+import {
+	type Command,
+	Decoration,
+	type DecorationSet,
+	EditorView,
+	keymap,
+	ViewPlugin,
+	type ViewUpdate,
+	WidgetType,
+} from '@codemirror/view';
 import type { Suggestion, SuggestionKind } from '../shared/completion/index.ts';
 import type { EditorDialect } from '../shared/document/sql-document.ts';
+import type { ParseError } from '../shared/parser/types.ts';
 import { cardOf } from './cards.ts';
-import { diagnosticBox, dialectFacet, documentField, optionsFacet, positionText, quoteCharactersOf, reparseEffect, sqlDocumentOf, suggestionsOf, textsOf, updateOptionsEffect, type SqlEditorOptions } from './state.ts';
-import { acceptInlineSpec, applyCall, hideInlineEffect, inlineHiddenField, inlineSuggestionAt, isCall, shownInlineOf, tabActionOf, type InlineSuggestion, type SuggestionCompletion } from './inline.ts';
+import {
+	acceptInlineSpec,
+	applyCall,
+	hideInlineEffect,
+	inlineHiddenField,
+	type InlineSuggestion,
+	inlineSuggestionAt,
+	isCall,
+	shownInlineOf,
+	type SuggestionCompletion,
+	tabActionOf,
+} from './inline.ts';
 import { nameDiagnosticsOf, typedWordField, typingPausePlugin } from './names.ts';
+import {
+	diagnosticBox,
+	dialectFacet,
+	documentField,
+	optionsFacet,
+	positionText,
+	quoteCharactersOf,
+	reparseEffect,
+	sqlDocumentOf,
+	type SqlEditorOptions,
+	suggestionsOf,
+	textsOf,
+	updateOptionsEffect,
+} from './state.ts';
 
-export { cardOf, type CardRow, type SuggestionCard } from './cards.ts';
-export { classesOf, defaultSnippets, defaultTexts, sqlDocumentOf, tokenClassNames, type DiagnosticPlace, type EditorTexts, type SqlEditorOptions, type SqlEditorTexts } from './state.ts';
 export type { EditorDialect } from '../shared/document/sql-document.ts';
-export { inlineSuggestionAt, shownInlineOf, tabActionOf, type InlineSuggestion, type SuggestionCompletion, type TabAction } from './inline.ts';
-export { nameDiagnosticsOf, nameProblemClassName, replacementSpec, settleNameEffect, typingPauseMilliseconds, type NameDiagnostic } from './names.ts';
+export { cardOf, type CardRow, type SuggestionCard } from './cards.ts';
+export {
+	type InlineSuggestion,
+	inlineSuggestionAt,
+	shownInlineOf,
+	type SuggestionCompletion,
+	type TabAction,
+	tabActionOf,
+} from './inline.ts';
+export {
+	type NameDiagnostic,
+	nameDiagnosticsOf,
+	nameProblemClassName,
+	replacementSpec,
+	settleNameEffect,
+	typingPauseMilliseconds,
+} from './names.ts';
+export {
+	classesOf,
+	defaultSnippets,
+	defaultTexts,
+	type DiagnosticPlace,
+	type EditorTexts,
+	sqlDocumentOf,
+	type SqlEditorOptions,
+	type SqlEditorTexts,
+	tokenClassNames,
+} from './state.ts';
 
 export const inlineSuggestionClassName = 'cm-pg-inline-suggestion';
 
@@ -98,10 +165,12 @@ const core: Extension = [documentField, reparsePlugin, dialectData];
 // Highlighting
 
 /** With the highest precedence, its marks are the innermost, so they win over the colors of a language package. */
-const highlighting: Extension = [core, Prec.highest(EditorView.decorations.from(documentField, (value) => value.decorations))];
+const highlighting: Extension = [
+	core,
+	Prec.highest(EditorView.decorations.from(documentField, (value) => value.decorations)),
+];
 
 // Diagnostics
-
 
 /** The range to underline. An empty range, such as the end of the input, moves back to the last character before it. */
 export function visibleRange(source: string, error: ParseError): { from: number; to: number } {
@@ -122,7 +191,10 @@ export function diagnosticsOf(state: EditorState): Diagnostic[] {
 	const texts = textsOf(state.field(documentField).options);
 	return document.errors.map((error) => {
 		const position = positionText(texts, source, error.start, error.code, error.kind);
-		const lines = [...(error.detail ? [`${texts.detail}: ${error.detail}`] : []), ...(error.hint ? [`${texts.hint}: ${error.hint}`] : [])];
+		const lines = [
+			...(error.detail ? [`${texts.detail}: ${error.detail}`] : []),
+			...(error.hint ? [`${texts.hint}: ${error.hint}`] : []),
+		];
 		return {
 			...visibleRange(source, error),
 			severity: 'error',
@@ -133,16 +205,27 @@ export function diagnosticsOf(state: EditorState): Diagnostic[] {
 }
 
 /** The diagnostics of the state, or of the state after a parse that waits for the next frame. */
-function afterParse(view: EditorView, read: (state: EditorState) => Diagnostic[]): Diagnostic[] | Promise<Diagnostic[]> {
+function afterParse(
+	view: EditorView,
+	read: (state: EditorState) => Diagnostic[],
+): Diagnostic[] | Promise<Diagnostic[]> {
 	const plugin = view.plugin(reparsePlugin);
-	if (plugin !== null && view.state.field(documentField).isStale) return new Promise((resolve) => plugin.waiters.push(() => resolve(read(view.state))));
+	if (plugin !== null && view.state.field(documentField).isStale) {
+		return new Promise((resolve) => plugin.waiters.push(() => resolve(read(view.state))));
+	}
 	return read(view.state);
 }
 
 /** The layout of the tooltips. A theme of the consumer replaces it. */
 const tooltipTheme = EditorView.baseTheme({
 	'.cm-tooltip-lint': { maxWidth: '400px' },
-	'.cm-tooltip-lint .cm-diagnostic': { display: 'block', border: 'none', whiteSpace: 'pre-wrap', fontSize: '0.75rem', lineHeight: '1rem' },
+	'.cm-tooltip-lint .cm-diagnostic': {
+		display: 'block',
+		border: 'none',
+		whiteSpace: 'pre-wrap',
+		fontSize: '0.75rem',
+		lineHeight: '1rem',
+	},
 	'.cm-tooltip-lint .cm-diagnosticAction': {
 		margin: '0.375rem 0.375rem 0 0',
 		padding: '0 0.375rem',
@@ -158,7 +241,8 @@ const diagnostics: Extension = [
 	tooltipTheme,
 	linter((view) => afterParse(view, diagnosticsOf), {
 		delay: 0,
-		needsRefresh: (update) => update.startState.field(documentField).options.texts !== update.state.field(documentField).options.texts,
+		needsRefresh: (update) =>
+			update.startState.field(documentField).options.texts !== update.state.field(documentField).options.texts,
 	}),
 ];
 
@@ -172,7 +256,8 @@ const nameDiagnostics: Extension = [
 	linter((view) => afterParse(view, nameDiagnosticsOf), {
 		delay: 0,
 		needsRefresh: (update) =>
-			update.startState.field(typedWordField, false) !== update.state.field(typedWordField, false) || update.startState.field(documentField).options !== update.state.field(documentField).options,
+			update.startState.field(typedWordField, false) !== update.state.field(typedWordField, false)
+			|| update.startState.field(documentField).options !== update.state.field(documentField).options,
 	}),
 ];
 
@@ -203,7 +288,9 @@ function cardInfo(view: EditorView, suggestion: Suggestion, offset: number): Nod
 	const card = cardOf(view.state, suggestion, offset);
 	if (card === null) return null;
 	const render = view.state.field(documentField).options.renderCard;
-	return render !== undefined ? render(card, view) : diagnosticBox(view, card.title, null, card.rows.map(({ label, value }) => `${label}: ${value}`));
+	return render !== undefined
+		? render(card, view)
+		: diagnosticBox(view, card.title, null, card.rows.map(({ label, value }) => `${label}: ${value}`));
 }
 
 /** True where a number or an expression goes that no entry helps with, or inside a word that the list does not continue. */
@@ -212,7 +299,8 @@ function staysClosed(context: CompletionContext, isEmptyWord: boolean): boolean 
 	const { state, pos } = context;
 	const before = state.sliceDoc(Math.max(0, pos - 20), pos);
 	if (before.endsWith('.')) return false;
-	return state.field(documentField).options.opensAfterSpace !== true || !/[\s,(]$/.test(before) || /\b(limit|offset)\s+$/i.test(before);
+	return state.field(documentField).options.opensAfterSpace !== true || !/[\s,(]$/.test(before)
+		|| /\b(limit|offset)\s+$/i.test(before);
 }
 
 /** The completion source. Without an explicit request, it opens the popup for a word, after a dot, for a join condition, and where `opensAfterSpace` says so. */
@@ -220,7 +308,9 @@ export function completionSource(context: CompletionContext): CompletionResult |
 	const list = context.state.field(documentField).suggestionsAt(context.pos);
 	const { replace, suggestions } = list;
 	if (suggestions.length === 0) return null;
-	if (!context.explicit && suggestions[0].kind !== 'join' && staysClosed(context, replace.start === replace.end)) return null;
+	if (!context.explicit && suggestions[0].kind !== 'join' && staysClosed(context, replace.start === replace.end)) {
+		return null;
+	}
 	const prefix = list.syntax.prefix;
 	const quotes = quoteCharactersOf(context.state);
 	return {
@@ -231,26 +321,37 @@ export function completionSource(context: CompletionContext): CompletionResult |
 		getMatch: (completion) => {
 			const label = completion.displayLabel ?? completion.label;
 			const start = label.length - completion.label.length;
-			return prefix !== '' && label.slice(start).toLowerCase().startsWith(prefix.toLowerCase()) ? [start, start + prefix.length] : [];
+			return prefix !== '' && label.slice(start).toLowerCase().startsWith(prefix.toLowerCase())
+				? [start, start + prefix.length]
+				: [];
 		},
 		options: suggestions.map((suggestion): SuggestionCompletion => {
 			const { label, kind, insertText } = suggestion;
-			const isQualified = (kind === 'column' || kind === 'relation') && insertText !== undefined && !quotes.has(insertText[0]) && insertText !== label;
+			const isQualified = (kind === 'column' || kind === 'relation') && insertText !== undefined
+				&& !quotes.has(insertText[0]) && insertText !== label;
 			return {
 				label,
-				...(isQualified ? { displayLabel: [...insertText].filter((character) => !quotes.has(character)).join('') } : {}),
+				...(isQualified
+					? { displayLabel: [...insertText].filter((character) => !quotes.has(character)).join('') }
+					: {}),
 				apply: isCall(context.state, list, suggestion) ? applyCall : (insertText ?? label),
 				detail: suggestion.detail,
 				// A view has another icon than a table.
 				type: kind === 'relation' && suggestion.detail?.includes('view') ? 'class' : completionTypes[kind],
-				info: ({ suggestion: current }: SuggestionCompletion) => (context.view === undefined ? null : cardInfo(context.view, current, context.pos)),
+				info: (
+					{ suggestion: current }: SuggestionCompletion,
+				) => (context.view === undefined ? null : cardInfo(context.view, current, context.pos)),
 				suggestion,
 			} as SuggestionCompletion;
 		}),
 	};
 }
 
-const completion: Extension = [core, EditorState.languageData.of(() => [{ autocomplete: completionSource }]), autocompletion()];
+const completion: Extension = [
+	core,
+	EditorState.languageData.of(() => [{ autocomplete: completionSource }]),
+	autocompletion(),
+];
 
 // Inline suggestions
 
@@ -291,7 +392,9 @@ function inlineDecorations(view: EditorView): DecorationSet {
 	const offset = view.state.selection.main.head;
 	const widget = new InlineWidget(inline.text);
 	// Spaces that accepting removes are covered by the gray text, so the line shows the result of the accept.
-	const decoration = inline.to > offset ? Decoration.replace({ widget }).range(offset, inline.to) : Decoration.widget({ widget, side: 1 }).range(offset);
+	const decoration = inline.to > offset
+		? Decoration.replace({ widget }).range(offset, inline.to)
+		: Decoration.widget({ widget, side: 1 }).range(offset);
 	return Decoration.set([decoration]);
 }
 
@@ -336,7 +439,10 @@ const acceptWithTab: Command = (view) => {
 		const list = suggestionsOf(view.state);
 		const to = Math.max(list.replace.end, view.state.selection.main.head);
 		if (typeof apply === 'function') apply(view, action.completion, list.replace.start, to);
-		else view.dispatch({ ...insertCompletionText(view.state, apply, list.replace.start, to), userEvent: 'input.complete' });
+		else {view.dispatch({
+				...insertCompletionText(view.state, apply, list.replace.start, to),
+				userEvent: 'input.complete',
+			});}
 	}
 	return true;
 };

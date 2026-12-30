@@ -60,9 +60,14 @@ function openBracket(before: readonly LexToken[]): number {
 function isSettingName(before: readonly LexToken[]): boolean {
 	for (let index = before.length - 1; index >= 0; index--) {
 		const kind = before[index].kind;
-		if (kind === 'SETTINGS' || (kind === 'SET' && index === 0)) return index === before.length - 1 || before[before.length - 1].kind === ',';
+		if (kind === 'SETTINGS' || (kind === 'SET' && index === 0)) {
+			return index === before.length - 1 || before[before.length - 1].kind === ',';
+		}
 		if (kind === '(' || kind === ')' || kind === ';') return false;
-		if (before[index].tokenClass === 'keyword' && kind !== 'TRUE' && kind !== 'FALSE' && kind !== 'NULL' && kind !== 'DEFAULT') return false;
+		if (
+			before[index].tokenClass === 'keyword' && kind !== 'TRUE' && kind !== 'FALSE' && kind !== 'NULL'
+			&& kind !== 'DEFAULT'
+		) return false;
 	}
 	return false;
 }
@@ -76,15 +81,23 @@ function wordsAt(analysis: SyntaxAnalysis): Words {
 	const { before, prefix } = analysis.cursor;
 	const last = before[before.length - 1]?.kind;
 	const beforeLast = before[before.length - 2]?.kind;
-	const words = (kind: 'keyword' | 'type' | 'variable' | 'function', labels: readonly string[], replacesKeywords = true): Words => ({ words: labels.map((label) => ({ kind, label, isExact: true })), replacesKeywords });
+	const words = (
+		kind: 'keyword' | 'type' | 'variable' | 'function',
+		labels: readonly string[],
+		replacesKeywords = true,
+	): Words => ({ words: labels.map((label) => ({ kind, label, isExact: true })), replacesKeywords });
 	if (last === 'ENGINE' || (last === '=' && beforeLast === 'ENGINE')) return words('function', engines);
 	if (last === 'FORMAT') return words('keyword', before[0]?.kind === 'INSERT' ? inputFormats : outputFormats);
 	if (isSettingName(before)) return words('variable', settings);
 	const bracket = openBracket(before);
-	if (bracket > 0 && before[bracket - 1].kind === 'CODEC' && (last === '(' || last === ',')) return words('function', codecs);
+	if (bracket > 0 && before[bracket - 1].kind === 'CODEC' && (last === '(' || last === ',')) {
+		return words('function', codecs);
+	}
 	if (analysis.positions.includes('type')) return words('type', types, false);
 	if (analysis.positions.includes('function') && prefix !== '') {
-		const pairs = aggregateFunctions.filter((name) => prefix.startsWith(name)).flatMap((name) => combinators.map((combinator) => `${name}${combinator}`).filter((pair) => pair.startsWith(prefix)));
+		const pairs = aggregateFunctions.filter((name) => prefix.startsWith(name)).flatMap((name) =>
+			combinators.map((combinator) => `${name}${combinator}`).filter((pair) => pair.startsWith(prefix))
+		);
 		return words('function', pairs, false);
 	}
 	return { words: [], replacesKeywords: false };
@@ -95,7 +108,11 @@ const valueEnds: ReadonlySet<string> = new Set([')', ']', '}']);
 /** SETTINGS of a table function stands after `(` or `,` of its arguments, and SETTINGS of a query after a value. */
 function keywordsAfter(keywords: readonly string[], before: readonly LexToken[]): readonly string[] {
 	const last = before[before.length - 1];
-	if (last === undefined || last.kind === '(' || last.kind === ',' || valueEnds.has(last.kind) || last.tokenClass === 'identifier' || last.tokenClass === 'quoted_identifier' || last.tokenClass === 'number' || last.tokenClass === 'string') return keywords;
+	if (
+		last === undefined || last.kind === '(' || last.kind === ',' || valueEnds.has(last.kind)
+		|| last.tokenClass === 'identifier' || last.tokenClass === 'quoted_identifier' || last.tokenClass === 'number'
+		|| last.tokenClass === 'string'
+	) return keywords;
 	return keywords.filter((keyword) => keyword !== 'SETTINGS');
 }
 
@@ -116,7 +133,12 @@ export const completionRules: CompletionRules = {
 	positionAfter: () => undefined,
 	wordsAt,
 	keywordsAfter,
-	builtInFunctions: { names: [...caseSensitiveFunctions, ...caseInsensitiveFunctions].filter((name) => !name.startsWith('_')), isInEveryDatabase: true, keepsSpelling: true, classes: new Map(aggregateFunctions.map((name) => [name, 'aggregate function'])) },
+	builtInFunctions: {
+		names: [...caseSensitiveFunctions, ...caseInsensitiveFunctions].filter((name) => !name.startsWith('_')),
+		isInEveryDatabase: true,
+		keepsSpelling: true,
+		classes: new Map(aggregateFunctions.map((name) => [name, 'aggregate function'])),
+	},
 	tableFunctions,
 	typedSystemColumns: virtualColumns,
 	systemSchemas: new Set(['system', 'INFORMATION_SCHEMA', 'information_schema']),

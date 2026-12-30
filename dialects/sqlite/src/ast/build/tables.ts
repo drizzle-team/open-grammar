@@ -1,10 +1,18 @@
-import type { CstNode } from '../../../../../shared/parser/types.ts';
-import type { CstNodes } from '../../generated/cst.ts';
-import { childOf, findChild, findFilledChild, hasToken, isProduction, matchProduction, unexpectedNode } from '../../../../../shared/ast/cst.ts';
 import { clausesOfKind, firstClause, lastClause, singleClause } from '../../../../../shared/ast/clauses.ts';
+import {
+	childOf,
+	findChild,
+	findFilledChild,
+	hasToken,
+	isProduction,
+	matchProduction,
+	unexpectedNode,
+} from '../../../../../shared/ast/cst.ts';
 import { AstBuildError } from '../../../../../shared/ast/errors.ts';
 import type { NodeOfProduction } from '../../../../../shared/ast/typed-cst.ts';
-import { createNodeOf, createNodeOfAt, type BuildContext, type CommandNode } from '../cst.ts';
+import type { CstNode } from '../../../../../shared/parser/types.ts';
+import type { CstNodes } from '../../generated/cst.ts';
+import { type BuildContext, type CommandNode, createNodeOf, createNodeOfAt } from '../cst.ts';
 import type { Expression } from '../types/expressions.ts';
 import type {
 	AlterTable,
@@ -23,7 +31,18 @@ import type {
 } from '../types/tables.ts';
 import { buildDelete, buildInsert, buildUpdate, optionalConflictAction } from './dml.ts';
 import { buildExpression, buildNumber, buildOptionalExpression, buildTerm, buildTypeName } from './expressions.ts';
-import { childNodes, eidList, firstToken, levelsOf, nameOf, namesOf, optionalEidList, qualifiedName, tokenOf, valueOfToken } from './names.ts';
+import {
+	childNodes,
+	eidList,
+	firstToken,
+	levelsOf,
+	nameOf,
+	namesOf,
+	optionalEidList,
+	qualifiedName,
+	tokenOf,
+	valueOfToken,
+} from './names.ts';
 import { buildIndexElements, buildSelectStatement } from './queries.ts';
 
 const referentialActions: Readonly<Record<string, ReferentialAction>> = {
@@ -66,14 +85,22 @@ function buildDefault(ctx: BuildContext, node: CstNodes['ccons']): Expression {
 			const term = childOf(matched, 'term');
 			const token = firstToken(term);
 			const start = matched.children[1].start;
-			if (token.kind === 'INTEGER' || token.kind === 'FLOAT' || token.kind === 'QNUMBER') return buildNumber(ctx, term, token, true, start);
-			return createNodeOfAt(node, start, term.end, { kind: 'unaryExpression', operator: ['-'], operand: buildTerm(ctx, term) });
+			if (token.kind === 'INTEGER' || token.kind === 'FLOAT' || token.kind === 'QNUMBER') {
+				return buildNumber(ctx, term, token, true, start);
+			}
+			return createNodeOfAt(node, start, term.end, {
+				kind: 'unaryExpression',
+				operator: ['-'],
+				operand: buildTerm(ctx, term),
+			});
 		}
 		case 'DEFAULT scantok ID':
 		case 'DEFAULT scantok INDEXED': {
 			const token = matched.children[2];
 			const text = ctx.source.slice(token.start, token.end);
-			if (/^(true|false)$/i.test(text)) return createNodeOf(token, { kind: 'booleanLiteral', value: text.toLowerCase() === 'true' });
+			if (/^(true|false)$/i.test(text)) {
+				return createNodeOf(token, { kind: 'booleanLiteral', value: text.toLowerCase() === 'true' });
+			}
 			return createNodeOf(token, { kind: 'stringLiteral', value: valueOfToken(ctx, token) });
 		}
 	}
@@ -86,7 +113,9 @@ function storageOf(ctx: BuildContext, node: CstNodes['generated']): 'stored' | '
 	if (word.kind !== 'ID') return 'virtual';
 	const text = ctx.source.slice(word.start, word.end).toLowerCase();
 	if (text === 'stored' || text === 'virtual') return text;
-	throw new AstBuildError(`The generated column has the kind ${text}, which SQLite rejects, so the statement has no AST.`);
+	throw new AstBuildError(
+		`The generated column has the kind ${text}, which SQLite rejects, so the statement has no AST.`,
+	);
 }
 
 /**
@@ -94,7 +123,13 @@ function storageOf(ctx: BuildContext, node: CstNodes['generated']): 'stored' | '
  * and the last COLLATE and the last DEFAULT win. SQLite applies a deferral to the last foreign key before it, also to one of an earlier column.
  * The AST has the deferral only if the foreign key is in the same column.
  */
-export function buildColumn(ctx: BuildContext, cst: CstNode, name: CstNodes['nm'], typeToken: CstNodes['typetoken'], constraintList: CstNodes['carglist']): ColumnDefinition {
+export function buildColumn(
+	ctx: BuildContext,
+	cst: CstNode,
+	name: CstNodes['nm'],
+	typeToken: CstNodes['typetoken'],
+	constraintList: CstNodes['carglist'],
+): ColumnDefinition {
 	let named: NodeOfProduction<CstNodes['ccons'], 'CONSTRAINT nm'> | null = null;
 	let collation: readonly string[] | null = null;
 	const clauses: ColumnClause[] = [];
@@ -110,37 +145,57 @@ export function buildColumn(ctx: BuildContext, cst: CstNode, name: CstNodes['nm'
 		if (isProduction(ctx, item, 'defer_subclause')) {
 			const index = clauses.map((clause) => clause.kind).lastIndexOf('columnForeignKey');
 			const foreignKey = clauses[index];
-			if (foreignKey?.kind === 'columnForeignKey') clauses[index] = createNodeOfAt(foreignKey.cst, foreignKey.start, item.end, { ...foreignKey, isDeferred: isDeferred(childOf(item, 'defer_subclause')) });
+			if (foreignKey?.kind === 'columnForeignKey') {
+				clauses[index] = createNodeOfAt(foreignKey.cst, foreignKey.start, item.end, {
+					...foreignKey,
+					isDeferred: isDeferred(childOf(item, 'defer_subclause')),
+				});
+			}
 		} else {
 			const clause = buildColumnClause(ctx, item, named === null ? null : nameOf(ctx, childOf(named, 'nm')));
 			clauses.push(named === null ? clause : createNodeOfAt(item, named.start, item.end, clause));
 		}
 		named = null;
 	}
-	return createNodeOfAt(cst, name.start, constraintList.children.length > 0 ? constraintList.end : typeToken.children.length > 0 ? typeToken.end : name.end, {
-		kind: 'columnDefinition',
-		name: nameOf(ctx, name),
-		type: buildTypeName(ctx, typeToken),
-		collation,
-		default: lastClause(clauses, 'columnDefault'),
-		generated: singleClause(clauses, 'columnGenerated', 'GENERATED'),
-		notNull: firstClause(clauses, 'columnNotNull'),
-		explicitNull: firstClause(clauses, 'columnNull'),
-		checks: clausesOfKind(clauses, 'columnCheck'),
-		primaryKey: singleClause(clauses, 'columnPrimaryKey', 'PRIMARY KEY'),
-		unique: firstClause(clauses, 'columnUnique'),
-		references: clausesOfKind(clauses, 'columnForeignKey'),
-	});
+	return createNodeOfAt(
+		cst,
+		name.start,
+		constraintList.children.length > 0 ? constraintList.end : typeToken.children.length > 0 ? typeToken.end : name.end,
+		{
+			kind: 'columnDefinition',
+			name: nameOf(ctx, name),
+			type: buildTypeName(ctx, typeToken),
+			collation,
+			default: lastClause(clauses, 'columnDefault'),
+			generated: singleClause(clauses, 'columnGenerated', 'GENERATED'),
+			notNull: firstClause(clauses, 'columnNotNull'),
+			explicitNull: firstClause(clauses, 'columnNull'),
+			checks: clausesOfKind(clauses, 'columnCheck'),
+			primaryKey: singleClause(clauses, 'columnPrimaryKey', 'PRIMARY KEY'),
+			unique: firstClause(clauses, 'columnUnique'),
+			references: clausesOfKind(clauses, 'columnForeignKey'),
+		},
+	);
 }
 
 function buildColumnClause(ctx: BuildContext, item: CstNodes['ccons'], name: string | null): ColumnClause {
 	const { text: production, matched } = matchProduction(ctx, item);
-	if (production.startsWith('DEFAULT ')) return createNodeOf(item, { kind: 'columnDefault', name, expression: buildDefault(ctx, item) });
+	if (production.startsWith('DEFAULT ')) {
+		return createNodeOf(item, { kind: 'columnDefault', name, expression: buildDefault(ctx, item) });
+	}
 	switch (production) {
 		case 'NULL onconf':
-			return createNodeOf(item, { kind: 'columnNull', name, conflictAction: optionalConflictAction(childOf(matched, 'onconf')) });
+			return createNodeOf(item, {
+				kind: 'columnNull',
+				name,
+				conflictAction: optionalConflictAction(childOf(matched, 'onconf')),
+			});
 		case 'NOT NULL onconf':
-			return createNodeOf(item, { kind: 'columnNotNull', name, conflictAction: optionalConflictAction(childOf(matched, 'onconf')) });
+			return createNodeOf(item, {
+				kind: 'columnNotNull',
+				name,
+				conflictAction: optionalConflictAction(childOf(matched, 'onconf')),
+			});
 		case 'PRIMARY KEY sortorder onconf autoinc': {
 			const order = childOf(matched, 'sortorder');
 			return createNodeOf(item, {
@@ -152,9 +207,17 @@ function buildColumnClause(ctx: BuildContext, item: CstNodes['ccons'], name: str
 			});
 		}
 		case 'UNIQUE onconf':
-			return createNodeOf(item, { kind: 'columnUnique', name, conflictAction: optionalConflictAction(childOf(matched, 'onconf')) });
+			return createNodeOf(item, {
+				kind: 'columnUnique',
+				name,
+				conflictAction: optionalConflictAction(childOf(matched, 'onconf')),
+			});
 		case 'CHECK LP expr RP':
-			return createNodeOf(item, { kind: 'columnCheck', name, expression: buildExpression(ctx, childOf(matched, 'expr')) });
+			return createNodeOf(item, {
+				kind: 'columnCheck',
+				name,
+				expression: buildExpression(ctx, childOf(matched, 'expr')),
+			});
 		case 'REFERENCES nm eidlist_opt refargs':
 			return createNodeOf(item, {
 				kind: 'columnForeignKey',
@@ -167,7 +230,12 @@ function buildColumnClause(ctx: BuildContext, item: CstNodes['ccons'], name: str
 		case 'GENERATED ALWAYS AS generated':
 		case 'AS generated': {
 			const generated = childOf(matched, 'generated');
-			return createNodeOf(item, { kind: 'columnGenerated', name, expression: buildExpression(ctx, childOf(generated, 'expr')), storage: storageOf(ctx, generated) });
+			return createNodeOf(item, {
+				kind: 'columnGenerated',
+				name,
+				expression: buildExpression(ctx, childOf(generated, 'expr')),
+				storage: storageOf(ctx, generated),
+			});
 		}
 	}
 	throw unexpectedNode(item);
@@ -204,10 +272,19 @@ function buildTableConstraint(ctx: BuildContext, item: CstNodes['tcons'], name: 
 				conflictAction: optionalConflictAction(childOf(matched, 'onconf')),
 			});
 		case 'UNIQUE LP sortlist RP onconf':
-			return createNodeOf(item, { kind: 'uniqueConstraint', name, columns: buildIndexElements(ctx, childOf(matched, 'sortlist'), true), conflictAction: optionalConflictAction(childOf(matched, 'onconf')) });
+			return createNodeOf(item, {
+				kind: 'uniqueConstraint',
+				name,
+				columns: buildIndexElements(ctx, childOf(matched, 'sortlist'), true),
+				conflictAction: optionalConflictAction(childOf(matched, 'onconf')),
+			});
 		// SQLite parses ON CONFLICT after a CHECK of the table and ignores it.
 		case 'CHECK LP expr RP onconf':
-			return createNodeOf(item, { kind: 'checkConstraint', name, expression: buildExpression(ctx, childOf(matched, 'expr')) });
+			return createNodeOf(item, {
+				kind: 'checkConstraint',
+				name,
+				expression: buildExpression(ctx, childOf(matched, 'expr')),
+			});
 		case 'FOREIGN KEY LP eidlist RP REFERENCES nm eidlist_opt refargs defer_subclause_opt': {
 			const deferral = findFilledChild(matched, 'defer_subclause_opt');
 			return createNodeOf(item, {
@@ -225,7 +302,10 @@ function buildTableConstraint(ctx: BuildContext, item: CstNodes['tcons'], name: 
 }
 
 /** `CREATE [TEMP] TABLE [IF NOT EXISTS] name (...)` and `... AS select`. */
-export function buildCreateTable(ctx: BuildContext, node: CommandNode<'create_table create_table_args'>): CreateTable | CreateTableAs {
+export function buildCreateTable(
+	ctx: BuildContext,
+	node: CommandNode<'create_table create_table_args'>,
+): CreateTable | CreateTableAs {
 	const head = childOf(node, 'create_table');
 	const args = childOf(node, 'create_table_args');
 	const fields = {
@@ -234,7 +314,9 @@ export function buildCreateTable(ctx: BuildContext, node: CommandNode<'create_ta
 		isTemporary: findFilledChild(head, 'temp') !== null,
 	};
 	const query = findChild(args, 'select');
-	if (query !== null) return createNodeOf(node, { kind: 'createTableAs', ...fields, query: buildSelectStatement(ctx, query) });
+	if (query !== null) {
+		return createNodeOf(node, { kind: 'createTableAs', ...fields, query: buildSelectStatement(ctx, query) });
+	}
 	const columns = levelsOf(childOf(args, 'columnlist')).map((level) => {
 		const head = childOf(level, 'columnname');
 		return buildColumn(ctx, level, childOf(head, 'nm'), childOf(head, 'typetoken'), childOf(level, 'carglist'));
@@ -252,7 +334,10 @@ export function buildCreateTable(ctx: BuildContext, node: CommandNode<'create_ta
 }
 
 /** `CREATE [TEMP] VIEW [IF NOT EXISTS] name [(columns)] AS select`. */
-export function buildCreateView(ctx: BuildContext, node: CommandNode<'createkw temp VIEW ifnotexists nm dbnm eidlist_opt AS select'>): CreateView {
+export function buildCreateView(
+	ctx: BuildContext,
+	node: CommandNode<'createkw temp VIEW ifnotexists nm dbnm eidlist_opt AS select'>,
+): CreateView {
 	return createNodeOf(node, {
 		kind: 'createView',
 		isTemporary: findFilledChild(node, 'temp') !== null,
@@ -264,7 +349,10 @@ export function buildCreateView(ctx: BuildContext, node: CommandNode<'createkw t
 }
 
 /** `CREATE [UNIQUE] INDEX [IF NOT EXISTS] name ON table (elements) [WHERE condition]`. The table is in the schema of the index. */
-export function buildCreateIndex(ctx: BuildContext, node: CommandNode<'createkw uniqueflag INDEX ifnotexists nm dbnm ON nm LP sortlist RP where_opt'>): CreateIndex {
+export function buildCreateIndex(
+	ctx: BuildContext,
+	node: CommandNode<'createkw uniqueflag INDEX ifnotexists nm dbnm ON nm LP sortlist RP where_opt'>,
+): CreateIndex {
 	const [indexName, tableName] = childNodes(node, 'nm');
 	const name = qualifiedName(ctx, indexName, childOf(node, 'dbnm'));
 	return createNodeOf(node, {
@@ -279,11 +367,16 @@ export function buildCreateIndex(ctx: BuildContext, node: CommandNode<'createkw 
 }
 
 /** `CREATE VIRTUAL TABLE [IF NOT EXISTS] name USING module [(arguments)]`. */
-export function buildCreateVirtualTable(ctx: BuildContext, node: CommandNode<'create_vtab' | 'create_vtab LP vtabarglist RP'>): CreateVirtualTable {
+export function buildCreateVirtualTable(
+	ctx: BuildContext,
+	node: CommandNode<'create_vtab' | 'create_vtab LP vtabarglist RP'>,
+): CreateVirtualTable {
 	const head = childOf(node, 'create_vtab');
 	const [tableName, moduleName] = childNodes(head, 'nm');
 	const list = findChild(node, 'vtabarglist');
-	const argumentNodes = list === null ? [] : childNodes(list, 'vtabarg').filter((argument) => argument.children.length > 0);
+	const argumentNodes = list === null
+		? []
+		: childNodes(list, 'vtabarg').filter((argument) => argument.children.length > 0);
 	return createNodeOf(node, {
 		kind: 'createVirtualTable',
 		name: qualifiedName(ctx, tableName, childOf(head, 'dbnm')),
@@ -305,17 +398,35 @@ function buildAlterTableAction(ctx: BuildContext, node: AlterNode, start: number
 		case 'ALTER TABLE fullname DROP kwcolumn_opt nm':
 			return createNodeOfAt(node, start, node.end, { kind: 'dropColumn', column: nameOf(ctx, names[0]) });
 		case 'ALTER TABLE fullname RENAME kwcolumn_opt nm TO nm':
-			return createNodeOfAt(node, start, node.end, { kind: 'renameColumn', column: nameOf(ctx, names[0]), newName: nameOf(ctx, names[1]) });
+			return createNodeOfAt(node, start, node.end, {
+				kind: 'renameColumn',
+				column: nameOf(ctx, names[0]),
+				newName: nameOf(ctx, names[1]),
+			});
 		case 'ALTER TABLE fullname DROP CONSTRAINT nm':
 			return createNodeOfAt(node, start, node.end, { kind: 'dropConstraint', name: nameOf(ctx, names[0]) });
 		case 'ALTER TABLE fullname ALTER kwcolumn_opt nm DROP NOT NULL':
-			return createNodeOfAt(node, start, node.end, { kind: 'alterColumnNotNull', column: nameOf(ctx, names[0]), isNotNull: false, conflictAction: null });
+			return createNodeOfAt(node, start, node.end, {
+				kind: 'alterColumnNotNull',
+				column: nameOf(ctx, names[0]),
+				isNotNull: false,
+				conflictAction: null,
+			});
 		case 'ALTER TABLE fullname ALTER kwcolumn_opt nm SET NOT NULL onconf':
-			return createNodeOfAt(node, start, node.end, { kind: 'alterColumnNotNull', column: nameOf(ctx, names[0]), isNotNull: true, conflictAction: optionalConflictAction(childOf(matched, 'onconf')) });
+			return createNodeOfAt(node, start, node.end, {
+				kind: 'alterColumnNotNull',
+				column: nameOf(ctx, names[0]),
+				isNotNull: true,
+				conflictAction: optionalConflictAction(childOf(matched, 'onconf')),
+			});
 		case 'ALTER TABLE fullname ADD CONSTRAINT nm CHECK LP expr RP onconf':
 		case 'ALTER TABLE fullname ADD CHECK LP expr RP onconf': {
 			const first = matched.children[4];
-			const constraint = createNodeOfAt(node, first.start, tokenOf(matched, 'RP').end, { kind: 'checkConstraint', name: names.length > 0 ? nameOf(ctx, names[0]) : null, expression: buildExpression(ctx, childOf(matched, 'expr')) });
+			const constraint = createNodeOfAt(node, first.start, tokenOf(matched, 'RP').end, {
+				kind: 'checkConstraint',
+				name: names.length > 0 ? nameOf(ctx, names[0]) : null,
+				expression: buildExpression(ctx, childOf(matched, 'expr')),
+			});
 			return createNodeOfAt(node, start, node.end, { kind: 'addConstraint', constraint });
 		}
 	}
@@ -334,7 +445,11 @@ export function buildAlterTable(ctx: BuildContext, node: AlterNode | CommandNode
 	}
 	const table = childOf(node, 'fullname');
 	const start = node.children[3].start;
-	return createNodeOf(node, { kind: 'alterTable', name: namesOf(ctx, table), actions: [buildAlterTableAction(ctx, node, start)] });
+	return createNodeOf(node, {
+		kind: 'alterTable',
+		name: namesOf(ctx, table),
+		actions: [buildAlterTableAction(ctx, node, start)],
+	});
 }
 
 /** A statement of a trigger body. */
@@ -353,11 +468,22 @@ function buildTriggerStep(ctx: BuildContext, node: CstNodes['trigger_cmd']): Tri
 	throw unexpectedNode(node);
 }
 
-const triggerTimings: Readonly<Record<string, CreateTrigger['timing']>> = { BEFORE: 'before', AFTER: 'after', INSTEAD: 'insteadOf' };
-const triggerEvents: Readonly<Record<string, CreateTrigger['event']>> = { INSERT: 'insert', UPDATE: 'update', DELETE: 'delete' };
+const triggerTimings: Readonly<Record<string, CreateTrigger['timing']>> = {
+	BEFORE: 'before',
+	AFTER: 'after',
+	INSTEAD: 'insteadOf',
+};
+const triggerEvents: Readonly<Record<string, CreateTrigger['event']>> = {
+	INSERT: 'insert',
+	UPDATE: 'update',
+	DELETE: 'delete',
+};
 
 /** `CREATE [TEMP] TRIGGER [IF NOT EXISTS] name [timing] event ON table [FOR EACH ROW] [WHEN condition] BEGIN steps END`. */
-export function buildCreateTrigger(ctx: BuildContext, node: CommandNode<'createkw trigger_decl BEGIN trigger_cmd_list END'>): CreateTrigger {
+export function buildCreateTrigger(
+	ctx: BuildContext,
+	node: CommandNode<'createkw trigger_decl BEGIN trigger_cmd_list END'>,
+): CreateTrigger {
 	const declaration = childOf(node, 'trigger_decl');
 	const timing = findFilledChild(declaration, 'trigger_time');
 	const event = childOf(declaration, 'trigger_event');
@@ -372,6 +498,8 @@ export function buildCreateTrigger(ctx: BuildContext, node: CommandNode<'createk
 		updateColumns: columns === null ? [] : namesOf(ctx, columns),
 		table: namesOf(ctx, childOf(declaration, 'fullname')),
 		when: buildOptionalExpression(ctx, childOf(declaration, 'when_clause')),
-		steps: levelsOf(childOf(node, 'trigger_cmd_list')).map((level) => buildTriggerStep(ctx, childOf(level, 'trigger_cmd'))),
+		steps: levelsOf(childOf(node, 'trigger_cmd_list')).map((level) =>
+			buildTriggerStep(ctx, childOf(level, 'trigger_cmd'))
+		),
 	});
 }

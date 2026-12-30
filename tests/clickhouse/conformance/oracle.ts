@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startServer, type RunningServer } from './servers.ts';
+import { type RunningServer, startServer } from './servers.ts';
 
 export type Answer = { accepted: true } | { accepted: false; code: number; message: string; position: number | null };
 
@@ -45,7 +45,10 @@ const resourceLimits = ['max_parser_depth', 'max_parser_backtracks'];
 // Returns the settings that differ from the defaults, without the lower
 // limits.
 export function parseSettings(settings: Readonly<Record<string, string>>): Record<string, string> | undefined {
-	const changed = Object.entries(settings).filter(([name, value]) => name in parseSettingDefaults && value !== parseSettingDefaults[name] && !(resourceLimits.includes(name) && value !== '0' && Number(value) < Number(parseSettingDefaults[name])));
+	const changed = Object.entries(settings).filter(([name, value]) =>
+		name in parseSettingDefaults && value !== parseSettingDefaults[name]
+		&& !(resourceLimits.includes(name) && value !== '0' && Number(value) < Number(parseSettingDefaults[name]))
+	);
 	return changed.length ? Object.fromEntries(changed) : undefined;
 }
 
@@ -75,7 +78,9 @@ export class ParseJudge {
 	// nothing. The statement reaches the server only as the argument of
 	// parseQueryToJSON.
 	static async open(running: RunningServer): Promise<ParseJudge> {
-		const created = await running.query(`CREATE USER IF NOT EXISTS ${parserUser} IDENTIFIED WITH no_password SETTINGS readonly = 2`);
+		const created = await running.query(
+			`CREATE USER IF NOT EXISTS ${parserUser} IDENTIFIED WITH no_password SETTINGS readonly = 2`,
+		);
 		assert.equal(created.status, 200, created.text);
 		return new ParseJudge(running);
 	}
@@ -85,13 +90,22 @@ export class ParseJudge {
 	}
 
 	async parse(sql: string, settings: Readonly<Record<string, string>> = {}): Promise<Parse> {
-		const result = await this.running.query('SELECT parseQueryToJSON(text) FROM statement FORMAT RawBLOB', { user: parserUser, settings: { max_query_size: '1000000000', ...settings }, external: sql });
+		const result = await this.running.query('SELECT parseQueryToJSON(text) FROM statement FORMAT RawBLOB', {
+			user: parserUser,
+			settings: { max_query_size: '1000000000', ...settings },
+			external: sql,
+		});
 		if (result.status === 200) return { accepted: true, tree: JSON.parse(result.text), hasInlineData: false };
-		const match = /^Code: (\d+)\. DB::Exception: ([\s\S]*?): while executing 'FUNCTION parseQueryToJSON/.exec(result.text);
+		const match = /^Code: (\d+)\. DB::Exception: ([\s\S]*?): while executing 'FUNCTION parseQueryToJSON/.exec(
+			result.text,
+		);
 		if (!match) throw new Error(`The server gave an unexpected answer: ${result.text}`);
 		const code = Number(match[1]);
 		const message = match[2];
-		if ((code === badArguments && message.includes('parseQueryToJSON')) || (code === notImplemented && message.startsWith('JSON serialization is not supported'))) return { accepted: true, tree: null, hasInlineData: message.startsWith('INSERT with inline data') };
+		if (
+			(code === badArguments && message.includes('parseQueryToJSON'))
+			|| (code === notImplemented && message.startsWith('JSON serialization is not supported'))
+		) return { accepted: true, tree: null, hasInlineData: message.startsWith('INSERT with inline data') };
 		const position = /failed at position (\d+)/.exec(message);
 		return { accepted: false, code, message, position: position ? utf16Offset(sql, Number(position[1])) : null };
 	}
@@ -106,7 +120,10 @@ export class ParseJudge {
 			// Without inline data, the parse must still read the whole text:
 			// an invalid tail is a syntax error.
 			const control = await this.parse(statement.sql + invalidTail, statement.settings);
-			assert.ok(!control.accepted && control.code === syntaxError, `The server gave no tree for a statement whose invalid tail it accepts: ${statement.sql}`);
+			assert.ok(
+				!control.accepted && control.code === syntaxError,
+				`The server gave no tree for a statement whose invalid tail it accepts: ${statement.sql}`,
+			);
 			this.count('accepted, the server has no JSON form for the tree');
 		} else {
 			this.count(parse.hasInlineData ? 'accepted, INSERT with inline data' : 'accepted');
@@ -132,13 +149,20 @@ const knownAnswers: Array<[Statement, true | { code: number; position: number | 
 	[{ sql: '1 + 2' }, { code: 62, position: 0 }],
 	[{ sql: '1 + 2', settings: { implicit_select: '1' } }, true],
 	[{ sql: 'INSERT INTO t SETTINGS a = 1 FORMAT CSV SETTINGS b = 2 x' }, true],
-	[{ sql: 'INSERT INTO t SETTINGS a = 1 FORMAT CSV SETTINGS b = 2 x', settings: { allow_settings_after_format_in_insert: '1' } }, { code: 62, position: null }],
+	[{
+		sql: 'INSERT INTO t SETTINGS a = 1 FORMAT CSV SETTINGS b = 2 x',
+		settings: { allow_settings_after_format_in_insert: '1' },
+	}, { code: 62, position: null }],
 ];
 
 async function checkKnownAnswers(judge: ParseJudge) {
 	for (const [statement, expected] of knownAnswers) {
 		const answer = await judge.check(statement);
-		assert.deepEqual(answer.accepted ? true : { code: answer.code, position: answer.position }, expected, statement.sql);
+		assert.deepEqual(
+			answer.accepted ? true : { code: answer.code, position: answer.position },
+			expected,
+			statement.sql,
+		);
 	}
 }
 
@@ -204,7 +228,9 @@ export async function checkAll(judge: ParseJudge, statements: readonly Statement
 export function printCounts(answers: readonly Answer[], judge: ParseJudge) {
 	const accepted = answers.filter((answer) => answer.accepted).length;
 	console.log(`${accepted} accepted, ${answers.length - accepted} rejected`);
-	for (const [key, value] of [...judge.counts].sort((left, right) => right[1] - left[1])) console.log(`  ${value}  ${key}`);
+	for (const [key, value] of [...judge.counts].sort((left, right) => right[1] - left[1])) {
+		console.log(`  ${value}  ${key}`);
+	}
 }
 
 export function writeJsonLines(path: string, items: readonly unknown[]) {
@@ -213,7 +239,9 @@ export function writeJsonLines(path: string, items: readonly unknown[]) {
 
 async function main() {
 	const [inputPath, outputPath] = process.argv.slice(2).map((path) => resolve(path));
-	if (!inputPath || !outputPath) throw new Error('Usage: node tests/clickhouse/conformance/oracle.ts input.json output.json');
+	if (!inputPath || !outputPath) {
+		throw new Error('Usage: node tests/clickhouse/conformance/oracle.ts input.json output.json');
+	}
 	const statements: Statement[] = JSON.parse(readFileSync(inputPath, 'utf8'));
 	await withJudge(async ({ judge }) => {
 		const answers = await checkAll(judge, statements);

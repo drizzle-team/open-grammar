@@ -1,5 +1,5 @@
 export type { ObjectName } from '../../../../../shared/ast/utility.ts';
-import type { KindsOf, NodeOf, dropObjectType } from '../schema.ts';
+import type { dropObjectType, KindsOf, NodeOf } from '../schema.ts';
 import type { MysqlNodes } from './nodes.ts';
 
 /** `CREATE {DATABASE | SCHEMA} [IF NOT EXISTS] name [options]`. SCHEMA is DATABASE. */

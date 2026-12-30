@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { AstBuildError, AstNotImplementedError, buildAst, hasStatementBuilder, type Select } from '../../../dialects/postgres/src/ast/index.ts';
+import {
+	AstBuildError,
+	AstNotImplementedError,
+	buildAst,
+	hasStatementBuilder,
+	type Select,
+} from '../../../dialects/postgres/src/ast/index.ts';
 import { parse } from '../../../dialects/postgres/src/dialect.ts';
 import { ast } from './helpers.ts';
 
@@ -19,11 +25,11 @@ test('an empty statement has no AST', () => {
 test('a statement kind without a builder throws AstNotImplementedError with its CST kind', (context) => {
 	const samples: [string, string][] = [
 		['CHECKPOINT', 'CheckPointStmt'],
-		['LOAD \'x\'', 'LoadStmt'],
+		["LOAD 'x'", 'LoadStmt'],
 		['DISCARD ALL', 'DiscardStmt'],
 		['CREATE TABLE t (a int)', 'CreateStmt'],
 		['GRANT SELECT ON t TO r', 'GrantStmt'],
-		['CREATE FUNCTION f() RETURNS int LANGUAGE sql AS \'select 1\'', 'CreateFunctionStmt'],
+		["CREATE FUNCTION f() RETURNS int LANGUAGE sql AS 'select 1'", 'CreateFunctionStmt'],
 	];
 	const sample = samples.find(([, kind]) => !hasStatementBuilder(kind));
 	if (sample === undefined) {

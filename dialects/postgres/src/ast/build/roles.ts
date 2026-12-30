@@ -1,6 +1,6 @@
-import type { CstNodes } from '../../generated/cst.ts';
-import { childrenOfKind, wordOf, type BuildContext } from '../cst.ts';
 import { childOf, createNode, findChild, unexpectedNode } from '../../../../../shared/ast/cst.ts';
+import type { CstNodes } from '../../generated/cst.ts';
+import { type BuildContext, childrenOfKind, wordOf } from '../cst.ts';
 import type { RoleSpecification } from '../types/access.ts';
 
 /** Builds a RoleSpec. The name `public` is the pseudo role PUBLIC, also when it is quoted, as in Postgres. */
@@ -8,7 +8,9 @@ export function buildRoleSpecification(ctx: BuildContext, node: CstNodes['RoleSp
 	const first = node.children[0];
 	if (first.type === 'node') {
 		const name = wordOf(ctx.source, first);
-		if (name === 'public') return createNode<RoleSpecification>(node, { kind: 'roleSpecification', roleType: 'public', name: null });
+		if (name === 'public') {
+			return createNode<RoleSpecification>(node, { kind: 'roleSpecification', roleType: 'public', name: null });
+		}
 		return createNode<RoleSpecification>(node, { kind: 'roleSpecification', roleType: 'name', name });
 	}
 	switch (first.kind) {

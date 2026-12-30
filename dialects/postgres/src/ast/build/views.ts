@@ -1,10 +1,17 @@
-import type { CstNodes } from '../../generated/cst.ts';
 import { childOf, createNode, findChild, hasToken } from '../../../../../shared/ast/cst.ts';
-import { type BuildContext } from '../cst.ts';
+import type { CstNodes } from '../../generated/cst.ts';
+import type { BuildContext } from '../cst.ts';
 import type { CreateMaterializedView, CreateView } from '../types/tables.ts';
 import { buildQualifiedName } from './names.ts';
 import { buildSelectStatement } from './queries.ts';
-import { buildHasData, buildOptionalColumns, buildOptionalRelationOptions, buildPersistence, buildTableAccessMethod, buildTablespace } from './relations.ts';
+import {
+	buildHasData,
+	buildOptionalColumns,
+	buildOptionalRelationOptions,
+	buildPersistence,
+	buildTableAccessMethod,
+	buildTablespace,
+} from './relations.ts';
 
 /** Builds a ViewStmt. */
 export function buildCreateView(ctx: BuildContext, node: CstNodes['ViewStmt']): CreateView {
@@ -23,7 +30,10 @@ export function buildCreateView(ctx: BuildContext, node: CstNodes['ViewStmt']): 
 }
 
 /** Builds a CreateMatViewStmt. */
-export function buildCreateMaterializedView(ctx: BuildContext, node: CstNodes['CreateMatViewStmt']): CreateMaterializedView {
+export function buildCreateMaterializedView(
+	ctx: BuildContext,
+	node: CstNodes['CreateMatViewStmt'],
+): CreateMaterializedView {
 	const target = childOf(node, 'create_mv_target');
 	return createNode<CreateMaterializedView>(node, {
 		kind: 'createMaterializedView',

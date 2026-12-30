@@ -1,21 +1,38 @@
+import {
+	buildStatementWith,
+	childOf,
+	findChild,
+	findFilledChild,
+	hasToken,
+	productionOf,
+	unexpectedNode,
+} from '../../../../../shared/ast/cst.ts';
 import type { CstNodes } from '../../generated/cst.ts';
-import { buildStatementWith, childOf, findChild, findFilledChild, hasToken, productionOf, unexpectedNode } from '../../../../../shared/ast/cst.ts';
-import { explainKind } from '../builder.ts';
 import { buildExpression } from '../build/expressions.ts';
 import { childNodes, firstToken, nameOf, namesOf, qualifiedName } from '../build/names.ts';
-import { createNodeOf, type BuildContext, type BuildersByKind, type CommandNode, type ExplainNode } from '../cst.ts';
+import { explainKind } from '../builder.ts';
+import { type BuildContext, type BuildersByKind, type CommandNode, createNodeOf, type ExplainNode } from '../cst.ts';
 import type { Expression } from '../types/expressions.ts';
 import type { Statement } from '../types/statement.ts';
 import type { BeginTransaction, Drop, ExplainableStatement, Pragma } from '../types/utility.ts';
 
-export const transactionModes: Readonly<Record<string, BeginTransaction['mode']>> = { DEFERRED: 'deferred', IMMEDIATE: 'immediate', EXCLUSIVE: 'exclusive' };
+export const transactionModes: Readonly<Record<string, BeginTransaction['mode']>> = {
+	DEFERRED: 'deferred',
+	IMMEDIATE: 'immediate',
+	EXCLUSIVE: 'exclusive',
+};
 
 type DropNode = CommandNode<`DROP ${'TABLE' | 'VIEW' | 'INDEX' | 'TRIGGER'} ifexists fullname`>;
 
 function buildDrop(objectType: Drop['objectType']): (ctx: BuildContext, node: DropNode) => Drop {
 	return (ctx, node) => {
 		const name = childOf(node, 'fullname');
-		return createNodeOf(node, { kind: 'drop', objectType, objects: [createNodeOf(name, { kind: 'objectName', name: namesOf(ctx, name) })], hasIfExists: findFilledChild(node, 'ifexists') !== null });
+		return createNodeOf(node, {
+			kind: 'drop',
+			objectType,
+			objects: [createNodeOf(name, { kind: 'objectName', name: namesOf(ctx, name) })],
+			hasIfExists: findFilledChild(node, 'ifexists') !== null,
+		});
 	};
 }
 
@@ -33,7 +50,11 @@ type PragmaNode = Extract<CstNodes['cmd'], { readonly children: readonly [{ read
 
 function buildPragma(ctx: BuildContext, node: PragmaNode): Pragma {
 	const value = findChild(node, 'nmnum') ?? findChild(node, 'minus_num');
-	return createNodeOf(node, { kind: 'pragma', name: qualifiedName(ctx, childOf(node, 'nm'), childOf(node, 'dbnm')), value: value === null ? null : pragmaValue(ctx, value) });
+	return createNodeOf(node, {
+		kind: 'pragma',
+		name: qualifiedName(ctx, childOf(node, 'nm'), childOf(node, 'dbnm')),
+		value: value === null ? null : pragmaValue(ctx, value),
+	});
 }
 
 /** An expression of ATTACH and DETACH. `resolveAttachExpr` in attach.c makes a name a string. */
@@ -54,20 +75,29 @@ function buildExplain(ctx: BuildContext, node: ExplainNode): Statement {
 	const statement = buildStatementWith<BuildContext, Statement>(ctx, productionOf(ctx, command), command);
 	if (statement.kind === 'explain') throw unexpectedNode(command);
 	const explained: ExplainableStatement = statement;
-	return createNodeOf(node, { kind: 'explain', isQueryPlan: hasToken(childOf(node, 'explain'), 'QUERY'), statement: explained });
+	return createNodeOf(node, {
+		kind: 'explain',
+		isQueryPlan: hasToken(childOf(node, 'explain'), 'QUERY'),
+		statement: explained,
+	});
 }
 
 export const utilityBuilders: BuildersByKind = {
 	'BEGIN transtype trans_opt': (ctx, node) => {
 		const type = findFilledChild(node, 'transtype');
-		return createNodeOf(node, { kind: 'beginTransaction', mode: type === null ? 'deferred' : transactionModes[firstToken(type).kind] });
+		return createNodeOf(node, {
+			kind: 'beginTransaction',
+			mode: type === null ? 'deferred' : transactionModes[firstToken(type).kind],
+		});
 	},
 	'COMMIT trans_opt': (ctx, node) => createNodeOf(node, { kind: 'commitTransaction' }),
 	'END trans_opt': (ctx, node) => createNodeOf(node, { kind: 'commitTransaction' }),
 	'ROLLBACK trans_opt': (ctx, node) => createNodeOf(node, { kind: 'rollbackTransaction' }),
 	'SAVEPOINT nm': (ctx, node) => createNodeOf(node, { kind: 'savepoint', name: nameOf(ctx, childOf(node, 'nm')) }),
-	'RELEASE savepoint_opt nm': (ctx, node) => createNodeOf(node, { kind: 'releaseSavepoint', name: nameOf(ctx, childOf(node, 'nm')) }),
-	'ROLLBACK trans_opt TO savepoint_opt nm': (ctx, node) => createNodeOf(node, { kind: 'rollbackToSavepoint', name: nameOf(ctx, childOf(node, 'nm')) }),
+	'RELEASE savepoint_opt nm': (ctx, node) =>
+		createNodeOf(node, { kind: 'releaseSavepoint', name: nameOf(ctx, childOf(node, 'nm')) }),
+	'ROLLBACK trans_opt TO savepoint_opt nm': (ctx, node) =>
+		createNodeOf(node, { kind: 'rollbackToSavepoint', name: nameOf(ctx, childOf(node, 'nm')) }),
 	'DROP TABLE ifexists fullname': buildDrop('table'),
 	'DROP VIEW ifexists fullname': buildDrop('view'),
 	'DROP INDEX ifexists fullname': buildDrop('index'),
@@ -80,9 +110,15 @@ export const utilityBuilders: BuildersByKind = {
 	'ATTACH database_kw_opt expr AS expr key_opt': (ctx, node) => {
 		const [file, schema] = childNodes(node, 'expr');
 		const key = findChild(childOf(node, 'key_opt'), 'expr');
-		return createNodeOf(node, { kind: 'attach', file: buildAttachExpression(ctx, file), schema: buildAttachExpression(ctx, schema), key: key === null ? null : buildAttachExpression(ctx, key) });
+		return createNodeOf(node, {
+			kind: 'attach',
+			file: buildAttachExpression(ctx, file),
+			schema: buildAttachExpression(ctx, schema),
+			key: key === null ? null : buildAttachExpression(ctx, key),
+		});
 	},
-	'DETACH database_kw_opt expr': (ctx, node) => createNodeOf(node, { kind: 'detach', schema: buildAttachExpression(ctx, childOf(node, 'expr')) }),
+	'DETACH database_kw_opt expr': (ctx, node) =>
+		createNodeOf(node, { kind: 'detach', schema: buildAttachExpression(ctx, childOf(node, 'expr')) }),
 	'VACUUM vinto': buildVacuum,
 	'VACUUM nm vinto': buildVacuum,
 	REINDEX: (ctx, node) => createNodeOf(node, { kind: 'reindex', name: null }),
@@ -95,5 +131,9 @@ export const utilityBuilders: BuildersByKind = {
 function buildVacuum(ctx: BuildContext, node: CommandNode<'VACUUM vinto' | 'VACUUM nm vinto'>): Statement {
 	const schema = findChild(node, 'nm');
 	const into = findChild(childOf(node, 'vinto'), 'expr');
-	return createNodeOf(node, { kind: 'vacuum', schema: schema === null ? null : nameOf(ctx, schema), into: into === null ? null : buildExpression(ctx, into) });
+	return createNodeOf(node, {
+		kind: 'vacuum',
+		schema: schema === null ? null : nameOf(ctx, schema),
+		into: into === null ? null : buildExpression(ctx, into),
+	});
 }

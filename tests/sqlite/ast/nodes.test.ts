@@ -4,7 +4,9 @@ import type { AstNode, Statement } from '../../../dialects/sqlite/src/index.ts';
 import { assertSameAst, ast } from './helpers.ts';
 
 type ChildTypes<T> = T extends unknown ? { [K in keyof T]-?: K extends 'cst' ? never : NodesIn<T[K]> }[keyof T] : never;
-type NodesIn<V> = V extends readonly (infer Item)[] ? NodesIn<Item> : V extends { readonly kind: string; readonly start: number; readonly cst: unknown } ? V : never;
+type NodesIn<V> = V extends readonly (infer Item)[] ? NodesIn<Item>
+	: V extends { readonly kind: string; readonly start: number; readonly cst: unknown } ? V
+	: never;
 
 // A type-level test: the union holds every statement and every node type that a node of the union holds.
 const isClosed: [Exclude<ChildTypes<AstNode>, AstNode>] extends [never] ? true : false = true;
@@ -15,7 +17,11 @@ test('the SQLite node union holds every statement and every child node', () => {
 });
 
 test('keyword case, white space and comments do not change the AST', () => {
-	assertSameAst(['SELECT a FROM t WHERE b IS NOT NULL', 'select a from t where b is not null', 'SeLeCt  a\n FROM\tt /* c */ WHERE b -- d\n IS NOT NULL']);
+	assertSameAst([
+		'SELECT a FROM t WHERE b IS NOT NULL',
+		'select a from t where b is not null',
+		'SeLeCt  a\n FROM\tt /* c */ WHERE b -- d\n IS NOT NULL',
+	]);
 });
 
 test('the JSON of an AST is pure data with positions and without the CST link', () => {

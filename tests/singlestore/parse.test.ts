@@ -8,7 +8,9 @@ interface PageStatements {
 	readonly statements: readonly string[];
 }
 
-const pages = JSON.parse(readFileSync(new URL('conformance/statements.json', import.meta.url), 'utf8')) as PageStatements[];
+const pages = JSON.parse(
+	readFileSync(new URL('conformance/statements.json', import.meta.url), 'utf8'),
+) as PageStatements[];
 
 const errors = (sql: string) => parse(sql).errors.map((error) => `${error.message} @${error.start}`);
 
@@ -16,8 +18,10 @@ test('each statement of conformance/statements.json parses as one statement with
 	const failures = pages.flatMap(({ page, statements }) =>
 		statements.flatMap((sql) => {
 			const result = parse(sql);
-			return result.errors.length === 0 && result.statements.length === 1 ? [] : [{ page, sql, errors: errors(sql), statements: result.statements.length }];
-		}),
+			return result.errors.length === 0 && result.statements.length === 1
+				? []
+				: [{ page, sql, errors: errors(sql), statements: result.statements.length }];
+		})
 	);
 	assert.deepEqual(failures, []);
 });

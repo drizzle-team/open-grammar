@@ -89,7 +89,10 @@ export interface NameRules {
 	 * that names the column by the text of its expression, such as `count(*)`. Then a list with the column is not complete.
 	 * `firstOutputName` gives the name of the first output column of a query.
 	 */
-	outputName(expression: Expression, firstOutputName: (query: SelectStatement) => string | undefined): string | undefined;
+	outputName(
+		expression: Expression,
+		firstOutputName: (query: SelectStatement) => string | undefined,
+	): string | undefined;
 	/**
 	 * The names that a node defines for the names inside it, besides the columns of the relations and the aliases of the
 	 * select list, such as the parameters of a lambda or the aliases inside the expressions of a query. Such a name never

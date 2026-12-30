@@ -5,9 +5,9 @@
 //
 // Usage: node tests/mariadb/conformance/keywords.ts
 
+import type mysql from 'mysql2/promise';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type mysql from 'mysql2/promise';
 import { startServer } from '../../mysql/conformance/servers.ts';
 import { defaultSqlMode } from './oracle.ts';
 import { servers } from './servers.ts';
@@ -58,11 +58,21 @@ async function main() {
 			running.stop();
 		}
 	}
-	const keywords = [...usesByWord].sort(([left], [right]) => (left < right ? -1 : 1)).map(([word, uses]) => ({ word, uses }));
-	writeFileSync(join(import.meta.dirname, 'keywords.json'), '[\n' + keywords.map((keyword) => JSON.stringify(keyword)).join(',\n') + '\n]\n');
+	const keywords = [...usesByWord].sort(([left], [right]) => (left < right ? -1 : 1)).map(([word, uses]) => ({
+		word,
+		uses,
+	}));
+	writeFileSync(
+		join(import.meta.dirname, 'keywords.json'),
+		'[\n' + keywords.map((keyword) => JSON.stringify(keyword)).join(',\n') + '\n]\n',
+	);
 	for (const server of servers) {
 		const known = keywords.filter((keyword) => server.version in keyword.uses);
-		console.log(`MariaDB ${server.version}: ${known.length} keywords, ${known.filter((keyword) => !keyword.uses[server.version].column).length} not a column name`);
+		console.log(
+			`MariaDB ${server.version}: ${known.length} keywords, ${
+				known.filter((keyword) => !keyword.uses[server.version].column).length
+			} not a column name`,
+		);
 	}
 }
 

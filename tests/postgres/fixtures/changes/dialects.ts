@@ -1,6 +1,6 @@
 // The dialects that the tests build from the change sets of this directory.
-import { defineGrammar } from '../../../../generator/rules.ts';
 import { postgresGrammar } from '../../../../dialects/postgres/grammar/postgres.ts';
+import { defineGrammar } from '../../../../generator/rules.ts';
 import * as archive from './archive.ts';
 import * as compressed from './compressed.ts';
 import * as conflict from './conflict.ts';

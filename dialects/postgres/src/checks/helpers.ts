@@ -1,8 +1,17 @@
+import { tokensOf } from '../../../../shared/ast/cst.ts';
 import type { CheckError, GrammarCheck } from '../../../../shared/parser/dialect.ts';
 import type { Tables } from '../../../../shared/parser/tables.ts';
 import type { CstElement, CstNode, CstToken } from '../../../../shared/parser/types.ts';
-import { alternativeOf, childrenOfKind, hasTokens, isNode, nextTokenAfter, nodeAt, readAlternativeIndexes, wordOf } from '../ast/cst.ts';
-import { tokensOf } from '../../../../shared/ast/cst.ts';
+import {
+	alternativeOf,
+	childrenOfKind,
+	hasTokens,
+	isNode,
+	nextTokenAfter,
+	nodeAt,
+	readAlternativeIndexes,
+	wordOf,
+} from '../ast/cst.ts';
 
 export const syntaxError = '42601';
 export const featureNotSupported = '0A000';
@@ -18,13 +27,25 @@ export interface ErrorExtras {
  * An error at the location of `at`, as parser_errposition gives it. If `at` has no tokens, Postgres reports
  * no position, and the error covers `node`.
  */
-export function checkError(node: CstNode, at: CstElement, message: string, code: string, extras?: ErrorExtras): CheckError {
+export function checkError(
+	node: CstNode,
+	at: CstElement,
+	message: string,
+	code: string,
+	extras?: ErrorExtras,
+): CheckError {
 	const target = hasTokens(at) ? at : node;
 	return { kind: 'check', message, code, start: target.start, end: target.end, ...extras };
 }
 
 /** An error at a raw offset, for a location that Postgres keeps in a parse node. */
-export function errorAtOffset(offset: number, end: number, message: string, code: string, extras?: ErrorExtras): CheckError {
+export function errorAtOffset(
+	offset: number,
+	end: number,
+	message: string,
+	code: string,
+	extras?: ErrorExtras,
+): CheckError {
 	return { kind: 'check', message, code, start: offset, end, ...extras };
 }
 
@@ -32,11 +53,27 @@ export function errorAtOffset(offset: number, end: number, message: string, code
  * The error of parser_yyerror: the message with the token that the lexer read last.
  * When the parser has read the next token to decide the reduction, that is the token after the node.
  */
-export function scannerError(source: string, message: string, token: { readonly start: number; readonly end: number } | undefined): CheckError {
+export function scannerError(
+	source: string,
+	message: string,
+	token: { readonly start: number; readonly end: number } | undefined,
+): CheckError {
 	if (token === undefined) {
-		return { kind: 'check', message: `${message} at end of input`, code: syntaxError, start: source.length, end: source.length };
+		return {
+			kind: 'check',
+			message: `${message} at end of input`,
+			code: syntaxError,
+			start: source.length,
+			end: source.length,
+		};
 	}
-	return { kind: 'check', message: `${message} at or near "${source.slice(token.start, token.end)}"`, code: syntaxError, start: token.start, end: token.end };
+	return {
+		kind: 'check',
+		message: `${message} at or near "${source.slice(token.start, token.end)}"`,
+		code: syntaxError,
+		start: token.start,
+		end: token.end,
+	};
 }
 
 export function scannerErrorAfter(source: string, node: CstNode, message: string): CheckError {
@@ -57,8 +94,15 @@ function hasStarBeforeEnd(alternatives: Int16Array, indirection: CstNode): boole
 	return false;
 }
 
-export function checkIndirection(alternatives: Int16Array, source: string, node: CstNode, indirection: CstNode): CheckError | undefined {
-	return hasStarBeforeEnd(alternatives, indirection) ? scannerErrorAfter(source, node, 'improper use of "*"') : undefined;
+export function checkIndirection(
+	alternatives: Int16Array,
+	source: string,
+	node: CstNode,
+	indirection: CstNode,
+): CheckError | undefined {
+	return hasStarBeforeEnd(alternatives, indirection)
+		? scannerErrorAfter(source, node, 'improper use of "*"')
+		: undefined;
 }
 
 /** check_qualified_name and check_func_name: every element of the indirection must be `.name`. */
@@ -87,7 +131,14 @@ export function tooManyDottedNames(node: CstNode, at: CstElement, names: readonl
  * makeRangeVarFromQualifiedName, for `ColId indirection` at the given child indexes.
  * If the node ends with a token after which the parser reduces without reading the next token, the scanner error names that token.
  */
-export function checkQualifiedName(alternatives: Int16Array, source: string, node: CstNode, nameIndex: number, indirectionIndex: number, isReducedAtLastToken = false): CheckError | undefined {
+export function checkQualifiedName(
+	alternatives: Int16Array,
+	source: string,
+	node: CstNode,
+	nameIndex: number,
+	indirectionIndex: number,
+	isReducedAtLastToken = false,
+): CheckError | undefined {
 	const indirection = nodeAt(node, indirectionIndex);
 	if (hasNonNameElement(alternatives, indirection)) {
 		if (isReducedAtLastToken) return scannerError(source, 'syntax error', tokensOf(node).at(-1));
@@ -176,7 +227,10 @@ export function always(message: string, code: string, index: number, extras?: Er
 }
 
 export function ifNotEmpty(index: number, message: string, code: string): AlternativeCheck {
-	return (_source, node) => (hasTokens(child(node, index)) ? checkError(node, child(node, index), message, code) : undefined);
+	return (
+		_source,
+		node,
+	) => (hasTokens(child(node, index)) ? checkError(node, child(node, index), message, code) : undefined);
 }
 
 /**
@@ -186,7 +240,11 @@ export function ifNotEmpty(index: number, message: string, code: string): Altern
  * so a check and the helpers that it calls see the indexes of gram.y, also when a grammar change removes or replaces alternatives.
  * A check whose production the tables do not have never runs. The default reference fits tables without grammar changes.
  */
-export function createChecks(tables: Tables, productions: readonly CheckedProduction[], reference: Tables = tables): Record<string, GrammarCheck> {
+export function createChecks(
+	tables: Tables,
+	productions: readonly CheckedProduction[],
+	reference: Tables = tables,
+): Record<string, GrammarCheck> {
 	const alternatives = readAlternativeIndexes(tables, reference);
 	const byRule = new Map<string, AlternativeCheck[]>();
 	for (const production of productions) {

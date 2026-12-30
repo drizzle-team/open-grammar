@@ -4,7 +4,8 @@ import { createDocument, type SchemaDescription } from '../../../dialects/mysql/
 import { joinCases, quotedNames, readBackStatements, readCompletionOracle } from './completion.ts';
 
 const oracle = readCompletionOracle();
-const missing = 'The stored answers have no answer for this statement. Run node tests/mysql/conformance/completion.ts --oracle.';
+const missing =
+	'The stored answers have no answer for this statement. Run node tests/mysql/conformance/completion.ts --oracle.';
 
 function joinAnswer(sql: string): boolean {
 	const answer = oracle.joins[sql];
@@ -20,11 +21,19 @@ test('the tables that the scope sees in ON and in a derived table, and the colum
 		for (const reference of item.references) {
 			const isAccepted = joinAnswer(reference.sql);
 			checked++;
-			if (isAccepted !== item.visible.has(reference.alias)) failures.push(`${item.text}: ${reference.sql.slice(item.offset).split(' ')[0]} is ${isAccepted ? 'accepted' : 'rejected'} by the server`);
+			if (isAccepted !== item.visible.has(reference.alias)) {
+				failures.push(
+					`${item.text}: ${reference.sql.slice(item.offset).split(' ')[0]} is ${
+						isAccepted ? 'accepted' : 'rejected'
+					} by the server`,
+				);
+			}
 		}
 		for (const suggestion of item.suggestions) {
 			checked++;
-			if (!joinAnswer(suggestion.sql)) failures.push(`${item.text}: the suggestion ${suggestion.inserted} is rejected by the server`);
+			if (!joinAnswer(suggestion.sql)) {
+				failures.push(`${item.text}: the suggestion ${suggestion.inserted} is rejected by the server`);
+			}
 		}
 	}
 	assert.deepEqual(failures, []);
@@ -32,7 +41,10 @@ test('the tables that the scope sees in ON and in a derived table, and the colum
 });
 
 test('a column of each keyword name is inserted with backticks only where a supported version needs them', () => {
-	const description: SchemaDescription = { schemas: [{ name: 'd', relations: [{ name: 't', kind: 'table', columns: quotedNames.map((name) => ({ name })) }] }], searchPath: ['d'] };
+	const description: SchemaDescription = {
+		schemas: [{ name: 'd', relations: [{ name: 't', kind: 'table', columns: quotedNames.map((name) => ({ name })) }] }],
+		searchPath: ['d'],
+	};
 	const inserted = new Map(
 		createDocument('select  from t', { schema: description })
 			.suggest(7)
@@ -46,7 +58,7 @@ test('a column of each keyword name is inserted with backticks only where a supp
 				const answer = answers[sql];
 				assert.ok(answer !== undefined, `${missing} ${sql}`);
 				return answer === JSON.stringify([{ v: index + 1 }]);
-			}),
+			})
 		);
 	const wrong: string[] = [];
 	for (const [index, name] of quotedNames.entries()) {

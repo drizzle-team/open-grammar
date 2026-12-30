@@ -8,7 +8,11 @@ import type { AstKit, KitText } from './dialect.ts';
  * without a command, when a statement of `shapeDifferences` has an AST with a valid shape, or when fewer than `minimumBuilt` statements built.
  * A statement that the AST rejects because the server rejects it, such as a column with two defaults, does not count.
  */
-export function assertCorpusBuilds<Options extends object>(kit: AstKit<Options>, texts: readonly KitText<Options>[], minimumBuilt: number): void {
+export function assertCorpusBuilds<Options extends object>(
+	kit: AstKit<Options>,
+	texts: readonly KitText<Options>[],
+	minimumBuilt: number,
+): void {
 	const failures: string[] = [];
 	let built = 0;
 	for (const { sql, options } of texts) {
@@ -26,9 +30,15 @@ export function assertCorpusBuilds<Options extends object>(kit: AstKit<Options>,
 				continue;
 			}
 			const hasKnownDifference = kit.shapeDifferences?.[sql] !== undefined;
-			if (hasKnownDifference !== shapeErrors.length > 0) failures.push(`${shapeErrors[0] ?? 'the shape is valid, so shapeDifferences must not list the statement'}\n  ${sql}`);
+			if (hasKnownDifference !== shapeErrors.length > 0) {
+				failures.push(
+					`${shapeErrors[0] ?? 'the shape is valid, so shapeDifferences must not list the statement'}\n  ${sql}`,
+				);
+			}
 			const summary = document.summary(statement);
-			if (summary.writes === undefined || summary.command === '') failures.push(`the summary has no writes or no command\n  ${sql}`);
+			if (summary.writes === undefined || summary.command === '') {
+				failures.push(`the summary has no writes or no command\n  ${sql}`);
+			}
 		}
 	}
 	assert.deepEqual(failures.slice(0, 20), []);

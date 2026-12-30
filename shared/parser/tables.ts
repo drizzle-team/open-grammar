@@ -88,7 +88,7 @@ export function unpackNumbers(text: string): TableArray {
 	const isDelta = text.charCodeAt(0) === 100;
 	const values: number[] = [];
 	let previous = 0;
-	for (let position = 2; position < text.length; ) {
+	for (let position = 2; position < text.length;) {
 		let packed = 0;
 		let shift = 0;
 		let digit: number;
@@ -126,7 +126,9 @@ export function packNumbers(values: ArrayLike<number>, width?: 2 | 4): string {
 	const isDelta = delta.length < plain.length && distinct(delta) <= distinct(plain);
 	const text = `${isDelta ? 'd' : 'p'}${width ?? (fitsInt16 ? 2 : 4)}${isDelta ? delta : plain}`;
 	const unpacked = unpackNumbers(text);
-	if (unpacked.length !== list.length || list.some((value, index) => unpacked[index] !== value)) throw new Error('A number does not fit the packed form of the tables.');
+	if (unpacked.length !== list.length || list.some((value, index) => unpacked[index] !== value)) {
+		throw new Error('A number does not fit the packed form of the tables.');
+	}
 	return text;
 }
 
@@ -136,7 +138,9 @@ export type GeneratedTables = Omit<Tables, 'ruleRightSideOffsets'>;
 /** The tables of a generated file, with the offsets of the right sides of the rules, which follow from `r2`. */
 export function loadTables(generated: GeneratedTables): Tables {
 	const ruleRightSideOffsets = new Int32Array(generated.ruleCount + 2);
-	for (let rule = 0; rule <= generated.ruleCount; rule++) ruleRightSideOffsets[rule + 1] = ruleRightSideOffsets[rule] + generated.r2[rule];
+	for (let rule = 0; rule <= generated.ruleCount; rule++) {
+		ruleRightSideOffsets[rule + 1] = ruleRightSideOffsets[rule] + generated.r2[rule];
+	}
 	return Object.assign(generated, { ruleRightSideOffsets });
 }
 
@@ -176,7 +180,9 @@ export function actionFor(tables: Tables, state: number, terminal: number): numb
 export function actionWithWildcard(tables: Tables, state: number, terminal: number): number {
 	const action = actionFor(tables, state, terminal);
 	const wildcard = tables.wildcard;
-	if (action !== errorAction || wildcard === undefined || terminal === endSymbol || terminal === undefinedSymbol) return action;
+	if (action !== errorAction || wildcard === undefined || terminal === endSymbol || terminal === undefinedSymbol) {
+		return action;
+	}
 	return actionFor(tables, state, wildcard);
 }
 

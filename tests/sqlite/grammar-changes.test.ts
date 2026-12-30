@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { grammar as sqlite } from '../../dialects/sqlite/grammar/index.ts';
 import { compileGrammar } from '../../generator/compile.ts';
 import { buildTables } from '../../generator/main.ts';
 import { defineGrammar } from '../../generator/rules.ts';
-import { grammar as sqlite } from '../../dialects/sqlite/grammar/index.ts';
 import { parseKinds } from '../kit/parse-kinds.ts';
 import * as archive from './fixtures/archive.ts';
 

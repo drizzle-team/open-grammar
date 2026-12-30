@@ -1,9 +1,9 @@
+import { PGlite } from '@electric-sql/pglite';
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { PGlite } from '@electric-sql/pglite';
+import { stringSourceOffset, tokenize, tokenValue } from '../../dialects/postgres/src/lexer.ts';
+import { type FilteredToken, filterTokens } from '../../dialects/postgres/src/token-filter.ts';
 import type { LexToken, ParseError } from '../../shared/parser/types.ts';
-import { stringSourceOffset, tokenValue, tokenize } from '../../dialects/postgres/src/lexer.ts';
-import { filterTokens, type FilteredToken } from '../../dialects/postgres/src/token-filter.ts';
 
 let db: PGlite;
 
@@ -28,7 +28,12 @@ async function postgresError(sql: string): Promise<PostgresError | undefined> {
 		return undefined;
 	} catch (error) {
 		const value = error as { message: string; code: string; position?: string; hint?: string };
-		return { message: value.message, code: value.code, position: value.position === undefined ? undefined : Number(value.position), hint: value.hint };
+		return {
+			message: value.message,
+			code: value.code,
+			position: value.position === undefined ? undefined : Number(value.position),
+			hint: value.hint,
+		};
 	}
 }
 
@@ -140,7 +145,10 @@ describe('lexical errors', () => {
 				assert.equal(actual.start, offsetOfPosition(sql, expected.position));
 			}
 			const invalid = tokens.find((token) => token.kind === 'invalid');
-			assert.ok(invalid !== undefined && invalid.start <= actual.start && actual.start <= invalid.end, 'no invalid token covers the error');
+			assert.ok(
+				invalid !== undefined && invalid.start <= actual.start && actual.start <= invalid.end,
+				'no invalid token covers the error',
+			);
 		});
 	}
 
@@ -163,7 +171,23 @@ describe('token boundaries', () => {
 		{ sql: 'a <>- b', texts: ['a', '<>', '-', 'b'], kinds: ['IDENT', 'NOT_EQUALS', '-', 'IDENT'] },
 		{ sql: 'a !=- b', texts: ['a', '!=-', 'b'], kinds: ['IDENT', 'Op', 'IDENT'] },
 		{ sql: 'a =>+ b', texts: ['a', '=>', '+', 'b'], kinds: ['IDENT', 'EQUALS_GREATER', '+', 'IDENT'] },
-		{ sql: 'a<=b>=c<>d!=e=>f', texts: ['a', '<=', 'b', '>=', 'c', '<>', 'd', '!=', 'e', '=>', 'f'], kinds: ['IDENT', 'LESS_EQUALS', 'IDENT', 'GREATER_EQUALS', 'IDENT', 'NOT_EQUALS', 'IDENT', 'NOT_EQUALS', 'IDENT', 'EQUALS_GREATER', 'IDENT'] },
+		{
+			sql: 'a<=b>=c<>d!=e=>f',
+			texts: ['a', '<=', 'b', '>=', 'c', '<>', 'd', '!=', 'e', '=>', 'f'],
+			kinds: [
+				'IDENT',
+				'LESS_EQUALS',
+				'IDENT',
+				'GREATER_EQUALS',
+				'IDENT',
+				'NOT_EQUALS',
+				'IDENT',
+				'NOT_EQUALS',
+				'IDENT',
+				'EQUALS_GREATER',
+				'IDENT',
+			],
+		},
 		{ sql: 'a*/*c*/b', texts: ['a', '*', 'b'], kinds: ['IDENT', '*', 'IDENT'] },
 		{ sql: 'a+--c\nb', texts: ['a', '+', 'b'], kinds: ['IDENT', '+', 'IDENT'] },
 		{ sql: 'a ->> b -> c', texts: ['a', '->>', 'b', '->', 'c'], kinds: ['IDENT', 'Op', 'IDENT', 'Op', 'IDENT'] },
@@ -178,7 +202,7 @@ describe('token boundaries', () => {
 		{ sql: '$abc', texts: ['$', 'abc'], kinds: ['$', 'IDENT'] },
 		{ sql: 'a$b', texts: ['a$b'], kinds: ['IDENT'] },
 		{ sql: "N'x'", texts: ['N', "'x'"], kinds: ['NCHAR', 'SCONST'] },
-		{ sql: "u&x", texts: ['u', '&', 'x'], kinds: ['IDENT', 'Op', 'IDENT'] },
+		{ sql: 'u&x', texts: ['u', '&', 'x'], kinds: ['IDENT', 'Op', 'IDENT'] },
 		{ sql: "U&'x' UESCAPE '!'", texts: ["U&'x'", 'UESCAPE', "'!'"], kinds: ['USCONST', 'UESCAPE', 'SCONST'] },
 		{ sql: 'U&"x"', texts: ['U&"x"'], kinds: ['UIDENT'] },
 		{ sql: "B'01' X'ff'", texts: ["B'01'", "X'ff'"], kinds: ['BCONST', 'XCONST'] },
@@ -251,7 +275,18 @@ describe('token values', () => {
 		});
 	}
 
-	const identifierCases = ['FooBar', '"FooBar"', '"a""b"', 'ÀB', `a${'B'.repeat(70)}`, 'é'.repeat(40), `"${'A'.repeat(70)}"`, `"${'😀'.repeat(20)}"`, '"select"', 'x$1'];
+	const identifierCases = [
+		'FooBar',
+		'"FooBar"',
+		'"a""b"',
+		'ÀB',
+		`a${'B'.repeat(70)}`,
+		'é'.repeat(40),
+		`"${'A'.repeat(70)}"`,
+		`"${'😀'.repeat(20)}"`,
+		'"select"',
+		'x$1',
+	];
 	for (const identifier of identifierCases) {
 		test(`identifier ${identifier}`, async () => {
 			const sql = `select 1 as ${identifier}`;
@@ -262,7 +297,25 @@ describe('token values', () => {
 		});
 	}
 
-	const numberCases = ['1', '0', '2147483647', '2147483648', '0x7FFFFFFF', '0x80000000', '0o17', '0B101', '1_000_000', '000000000000000000001', '1.5', '.5', '1.', '1e5', '1E-5', '1_0.0_1e1_0', '99999999999999999999'];
+	const numberCases = [
+		'1',
+		'0',
+		'2147483647',
+		'2147483648',
+		'0x7FFFFFFF',
+		'0x80000000',
+		'0o17',
+		'0B101',
+		'1_000_000',
+		'000000000000000000001',
+		'1.5',
+		'.5',
+		'1.',
+		'1e5',
+		'1E-5',
+		'1_0.0_1e1_0',
+		'99999999999999999999',
+	];
 	for (const number of numberCases) {
 		test(`number ${number}`, async () => {
 			const sql = `select pg_typeof(${number})::text as v`;
@@ -300,11 +353,17 @@ describe('token values', () => {
  * Orders errors as Postgres meets them. A lexical error comes when the lexer reads its token.
  * A filter error comes after the lexer has read the lookahead tokens of the U& token.
  */
-function firstError(grammarTokens: readonly LexToken[], lexErrors: readonly ParseError[], filtered: readonly FilteredToken[]): ParseError | undefined {
+function firstError(
+	grammarTokens: readonly LexToken[],
+	lexErrors: readonly ParseError[],
+	filtered: readonly FilteredToken[],
+): ParseError | undefined {
 	let best: ParseError | undefined;
 	let bestKey = Number.POSITIVE_INFINITY;
 	for (const error of lexErrors) {
-		const key = grammarTokens.findIndex((token) => token.kind === 'invalid' && token.start <= error.start && error.start <= token.end);
+		const key = grammarTokens.findIndex((token) =>
+			token.kind === 'invalid' && token.start <= error.start && error.start <= token.end
+		);
 		if (key < bestKey) {
 			best = error;
 			bestKey = key;
@@ -326,13 +385,79 @@ function firstError(grammarTokens: readonly LexToken[], lexErrors: readonly Pars
 
 describe('random input compared with Postgres', () => {
 	const fragments = [
-		'1', '1.', '.5', '1e', '1e+', '1e5', '0x', '0x1', '0b2', '_', 'a', 'A', 'é', '😀', '$', '$1', '$a$', "'", "''", "E'", '\\',
-		'U&', '"', '--', '/*', '*/', '\n', ' ', '+', '-', '<', '>', '=', '!', '@', '.', '..', ':', '::', '(', ')', ',', "x'", "b'",
-		"n'", "u&'", '\\u', '\\x', 'D800', 'not', 'uescape', 'ff', '$$', '""', "'\n'", "E'\\", '\\uD800', '\\xff', " uescape '!'", '~~',
+		'1',
+		'1.',
+		'.5',
+		'1e',
+		'1e+',
+		'1e5',
+		'0x',
+		'0x1',
+		'0b2',
+		'_',
+		'a',
+		'A',
+		'é',
+		'😀',
+		'$',
+		'$1',
+		'$a$',
+		"'",
+		"''",
+		"E'",
+		'\\',
+		'U&',
+		'"',
+		'--',
+		'/*',
+		'*/',
+		'\n',
+		' ',
+		'+',
+		'-',
+		'<',
+		'>',
+		'=',
+		'!',
+		'@',
+		'.',
+		'..',
+		':',
+		'::',
+		'(',
+		')',
+		',',
+		"x'",
+		"b'",
+		"n'",
+		"u&'",
+		'\\u',
+		'\\x',
+		'D800',
+		'not',
+		'uescape',
+		'ff',
+		'$$',
+		'""',
+		"'\n'",
+		"E'\\",
+		'\\uD800',
+		'\\xff',
+		" uescape '!'",
+		'~~',
 	];
 	const lexicalMessages = [
-		'unterminated', 'zero-length delimited identifier', 'trailing junk', 'invalid hexadecimal integer', 'invalid octal integer',
-		'invalid binary integer', 'parameter number too large', 'operator too long', 'invalid Unicode', 'invalid byte sequence', 'UESCAPE',
+		'unterminated',
+		'zero-length delimited identifier',
+		'trailing junk',
+		'invalid hexadecimal integer',
+		'invalid octal integer',
+		'invalid binary integer',
+		'parameter number too large',
+		'operator too long',
+		'invalid Unicode',
+		'invalid byte sequence',
+		'UESCAPE',
 	];
 	let seed = 20261215;
 	const random = (): number => {
@@ -354,7 +479,9 @@ describe('random input compared with Postgres', () => {
 			const filterErrors = filtered.errors;
 			const expected = await postgresError(sql);
 			const context = JSON.stringify(sql);
-			if (expected === undefined || expected.code !== '42601' && expected.code !== '22025' && expected.code !== '22021') {
+			if (
+				expected === undefined || expected.code !== '42601' && expected.code !== '22025' && expected.code !== '22021'
+			) {
 				assert.deepEqual([...lexErrors, ...filterErrors], [], `Postgres found no lexical error in ${context}`);
 				continue;
 			}
@@ -369,7 +496,10 @@ describe('random input compared with Postgres', () => {
 			}
 			const syntax = /^syntax error at or near "([\s\S]*)"$/.exec(expected.message);
 			const offset = offsetOfPosition(sql, expected.position as number);
-			assert.ok(lexErrors.every((error) => error.start >= offset), `a lexical error before the syntax error in ${context}`);
+			assert.ok(
+				lexErrors.every((error) => error.start >= offset),
+				`a lexical error before the syntax error in ${context}`,
+			);
 			if (syntax !== null) {
 				const token = grammarTokens.find((candidate) => candidate.start === offset);
 				assert.ok(token !== undefined, `no token at the syntax error in ${context}`);

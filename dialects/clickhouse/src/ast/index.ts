@@ -1,6 +1,6 @@
-import type { ParsedStatement } from '../../../../shared/parser/types.ts';
 import type { AstBuilder } from '../../../../shared/ast/builder.ts';
 import { readProductionTexts } from '../../../../shared/ast/cst.ts';
+import type { ParsedStatement } from '../../../../shared/parser/types.ts';
 import type { ClickhouseOptions } from '../dialect.ts';
 import { tables } from '../generated/tables.ts';
 import { buildBody, buildParsedStatement } from './builder.ts';
@@ -14,7 +14,14 @@ export type * from './types/index.ts';
 const productionTexts = readProductionTexts(tables);
 
 function contextOf(source: string, options: ClickhouseOptions): BuildContext {
-	return { source, productionTexts, builders: clickhouseBuilders as BuildContext['builders'], options, buildBody, buildStatement: buildParsedStatement };
+	return {
+		source,
+		productionTexts,
+		builders: clickhouseBuilders as BuildContext['builders'],
+		options,
+		buildBody,
+		buildStatement: buildParsedStatement,
+	};
 }
 
 /**

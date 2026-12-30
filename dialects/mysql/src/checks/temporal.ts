@@ -8,7 +8,11 @@ function isLeapYear(year: number): boolean {
 
 /** A year of two digits is 1970 to 2069. */
 function isValidDay(yearText: string, monthText: string, dayText: string): boolean {
-	const year = yearText.length > 2 ? Number(yearText) : Number(yearText) < 70 ? 2000 + Number(yearText) : 1900 + Number(yearText);
+	const year = yearText.length > 2
+		? Number(yearText)
+		: Number(yearText) < 70
+		? 2000 + Number(yearText)
+		: 1900 + Number(yearText);
 	const month = Number(monthText);
 	const day = Number(dayText);
 	const days = [31, isLeapYear(year) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
@@ -32,7 +36,9 @@ function splitDate(groups: readonly string[]): { readonly rest: string[] } | nul
 		const digits = first.length >= 14 ? first.slice(0, 8) : first.length >= 12 ? first.slice(0, 6) : first;
 		if (digits.length !== 8 && digits.length !== 6) return null;
 		const yearLength = digits.length - 4;
-		if (!isValidDay(digits.slice(0, yearLength), digits.slice(yearLength, yearLength + 2), digits.slice(yearLength + 2))) return null;
+		if (
+			!isValidDay(digits.slice(0, yearLength), digits.slice(yearLength, yearLength + 2), digits.slice(yearLength + 2))
+		) return null;
 		const time = first.slice(digits.length);
 		return { rest: [...(time === '' ? [] : [time.slice(0, 2), time.slice(2, 4), time.slice(4)]), ...groups.slice(1)] };
 	}
@@ -44,7 +50,8 @@ function isValidClock(groups: readonly string[], maxHours: number): boolean {
 	if (groups.length === 0 || groups.length > 4) return false;
 	if (groups[0].length > 2 && groups.length <= 2) {
 		const padded = groups[0].padStart(6, '0');
-		return Number(padded.slice(0, -4)) <= maxHours && Number(padded.slice(-4, -2)) < 60 && Number(padded.slice(-2)) < 60;
+		return Number(padded.slice(0, -4)) <= maxHours && Number(padded.slice(-4, -2)) < 60
+			&& Number(padded.slice(-2)) < 60;
 	}
 	return Number(groups[0]) <= maxHours && Number(groups[1] ?? 0) < 60 && Number(groups[2] ?? 0) < 60;
 }

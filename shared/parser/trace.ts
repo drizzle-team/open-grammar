@@ -1,9 +1,18 @@
-import type { Dialect } from './dialect.ts';
 import { maxRepairsPerStatement } from './dialect-parser.ts';
+import type { Dialect } from './dialect.ts';
 import { expectedTerminals } from './expected.ts';
-import { advanceStates, grammarOf, resolveFallback, terminalOf, type Grammar } from './parser.ts';
+import { advanceStates, type Grammar, grammarOf, resolveFallback, terminalOf } from './parser.ts';
 import { createRepairs } from './recovery.ts';
-import { acceptAction, actionFor, endSymbol, errorAction, gotoFor, nonterminalsWithGoto, rightSideOfRule, type Tables } from './tables.ts';
+import {
+	acceptAction,
+	actionFor,
+	endSymbol,
+	errorAction,
+	gotoFor,
+	nonterminalsWithGoto,
+	rightSideOfRule,
+	type Tables,
+} from './tables.ts';
 import type { LexToken } from './types.ts';
 
 /**
@@ -159,8 +168,19 @@ class StatementTracer {
 			}
 			if (action > 0) {
 				const shifted = token as TraceToken;
-				this.enter(action, tables.symbolNames[used], { start: shifted.start, end: shifted.end, isToken: true, hasContent: true });
-				this.steps.push({ kind: 'shift', statement: this.statement, stack: this.top(), token: shifted, terminal: tables.symbolNames[used] });
+				this.enter(action, tables.symbolNames[used], {
+					start: shifted.start,
+					end: shifted.end,
+					isToken: true,
+					hasContent: true,
+				});
+				this.steps.push({
+					kind: 'shift',
+					statement: this.statement,
+					stack: this.top(),
+					token: shifted,
+					terminal: tables.symbolNames[used],
+				});
 				return true;
 			}
 			this.reduce(-action, offset);
@@ -191,7 +211,12 @@ class StatementTracer {
 		}
 		this.depth = base;
 		const symbol = tables.r1[rule];
-		const range: EntryRange = { start: first?.start ?? offset, end: last?.end ?? offset, isToken: false, hasContent: first !== undefined };
+		const range: EntryRange = {
+			start: first?.start ?? offset,
+			end: last?.end ?? offset,
+			isToken: false,
+			hasContent: first !== undefined,
+		};
 		this.enter(gotoFor(tables, this.states[base - 1], symbol), tables.symbolNames[symbol], range);
 		this.steps.push({
 			kind: 'reduce',
@@ -213,7 +238,11 @@ class StatementTracer {
 }
 
 /** The non-trivia tokens of each statement, as `ParseRunner.parseStatement` gives them to the parser. */
-function statementTokens(dialect: Dialect, source: string, tokens: readonly LexToken[]): { tokens: StatementToken[]; endOffset: number }[] {
+function statementTokens(
+	dialect: Dialect,
+	source: string,
+	tokens: readonly LexToken[],
+): { tokens: StatementToken[]; endOffset: number }[] {
 	const result: { tokens: StatementToken[]; endOffset: number }[] = [];
 	let cursor = 0;
 	for (const range of dialect.splitStatements(tokens, source)) {
@@ -225,7 +254,9 @@ function statementTokens(dialect: Dialect, source: string, tokens: readonly LexT
 		if (range.terminator !== undefined) sourceTokens.push(tokens[range.terminator]);
 		let grammarTokens = dialect.filterTokens(source, sourceTokens).tokens;
 		const lastToken = grammarTokens[grammarTokens.length - 1];
-		if (lastToken !== undefined && lastToken.tokenIndex >= statementTokenCount) grammarTokens = grammarTokens.slice(0, -1);
+		if (lastToken !== undefined && lastToken.tokenIndex >= statementTokenCount) {
+			grammarTokens = grammarTokens.slice(0, -1);
+		}
 		const list: StatementToken[] = [];
 		for (const grammarToken of grammarTokens) {
 			let insertOffset = grammarToken.start;
@@ -238,10 +269,20 @@ function statementTokens(dialect: Dialect, source: string, tokens: readonly LexT
 				cursor++;
 			}
 			while (cursor < tokens.length && tokens[cursor].start < grammarToken.end) cursor++;
-			list.push({ kind: grammarToken.kind, text: source.slice(grammarToken.start, grammarToken.end), start: grammarToken.start, end: grammarToken.end, isMissing: false, insertOffset });
+			list.push({
+				kind: grammarToken.kind,
+				text: source.slice(grammarToken.start, grammarToken.end),
+				start: grammarToken.start,
+				end: grammarToken.end,
+				isMissing: false,
+				insertOffset,
+			});
 		}
 		if (range.terminator !== undefined) cursor = range.terminator + 1;
-		result.push({ tokens: list, endOffset: range.terminator !== undefined ? tokens[range.terminator].start : source.length });
+		result.push({
+			tokens: list,
+			endOffset: range.terminator !== undefined ? tokens[range.terminator].start : source.length,
+		});
 	}
 	return result;
 }
@@ -294,13 +335,29 @@ export function trace(dialect: Dialect, source: string): TraceStep[] {
 				index++;
 				continue;
 			}
-			const expected = expectedTerminals(tables, tracer.states, tracer.depth).map((symbol) => tables.symbolNames[symbol]);
-			steps.push({ kind: 'error', statement: statementIndex, stack: tracer.top(), token: isEnd ? null : publicToken(tokens[index]), expected });
-			const repair = repairs === null || repairCount >= maxRepairsPerStatement ? null : repairs.find(tracer.states, tracer.depth, terminals, index);
+			const expected = expectedTerminals(tables, tracer.states, tracer.depth).map((symbol) =>
+				tables.symbolNames[symbol]
+			);
+			steps.push({
+				kind: 'error',
+				statement: statementIndex,
+				stack: tracer.top(),
+				token: isEnd ? null : publicToken(tokens[index]),
+				expected,
+			});
+			const repair = repairs === null || repairCount >= maxRepairsPerStatement
+				? null
+				: repairs.find(tracer.states, tracer.depth, terminals, index);
 			if (repair === null) {
 				// The normal parse keeps the reductions of the failing token in the error node.
 				tracer.push(terminal, null, isEnd ? endOffset : tokens[index].start);
-				steps.push({ kind: 'stop', statement: statementIndex, stack: tracer.top(), skipped: tokens.slice(index).map(publicToken), offset: endOffset });
+				steps.push({
+					kind: 'stop',
+					statement: statementIndex,
+					stack: tracer.top(),
+					skipped: tokens.slice(index).map(publicToken),
+					offset: endOffset,
+				});
 				break;
 			}
 			repairCount++;
@@ -324,7 +381,9 @@ export function trace(dialect: Dialect, source: string): TraceStep[] {
 /** The grammar symbols of the stack from the bottom to the top, without the empty bottom entry. */
 export function stackSymbols(stack: TraceStackEntry): string[] {
 	const symbols: string[] = [];
-	for (let entry: TraceStackEntry | null = stack; entry !== null && entry.below !== null; entry = entry.below) symbols.push(entry.symbol);
+	for (let entry: TraceStackEntry | null = stack; entry !== null && entry.below !== null; entry = entry.below) {
+		symbols.push(entry.symbol);
+	}
 	return symbols.reverse();
 }
 
@@ -370,10 +429,14 @@ export function itemsInProgress(tables: Tables, stack: TraceStackEntry): RuleInP
 		const limit = Math.min(right.length, entries.length - 1);
 		for (let dot = 1; dot <= limit; dot++) {
 			let isMatch = true;
-			for (let position = 0; position < dot && isMatch; position++) isMatch = tables.symbolNames[right[position]] === entries[dot - 1 - position].symbol;
+			for (let position = 0; position < dot && isMatch; position++) {
+				isMatch = tables.symbolNames[right[position]] === entries[dot - 1 - position].symbol;
+			}
 			if (!isMatch) continue;
 			const below = entries[dot];
-			const isStart = rule === 1 ? below.below === null : nonterminalsWithGoto(tables, below.state).includes(tables.r1[rule]);
+			const isStart = rule === 1
+				? below.below === null
+				: nonterminalsWithGoto(tables, below.state).includes(tables.r1[rule]);
 			if (isStart) items.push({ production: rule, dot });
 		}
 	}
@@ -381,7 +444,12 @@ export function itemsInProgress(tables: Tables, stack: TraceStackEntry): RuleInP
 }
 
 /** The rules in progress as text, see `itemsInProgress`. The items depend only on the top state, so a caller can keep the result per state in `cache`. */
-export function rulesInProgress(tables: Tables, stack: TraceStackEntry, cache?: Map<number, readonly string[]>, texts?: TerminalTexts): readonly string[] {
+export function rulesInProgress(
+	tables: Tables,
+	stack: TraceStackEntry,
+	cache?: Map<number, readonly string[]>,
+	texts?: TerminalTexts,
+): readonly string[] {
 	const cached = cache?.get(stack.state);
 	if (cached !== undefined) return cached;
 	const items = itemsInProgress(tables, stack).map((item) => productionText(tables, item.production, item.dot, texts));
@@ -390,7 +458,9 @@ export function rulesInProgress(tables: Tables, stack: TraceStackEntry, cache?: 
 }
 
 function tokenText(token: TraceToken, texts: TerminalTexts | undefined): string {
-	return token.isMissing ? `${symbolText(token.kind, texts)} (inserted)` : `${symbolText(token.kind, texts)} ${JSON.stringify(token.text)}`;
+	return token.isMissing
+		? `${symbolText(token.kind, texts)} (inserted)`
+		: `${symbolText(token.kind, texts)} ${JSON.stringify(token.text)}`;
 }
 
 /** The number of entries on the stack, without the empty bottom entry. */
@@ -413,24 +483,36 @@ export function terminalListText(names: readonly string[], limit: number, texts?
 export function stepText(step: TraceStep, tables?: Tables, texts?: TerminalTexts): string {
 	switch (step.kind) {
 		case 'shift':
-			return `read ${tokenText(step.token, texts)}${step.terminal === step.token.kind ? '' : ` as ${symbolText(step.terminal, texts)}`}`;
+			return `read ${tokenText(step.token, texts)}${
+				step.terminal === step.token.kind ? '' : ` as ${symbolText(step.terminal, texts)}`
+			}`;
 		case 'reduce': {
-			const parts = step.childCount === 0 ? 'from nothing' : `from ${step.childCount} ${step.childCount === 1 ? 'part' : 'parts'}`;
-			const body = tables === undefined || step.childCount === 0 ? '' : `: ${productionText(tables, step.production, undefined, texts).slice(step.rule.length + 2)}`;
+			const parts = step.childCount === 0
+				? 'from nothing'
+				: `from ${step.childCount} ${step.childCount === 1 ? 'part' : 'parts'}`;
+			const body = tables === undefined || step.childCount === 0
+				? ''
+				: `: ${productionText(tables, step.production, undefined, texts).slice(step.rule.length + 2)}`;
 			const place = step.start === step.end ? `at ${step.start}` : `text ${step.start}-${step.end}`;
 			return `built ${step.rule} ${parts}${body}  (alternative ${step.alternative + 1}, ${place})`;
 		}
 		case 'error':
-			return `error at ${step.token === null ? 'the end' : tokenText(step.token, texts)}: the grammar expects ${terminalListText(step.expected, 8, texts)}`;
+			return `error at ${step.token === null ? 'the end' : tokenText(step.token, texts)}: the grammar expects ${
+				terminalListText(step.expected, 8, texts)
+			}`;
 		case 'repair': {
 			const actions = [
-				...(step.deleted.length > 0 ? [`delete ${step.deleted.map((token) => tokenText(token, texts)).join(', ')}`] : []),
+				...(step.deleted.length > 0
+					? [`delete ${step.deleted.map((token) => tokenText(token, texts)).join(', ')}`]
+					: []),
 				...(step.inserted.length > 0 ? [`insert ${terminalListText(step.inserted, 8, texts)}`] : []),
 			];
 			return `repair: ${actions.join(', then ')}`;
 		}
 		case 'stop':
-			return `stop: no repair, so the stack and ${step.skipped.length} more ${step.skipped.length === 1 ? 'token go' : 'tokens go'} into an error node`;
+			return `stop: no repair, so the stack and ${step.skipped.length} more ${
+				step.skipped.length === 1 ? 'token go' : 'tokens go'
+			} into an error node`;
 		case 'accept':
 			return 'accept: the statement is complete';
 	}
@@ -451,7 +533,12 @@ const progressColumn = 40;
  * With the tables, each read line also shows the rules in progress, at most `ruleLimit` of them.
  * `texts` gives the text of a terminal, for example `ABORT` for `ABORT_P`.
  */
-export function formatTrace(steps: readonly TraceStep[], tables?: Tables, ruleLimit = 2, texts?: TerminalTexts): string {
+export function formatTrace(
+	steps: readonly TraceStep[],
+	tables?: Tables,
+	ruleLimit = 2,
+	texts?: TerminalTexts,
+): string {
 	const lines = [...traceIntroduction];
 	const cache = new Map<number, readonly string[]>();
 	let statement = -1;
@@ -464,7 +551,11 @@ export function formatTrace(steps: readonly TraceStep[], tables?: Tables, ruleLi
 		if (tables !== undefined && step.kind === 'shift') {
 			const items = rulesInProgress(tables, step.stack, cache, texts);
 			const shown = items.slice(0, ruleLimit).join('  |  ');
-			lines.push(`${line.padEnd(progressColumn)}  in: ${shown}${items.length > ruleLimit ? `  (and ${items.length - ruleLimit} more)` : ''}`);
+			lines.push(
+				`${line.padEnd(progressColumn)}  in: ${shown}${
+					items.length > ruleLimit ? `  (and ${items.length - ruleLimit} more)` : ''
+				}`,
+			);
 		} else {
 			lines.push(line);
 		}

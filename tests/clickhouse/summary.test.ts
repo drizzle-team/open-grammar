@@ -16,22 +16,24 @@ function writes(sql: string): string[] | undefined {
 }
 
 test('queries, SHOW, DESCRIBE, EXISTS, CHECK and EXPLAIN read, and the server with readonly = 2 runs them', () => {
-	for (const sql of [
-		'SELECT a FROM t',
-		'SELECT 1 UNION ALL SELECT 2',
-		'WITH x AS (SELECT 1) SELECT * FROM x',
-		'SELECT * FROM numbers(10)',
-		'SELECT 1 SETTINGS max_threads = 1',
-		'SHOW TABLES',
-		'SHOW CREATE TABLE t',
-		'DESCRIBE TABLE t',
-		'EXISTS TABLE t',
-		'CHECK TABLE t',
-		'CHECK GRANT SELECT ON t',
-		'EXPLAIN SELECT 1',
-		'EXPLAIN PIPELINE SELECT 1',
-		'EXPLAIN CURRENT TRANSACTION',
-	]) {
+	for (
+		const sql of [
+			'SELECT a FROM t',
+			'SELECT 1 UNION ALL SELECT 2',
+			'WITH x AS (SELECT 1) SELECT * FROM x',
+			'SELECT * FROM numbers(10)',
+			'SELECT 1 SETTINGS max_threads = 1',
+			'SHOW TABLES',
+			'SHOW CREATE TABLE t',
+			'DESCRIBE TABLE t',
+			'EXISTS TABLE t',
+			'CHECK TABLE t',
+			'CHECK GRANT SELECT ON t',
+			'EXPLAIN SELECT 1',
+			'EXPLAIN PIPELINE SELECT 1',
+			'EXPLAIN CURRENT TRANSACTION',
+		]
+	) {
 		assert.deepEqual([writes(sql), summary(sql).returnsRows], [[], true], sql);
 	}
 	assert.equal(summary('SHOW TABLES').command, 'SHOW');
@@ -41,32 +43,34 @@ test('queries, SHOW, DESCRIBE, EXISTS, CHECK and EXPLAIN read, and the server wi
 test('EXPLAIN without ANALYZE runs nothing of a write, and EXPLAIN ANALYZE has the effect of its statement', () => {
 	assert.deepEqual(writes('EXPLAIN INSERT INTO t SELECT 1'), []);
 	assert.deepEqual(writes('EXPLAIN SYNTAX CREATE TABLE t (a Int32) ENGINE = Memory'), []);
-	assert.deepEqual(writes('EXPLAIN SELECT * FROM url(\'http://example.com\')'), ['TABLE FUNCTION']);
+	assert.deepEqual(writes("EXPLAIN SELECT * FROM url('http://example.com')"), ['TABLE FUNCTION']);
 	assert.notDeepEqual(writes('EXPLAIN ANALYZE INSERT INTO t SELECT 1'), []);
 });
 
 test('the changes of rows, of the schema, of access and of the server are writes', () => {
-	for (const sql of [
-		'INSERT INTO t VALUES (1)',
-		'INSERT INTO FUNCTION file(\'f.csv\') SELECT 1',
-		'ALTER TABLE t DELETE WHERE 1',
-		'ALTER TABLE t ADD COLUMN a Int32',
-		'DELETE FROM t WHERE 1',
-		'UPDATE t SET a = 1 WHERE 1',
-		'CREATE TABLE t (a Int32) ENGINE = Memory',
-		'CREATE VIEW v AS SELECT 1',
-		'DROP TABLE t',
-		'TRUNCATE TABLE t',
-		'RENAME TABLE a TO b',
-		'OPTIMIZE TABLE t FINAL',
-		'CREATE USER u',
-		'GRANT SELECT ON t TO u',
-		'SYSTEM DROP DNS CACHE',
-		'KILL QUERY WHERE 1',
-		'BACKUP TABLE t TO Disk(\'backups\', \'b.zip\')',
-		'SET max_threads = 1',
-		'USE db',
-	]) {
+	for (
+		const sql of [
+			'INSERT INTO t VALUES (1)',
+			"INSERT INTO FUNCTION file('f.csv') SELECT 1",
+			'ALTER TABLE t DELETE WHERE 1',
+			'ALTER TABLE t ADD COLUMN a Int32',
+			'DELETE FROM t WHERE 1',
+			'UPDATE t SET a = 1 WHERE 1',
+			'CREATE TABLE t (a Int32) ENGINE = Memory',
+			'CREATE VIEW v AS SELECT 1',
+			'DROP TABLE t',
+			'TRUNCATE TABLE t',
+			'RENAME TABLE a TO b',
+			'OPTIMIZE TABLE t FINAL',
+			'CREATE USER u',
+			'GRANT SELECT ON t TO u',
+			'SYSTEM DROP DNS CACHE',
+			'KILL QUERY WHERE 1',
+			"BACKUP TABLE t TO Disk('backups', 'b.zip')",
+			'SET max_threads = 1',
+			'USE db',
+		]
+	) {
 		assert.ok((writes(sql)?.length ?? 0) > 0, sql);
 	}
 	assert.deepEqual(writes('INSERT INTO t VALUES (1)'), ['INSERT']);
@@ -74,7 +78,9 @@ test('the changes of rows, of the schema, of access and of the server are writes
 });
 
 test('KILL, OPTIMIZE and BACKUP give rows', () => {
-	for (const sql of ['KILL QUERY WHERE 1', 'OPTIMIZE TABLE t', 'BACKUP TABLE t TO Disk(\'backups\', \'b.zip\')']) assert.equal(summary(sql).returnsRows, true, sql);
+	for (const sql of ['KILL QUERY WHERE 1', 'OPTIMIZE TABLE t', "BACKUP TABLE t TO Disk('backups', 'b.zip')"]) {
+		assert.equal(summary(sql).returnsRows, true, sql);
+	}
 });
 
 test('a query that sends requests to another system, runs a program or writes a file counts as a write', () => {
@@ -91,7 +97,9 @@ test('a query that sends requests to another system, runs a program or writes a 
 test('a call writes also in a subquery, a CTE, DESCRIBE and EXISTS', () => {
 	assert.deepEqual(writes("SELECT * FROM (SELECT * FROM url('http://example.com', CSV))"), ['TABLE FUNCTION']);
 	assert.deepEqual(writes("WITH x AS (SELECT * FROM remote('h', db.t)) SELECT * FROM x"), ['TABLE FUNCTION']);
-	assert.deepEqual(writes("SELECT a FROM t WHERE a IN (SELECT b FROM url('http://example.com', CSV))"), ['TABLE FUNCTION']);
+	assert.deepEqual(writes("SELECT a FROM t WHERE a IN (SELECT b FROM url('http://example.com', CSV))"), [
+		'TABLE FUNCTION',
+	]);
 	assert.deepEqual(writes("DESCRIBE TABLE url('http://example.com', CSV)"), ['TABLE FUNCTION']);
 	assert.deepEqual(writes("DESCRIBE (SELECT * FROM remote('h', db.t))"), ['TABLE FUNCTION']);
 	assert.deepEqual(writes('DESCRIBE (SELECT someUserDefinedFunction(1))'), ['FUNCTION']);

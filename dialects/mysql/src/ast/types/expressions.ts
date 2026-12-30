@@ -1,5 +1,14 @@
-export type { AllColumns, BooleanLiteral, ColumnReference, IntegerLiteral, NullLiteral, NumericLiteral, Parameter, WindowReference } from '../../../../../shared/ast/expressions.ts';
-import type { KindsOf, NodeOf, intervalUnit } from '../schema.ts';
+export type {
+	AllColumns,
+	BooleanLiteral,
+	ColumnReference,
+	IntegerLiteral,
+	NullLiteral,
+	NumericLiteral,
+	Parameter,
+	WindowReference,
+} from '../../../../../shared/ast/expressions.ts';
+import type { intervalUnit, KindsOf, NodeOf } from '../schema.ts';
 import type { MysqlNodes } from './nodes.ts';
 
 /**

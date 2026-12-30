@@ -1,5 +1,5 @@
 export type { InsertTarget } from '../../../../../shared/ast/queries.ts';
-import type { FieldsOf, KindsOf, NodeOf, lockingStrength, selectTail } from '../schema.ts';
+import type { FieldsOf, KindsOf, lockingStrength, NodeOf, selectTail } from '../schema.ts';
 import type { PostgresNodes } from './nodes.ts';
 
 /** The clauses that every form of `SelectStmt` can have after its body. */

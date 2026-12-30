@@ -88,8 +88,10 @@ import type { ColumnClause } from '../ast/types/tables.ts';
 import type { CstNodes } from '../generated/cst.ts';
 import { defineAst, defineAstOfKind, defineListOfKind, defineOptionalAst } from './definition.ts';
 
-const buildRelation = (ctx: BuildContext, node: CstNodes['relation_expr']): Relation => buildRelationExpression(ctx, node, null, null);
-const buildClauseList = (ctx: BuildContext, node: CstNodes['ColQualList']): ColumnClause[] => buildColumnClauses(ctx, node).clauses;
+const buildRelation = (ctx: BuildContext, node: CstNodes['relation_expr']): Relation =>
+	buildRelationExpression(ctx, node, null, null);
+const buildClauseList = (ctx: BuildContext, node: CstNodes['ColQualList']): ColumnClause[] =>
+	buildColumnClauses(ctx, node).clauses;
 /** The clause of a text that has only one. The rule is a list, because the attributes of a clause, such as `DEFERRABLE`, are items of their own. */
 const buildOnlyClause = (ctx: BuildContext, node: CstNodes['ColQualList']): ColumnClause | null => {
 	const { clauses, collation } = buildColumnClauses(ctx, node);
@@ -138,11 +140,20 @@ export const orderBy = defineAst('MODE_sort_clause', buildSortClause);
 /** A bound of the frame of a window, such as `1 PRECEDING`. */
 export const frameBound = defineAst('MODE_frame_bound', buildFrameBound, { offset: expression });
 /** The frame of a window or no text, such as `ROWS BETWEEN 1 PRECEDING AND CURRENT ROW`. */
-export const windowFrame = defineOptionalAst('MODE_opt_frame_clause', buildWindowFrame, { startBound: frameBound, endBound: frameBound });
+export const windowFrame = defineOptionalAst('MODE_opt_frame_clause', buildWindowFrame, {
+	startBound: frameBound,
+	endBound: frameBound,
+});
 /** A window in parentheses, such as `(PARTITION BY a ORDER BY b)`. */
-export const windowSpecification = defineAst('MODE_window_specification', buildWindowSpecification, { partitionBy: expressionList, orderBy, frame: windowFrame });
+export const windowSpecification = defineAst('MODE_window_specification', buildWindowSpecification, {
+	partitionBy: expressionList,
+	orderBy,
+	frame: windowFrame,
+});
 /** A window of a `WINDOW` clause, such as `w AS (PARTITION BY a)`. */
-export const windowDefinition = defineAst('MODE_window_definition', buildWindowDefinition, { specification: windowSpecification });
+export const windowDefinition = defineAst('MODE_window_definition', buildWindowDefinition, {
+	specification: windowSpecification,
+});
 /** An `OVER` clause or no text, such as `OVER w`. */
 export const over = defineAst('MODE_over_clause', buildOver);
 /** A `WITH` clause or no text, such as `WITH c AS (SELECT 1)`. */
@@ -160,67 +171,154 @@ export const groupByList = defineAst('MODE_group_by_list', buildGroupingElements
 /** The locking clauses of a query, such as `FOR UPDATE OF users NOWAIT`. The result of `FOR READ ONLY` is an empty list. */
 export const locking = defineAst('MODE_for_locking_clause', buildLockingClause);
 /** A query with or without parentheses, such as `VALUES (1), (2)`. */
-export const select = defineAst('MODE_SelectStmt', buildSelectStatement, { with: withClause, distinct, targets: targetList, into, from: fromList, where: expression, groupBy: groupByList, having: expression, orderBy, limit: expression, offset: expression, locking });
+export const select = defineAst('MODE_SelectStmt', buildSelectStatement, {
+	with: withClause,
+	distinct,
+	targets: targetList,
+	into,
+	from: fromList,
+	where: expression,
+	groupBy: groupByList,
+	having: expression,
+	orderBy,
+	limit: expression,
+	offset: expression,
+	locking,
+});
 /** The table of an `INSERT` statement, such as `app.users`. The node does not hold an alias, because the alias is a field of the `insert` node. */
 export const insertTarget = defineAst('MODE_insert_target', buildInsertTarget, { name: qualifiedName });
 /** The columns of an index, such as `lower(email) DESC, id`. */
 export const indexElementList = defineAst('MODE_index_params', buildIndexElementList);
 /** The target of an `ON CONFLICT` clause or no text, such as `(id) WHERE a > 0`. The result of `ON CONSTRAINT name` is a `conflictConstraint`. */
-export const conflictTarget = defineAst('MODE_opt_conf_expr', buildConflictTarget, { elements: indexElementList, where: expression });
+export const conflictTarget = defineAst('MODE_opt_conf_expr', buildConflictTarget, {
+	elements: indexElementList,
+	where: expression,
+});
 /** The assignments of an `UPDATE` statement, such as `a = 1, (b, c) = (2, 3)`. */
 export const assignmentList = defineAst('MODE_set_clause_list', buildSetClauses);
 /** An `ON CONFLICT` clause or no text, such as `ON CONFLICT (id) DO NOTHING`. */
-export const onConflict = defineAst('MODE_opt_on_conflict', buildOnConflict, { target: conflictTarget, assignments: assignmentList, where: expression });
+export const onConflict = defineAst('MODE_opt_on_conflict', buildOnConflict, {
+	target: conflictTarget,
+	assignments: assignmentList,
+	where: expression,
+});
 /** A `RETURNING` clause or no text, such as `RETURNING id`. */
 export const returning = defineAst('MODE_returning_clause', buildReturning, { targets: targetList });
 /** An `INSERT` statement, such as `INSERT INTO users (id) VALUES (1)`. */
-export const insert = defineAst('MODE_InsertStmt', buildInsert, { with: withClause, table: insertTarget, query: select, onConflict, returning });
+export const insert = defineAst('MODE_InsertStmt', buildInsert, {
+	with: withClause,
+	table: insertTarget,
+	query: select,
+	onConflict,
+	returning,
+});
 /** An alias of an item of a `FROM` clause, such as `AS u (id, email)`. */
 export const alias = defineAst('MODE_alias_clause', buildAlias, { columns: nameList });
 /** A `TABLESAMPLE` clause, such as `TABLESAMPLE system (10) REPEATABLE (1)`. */
-export const tableSample = defineAst('MODE_tablesample_clause', buildTableSample, { method: qualifiedName, arguments: expressionList, repeatable: expression });
+export const tableSample = defineAst('MODE_tablesample_clause', buildTableSample, {
+	method: qualifiedName,
+	arguments: expressionList,
+	repeatable: expression,
+});
 /** A relation with an optional `ONLY` and an optional alias, such as `ONLY users AS u`. */
-export const relation = defineAst('MODE_relation_expr_opt_alias', buildRelation, { name: qualifiedName, alias, tableSample });
+export const relation = defineAst('MODE_relation_expr_opt_alias', buildRelation, {
+	name: qualifiedName,
+	alias,
+	tableSample,
+});
 /** An `UPDATE` statement, such as `UPDATE users SET id = 1`. */
-export const update = defineAst('MODE_UpdateStmt', buildUpdate, { with: withClause, table: relation, assignments: assignmentList, from: fromList, where: expression, returning });
+export const update = defineAst('MODE_UpdateStmt', buildUpdate, {
+	with: withClause,
+	table: relation,
+	assignments: assignmentList,
+	from: fromList,
+	where: expression,
+	returning,
+});
 /** A `DELETE` statement, such as `DELETE FROM users WHERE id = 1`. */
-const deleteStatement = defineAst('MODE_DeleteStmt', buildDelete, { with: withClause, table: relation, using: fromList, where: expression, returning });
+const deleteStatement = defineAst('MODE_DeleteStmt', buildDelete, {
+	with: withClause,
+	table: relation,
+	using: fromList,
+	where: expression,
+	returning,
+});
 /** One item of a `FROM` clause, such as `users u JOIN posts p ON p.user_id = u.id`. */
 export const fromItem = defineAst('MODE_table_ref', buildTableReference);
 /** A `MERGE` statement, such as `MERGE INTO a USING b ON a.id = b.id WHEN MATCHED THEN DELETE`. */
-export const merge = defineAst('MODE_MergeStmt', buildMerge, { with: withClause, target: relation, source: fromItem, condition: expression, returning });
+export const merge = defineAst('MODE_MergeStmt', buildMerge, {
+	with: withClause,
+	target: relation,
+	source: fromItem,
+	condition: expression,
+	returning,
+});
 /** A `SELECT`, `INSERT`, `UPDATE`, `DELETE` or `MERGE` statement, such as `DELETE FROM users`. */
 export const preparableStatement = defineAst('MODE_PreparableStmt', buildPreparableStatement);
 /** A `WITH` clause with options or no text, such as `WITH (security_barrier = true)`. */
 export const relationOptions = defineAst('MODE_opt_reloptions', buildOptionalRelationOptions);
 /** A `CREATE VIEW` statement, such as `CREATE VIEW v AS SELECT 1`. */
-export const createView = defineAst('MODE_ViewStmt', buildCreateView, { name: qualifiedName, columns: nameList, query: select });
+export const createView = defineAst('MODE_ViewStmt', buildCreateView, {
+	name: qualifiedName,
+	columns: nameList,
+	query: select,
+});
 /** A `USING` clause with the access method of a table or no text, such as `USING heap`. */
 export const accessMethod = defineAst('MODE_table_access_method_clause', buildTableAccessMethod);
 /** A `TABLESPACE` clause or no text, such as `TABLESPACE fast`. */
 export const tablespace = defineAst('MODE_OptTableSpace', buildTablespace);
 /** A `CREATE MATERIALIZED VIEW` statement, such as `CREATE MATERIALIZED VIEW v AS SELECT 1`. */
-export const createMaterializedView = defineAst('MODE_CreateMatViewStmt', buildCreateMaterializedView, { name: qualifiedName, columns: nameList, query: select });
+export const createMaterializedView = defineAst('MODE_CreateMatViewStmt', buildCreateMaterializedView, {
+	name: qualifiedName,
+	columns: nameList,
+	query: select,
+});
 /** A `CREATE INDEX` statement, such as `CREATE INDEX i ON users (lower(email)) WHERE id > 0`. */
-export const createIndex = defineAst('MODE_IndexStmt', buildCreateIndex, { table: qualifiedName, elements: indexElementList, include: indexElementList, where: expression });
+export const createIndex = defineAst('MODE_IndexStmt', buildCreateIndex, {
+	table: qualifiedName,
+	elements: indexElementList,
+	include: indexElementList,
+	where: expression,
+});
 /** A list of roles, such as `admin, CURRENT_USER`. */
 export const roleList = defineAst('MODE_role_list', buildRoleList);
 /** A `CREATE POLICY` statement, such as `CREATE POLICY p ON users USING (id > 0)`. */
-export const createPolicy = defineAst('MODE_CreatePolicyStmt', buildCreatePolicy, { table: qualifiedName, roles: roleList, using: expression, withCheck: expression });
+export const createPolicy = defineAst('MODE_CreatePolicyStmt', buildCreatePolicy, {
+	table: qualifiedName,
+	roles: roleList,
+	using: expression,
+	withCheck: expression,
+});
 /** A `SEARCH` clause or no text, such as `SEARCH DEPTH FIRST BY id SET position`. */
 export const searchClause = defineOptionalAst('MODE_opt_search_clause', buildSearchClause, { columns: nameList });
 /** A `CYCLE` clause or no text, such as `CYCLE id SET is_cycle USING path`. */
-export const cycleClause = defineOptionalAst('MODE_opt_cycle_clause', buildCycleClause, { columns: nameList, markValue: expression, markDefault: expression });
+export const cycleClause = defineOptionalAst('MODE_opt_cycle_clause', buildCycleClause, {
+	columns: nameList,
+	markValue: expression,
+	markDefault: expression,
+});
 /** A query of a `WITH` clause with its name, such as `c (id) AS (SELECT 1)`. */
-export const commonTableExpression = defineAst('MODE_common_table_expr', buildCommonTableExpression, { columns: nameList, query: preparableStatement, search: searchClause, cycle: cycleClause });
+export const commonTableExpression = defineAst('MODE_common_table_expr', buildCommonTableExpression, {
+	columns: nameList,
+	query: preparableStatement,
+	search: searchClause,
+	cycle: cycleClause,
+});
 /** The condition of an `UPDATE` or `DELETE` statement on the row of a cursor, such as `CURRENT OF c`. */
 export const currentOf = defineAst('MODE_current_of_clause', buildCurrentOf);
 /** The column definitions of a function in a `FROM` clause, such as `a integer, b text`. */
 export const functionColumnList = defineAst('MODE_TableFuncElementList', buildFunctionColumns);
 /** A function of `ROWS FROM` with optional column definitions, such as `f(1) AS (a integer)`. */
-export const rowsFromItem = defineAst('MODE_rowsfrom_item', buildRowsFromItem, { function: functionExpression, columnDefinitions: functionColumnList });
+export const rowsFromItem = defineAst('MODE_rowsfrom_item', buildRowsFromItem, {
+	function: functionExpression,
+	columnDefinitions: functionColumnList,
+});
 /** A column of `XMLTABLE`, such as `id integer PATH '@id' NOT NULL`. */
-export const xmlTableColumn = defineAst('MODE_xmltable_column_el', buildXmlTableColumn, { type: typeName, path: expression, defaultValue: expression });
+export const xmlTableColumn = defineAst('MODE_xmltable_column_el', buildXmlTableColumn, {
+	type: typeName,
+	path: expression,
+	defaultValue: expression,
+});
 /** A namespace of `XMLTABLE`, such as `'http://example.com' AS x`. */
 export const xmlNamespace = defineAst('MODE_xml_namespace_el', buildXmlNamespace, { uri: expression });
 /** The columns of `JSON_TABLE`, such as `id FOR ORDINALITY, name text PATH '$.name'`. */
@@ -238,31 +336,68 @@ export const mergeInsert = defineAst('MODE_merge_insert', buildMergeInsert, { va
 /** An alias of the old or the new row in a `RETURNING` clause, such as `OLD AS o`. */
 export const returningAlias = defineAst('MODE_returning_option', buildReturningAlias);
 /** A column of an index with its options, such as `lower(email) DESC NULLS LAST`. */
-export const indexElement = defineAst('MODE_index_elem', buildIndexElement, { expression, collation: qualifiedName, operatorClass: qualifiedName });
+export const indexElement = defineAst('MODE_index_elem', buildIndexElement, {
+	expression,
+	collation: qualifiedName,
+	operatorClass: qualifiedName,
+});
 /** A constraint of a table as `pg_get_constraintdef` gives it, such as `CHECK ((a > 0)) NOT VALID`. */
 export const tableConstraint = defineAst('MODE_TableConstraint', buildTableConstraint);
 /** A `CHECK` constraint of a table, such as `CONSTRAINT positive CHECK (a > 0)`. */
-export const checkConstraint = defineAstOfKind('MODE_TableConstraint', buildTableConstraint, 'checkConstraint', { expression });
+export const checkConstraint = defineAstOfKind('MODE_TableConstraint', buildTableConstraint, 'checkConstraint', {
+	expression,
+});
 /** A `UNIQUE` constraint of a table, such as `UNIQUE (a, b)`. */
-export const uniqueConstraint = defineAstOfKind('MODE_TableConstraint', buildTableConstraint, 'uniqueConstraint', { columns: nameList, include: nameList });
+export const uniqueConstraint = defineAstOfKind('MODE_TableConstraint', buildTableConstraint, 'uniqueConstraint', {
+	columns: nameList,
+	include: nameList,
+});
 /** A `PRIMARY KEY` constraint of a table, such as `PRIMARY KEY (id)`. */
-export const primaryKeyConstraint = defineAstOfKind('MODE_TableConstraint', buildTableConstraint, 'primaryKeyConstraint', { columns: nameList, include: nameList });
+export const primaryKeyConstraint = defineAstOfKind(
+	'MODE_TableConstraint',
+	buildTableConstraint,
+	'primaryKeyConstraint',
+	{ columns: nameList, include: nameList },
+);
 /** A `FOREIGN KEY` constraint of a table, such as `FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE`. */
-export const foreignKeyConstraint = defineAstOfKind('MODE_TableConstraint', buildTableConstraint, 'foreignKeyConstraint', { columns: nameList, referencedTable: qualifiedName, referencedColumns: nameList, onDeleteColumns: nameList });
+export const foreignKeyConstraint = defineAstOfKind(
+	'MODE_TableConstraint',
+	buildTableConstraint,
+	'foreignKeyConstraint',
+	{ columns: nameList, referencedTable: qualifiedName, referencedColumns: nameList, onDeleteColumns: nameList },
+);
 /** An `EXCLUDE` constraint of a table, such as `EXCLUDE USING gist (room WITH =)`. */
-export const exclusionConstraint = defineAstOfKind('MODE_TableConstraint', buildTableConstraint, 'exclusionConstraint', { include: nameList, where: expression });
+export const exclusionConstraint = defineAstOfKind(
+	'MODE_TableConstraint',
+	buildTableConstraint,
+	'exclusionConstraint',
+	{ include: nameList, where: expression },
+);
 /** A `NOT NULL` constraint of a table, such as `NOT NULL email`. */
 export const notNullConstraint = defineAstOfKind('MODE_TableConstraint', buildTableConstraint, 'notNullConstraint');
 /** An element of an `EXCLUDE` constraint, such as `room WITH =`. */
-export const exclusionElement = defineAst('MODE_ExclusionConstraintElem', buildExclusionElement, { element: indexElement, operator: qualifiedOperator });
+export const exclusionElement = defineAst('MODE_ExclusionConstraintElem', buildExclusionElement, {
+	element: indexElement,
+	operator: qualifiedOperator,
+});
 /** The default of a column, such as `DEFAULT now()`. */
 export const columnDefault = defineAstOfKind('MODE_ColQualList', buildOnlyClause, 'columnDefault', { expression });
 /** The expression of a generated column, such as `GENERATED ALWAYS AS (a + b) STORED`. */
 export const columnGenerated = defineAstOfKind('MODE_ColQualList', buildOnlyClause, 'columnGenerated', { expression });
 /** The options of a sequence without parentheses, such as `START WITH 10 INCREMENT BY 2`. */
-export const sequenceOptions = defineAst('MODE_SeqOptList', buildSequenceOptions, { dataType: typeName, startValue: numericLiteral, restart: numericLiteral, increment: numericLiteral, minValue: numericLiteral, maxValue: numericLiteral, cache: numericLiteral });
+export const sequenceOptions = defineAst('MODE_SeqOptList', buildSequenceOptions, {
+	dataType: typeName,
+	startValue: numericLiteral,
+	restart: numericLiteral,
+	increment: numericLiteral,
+	minValue: numericLiteral,
+	maxValue: numericLiteral,
+	cache: numericLiteral,
+});
 /** The identity of a column, such as `GENERATED ALWAYS AS IDENTITY (START WITH 10)`. */
-export const columnIdentity = defineAstOfKind('MODE_ColQualList', buildOnlyClause, 'columnIdentity', { options: sequenceOptions });
+export const columnIdentity = defineAstOfKind('MODE_ColQualList', buildOnlyClause, 'columnIdentity', {
+	options: sequenceOptions,
+});
 /** A `NOT NULL` constraint of a column, such as `CONSTRAINT required NOT NULL`. */
 export const columnNotNull = defineAstOfKind('MODE_ColQualList', buildOnlyClause, 'columnNotNull');
 /** A `NULL` clause of a column, which is `NULL`. */
@@ -276,7 +411,11 @@ export const columnPrimaryKey = defineAstOfKind('MODE_ColQualList', buildOnlyCla
 /** A `UNIQUE` constraint of a column, such as `UNIQUE NULLS NOT DISTINCT DEFERRABLE`. */
 export const columnUnique = defineAstOfKind('MODE_ColQualList', buildOnlyClause, 'columnUnique');
 /** A foreign key of a column, such as `REFERENCES users (id) ON DELETE CASCADE`. */
-export const columnForeignKey = defineAstOfKind('MODE_ColQualList', buildOnlyClause, 'columnForeignKey', { table: qualifiedName, columns: nameList, onDeleteColumns: nameList });
+export const columnForeignKey = defineAstOfKind('MODE_ColQualList', buildOnlyClause, 'columnForeignKey', {
+	table: qualifiedName,
+	columns: nameList,
+	onDeleteColumns: nameList,
+});
 /** The foreign keys of a column or no text, such as `REFERENCES users REFERENCES people`. */
 export const columnForeignKeyList = defineListOfKind('MODE_ColQualList', buildClauseList, 'columnForeignKey');
 /** A column of a `CREATE TABLE` statement, such as `id integer DEFAULT 1 NOT NULL`. */
@@ -296,15 +435,23 @@ export const columnDefinition = defineAst('MODE_columnDef', buildColumnDefinitio
 /** The value of an option, such as `on` or `70`. */
 export const definitionArgument = defineAst('MODE_def_arg', buildDefinitionArgument);
 /** One option of a relation, such as `toast.autovacuum_enabled = false`. */
-export const definitionElement = defineAst('MODE_reloption_elem', buildDefinitionElement, { value: definitionArgument });
+export const definitionElement = defineAst('MODE_reloption_elem', buildDefinitionElement, {
+	value: definitionArgument,
+});
 /** A `FORMAT` clause or no text, such as `FORMAT JSON ENCODING UTF8`. */
 export const jsonFormat = defineAst('MODE_json_format_clause_opt', buildOptionalJsonFormat);
 /** The input of a JSON function, such as `data FORMAT JSON`. */
 export const jsonInput = defineAst('MODE_json_value_expr', buildJsonInput, { expression, format: jsonFormat });
 /** A key and a value of a JSON object, such as `'id' : id`. */
-export const jsonKeyValue = defineAst('MODE_json_name_and_value', buildJsonKeyValue, { key: expression, value: jsonInput });
+export const jsonKeyValue = defineAst('MODE_json_name_and_value', buildJsonKeyValue, {
+	key: expression,
+	value: jsonInput,
+});
 /** The `RETURNING` clause of a JSON function or no text, such as `RETURNING jsonb`. */
-export const jsonReturning = defineAst('MODE_json_returning_clause_opt', buildJsonReturning, { type: typeName, format: jsonFormat });
+export const jsonReturning = defineAst('MODE_json_returning_clause_opt', buildJsonReturning, {
+	type: typeName,
+	format: jsonFormat,
+});
 /** The `PASSING` clause of a JSON function or no text, such as `PASSING a AS x`. */
 export const jsonPassing = defineAst('MODE_json_passing_clause_opt', buildJsonPassing);
 /** An `ON ERROR` clause or no text, such as `NULL ON ERROR`. */

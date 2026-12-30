@@ -2,24 +2,33 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { sqliteGrammar } from '../../dialects/sqlite/grammar/sqlite.ts';
+import {
+	defaultBuildDefines,
+	preprocessLemon,
+	readSqliteUpstream,
+	renderSqliteGrammar,
+	sqliteImportedFile,
+} from '../../dialects/sqlite/import/import.ts';
 import { skipBraces, skipComment } from '../../generator/c-text.ts';
 import { compileGrammar } from '../../generator/compile.ts';
-import { repositoryDir } from '../../generator/writer.ts';
 import { buildAutomaton, numberGrammar } from '../../generator/lalr.ts';
-import { defaultBuildDefines, preprocessLemon, readSqliteUpstream, renderSqliteGrammar, sqliteImportedFile } from '../../dialects/sqlite/import/import.ts';
-import { sqliteGrammar } from '../../dialects/sqlite/grammar/sqlite.ts';
+import { repositoryDir } from '../../generator/writer.ts';
 
 const parseText = readSqliteUpstream('parse.y');
 const importedText = readFileSync(join(repositoryDir, sqliteImportedFile), 'utf8');
 
 test('the committed SQLite rules are the rules that the import writes, so nobody edited them by hand', () => {
-	assert.ok(renderSqliteGrammar(parseText) === importedText, `${sqliteImportedFile} differs from the import. Run npm run grammar:import:sqlite, and put your own changes into a change set.`);
+	assert.ok(
+		renderSqliteGrammar(parseText) === importedText,
+		`${sqliteImportedFile} differs from the import. Run npm run grammar:import:sqlite, and put your own changes into a change set.`,
+	);
 });
 
 /** The comments of parse.y that Lemon reads for the default build, without the comments in C code. */
 function grammarComments(source: string): string[] {
 	const comments: string[] = [];
-	for (let index = 0; index < source.length; ) {
+	for (let index = 0; index < source.length;) {
 		if (source[index] === '{') index = skipBraces(source, index);
 		else if (source.startsWith('//', index)) {
 			const end = source.indexOf('\n', index);
@@ -46,7 +55,12 @@ test('the imported file keeps every comment of parse.y outside the C code, in it
 	let position = 0;
 	for (const comment of comments) {
 		const found = text.indexOf(withoutIndentation(comment), position);
-		assert.ok(found >= 0, `The comment ${JSON.stringify(comment.slice(0, 80))} is missing after offset ${position} of ${sqliteImportedFile}.`);
+		assert.ok(
+			found >= 0,
+			`The comment ${
+				JSON.stringify(comment.slice(0, 80))
+			} is missing after offset ${position} of ${sqliteImportedFile}.`,
+		);
 		position = found + 1;
 	}
 	assert.ok(comments.length > 150, `Only ${comments.length} comments were found in parse.y.`);
@@ -60,7 +74,9 @@ function readLemonReport(): { statistics: Map<string, number>; symbols: string[]
 		const end = text.indexOf('\n\n', start);
 		return text.slice(start, end < 0 ? undefined : end).split('\n').filter((line) => line !== '');
 	};
-	const statistics = new Map(section('Statistics').map((line) => [line.replace(/ \d+$/, ''), Number(/\d+$/.exec(line)![0])]));
+	const statistics = new Map(
+		section('Statistics').map((line) => [line.replace(/ \d+$/, ''), Number(/\d+$/.exec(line)![0])]),
+	);
 	return { statistics, symbols: section('Symbols').map((line) => line.replace(/^\d+ /, '')), rules: section('Rules') };
 }
 
@@ -84,7 +100,9 @@ test('the imported rules have the nonterminals of Lemon', () => {
 });
 
 test('the imported rules have the rules of Lemon, each with the precedence that Lemon gives it', () => {
-	const levelOf = (name: string | undefined): number => (name === undefined ? 0 : (compiled.precedences.get(name)?.level ?? 0));
+	const levelOf = (
+		name: string | undefined,
+	): number => (name === undefined ? 0 : (compiled.precedences.get(name)?.level ?? 0));
 	const expected: string[] = [];
 	for (const line of lemon.rules) {
 		const match = /^(\S+) ::=(.*?)\.(?: \[(\w+)\])?$/.exec(line)!;
@@ -92,9 +110,13 @@ test('the imported rules have the rules of Lemon, each with the precedence that 
 		for (const symbol of match[2].trim().split(/\s+/).filter((item) => item !== '')) {
 			expansions = expansions.flatMap((prefix) => symbol.split('|').map((member) => [...prefix, member]));
 		}
-		for (const symbols of expansions) expected.push(`${match[1]}: ${symbols.length === 0 ? '%empty' : symbols.join(' ')} [${levelOf(match[3])}]`);
+		for (const symbols of expansions) {
+			expected.push(`${match[1]}: ${symbols.length === 0 ? '%empty' : symbols.join(' ')} [${levelOf(match[3])}]`);
+		}
 	}
-	const ours = compiled.productions.map((production, index) => `${production.ruleName}: ${production.symbols.join(' ') || '%empty'} [${numbered.rulePrecedences[index + 2]}]`);
+	const ours = compiled.productions.map((production, index) =>
+		`${production.ruleName}: ${production.symbols.join(' ') || '%empty'} [${numbered.rulePrecedences[index + 2]}]`
+	);
 	assert.deepEqual(ours.sort(), expected.sort());
 	assert.equal(lemon.statistics.get('rules'), 412);
 });

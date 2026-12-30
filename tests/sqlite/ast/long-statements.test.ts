@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createDocument, type CreateTable, type Expression, type FromItem, type Insert, type Select, type SelectStatement, type Update, type Values } from '../../../dialects/sqlite/src/index.ts';
+import {
+	createDocument,
+	type CreateTable,
+	type Expression,
+	type FromItem,
+	type Insert,
+	type Select,
+	type Update,
+	type Values,
+} from '../../../dialects/sqlite/src/index.ts';
 import { assertLongStatementsBuild } from '../../kit/long-statements.ts';
 import { ast } from './helpers.ts';
 
@@ -24,11 +33,16 @@ test('long lists: targets, ORDER BY, SET, IN, columns, ON CONFLICT clauses and t
 	const select = ast(`select ${items.join(', ')} from t order by ${items.join(', ')}`) as Select;
 	assert.equal(select.targets.length, count);
 	assert.equal(select.orderBy.length, count);
-	assert.equal((ast(`update t set ${items.map((item) => `${item} = 1`).join(', ')}`) as Update).assignments.length, count);
+	assert.equal(
+		(ast(`update t set ${items.map((item) => `${item} = 1`).join(', ')}`) as Update).assignments.length,
+		count,
+	);
 	const list = targetOf(`select a in (${items.join(', ')})`);
 	assert.equal(list.kind === 'inList' && list.values.length, count);
 	// SQLite allows at most 2,000 columns in a table when it runs the statement, but its parser takes more.
-	const table = ast(`create table t (${items.map((item) => `${item} int not null`).join(', ')}, primary key (${items.join(', ')}))`) as CreateTable;
+	const table = ast(
+		`create table t (${items.map((item) => `${item} int not null`).join(', ')}, primary key (${items.join(', ')}))`,
+	) as CreateTable;
 	assert.equal(table.columns.length, count);
 	assert.equal(table.constraints[0].kind === 'primaryKeyConstraint' && table.constraints[0].columns.length, count);
 	const duplicate = createDocument(`create table t (${items.join(', ')}, c5)`);
@@ -41,7 +55,9 @@ test('long lists: targets, ORDER BY, SET, IN, columns, ON CONFLICT clauses and t
 
 test('a chain of 20,000 joins and of 20,000 commas', () => {
 	for (const separator of [' join ', ', ']) {
-		const select = ast(`select * from ${Array.from({ length: count + 1 }, (_, index) => `t${index}`).join(separator)}`) as Select;
+		const select = ast(
+			`select * from ${Array.from({ length: count + 1 }, (_, index) => `t${index}`).join(separator)}`,
+		) as Select;
 		let item: FromItem = select.from[0];
 		let depth = 0;
 		for (; item.kind === 'join'; item = item.left) depth++;
@@ -70,7 +86,10 @@ test('nesting that the SQL writes builds to the depth that SQLite itself accepts
 		if (inner.kind === 'scalarSubquery') statement = inner.query as Select;
 	}
 	assert.equal(targetOf(`select ${'abs('.repeat(831)}1${')'.repeat(831)}`).kind, 'functionCall');
-	assert.equal((ast(`select * from ${'(select * from '.repeat(415)}t${')'.repeat(415)}`) as Select).from[0].kind, 'subquerySource');
+	assert.equal(
+		(ast(`select * from ${'(select * from '.repeat(415)}t${')'.repeat(415)}`) as Select).from[0].kind,
+		'subquerySource',
+	);
 	assert.equal(targetOf(`select ${'case when '.repeat(830)}1${' then 1 end'.repeat(830)}`).kind, 'case');
 	assert.equal(targetOf(`select ${'- '.repeat(999)}a`).kind, 'unaryExpression');
 });

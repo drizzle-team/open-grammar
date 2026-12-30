@@ -1,9 +1,16 @@
-import type { CstElement, CstNode, CstToken } from '../../../../shared/parser/types.ts';
-import type { TextRange } from '../../../../shared/ast/node.ts';
 import { tokensOf } from '../../../../shared/ast/cst.ts';
+import type { TextRange } from '../../../../shared/ast/node.ts';
 import { childOfKind, pathTo, rangeOf, resolvedRelation } from '../../../../shared/completion/index.ts';
-import { isSameName, type JoinSides, type Scope, type ScopeRelation, type SelectAlias, type UsingJoin } from '../../../../shared/names/index.ts';
 import type { StatementNames } from '../../../../shared/knowledge/index.ts';
+import {
+	isSameName,
+	type JoinSides,
+	type Scope,
+	type ScopeRelation,
+	type SelectAlias,
+	type UsingJoin,
+} from '../../../../shared/names/index.ts';
+import type { CstElement, CstNode, CstToken } from '../../../../shared/parser/types.ts';
 import { unquote } from '../ast/build/names.ts';
 import { nameRules } from '../names.ts';
 
@@ -48,13 +55,20 @@ function columnNameOf(source: string, expression: CstNode): string | undefined {
 	let current: CstNode = expression;
 	while (current.children.length === 1 && isNode(current.children[0])) current = current.children[0];
 	if (current.kind === 'name') return nameText(source, current);
-	if (current.kind !== 'operand' || !current.children.every((child) => (isNode(child) ? child.kind === 'name' : child.kind === '.'))) return undefined;
+	if (
+		current.kind !== 'operand'
+		|| !current.children.every((child) => (isNode(child) ? child.kind === 'name' : child.kind === '.'))
+	) return undefined;
 	const names = current.children.filter(isNode);
 	return names.length === 0 ? undefined : nameText(source, names[names.length - 1]);
 }
 
 /** The output names of a select core and the relations of its stars. */
-function outputsOf(source: string, core: CstNode, commonTableExpressions: readonly ScopeRelation[]): Pick<ScopeRelation, 'columns' | 'starRelations'> {
+function outputsOf(
+	source: string,
+	core: CstNode,
+	commonTableExpressions: readonly ScopeRelation[],
+): Pick<ScopeRelation, 'columns' | 'starRelations'> {
 	const columns: string[] = [];
 	let hasStar = false;
 	for (const item of findOwn(childOfKind(core, 'select_list') ?? core, 'aliased_expression')) {
@@ -67,7 +81,9 @@ function outputsOf(source: string, core: CstNode, commonTableExpressions: readon
 			if (name !== undefined) columns.push(name);
 		}
 	}
-	return hasStar ? { columns, starRelations: fromItemsOf(source, core, commonTableExpressions).map((item) => item.relation) } : { columns };
+	return hasStar
+		? { columns, starRelations: fromItemsOf(source, core, commonTableExpressions).map((item) => item.relation) }
+		: { columns };
 }
 
 /** The first select core of a query in brackets. */
@@ -86,7 +102,11 @@ function firstNested(node: CstNode, kind: string): CstNode | undefined {
 }
 
 /** The relation of a table expression of FROM. */
-function relationOf(source: string, expression: CstNode, commonTableExpressions: readonly ScopeRelation[]): ScopeRelation | undefined {
+function relationOf(
+	source: string,
+	expression: CstNode,
+	commonTableExpressions: readonly ScopeRelation[],
+): ScopeRelation | undefined {
 	const tableSource = childOfKind(expression, 'table_source');
 	const inner = tableSource?.children.find(isNode);
 	if (inner === undefined) return undefined;
@@ -97,12 +117,24 @@ function relationOf(source: string, expression: CstNode, commonTableExpressions:
 		const parts = partsOf(source, inner);
 		// A name that the recovery inserted has no text.
 		if (parts.length === 0 || parts.includes('')) return undefined;
-		const relation: ScopeRelation = { kind: 'table', name: parts[parts.length - 1], ...(parts.length > 1 ? { schema: parts[0] } : {}), ...withAlias, ...range, nameRange: rangeOf(inner) };
+		const relation: ScopeRelation = {
+			kind: 'table',
+			name: parts[parts.length - 1],
+			...(parts.length > 1 ? { schema: parts[0] } : {}),
+			...withAlias,
+			...range,
+			nameRange: rangeOf(inner),
+		};
 		return resolvedRelation(relation, commonTableExpressions, (left, right) => isSameName(nameRules, left, right));
 	}
 	if (inner.kind === 'select_with_parens') {
 		const core = coreOf(inner);
-		return { kind: 'subquery', ...withAlias, ...range, ...(core === undefined ? {} : outputsOf(source, core, commonTableExpressions)) };
+		return {
+			kind: 'subquery',
+			...withAlias,
+			...range,
+			...(core === undefined ? {} : outputsOf(source, core, commonTableExpressions)),
+		};
 	}
 	return { kind: 'function', ...withAlias, ...range };
 }
@@ -121,7 +153,11 @@ function fromItemsOf(source: string, core: CstNode, commonTableExpressions: read
 	const items: FromItem[] = [];
 	for (const child of tables?.children ?? []) {
 		if (!isNode(child)) continue;
-		const expression = child.kind === 'table_expression' ? child : child.kind === 'join_clause' ? childOfKind(child, 'table_expression') : undefined;
+		const expression = child.kind === 'table_expression'
+			? child
+			: child.kind === 'join_clause'
+			? childOfKind(child, 'table_expression')
+			: undefined;
 		const relation = expression === undefined ? undefined : relationOf(source, expression, commonTableExpressions);
 		if (expression !== undefined && relation !== undefined) items.push({ relation, element: child, expression });
 	}
@@ -137,7 +173,12 @@ function commonTableExpressionsOf(source: string, core: CstNode, outer: readonly
 		const name = nameNode === undefined ? undefined : columnNameOf(source, nameNode);
 		if (query === undefined || name === undefined) continue;
 		const inner = coreOf(query);
-		result.push({ kind: 'cte', name, ...rangeOf(element), ...(inner === undefined ? {} : outputsOf(source, inner, [...outer, ...result])) });
+		result.push({
+			kind: 'cte',
+			name,
+			...rangeOf(element),
+			...(inner === undefined ? {} : outputsOf(source, inner, [...outer, ...result])),
+		});
 	}
 	return result;
 }
@@ -162,16 +203,21 @@ export function scopeAt(source: string, root: CstNode, placeholder: CstToken): S
 	let joinSides: JoinSides | undefined;
 	let isRelationBlocked = false;
 	let hasQuery = false;
-	const cores = path.filter((element): element is CstNode => isNode(element) && element.kind === 'select_core').reverse();
+	const cores = path.filter((element): element is CstNode => isNode(element) && element.kind === 'select_core')
+		.reverse();
 	const outerExpressions: ScopeRelation[] = [];
-	for (const core of [...cores].reverse()) outerExpressions.push(...commonTableExpressionsOf(source, core, outerExpressions));
+	for (const core of [...cores].reverse()) {
+		outerExpressions.push(...commonTableExpressionsOf(source, core, outerExpressions));
+	}
 	commonTableExpressions.push(...outerExpressions);
 	for (const core of cores) {
 		hasQuery = true;
 		const items = fromItemsOf(source, core, outerExpressions);
 		for (const item of items) {
 			if (item.element.kind === 'join_clause' && item.element.children.some((child) => child.kind === 'USING')) {
-				const using = findOwn(item.element, 'expression').flatMap((expression) => columnNameOf(source, expression) ?? []);
+				const using = findOwn(item.element, 'expression').flatMap((expression) =>
+					columnNameOf(source, expression) ?? []
+				);
 				usingJoins.push({ start: items[0].element.start, end: item.element.end, columns: using });
 			}
 		}
@@ -182,12 +228,18 @@ export function scopeAt(source: string, root: CstNode, placeholder: CstToken): S
 			const item = items[index];
 			if (item !== undefined && contains(item.expression, placeholder)) {
 				visible = items.slice(0, index);
-				if (childOfKind(item.expression, 'table_source')?.children.some((child) => isNode(child) && child.kind === 'select_with_parens' && contains(child, placeholder))) visible = [];
+				if (
+					childOfKind(item.expression, 'table_source')?.children.some((child) =>
+						isNode(child) && child.kind === 'select_with_parens' && contains(child, placeholder)
+					)
+				) visible = [];
 			} else if (item !== undefined) {
 				visible = items.slice(0, index + 1);
 				const tokens = tokensOf(item.element);
 				const on = tokens.findIndex((token) => token.kind === 'ON');
-				if (on >= 0 && tokens[on + 1] === placeholder) joinSides = { left: items.slice(0, index).map((entry) => entry.relation), right: [item.relation] };
+				if (on >= 0 && tokens[on + 1] === placeholder) {
+					joinSides = { left: items.slice(0, index).map((entry) => entry.relation), right: [item.relation] };
+				}
 			} else {
 				visible = items.filter((entry) => entry.element.end <= placeholder.start);
 			}
@@ -195,7 +247,9 @@ export function scopeAt(source: string, root: CstNode, placeholder: CstToken): S
 			for (const item of findOwn(childOfKind(core, 'select_list') ?? core, 'aliased_expression')) {
 				const alias = aliasOf(source, item);
 				const expression = childOfKind(item, 'expression');
-				if (alias !== undefined && expression !== undefined && !contains(item, placeholder)) selectAliases.push({ name: alias, expression: rangeOf(expression) });
+				if (alias !== undefined && expression !== undefined && !contains(item, placeholder)) {
+					selectAliases.push({ name: alias, expression: rangeOf(expression) });
+				}
 			}
 		}
 		if (!isRelationBlocked) relations.push(...visible.map((item) => item.relation));
@@ -203,12 +257,29 @@ export function scopeAt(source: string, root: CstNode, placeholder: CstToken): S
 		if (from !== undefined && contains(from, placeholder)) isRelationBlocked = true;
 	}
 	if (!hasQuery) {
-		const statement = path.find((element): element is CstNode => isNode(element) && /_statement$/.test(element.kind) && element.kind !== 'query_statement' && element.kind !== 'non_query_statement');
+		const statement = path.find((element): element is CstNode =>
+			isNode(element) && element.kind.endsWith('_statement') && element.kind !== 'query_statement'
+			&& element.kind !== 'non_query_statement'
+		);
 		const name = statement === undefined ? undefined : firstNested(statement, 'qualified_name');
 		const parts = name === undefined ? [] : partsOf(source, name);
-		if (name !== undefined && parts.length > 0 && !contains(name, placeholder)) relations.push({ kind: 'table', name: parts[parts.length - 1], ...(parts.length > 1 ? { schema: parts[0] } : {}), ...rangeOf(name), nameRange: rangeOf(name) });
+		if (name !== undefined && parts.length > 0 && !contains(name, placeholder)) {
+			relations.push({
+				kind: 'table',
+				name: parts[parts.length - 1],
+				...(parts.length > 1 ? { schema: parts[0] } : {}),
+				...rangeOf(name),
+				nameRange: rangeOf(name),
+			});
+		}
 	}
-	return { relations, commonTableExpressions, selectAliases, usingJoins, ...(joinSides === undefined ? {} : { joinSides }) };
+	return {
+		relations,
+		commonTableExpressions,
+		selectAliases,
+		usingJoins,
+		...(joinSides === undefined ? {} : { joinSides }),
+	};
 }
 
 /** The tables that the CST of a statement without an AST names, and the columns that it qualifies with one of them. */

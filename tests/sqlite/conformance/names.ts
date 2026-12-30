@@ -13,7 +13,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createDocument, type SchemaDescription, type SchemaRelation } from '../../../dialects/sqlite/src/index.ts';
-import { openDatabase, type Database } from './database.ts';
+import { type Database, openDatabase } from './database.ts';
 import { missingModuleMessage, readCorpus, sqliteCorpusDir, type SqliteCorpusEntry } from './oracle.ts';
 
 export const nameDifferencesPath = join(sqliteCorpusDir, 'name-differences.json');
@@ -58,14 +58,23 @@ function quoted(name: string): string {
 export function describeDatabase(database: Database): SchemaDescription {
 	const schemas = new Map<string, SchemaRelation[]>([['temp', []]]);
 	for (const row of database.rows('pragma database_list') as { name: string }[]) schemas.set(row.name, []);
-	for (const row of database.rows('pragma table_list') as { schema: string; name: string; type: string; wr: number }[]) {
+	for (
+		const row of database.rows('pragma table_list') as { schema: string; name: string; type: string; wr: number }[]
+	) {
 		let columns: { name: string }[] | undefined;
 		try {
-			columns = (database.rows(`pragma ${quoted(row.schema)}.table_xinfo(${quoted(row.name)})`) as { name: string }[]).map((column) => ({ name: column.name }));
+			columns = (database.rows(`pragma ${quoted(row.schema)}.table_xinfo(${quoted(row.name)})`) as { name: string }[])
+				.map((column) => ({ name: column.name }));
 		} catch {
 			// A view whose query fails, for example one that is defined in a circle, has no known columns.
 		}
-		const relation: SchemaRelation = { name: row.name, kind: row.type === 'view' ? 'view' : 'table', columns: columns ?? [], ...(columns === undefined ? { isPartial: true } : {}), ...(row.wr === 1 ? { hasSystemColumns: false } : {}) };
+		const relation: SchemaRelation = {
+			name: row.name,
+			kind: row.type === 'view' ? 'view' : 'table',
+			columns: columns ?? [],
+			...(columns === undefined ? { isPartial: true } : {}),
+			...(row.wr === 1 ? { hasSystemColumns: false } : {}),
+		};
 		schemas.get(row.schema)?.push(relation);
 	}
 	return { schemas: [...schemas].map(([name, relations]) => ({ name, relations })) };
@@ -133,9 +142,14 @@ export function differenceKey(item: NameDifference): string {
 
 if (import.meta.main) {
 	const result = compareNames(readCorpus());
-	const percent = (count: number, total: number): string => `${count} of ${total} (${((count / total) * 100).toFixed(2)}%)`;
-	console.log(`False problems: ${percent(result.falseProblems.length, result.prepared)} statements that SQLite prepares.`);
-	console.log(`Misses: ${percent(result.misses.length, result.rejectedForName)} statements that SQLite rejects for a name.`);
+	const percent = (count: number, total: number): string =>
+		`${count} of ${total} (${((count / total) * 100).toFixed(2)}%)`;
+	console.log(
+		`False problems: ${percent(result.falseProblems.length, result.prepared)} statements that SQLite prepares.`,
+	);
+	console.log(
+		`Misses: ${percent(result.misses.length, result.rejectedForName)} statements that SQLite rejects for a name.`,
+	);
 	if (process.argv[2] === '--write') {
 		const reasons = new Map(readKnown().map((item) => [differenceKey(item), item.reason]));
 		const items = result.falseProblems.map((item) => ({ ...item, reason: reasons.get(differenceKey(item)) ?? '' }));

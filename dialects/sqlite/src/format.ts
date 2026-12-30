@@ -1,12 +1,15 @@
-import { formatText as formatWith, type FormatDialect, type FormatOptions } from '../../../shared/format/format.ts';
-import { SqliteLayout, sqliteFormatRules } from './format-layout.ts';
+import { type FormatDialect, type FormatOptions, formatText as formatWith } from '../../../shared/format/format.ts';
+import { parse, tokenize } from './dialect.ts';
+import { sqliteFormatRules, SqliteLayout } from './format-layout.ts';
 import { tables } from './generated/tables.ts';
 import { highlightRulesOf } from './highlight.ts';
-import { parse, tokenize } from './dialect.ts';
 
 export type { FormatOptions };
 
-const sqliteFormat: FormatDialect = { rules: { ...sqliteFormatRules, parse, tokenize, highlight: highlightRulesOf(tables) }, builder: SqliteLayout };
+const sqliteFormat: FormatDialect = {
+	rules: { ...sqliteFormatRules, parse, tokenize, highlight: highlightRulesOf(tables) },
+	builder: SqliteLayout,
+};
 
 /**
  * Formats a SQLite SQL text. See `formatText` of the shared formatter.

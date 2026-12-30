@@ -18,14 +18,14 @@
 //
 // --write stores the counts and the misses in tests/duckdb/conformance/summary.json.
 
+import { type DuckDBConnection, DuckDBInstance } from '@duckdb/node-api';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DuckDBInstance, type DuckDBConnection } from '@duckdb/node-api';
-import { createDocument } from '../src/index.ts';
 import { conformanceDir, readCorpus } from '../../../tests/duckdb/conformance/oracle.ts';
+import { createDocument } from '../src/index.ts';
 
 /** The time that a statement may run, in milliseconds, before the check interrupts it. */
 const statementTimeout = 2000;
@@ -35,7 +35,14 @@ type Outcome = 'ran' | 'refusedWrite' | 'refusedAccess' | 'otherError';
 /** The directory of the home, the extensions and the secrets of the databases of the check, so that no answer names a real home. */
 const homeDir = mkdtempSync(join(tmpdir(), 'duckdb-summary-'));
 
-const options = { enable_external_access: 'false', autoinstall_known_extensions: 'false', autoload_known_extensions: 'false', home_directory: homeDir, extension_directory: join(homeDir, 'extensions'), secret_directory: join(homeDir, 'secrets') };
+const options = {
+	enable_external_access: 'false',
+	autoinstall_known_extensions: 'false',
+	autoload_known_extensions: 'false',
+	home_directory: homeDir,
+	extension_directory: join(homeDir, 'extensions'),
+	secret_directory: join(homeDir, 'secrets'),
+};
 
 interface Miss {
 	readonly file: string;
@@ -59,15 +66,24 @@ async function run(connection: DuckDBConnection, sql: string): Promise<string | 
 function outcomeOf(error: string | null): Outcome {
 	if (error === null) return 'ran';
 	if (/read-only mode/.test(error)) return 'refusedWrite';
-	if (/^Permission Error/.test(error)) return 'refusedAccess';
+	if (error.startsWith('Permission Error')) return 'refusedAccess';
 	return 'otherError';
 }
 
 /** One line of a child process: the start of a file, or the outcome of a read. */
-type Message = { readonly file: number } | { readonly file: number; readonly line: number; readonly sql: string; readonly error: string | null; readonly isSetup: boolean };
+type Message = { readonly file: number } | {
+	readonly file: number;
+	readonly line: number;
+	readonly sql: string;
+	readonly error: string | null;
+	readonly isSetup: boolean;
+};
 
 /** Runs the files from an index in this process and prints one line for each file and for each statement. */
-async function check(files: readonly (readonly [string, readonly { line: number; sql: string }[]])[], start: number): Promise<void> {
+async function check(
+	files: readonly (readonly [string, readonly { line: number; sql: string }[]])[],
+	start: number,
+): Promise<void> {
 	for (let index = start; index < files.length; index++) {
 		const [file, entries] = files[index];
 		process.stdout.write(`${JSON.stringify({ file: index })}\n`);
@@ -77,7 +93,8 @@ async function check(files: readonly (readonly [string, readonly { line: number;
 		for (const { line, sql } of entries) {
 			const document = createDocument(sql);
 			const contents = document.statements.filter((statement) => statement.cst.end > statement.cst.start);
-			const isRead = document.errors.length === 0 && contents.length > 0 && contents.every((statement) => document.summary(statement).writes?.length === 0);
+			const isRead = document.errors.length === 0 && contents.length > 0
+				&& contents.every((statement) => document.summary(statement).writes?.length === 0);
 			if (!isRead) {
 				await run(connection, sql);
 				process.stdout.write(`${JSON.stringify({ file: index, line, sql: '', error: null, isSetup: true })}\n`);
@@ -119,7 +136,8 @@ function errorType(error: string): string {
 }
 
 /** The statements of the check itself, against the database of `setup`, which the corpus does not cover. */
-const setup = "CREATE TABLE t (a INTEGER, b VARCHAR); INSERT INTO t VALUES (1, 'x'); CREATE SEQUENCE s; CREATE VIEW v AS SELECT * FROM t; CREATE MACRO m(x) AS x + 1; CREATE MACRO tm() AS TABLE SELECT * FROM t";
+const setup =
+	"CREATE TABLE t (a INTEGER, b VARCHAR); INSERT INTO t VALUES (1, 'x'); CREATE SEQUENCE s; CREATE VIEW v AS SELECT * FROM t; CREATE MACRO m(x) AS x + 1; CREATE MACRO tm() AS TABLE SELECT * FROM t";
 const ownStatements = [
 	'SELECT * FROM t',
 	'FROM t SELECT a',
@@ -157,17 +175,17 @@ const ownStatements = [
 	'PRAGMA extension_versions',
 	"COPY t TO 'out.csv'",
 	"ATTACH 'other.db'",
-	"INSTALL parquet",
-	"LOAD parquet",
+	'INSTALL parquet',
+	'LOAD parquet',
 	"EXPORT DATABASE 'dump'",
-	"UPDATE t SET a = 2",
+	'UPDATE t SET a = 2',
 	'DELETE FROM t',
 	'TRUNCATE t',
 	'CHECKPOINT',
 	'VACUUM',
 	'ANALYZE t',
 	'CREATE TABLE u (a INTEGER)',
-	"CREATE SECRET (TYPE s3)",
+	'CREATE SECRET (TYPE s3)',
 	'SELECT * FROM t FOR UPDATE',
 	"SELECT getvariable('x')",
 	"SELECT current_setting('threads')",
@@ -190,11 +208,20 @@ async function checkOwn(connection: DuckDBConnection, sql: string): Promise<Miss
 /** Calls each table function and each pragma of DuckDB with a few arguments, and runs the own statements. */
 async function checkOwnStatements(): Promise<Miss[]> {
 	const listing = await (await DuckDBInstance.create(':memory:', options)).connect();
-	const functions = (await listing.runAndReadAll("SELECT DISTINCT function_name, function_type FROM duckdb_functions() WHERE function_type IN ('table', 'pragma') AND function_name NOT LIKE '\\_\\_%' ESCAPE '\\' ORDER BY 1")).getRows();
+	const functions = (await listing.runAndReadAll(
+		"SELECT DISTINCT function_name, function_type FROM duckdb_functions() WHERE function_type IN ('table', 'pragma') AND function_name NOT LIKE '\\_\\_%' ESCAPE '\\' ORDER BY 1",
+	)).getRows();
 	const statements = [...ownStatements];
 	for (const [name, type] of functions) {
-		if (type === 'table') statements.push(`FROM ${name}()`, `FROM ${name}('x.csv')`, `FROM ${name}('x.csv', 'y')`, `FROM ${name}(1)`, `FROM ${name}('t')`);
-		else statements.push(`PRAGMA ${name}`, `PRAGMA ${name}('t')`, `PRAGMA ${name}('x.csv')`);
+		if (type === 'table') {
+			statements.push(
+				`FROM ${name}()`,
+				`FROM ${name}('x.csv')`,
+				`FROM ${name}('x.csv', 'y')`,
+				`FROM ${name}(1)`,
+				`FROM ${name}('t')`,
+			);
+		} else statements.push(`PRAGMA ${name}`, `PRAGMA ${name}('t')`, `PRAGMA ${name}('x.csv')`);
 	}
 	const misses: Miss[] = [];
 	for (const sql of statements) {
@@ -216,7 +243,10 @@ const stoppedFiles: string[] = [];
 let setupCount = 0;
 let next = 0;
 while (next < files.length) {
-	const output = spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--child', String(next)], { encoding: 'utf8', maxBuffer: 1 << 30 });
+	const output = spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--child', String(next)], {
+		encoding: 'utf8',
+		maxBuffer: 1 << 30,
+	});
 	let last = next;
 	for (const text of output.stdout.split('\n')) {
 		if (text === '') continue;
@@ -229,8 +259,12 @@ while (next < files.length) {
 		}
 		const outcome = outcomeOf(message.error);
 		counts[outcome]++;
-		if (outcome === 'otherError' && message.error !== null) otherErrors[errorType(message.error)] = (otherErrors[errorType(message.error)] ?? 0) + 1;
-		if ((outcome === 'refusedWrite' || outcome === 'refusedAccess') && message.error !== null) misses.push({ file: files[message.file][0], line: message.line, sql: message.sql, error: message.error });
+		if (outcome === 'otherError' && message.error !== null) {
+			otherErrors[errorType(message.error)] = (otherErrors[errorType(message.error)] ?? 0) + 1;
+		}
+		if ((outcome === 'refusedWrite' || outcome === 'refusedAccess') && message.error !== null) {
+			misses.push({ file: files[message.file][0], line: message.line, sql: message.sql, error: message.error });
+		}
 	}
 	if (output.status === 0) break;
 	stoppedFiles.push(files[last][0]);
@@ -238,6 +272,16 @@ while (next < files.length) {
 }
 const ownMisses = await checkOwnStatements();
 const report = { counts, otherErrors, setupStatements: setupCount, stoppedFiles, misses, ownMisses };
-console.log(JSON.stringify({ counts, otherErrors, setupStatements: setupCount, stoppedFiles, misses: misses.length, ownMisses }, null, '\t'));
-for (const miss of misses.slice(0, 60)) console.log(`${miss.file}:${miss.line} ${miss.sql.slice(0, 120).replace(/\n/g, ' ')}\n  ${miss.error}`);
-if (process.argv.includes('--write')) writeFileSync(join(conformanceDir, 'summary.json'), `${JSON.stringify(report, null, '\t')}\n`);
+console.log(
+	JSON.stringify(
+		{ counts, otherErrors, setupStatements: setupCount, stoppedFiles, misses: misses.length, ownMisses },
+		null,
+		'\t',
+	),
+);
+for (const miss of misses.slice(0, 60)) {
+	console.log(`${miss.file}:${miss.line} ${miss.sql.slice(0, 120).replace(/\n/g, ' ')}\n  ${miss.error}`);
+}
+if (process.argv.includes('--write')) {
+	writeFileSync(join(conformanceDir, 'summary.json'), `${JSON.stringify(report, null, '\t')}\n`);
+}

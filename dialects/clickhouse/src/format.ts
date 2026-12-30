@@ -1,8 +1,17 @@
-import type { CstElement, CstNode, CstToken } from '../../../shared/parser/types.ts';
 import { tokensOf } from '../../../shared/ast/cst.ts';
-import { childrenOf, formatText as formatWith, innermost, isOfKind, LayoutBuilder, type FormatDialect, type FormatOptions as LayoutOptions, type FormatRules } from '../../../shared/format/format.ts';
-import { concat, exactText, group, hardLine, indent, join, line, type Layout } from '../../../shared/format/layout.ts';
-import { parse, tokenize, type ClickhouseOptions } from './dialect.ts';
+import {
+	childrenOf,
+	type FormatDialect,
+	type FormatOptions as LayoutOptions,
+	type FormatRules,
+	formatText as formatWith,
+	innermost,
+	isOfKind,
+	LayoutBuilder,
+} from '../../../shared/format/format.ts';
+import { concat, exactText, group, hardLine, indent, join, type Layout, line } from '../../../shared/format/layout.ts';
+import type { CstElement, CstNode, CstToken } from '../../../shared/parser/types.ts';
+import { type ClickhouseOptions, parse, tokenize } from './dialect.ts';
 import { highlightRules } from './highlight.ts';
 
 export interface FormatOptions extends LayoutOptions, ClickhouseOptions {}
@@ -11,8 +20,20 @@ const rules: Omit<FormatRules, 'parse' | 'tokenize'> = {
 	highlight: highlightRules,
 	punctuation: { LEFT_BRACE: '{', RIGHT_BRACE: '}', DOUBLE_COLON: '::', QUESTION: '?', ARROW: '->' },
 	attachedParenthesisRules: new Set([
-		'function_head', 'special_function', 'table_function', 'data_type', 'columns_matcher', 'column_transformer', 'column_attribute', 'table_element', 'insert_target',
-		'engine_clause_optional_left_parenthesis_optional_right_parenthesis', 'key_value_function', 'key_value_pair', 'dictionary_clause', 'alter_command',
+		'function_head',
+		'special_function',
+		'table_function',
+		'data_type',
+		'columns_matcher',
+		'column_transformer',
+		'column_attribute',
+		'table_element',
+		'insert_target',
+		'engine_clause_optional_left_parenthesis_optional_right_parenthesis',
+		'key_value_function',
+		'key_value_pair',
+		'dictionary_clause',
+		'alter_command',
 	]),
 	attachedRules: new Set(['engine_clause_optional_left_parenthesis_optional_right_parenthesis']),
 	separateWords: new Set(['AS', 'WHEN', ',', 'VALUES']),
@@ -22,11 +43,28 @@ const rules: Omit<FormatRules, 'parse' | 'tokenize'> = {
 	signRules: new Set(['expression', 'between_bound', 'operand', 'type_argument', 'key_value_pair']),
 	expressionRules: new Set(['expression', 'between_bound']),
 	breakingOperators: new Set(['+', '-', '*', '/', '%', 'MOD', 'DIV', 'CONCAT']),
-	clauseRules: new Set(['select_no_parens', 'simple_select', 'select_core', 'set_operation', 'leading_select', 'query_statement', 'insert_statement', 'delete_statement', 'update_statement']),
-	columnListRules: new Set(['table_elements', 'create_dictionary_statement_optional_left_parenthesis_list_optional_right_parenthesis_dictionary_clauses_optional_dictionary_attribute_list']),
+	clauseRules: new Set([
+		'select_no_parens',
+		'simple_select',
+		'select_core',
+		'set_operation',
+		'leading_select',
+		'query_statement',
+		'insert_statement',
+		'delete_statement',
+		'update_statement',
+	]),
+	columnListRules: new Set([
+		'table_elements',
+		'create_dictionary_statement_optional_left_parenthesis_list_optional_right_parenthesis_dictionary_clauses_optional_dictionary_attribute_list',
+	]),
 	optionListRules: new Set(),
 	ownLineRules: new Set(),
-	innerClauseRules: new Set(['window_specification_optional_PARTITION_BY_element_list', 'window_specification_optional_ORDER_BY_order_by_list', 'window_specification_optional_window_frame']),
+	innerClauseRules: new Set([
+		'window_specification_optional_PARTITION_BY_element_list',
+		'window_specification_optional_ORDER_BY_order_by_list',
+		'window_specification_optional_window_frame',
+	]),
 	innerListRules: new Set(['window_specification']),
 	breakingParts: {
 		alter_table_statement: new Set(['alter_commands', 'settings_clause']),
@@ -41,9 +79,20 @@ const rules: Omit<FormatRules, 'parse' | 'tokenize'> = {
 
 /** The parts of a table, a view and a dictionary that stand on lines of their own after the columns. */
 const definitionLineRules: ReadonlySet<string> = new Set([
-	'storage_part', 'storage', 'sql_security', 'table_tail', 'comment_clause', 'create_source', 'refresh_clause', 'create_view_statement_optional_refresh_clause',
-	'create_view_statement_optional_view_population', 'create_view_statement_optional_sql_security', 'create_view_statement_optional_comment_clause',
-	'table_definition_optional_sql_security', 'table_definition_optional_table_tail', 'dictionary_clauses',
+	'storage_part',
+	'storage',
+	'sql_security',
+	'table_tail',
+	'comment_clause',
+	'create_source',
+	'refresh_clause',
+	'create_view_statement_optional_refresh_clause',
+	'create_view_statement_optional_view_population',
+	'create_view_statement_optional_sql_security',
+	'create_view_statement_optional_comment_clause',
+	'table_definition_optional_sql_security',
+	'table_definition_optional_table_tail',
+	'dictionary_clauses',
 ]);
 
 /** True for an operand that is a literal or a single token. A literal before `::` becomes the text of the cast, and that text names the result column. */
@@ -51,7 +100,9 @@ function isLiteralOperand(element: CstElement): boolean {
 	const first = innermost(element);
 	if (first.type === 'token') return true;
 	const firstChild = childrenOf(first)[0];
-	return isOfKind(first, 'constant') || (firstChild?.type === 'token' && (firstChild.kind === '(' || firstChild.kind === '[' || firstChild.kind === 'ARRAY'));
+	return isOfKind(first, 'constant')
+		|| (firstChild?.type === 'token'
+			&& (firstChild.kind === '(' || firstChild.kind === '[' || firstChild.kind === 'ARRAY'));
 }
 
 /** True for the text of a token that the token filter made from two words. */
@@ -75,7 +126,9 @@ class ClickhouseLayout extends LayoutBuilder {
 				this.keywords.delete(element.start);
 				continue;
 			}
-			const codec = element.children.findIndex((child) => child.type === 'token' && (child.kind === 'CODEC' || child.kind === 'STATISTICS'));
+			const codec = element.children.findIndex((child) =>
+				child.type === 'token' && (child.kind === 'CODEC' || child.kind === 'STATISTICS')
+			);
 			for (const [index, child] of element.children.entries()) {
 				if (codec >= 0 && index > codec) pending.push(...tokensOf(child));
 				else if (child.type === 'node') pending.push(child);
@@ -101,7 +154,9 @@ class ClickhouseLayout extends LayoutBuilder {
 	 */
 	override token(token: CstToken): Layout {
 		if (token === this.data) return '';
-		if ((token !== this.dataBefore || this.data === undefined) && !this.keywords.has(token.start)) return super.token(token);
+		if ((token !== this.dataBefore || this.data === undefined) && !this.keywords.has(token.start)) {
+			return super.token(token);
+		}
 		const text = this.wordsOf(token);
 		if (token !== this.dataBefore || this.data === undefined) return this.withComments(token, text, token);
 		const gap = this.source.slice(token.end, this.data.start);
@@ -148,7 +203,10 @@ class ClickhouseLayout extends LayoutBuilder {
 		const children = childrenOf(node);
 		if (children.length === 5 && this.isToken(children[1], '?')) {
 			const [condition, question, then, colon, otherwise] = children;
-			return group(this.build(condition), indent(line, this.build(question), ' ', this.build(then), line, this.build(colon), ' ', this.build(otherwise)));
+			return group(
+				this.build(condition),
+				indent(line, this.build(question), ' ', this.build(then), line, this.build(colon), ' ', this.build(otherwise)),
+			);
 		}
 		return super.expression(node);
 	}
@@ -175,7 +233,9 @@ class ClickhouseLayout extends LayoutBuilder {
 
 	/** INTO OUTFILE, FORMAT and SETTINGS after a statement, each on a line of its own. */
 	outputClauses(element: CstElement): Layout[] {
-		if (element.type === 'token' || element.kind === 'into_outfile' || element.kind === 'format_clause') return [this.build(element)];
+		if (element.type === 'token' || element.kind === 'into_outfile' || element.kind === 'format_clause') {
+			return [this.build(element)];
+		}
 		const result: Layout[] = [];
 		const parts = childrenOf(element);
 		for (let index = 0; index < parts.length; index++) {
@@ -207,14 +267,21 @@ class ClickhouseLayout extends LayoutBuilder {
 	pipeStep(step: CstNode): Layout {
 		const parts = childrenOf(step);
 		const last = parts[parts.length - 1];
-		if (parts.length === 3 && last.type === 'node' && (last.kind === 'element' || last.kind === 'select_list')) return this.clause(parts, step);
+		if (parts.length === 3 && last.type === 'node' && (last.kind === 'element' || last.kind === 'select_list')) {
+			return this.clause(parts, step);
+		}
 		return this.sequence(parts, step);
 	}
 
 	selectCore(node: CstNode, children: readonly CstElement[]): Layout[] {
 		const result: Layout[] = [];
 		let index = 0;
-		for (; index < children.length && !this.isToken(children[index], 'SELECT') && !this.isToken(children[index], 'IMPLICIT_SELECT'); index++) {
+		for (
+			;
+			index < children.length && !this.isToken(children[index], 'SELECT')
+			&& !this.isToken(children[index], 'IMPLICIT_SELECT');
+			index++
+		) {
 			const child = children[index];
 			if (isOfKind(child, 'select_tail')) break;
 			result.push(...this.clausePart(child));
@@ -229,20 +296,45 @@ class ClickhouseLayout extends LayoutBuilder {
 	}
 
 	clausePart(element: CstElement): Layout[] {
-		const node = innermost(element, (inner) => ['with_clause', 'from_clause', 'select_tail', 'group_by_clause', 'order_by_clause', 'limit_section', 'window_clause'].includes(inner.kind));
+		const node = innermost(
+			element,
+			(inner) =>
+				[
+					'with_clause',
+					'from_clause',
+					'select_tail',
+					'group_by_clause',
+					'order_by_clause',
+					'limit_section',
+					'window_clause',
+				].includes(inner.kind),
+		);
 		if (node.type === 'token') return [this.build(node)];
 		const children = childrenOf(node);
 		switch (node.kind) {
 			case 'with_clause': {
 				const list = children.findIndex((child) => isOfKind(child, 'with_clause_with_element_list'));
-				return [concat([this.sequence(children.slice(0, list), node), ' ', this.sequence([...this.partsOf(children[list] as CstNode), ...children.slice(list + 1)], children[list] as CstNode)])];
+				return [
+					concat([
+						this.sequence(children.slice(0, list), node),
+						' ',
+						this.sequence(
+							[...this.partsOf(children[list] as CstNode), ...children.slice(list + 1)],
+							children[list] as CstNode,
+						),
+					]),
+				];
 			}
 			case 'from_clause':
 				return this.from(children[0], children[1] as CstNode, node);
 			case 'select_tail':
 				return this.selectTail(children);
 			case 'group_by_clause':
-				return [isOfKind(children[children.length - 1], 'element_list') ? this.clause(children, node) : group(this.sequence(children, node))];
+				return [
+					isOfKind(children[children.length - 1], 'element_list')
+						? this.clause(children, node)
+						: group(this.sequence(children, node)),
+				];
 			case 'order_by_clause': {
 				const list = children.findIndex((child) => isOfKind(child, 'order_by_list'));
 				const clause = this.clause(children.slice(0, list + 1), node);
@@ -252,7 +344,10 @@ class ClickhouseLayout extends LayoutBuilder {
 				const by = children.findIndex((child) => this.isToken(child, 'BY'));
 				if (by < 0) return [group(this.build(node))];
 				const rest = children.slice(by + 2);
-				return [group(this.sequence(children.slice(0, by + 2), node)), ...rest.map((child) => group(this.build(child)))];
+				return [
+					group(this.sequence(children.slice(0, by + 2), node)),
+					...rest.map((child) => group(this.build(child))),
+				];
 			}
 			case 'window_clause':
 				return [this.clause(children, node)];
@@ -288,10 +383,21 @@ class ClickhouseLayout extends LayoutBuilder {
 			else entries[entries.length - 1].push(part);
 		}
 		return entries.map(([head, ...rest], index) => {
-			if (index === 0) return rest.length > 1 ? group(this.build(head), indent(line, this.sequence(rest, tables))) : this.sequence([head, ...rest], parent);
+			if (index === 0) {
+				return rest.length > 1
+					? group(this.build(head), indent(line, this.sequence(rest, tables)))
+					: this.sequence([head, ...rest], parent);
+			}
 			const first = this.join(head as CstNode);
 			if (rest.length === 0) return first;
-			return group(first, indent(...rest.flatMap((part): Layout[] => (this.isToken(part, ',') ? [this.build(part)] : [line, group(this.build(part))]))));
+			return group(
+				first,
+				indent(
+					...rest.flatMap((
+						part,
+					): Layout[] => (this.isToken(part, ',') ? [this.build(part)] : [line, group(this.build(part))])),
+				),
+			);
 		});
 	}
 
@@ -300,7 +406,10 @@ class ClickhouseLayout extends LayoutBuilder {
 		const children = childrenOf(node);
 		const on = children.findIndex((child) => this.isToken(child, 'ON'));
 		if (on < 0) return group(this.sequence(children, node));
-		return group(this.sequence(children.slice(0, on), node), indent(line, this.build(children[on]), ' ', this.content(children[on + 1])));
+		return group(
+			this.sequence(children.slice(0, on), node),
+			indent(line, this.build(children[on]), ' ', this.content(children[on + 1])),
+		);
 	}
 
 	/** A set operation nests to the left once per operation, so the walk uses a loop. */
@@ -312,7 +421,10 @@ class ClickhouseLayout extends LayoutBuilder {
 			const right = parts.length - 1;
 			tails.push([this.sequence(parts.slice(1, right), current), ...this.clauses(parts[right])]);
 			const left = innermost(parts[0], (inner) => inner.kind === 'set_operation' || inner.kind === 'leading_select');
-			if (left.type === 'token' || (left.kind !== 'set_operation' && left.kind !== 'leading_select') || childrenOf(left).length < 3) break;
+			if (
+				left.type === 'token' || (left.kind !== 'set_operation' && left.kind !== 'leading_select')
+				|| childrenOf(left).length < 3
+			) break;
 			current = left;
 			parts = childrenOf(left);
 		}
@@ -327,8 +439,9 @@ class ClickhouseLayout extends LayoutBuilder {
 		const source = children.findIndex((child) => isOfKind(child, 'insert_source'));
 		const head: CstElement[] = [];
 		for (const child of children.slice(start, source < 0 ? children.length : source)) {
-			if (isOfKind(child, 'settings_clause')) result.push(this.sequence(head.splice(0), node), this.clause(childrenOf(child), child));
-			else head.push(child);
+			if (isOfKind(child, 'settings_clause')) {
+				result.push(this.sequence(head.splice(0), node), this.clause(childrenOf(child), child));
+			} else head.push(child);
 		}
 		if (head.length > 0) result.push(this.sequence(head, node));
 		if (source < 0) return result;
@@ -357,7 +470,8 @@ class ClickhouseLayout extends LayoutBuilder {
 		let words: CstElement[] = [];
 		for (let index = 0; index < children.length; index++) {
 			const child = children[index];
-			const isClause = this.isToken(child, 'SET') || this.isToken(child, 'WHERE') || (child.type === 'node' && (child.kind === 'settings_clause' || child.kind.includes('in_partition')));
+			const isClause = this.isToken(child, 'SET') || this.isToken(child, 'WHERE')
+				|| (child.type === 'node' && (child.kind === 'settings_clause' || child.kind.includes('in_partition')));
 			if (!isClause) {
 				words.push(child);
 				continue;
@@ -378,7 +492,12 @@ class ClickhouseLayout extends LayoutBuilder {
 	caseExpression(node: CstNode, children: readonly CstElement[]): Layout {
 		const list = children.findIndex((child) => isOfKind(child, 'case_expression_when_clause_list'));
 		const lines = [...this.partsOf(children[list] as CstNode), ...children.slice(list + 1, -1)];
-		return group(this.sequence(children.slice(0, list), node), indent(...lines.flatMap((child): Layout[] => [line, this.build(child)])), line, this.build(children[children.length - 1]));
+		return group(
+			this.sequence(children.slice(0, list), node),
+			indent(...lines.flatMap((child): Layout[] => [line, this.build(child)])),
+			line,
+			this.build(children[children.length - 1]),
+		);
 	}
 
 	layoutOf(node: CstNode, children: readonly CstElement[]): Layout | undefined {
@@ -387,9 +506,18 @@ class ClickhouseLayout extends LayoutBuilder {
 				return this.caseExpression(node, children);
 			case 'special_function':
 				// The server can keep the text of a literal in CAST(literal AS type), as for `::`.
-				if (this.isToken(children[0], 'CAST_FUNCTION') && this.isToken(children[3], 'AS') && isLiteralOperand(children[2])) {
+				if (
+					this.isToken(children[0], 'CAST_FUNCTION') && this.isToken(children[3], 'AS') && isLiteralOperand(children[2])
+				) {
 					const close = children.length - 1;
-					return concat([this.build(children[0]), this.build(children[1]), this.verbatim(children[2] as CstNode), ' ', this.sequence(children.slice(3, close), node), this.build(children[close])]);
+					return concat([
+						this.build(children[0]),
+						this.build(children[1]),
+						this.verbatim(children[2] as CstNode),
+						' ',
+						this.sequence(children.slice(3, close), node),
+						this.build(children[close]),
+					]);
 				}
 				return undefined;
 			case 'query_parameter':
@@ -400,12 +528,18 @@ class ClickhouseLayout extends LayoutBuilder {
 				// layout reads it as one list of parts.
 				const suffixes: CstElement[][] = [];
 				let base: CstElement = node;
-				for (let parts = children; isOfKind(parts[0], 'operand') && parts.length > 1; parts = childrenOf(base as CstNode)) {
+				for (
+					let parts = children;
+					isOfKind(parts[0], 'operand') && parts.length > 1;
+					parts = childrenOf(base as CstNode)
+				) {
 					suffixes.push(parts.slice(1));
 					base = parts[0];
 				}
 				suffixes.reverse();
-				return suffixes.length > 0 && this.isToken(suffixes[0][0], '::') && isLiteralOperand(base) ? concat([this.verbatim(base as CstNode), this.elements(suffixes.flat(), node)]) : undefined;
+				return suffixes.length > 0 && this.isToken(suffixes[0][0], '::') && isLiteralOperand(base)
+					? concat([this.verbatim(base as CstNode), this.elements(suffixes.flat(), node)])
+					: undefined;
 			}
 			case 'table_elements':
 				return join(this.commaItems(children), hardLine);
@@ -440,7 +574,9 @@ class ClickhouseLayout extends LayoutBuilder {
 		const pending = [...(Array.isArray(elements) ? elements : this.partsOf(elements as CstNode))].reverse();
 		while (pending.length > 0) {
 			const element = pending.pop() as CstElement;
-			if (element.type === 'node' && (element.kind.endsWith('_list') || element.kind === 'table_elements_optional_comma')) pending.push(...childrenOf(element).reverse());
+			if (
+				element.type === 'node' && (element.kind.endsWith('_list') || element.kind === 'table_elements_optional_comma')
+			) pending.push(...childrenOf(element).reverse());
 			else flat.push(element);
 		}
 		for (const child of flat) {
@@ -478,7 +614,8 @@ class ClickhouseLayout extends LayoutBuilder {
 			}
 		}
 		flush();
-		const isHeader = node.kind === 'create_view_statement' || this.isToken(children[0], '(') || isOfKind(children[0], 'create_source');
+		const isHeader = node.kind === 'create_view_statement' || this.isToken(children[0], '(')
+			|| isOfKind(children[0], 'create_source');
 		return isHeader ? join(lines, hardLine) : concat(lines.flatMap((item): Layout[] => [hardLine, item]));
 	}
 
@@ -488,11 +625,19 @@ class ClickhouseLayout extends LayoutBuilder {
 		const pending: CstElement[] = [node];
 		while (pending.length > 0) {
 			const element = pending.pop() as CstElement;
-			if (element.type === 'node' && (element.kind === 'storage' || element.kind === 'storage_part' || element.kind === 'storage_clauses' || element.kind === 'table_tail')) {
+			if (
+				element.type === 'node'
+				&& (element.kind === 'storage' || element.kind === 'storage_part' || element.kind === 'storage_clauses'
+					|| element.kind === 'table_tail')
+			) {
 				const children = childrenOf(element);
 				for (let index = children.length - 1; index >= 0; index--) pending.push(children[index]);
 			} else {
-				lines.push(element.type === 'node' && this.clauseStatement(element) !== undefined ? join(this.clauses(element), hardLine) : group(this.build(element)));
+				lines.push(
+					element.type === 'node' && this.clauseStatement(element) !== undefined
+						? join(this.clauses(element), hardLine)
+						: group(this.build(element)),
+				);
 			}
 		}
 		return lines;
@@ -515,10 +660,16 @@ const clickhouseFormat: FormatDialect = { rules: { ...rules, parse, tokenize }, 
  */
 export function formatText(source: string, options: FormatOptions, onKept: (text: string) => void): string {
 	const { settingsAfterFormatInInsert, implicitSelect } = options;
-	const dialect =
-		settingsAfterFormatInInsert === undefined && implicitSelect === undefined
-			? clickhouseFormat
-			: { ...clickhouseFormat, rules: { ...clickhouseFormat.rules, parse: (text: string) => parse(text, options), tokenize: (text: string) => tokenize(text, options) } };
+	const dialect = settingsAfterFormatInInsert === undefined && implicitSelect === undefined
+		? clickhouseFormat
+		: {
+			...clickhouseFormat,
+			rules: {
+				...clickhouseFormat.rules,
+				parse: (text: string) => parse(text, options),
+				tokenize: (text: string) => tokenize(text, options),
+			},
+		};
 	return formatWith(dialect, source, options, onKept);
 }
 

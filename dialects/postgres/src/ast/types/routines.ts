@@ -1,4 +1,4 @@
-import type { KindsOf, NodeOf, functionParameterMode, triggerEvent } from '../schema.ts';
+import type { functionParameterMode, KindsOf, NodeOf, triggerEvent } from '../schema.ts';
 import type { PostgresNodes } from './nodes.ts';
 
 /**

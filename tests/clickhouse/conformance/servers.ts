@@ -14,7 +14,8 @@ export const server: Server = {
 	version: '26.11.23.9',
 	tag: 'v26.11.23.9-stable',
 	commit: 'b183bc947209c5000b1ba2eaf967efdfe523dbdd',
-	image: 'clickhouse/clickhouse-server:26.11.23.9@sha256:2a9c32a8ec9f899200b2a7def69829d895274f26bf2651e6c1a6e8970fcda3e7',
+	image:
+		'clickhouse/clickhouse-server:26.11.23.9@sha256:2a9c32a8ec9f899200b2a7def69829d895274f26bf2651e6c1a6e8970fcda3e7',
 };
 
 export interface QueryResult {
@@ -27,7 +28,10 @@ export interface RunningServer {
 	// Sends one query. A value of `external` becomes the table `statement`
 	// with the column `text`, read as raw bytes, so that no escape and no
 	// URL limit changes the text.
-	query(sql: string, options?: { user?: string; settings?: Readonly<Record<string, string>>; external?: string }): Promise<QueryResult>;
+	query(
+		sql: string,
+		options?: { user?: string; settings?: Readonly<Record<string, string>>; external?: string },
+	): Promise<QueryResult>;
 	stop(): void;
 }
 
@@ -41,10 +45,27 @@ const containerName = `sql-oracle-clickhouse-${server.version}`;
 // of statements, and the system log tables would fill that memory, so the
 // server keeps none of them and logs only warnings.
 const systemLogs = [
-	'asynchronous_metric_log', 'background_schedule_pool_log', 'blob_storage_log', 'error_log', 'latency_log', 'metric_log', 'opentelemetry_span_log', 'part_log',
-	'processors_profile_log', 'query_log', 'query_metric_log', 'query_thread_log', 'query_views_log', 'session_log', 'text_log', 'trace_log', 'zookeeper_log',
+	'asynchronous_metric_log',
+	'background_schedule_pool_log',
+	'blob_storage_log',
+	'error_log',
+	'latency_log',
+	'metric_log',
+	'opentelemetry_span_log',
+	'part_log',
+	'processors_profile_log',
+	'query_log',
+	'query_metric_log',
+	'query_thread_log',
+	'query_views_log',
+	'session_log',
+	'text_log',
+	'trace_log',
+	'zookeeper_log',
 ];
-const quietConfig = `<clickhouse><logger><level>warning</level></logger>${systemLogs.map((name) => `<${name} remove="1"/>`).join('')}</clickhouse>`;
+const quietConfig = `<clickhouse><logger><level>warning</level></logger>${
+	systemLogs.map((name) => `<${name} remove="1"/>`).join('')
+}</clickhouse>`;
 
 // Starts the container, or reuses one that is already running. Only a
 // container that this call started is removed by stop().
@@ -55,8 +76,23 @@ export async function startServer(): Promise<RunningServer> {
 		// The server listens on the loopback interface only, so the user
 		// "default" without a password is enough.
 		docker(
-			'run', '--detach', '--name', containerName, '--publish', '127.0.0.1::8123', '--tmpfs', '/var/lib/clickhouse', '--env', 'CLICKHOUSE_SKIP_USER_SETUP=1', '--ulimit', 'nofile=262144:262144',
-			'--entrypoint', 'sh', server.image, '-c', `printf '%s' '${quietConfig}' > /etc/clickhouse-server/config.d/sql-oracle.xml && exec /entrypoint.sh`,
+			'run',
+			'--detach',
+			'--name',
+			containerName,
+			'--publish',
+			'127.0.0.1::8123',
+			'--tmpfs',
+			'/var/lib/clickhouse',
+			'--env',
+			'CLICKHOUSE_SKIP_USER_SETUP=1',
+			'--ulimit',
+			'nofile=262144:262144',
+			'--entrypoint',
+			'sh',
+			server.image,
+			'-c',
+			`printf '%s' '${quietConfig}' > /etc/clickhouse-server/config.d/sql-oracle.xml && exec /entrypoint.sh`,
 		);
 	}
 	const port = Number(docker('port', containerName, '8123/tcp').split('\n')[0].split(':').pop());
@@ -80,7 +116,9 @@ export async function startServer(): Promise<RunningServer> {
 		try {
 			const result = await query('SELECT version()');
 			if (result.status === 200) {
-				if (result.text.trim() !== server.version) throw new Error(`The image ${server.image} runs ClickHouse ${result.text.trim()}, not ${server.version}.`);
+				if (result.text.trim() !== server.version) {
+					throw new Error(`The image ${server.image} runs ClickHouse ${result.text.trim()}, not ${server.version}.`);
+				}
 				break;
 			}
 		} catch (error) {

@@ -1,17 +1,29 @@
-import type { DocumentDialect } from '../../../shared/document/document-dialect.ts';
-import { createSqlDocument, type DocumentOptions as SharedDocumentOptions, type EditorDialect, type SqlDocument as SharedSqlDocument } from '../../../shared/document/sql-document.ts';
 import { AstBuildError } from '../../../shared/ast/errors.ts';
-import type { StatementSummary } from '../../../shared/summary.ts';
+import type { DocumentDialect } from '../../../shared/document/document-dialect.ts';
+import {
+	createSqlDocument,
+	type DocumentOptions as SharedDocumentOptions,
+	type EditorDialect,
+	type SqlDocument as SharedSqlDocument,
+} from '../../../shared/document/sql-document.ts';
 import type { ParsedStatement } from '../../../shared/parser/types.ts';
+import type { StatementSummary } from '../../../shared/summary.ts';
+import { unquote } from './ast/build/names.ts';
 import { buildAst } from './ast/index.ts';
 import type { Statement } from './ast/types/statement.ts';
 import { completionRulesOf } from './completion/marks.ts';
 import { readStatementNames, scopeAt } from './completion/scope.ts';
-import { createMysqlDialect, defaultVersion, lexicalModeOfOptions, mysqlDialect, mysqlGrammar, type MysqlOptions } from './dialect.ts';
+import {
+	createMysqlDialect,
+	defaultVersion,
+	lexicalModeOfOptions,
+	mysqlDialect,
+	mysqlGrammar,
+	type MysqlOptions,
+} from './dialect.ts';
 import { highlightRules } from './highlight.ts';
 import { keywords } from './keywords.ts';
-import { unquote } from './ast/build/names.ts';
-import { nameDialectOf, problemRules, schemaForRules, type LowerCaseTableNames } from './names.ts';
+import { type LowerCaseTableNames, nameDialectOf, problemRules, schemaForRules } from './names.ts';
 import { summarizeMysql, summaryWords, viewCanWrite } from './summary.ts';
 
 /**
@@ -50,7 +62,9 @@ export function documentDialectOf(options: DocumentOptions): DocumentDialect<Sta
 	const key = `${sqlMode}\u0000${version}\u0000${lowerCaseTableNames}`;
 	const known = dialects.get(key);
 	if (known !== undefined) return known;
-	const dialect = options.sqlMode === undefined && options.version === undefined ? mysqlDialect : createMysqlDialect(options);
+	const dialect = options.sqlMode === undefined && options.version === undefined
+		? mysqlDialect
+		: createMysqlDialect(options);
 	const recovery = dialect.recovery;
 	if (recovery === undefined) throw new TypeError('The MySQL dialect has no recovery costs.');
 	const mode = lexicalModeOfOptions(options);
@@ -62,7 +76,9 @@ export function documentDialectOf(options: DocumentOptions): DocumentDialect<Sta
 		keywords: [...keywords].map((name) => ({ name: name.toLowerCase(), token: name })),
 		tokenValue(source, token) {
 			const text = source.slice(token.start, token.end);
-			if (token.tokenClass === 'string') return unquote(token.kind === 'NATIONAL_STRING' ? text.slice(1) : text, mode.hasBackslashEscapes);
+			if (token.tokenClass === 'string') {
+				return unquote(token.kind === 'NATIONAL_STRING' ? text.slice(1) : text, mode.hasBackslashEscapes);
+			}
 			return token.tokenClass === 'quoted_identifier' && text.length >= 2 ? unquote(text, false) : text;
 		},
 		buildAst: (source, statement) => buildAst(source, statement, options),
@@ -78,7 +94,10 @@ export function documentDialectOf(options: DocumentOptions): DocumentDialect<Sta
 /** Creates a document for a MySQL SQL text. */
 export function createDocument(source: string, options: DocumentOptions = {}): SqlDocument {
 	const lowerCaseTableNames = options.lowerCaseTableNames ?? 1;
-	const document = createSqlDocument(documentDialectOf(options), mysqlGrammar, source, { ...options, schema: schemaForRules(options.schema, lowerCaseTableNames) });
+	const document = createSqlDocument(documentDialectOf(options), mysqlGrammar, source, {
+		...options,
+		schema: schemaForRules(options.schema, lowerCaseTableNames),
+	});
 	const setSchema = document.setSchema.bind(document);
 	// The document reads the description of the rules, and shows the one of the caller, which an editor compares with its own.
 	let given = options.schema;
@@ -100,7 +119,9 @@ export function createDocument(source: string, options: DocumentOptions = {}): S
 	let writingViews: { readonly statements: readonly ParsedStatement[]; readonly before: Set<string>[] } | null = null;
 	const writingViewsBefore = (index: number): ReadonlySet<string> => {
 		const statements = document.statements;
-		if (writingViews === null || writingViews.statements !== statements) writingViews = { statements, before: [new Set()] };
+		if (writingViews === null || writingViews.statements !== statements) {
+			writingViews = { statements, before: [new Set()] };
+		}
 		const { before } = writingViews;
 		while (before.length <= index) {
 			const views = new Set(before[before.length - 1]);
@@ -121,7 +142,9 @@ export function createDocument(source: string, options: DocumentOptions = {}): S
 		const statements = document.statements;
 		const current = statements[index];
 		if (current === undefined || (typeof statement !== 'number' && current !== statement)) {
-			throw new RangeError('The statement is not part of the current text. Take the statement from `statements` after the last update.');
+			throw new RangeError(
+				'The statement is not part of the current text. Take the statement from `statements` after the last update.',
+			);
 		}
 		const previous = statements[index - 1];
 		const next = statements[index + 1];
@@ -130,7 +153,14 @@ export function createDocument(source: string, options: DocumentOptions = {}): S
 			end: current.terminator?.end ?? (next === undefined ? document.source.length : current.end),
 		};
 		const views = writingViewsBefore(index);
-		return summarizeMysql(document.source, current, text, astOrUndefined(current), options, (name) => views.has(nameKey(name[name.length - 1])));
+		return summarizeMysql(
+			document.source,
+			current,
+			text,
+			astOrUndefined(current),
+			options,
+			(name) => views.has(nameKey(name[name.length - 1])),
+		);
 	};
 	return document;
 }
@@ -142,16 +172,23 @@ const editorDialects = new Map<string, EditorDialect>();
  * the options, and with ANSI_QUOTES `"` quotes a name. The same options give the same object, because the editor reads
  * the whole text again for another dialect object.
  */
-export function createMysqlEditorDialect(options: Pick<DocumentOptions, 'sqlMode' | 'version' | 'lowerCaseTableNames'>): EditorDialect {
+export function createMysqlEditorDialect(
+	options: Pick<DocumentOptions, 'sqlMode' | 'version' | 'lowerCaseTableNames'>,
+): EditorDialect {
 	const { sqlMode, version, lowerCaseTableNames } = options;
 	// An option that is not given stays unknown to the summary, so it is part of the key as null.
 	const key = JSON.stringify([sqlMode ?? null, version ?? null, lowerCaseTableNames ?? null]);
 	const known = editorDialects.get(key);
 	if (known !== undefined) return known;
-	const bound = { ...(sqlMode !== undefined ? { sqlMode } : {}), ...(version !== undefined ? { version } : {}), ...(lowerCaseTableNames !== undefined ? { lowerCaseTableNames } : {}) };
+	const bound = {
+		...(sqlMode !== undefined ? { sqlMode } : {}),
+		...(version !== undefined ? { version } : {}),
+		...(lowerCaseTableNames !== undefined ? { lowerCaseTableNames } : {}),
+	};
 	const dialect: EditorDialect = {
 		createDocument: (source, documentOptions) => createDocument(source, { ...documentOptions, ...bound }),
-		nameQuotes: completionRulesOf(mysqlDialect.tables, lexicalModeOfOptions(options), version ?? defaultVersion).nameQuotes,
+		nameQuotes:
+			completionRulesOf(mysqlDialect.tables, lexicalModeOfOptions(options), version ?? defaultVersion).nameQuotes,
 		// `--` starts a comment only before white space, and `#` before any text.
 		lineComment: '#',
 		defaultSearchPath: nameDialectOf(lowerCaseTableNames ?? 1).names.defaultSearchPath,

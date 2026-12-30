@@ -1,9 +1,9 @@
-import type { CstElement, ParsedStatement } from '../../../../shared/parser/types.ts';
 import { assertBuildable, buildStatementWith, findChild } from '../../../../shared/ast/cst.ts';
 import { AstBuildError } from '../../../../shared/ast/errors.ts';
-import { chainOf, createNodeOf, isNodePart, type BuildContext } from './cst.ts';
+import type { CstElement, ParsedStatement } from '../../../../shared/parser/types.ts';
 import type { CstNodes } from '../generated/cst.ts';
 import { withOutput } from './build/queries.ts';
+import { type BuildContext, chainOf, createNodeOf, isNodePart } from './cst.ts';
 import type { Statement } from './types/statement.ts';
 
 /**

@@ -1,5 +1,10 @@
-export type { ObjectName, ReleaseSavepoint, RollbackToSavepoint, Savepoint } from '../../../../../shared/ast/utility.ts';
-import type { KindsOf, NodeOf, cursorOption, isolationLevel, lockMode, objectType } from '../schema.ts';
+export type {
+	ObjectName,
+	ReleaseSavepoint,
+	RollbackToSavepoint,
+	Savepoint,
+} from '../../../../../shared/ast/utility.ts';
+import type { cursorOption, isolationLevel, KindsOf, lockMode, NodeOf, objectType } from '../schema.ts';
 import type { PostgresNodes } from './nodes.ts';
 
 /**

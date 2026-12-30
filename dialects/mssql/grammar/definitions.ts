@@ -18,7 +18,9 @@ import * as t from './tokens.ts';
 export const object_kind = rule(() => choice(named_object_kind, key_without_name));
 
 /** The keys that have no name, which DROP names by their kind alone. */
-export const key_without_name = rule(() => choice(sequence(k.MASTER, k.KEY), sequence(k.DATABASE, k.ENCRYPTION, k.KEY)));
+export const key_without_name = rule(() =>
+	choice(sequence(k.MASTER, k.KEY), sequence(k.DATABASE, k.ENCRYPTION, k.KEY))
+);
 
 /** The kinds of objects with a name and without rules of their own for CREATE and ALTER. */
 export const named_object_kind = rule(() =>
@@ -69,12 +71,29 @@ export const named_object_kind = rule(() =>
 		sequence(k.WORKLOAD, choice(k.GROUP, k.CLASSIFIER)),
 		sequence(k.XML, k.SCHEMA, k.COLLECTION),
 		sequence(k.COUNTER, k.SIGNATURE),
-	),
+	)
 );
 
 /** The kinds of DROP: all kinds of objects. */
 export const drop_object_kind = rule(() =>
-	choice(named_object_kind, sequence(k.EXTERNAL, k.TABLE), k.TABLE, k.VIEW, k.PROC, k.PROCEDURE, k.FUNCTION, k.TRIGGER, k.INDEX, k.TYPE, k.STATISTICS, k.SCHEMA, k.DEFAULT, k.RULE, sequence(k.FULLTEXT, k.INDEX), sequence(k.MATERIALIZED, k.VIEW)),
+	choice(
+		named_object_kind,
+		sequence(k.EXTERNAL, k.TABLE),
+		k.TABLE,
+		k.VIEW,
+		k.PROC,
+		k.PROCEDURE,
+		k.FUNCTION,
+		k.TRIGGER,
+		k.INDEX,
+		k.TYPE,
+		k.STATISTICS,
+		k.SCHEMA,
+		k.DEFAULT,
+		k.RULE,
+		sequence(k.FULLTEXT, k.INDEX),
+		sequence(k.MATERIALIZED, k.VIEW),
+	)
 );
 
 /**
@@ -92,13 +111,15 @@ export const drop_statement = rule(() =>
 		bindsLike(STATEMENT_END, sequence(drop_keyword, drop_object_kind, if_exists, drop_target_list, name)),
 		bindsLike(STATEMENT_END, sequence(drop_keyword, drop_object_kind, if_exists, drop_target_list, name, phrase)),
 		bindsLike(STATEMENT_END, sequence(drop_keyword, drop_object_kind, if_exists, drop_clauses)),
-	),
+	)
 );
 /** `IF EXISTS` of DROP, which the filter makes one token, because IF alone starts a statement. */
 export const if_exists = rule(() => optional(t.IF_EXISTS));
 export const drop_target_list = rule(() => list(qualified_name, { separator: ',' }));
 /** The table of an index after ON, `ON DATABASE` of a trigger, `WITH (ONLINE = ON)`, `FROM module BY ...` of a signature. */
-export const drop_clauses = rule(() => choice(bindsLike(STATEMENT_END, drop_clause_word), bindsLike(STATEMENT_END, sequence(drop_clause_word, phrase))));
+export const drop_clauses = rule(() =>
+	choice(bindsLike(STATEMENT_END, drop_clause_word), bindsLike(STATEMENT_END, sequence(drop_clause_word, phrase)))
+);
 export const drop_clause_word = rule(() => choice(k.ON, k.WITH, k.FROM, k.AUTHORIZATION, k.CASCADE, k.RESTRICT));
 
 /** CREATE of an object without rules of its own: the kind, then the phrase of its clauses, which holds the name. */
@@ -108,16 +129,37 @@ export const create_object = rule(() =>
 		bindsLike(STATEMENT_END, sequence(k.CREATE, key_without_name, phrase)),
 		bindsLike(STATEMENT_END, sequence(k.CREATE, named_object_kind, phrase)),
 		sequence(k.CREATE, named_object_kind, phrase, k.AS, select_statement),
-	),
+	)
 );
 
 /** CREATE EXTERNAL TABLE with its columns, or with the query whose rows it writes. */
 export const create_external_table = rule(() =>
-	sequence(k.CREATE, k.EXTERNAL, k.TABLE, qualified_name, optional(sequence('(', option_list, ')')), k.WITH, '(', option_list, ')', optional(sequence(k.AS, select_statement))),
+	sequence(
+		k.CREATE,
+		k.EXTERNAL,
+		k.TABLE,
+		qualified_name,
+		optional(sequence('(', option_list, ')')),
+		k.WITH,
+		'(',
+		option_list,
+		')',
+		optional(sequence(k.AS, select_statement)),
+	)
 );
 
 /** CREATE MATERIALIZED VIEW of Azure Synapse, which stands alone in its batch, as a view does. */
-export const create_materialized_view = rule(() => sequence(k.CREATE, k.MATERIALIZED, k.VIEW, qualified_name, optional(sequence(k.WITH, '(', option_list, ')')), k.AS, select_statement));
+export const create_materialized_view = rule(() =>
+	sequence(
+		k.CREATE,
+		k.MATERIALIZED,
+		k.VIEW,
+		qualified_name,
+		optional(sequence(k.WITH, '(', option_list, ')')),
+		k.AS,
+		select_statement,
+	)
+);
 
 /** ALTER of an object without rules of its own, and of an index and a schema, whose clauses are a phrase too. */
 export const alter_object = rule(() =>
@@ -127,15 +169,31 @@ export const alter_object = rule(() =>
 		bindsLike(STATEMENT_END, sequence(k.ALTER, alter_object_kind, phrase, k.SET, phrase)),
 		sequence(k.ALTER, k.RESOURCE, k.GOVERNOR, k.RECONFIGURE),
 		bindsLike(STATEMENT_END, sequence(k.ALTER, k.RESOURCE, k.GOVERNOR, phrase)),
-	),
+	)
 );
-export const alter_object_kind = rule(() => choice(object_kind, k.INDEX, k.SCHEMA, k.AUTHORIZATION, sequence(k.FULLTEXT, k.INDEX), sequence(k.MATERIALIZED, k.VIEW)));
+export const alter_object_kind = rule(() =>
+	choice(
+		object_kind,
+		k.INDEX,
+		k.SCHEMA,
+		k.AUTHORIZATION,
+		sequence(k.FULLTEXT, k.INDEX),
+		sequence(k.MATERIALIZED, k.VIEW),
+	)
+);
 
 /** CREATE SCHEMA with the tables, views and permissions that it creates with it. */
 export const create_schema = rule(() =>
-	sequence(k.CREATE, k.SCHEMA, choice(name, sequence(name, k.AUTHORIZATION, name), sequence(k.AUTHORIZATION, name)), optional(list(schema_element))),
+	sequence(
+		k.CREATE,
+		k.SCHEMA,
+		choice(name, sequence(name, k.AUTHORIZATION, name), sequence(k.AUTHORIZATION, name)),
+		optional(list(schema_element)),
+	)
 );
-export const schema_element = rule(() => choice(create_table, create_view, grant_statement, revoke_statement, deny_statement));
+export const schema_element = rule(() =>
+	choice(create_table, create_view, grant_statement, revoke_statement, deny_statement)
+);
 
 export const create_rule = rule(() => sequence(k.CREATE, k.RULE, qualified_name, k.AS, condition));
 export const create_default = rule(() => sequence(k.CREATE, k.DEFAULT, qualified_name, k.AS, expression));
@@ -148,7 +206,7 @@ export const phrase_statement = rule(() =>
 		bindsLike(STATEMENT_END, sequence(k.ADD, optional(k.COUNTER), k.SIGNATURE, phrase)),
 		bindsLike(STATEMENT_END, sequence(k.ADD, k.SENSITIVITY, k.CLASSIFICATION, phrase)),
 		bindsLike(STATEMENT_END, sequence(k.COPY, k.INTO, qualified_name, optional(column_list), k.FROM, phrase)),
-	),
+	)
 );
 
 export const dbcc_statement = rule(() =>
@@ -159,7 +217,7 @@ export const dbcc_statement = rule(() =>
 		bindsLike(STATEMENT_END, sequence(k.DBCC, name, k.WITH, phrase)),
 		bindsLike(STATEMENT_END, sequence(k.DBCC, name, '(', ')', k.WITH, phrase)),
 		bindsLike(STATEMENT_END, sequence(k.DBCC, name, '(', option_list, ')', k.WITH, phrase)),
-	),
+	)
 );
 
 export const server_statement = rule(() =>
@@ -173,5 +231,5 @@ export const server_statement = rule(() =>
 		bindsLike(STATEMENT_END, k.SETUSER),
 		sequence(k.SETUSER, choice(t.STRING, t.VARIABLE), optional(sequence(k.WITH, name))),
 		sequence(k.LINENO, t.INTEGER),
-	),
+	)
 );
