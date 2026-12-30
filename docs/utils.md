@@ -106,6 +106,22 @@ The search path comes from `SchemaDescription.searchPath`, and the default is `p
 
 `findRelation(name, schema)` looks up a relation name in a description by the same rules, without a statement. It gives the same result as `resolve` of a relation that no CTE hides: `found` with the relation, `missing`, or `unknown`.
 
+## Name an output column
+
+`outputColumnName(expression)` of Postgres gives the name of a select list column without an alias. It takes an `Expression` node.
+
+```ts
+import { ast, parseAst, utils } from 'open-grammar/postgres/query';
+
+const nameOf = (source: string) => utils.names.outputColumnName(parseAst(source, ast.expression).ast!);
+nameOf('count(*)'); // 'count'
+nameOf("'x'::text"); // 'text'
+nameOf('a + 1'); // null
+nameOf('(select * from t)'); // undefined
+```
+
+The result is `null` when Postgres names the column `?column?`. It is `undefined` when the expression does not show the name: for `*`, which can give many columns, and for a subquery that selects `*` from a table.
+
 ## Limits
 
 - A function in FROM has unknown columns unless the query gives a column definition list, because the schema has no result types. The fields of a composite type are unknown too, so `(t.c).*` has unknown columns.

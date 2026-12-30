@@ -6,6 +6,8 @@ import type { Statement } from '../../dialects/postgres/src/ast/types/statement.
 import type { SchemaDescription } from '../../shared/names/index.ts';
 import { parse } from '../../dialects/postgres/src/dialect.ts';
 import { createDocument, utils, type AstNode, type NameProblem } from '../../dialects/postgres/src/index.ts';
+import { expression as expressionDefinition } from '../../dialects/postgres/src/query/ast.ts';
+import { parseAst } from '../../dialects/postgres/src/query/parse.ts';
 import { createRandom } from '../kit/random.ts';
 
 const { analyze } = utils.names;
@@ -187,6 +189,96 @@ function relationStatuses(sql: string, description: SchemaDescription): string[]
 		return `${node.name.join('.')}:${result.kind === 'relation' ? result.status : result.kind}`;
 	});
 }
+
+function outputNameOf(source: string): string | null | undefined {
+	const expression = parseAst(source, expressionDefinition).ast;
+	assert.ok(expression, source);
+	return utils.names.outputColumnName(expression);
+}
+
+/**
+ * The column names that Postgres 17 returned for `select <expression> from t`, with null for `?column?`.
+ * The table is `t(a integer, b text, at timestamp, l integer[])`.
+ */
+const serverOutputNames: readonly (readonly [expression: string, name: string | null])[] = [
+	['a', 'a'],
+	['t.a', 'a'],
+	['a::text', 'a'],
+	['(a)::numeric(5,2)', 'a'],
+	['cast(a as bigint)', 'a'],
+	['count(*)', 'count'],
+	['pg_catalog.lower(b)', 'lower'],
+	['1', null],
+	["'x'", null],
+	['true', null],
+	["'x'::text", 'text'],
+	['1::integer', 'int4'],
+	["'1'::double precision", 'float8'],
+	["interval '1 day'", 'interval'],
+	['(a + 1)::text', 'text'],
+	['a + 1', null],
+	['-a', null],
+	['not (a > 0)', null],
+	['a is null', null],
+	['a between 1 and 2', null],
+	["b::json -> 'k'", null],
+	['case when a > 0 then b end', 'case'],
+	['case when a > 0 then 1 else a end', 'a'],
+	['(case when a > 0 then 1 end)::text', 'text'],
+	['coalesce(a, 1)', 'coalesce'],
+	['coalesce(a, 1)::text', 'coalesce'],
+	['greatest(a, 1)', 'greatest'],
+	['least(a, 1)', 'least'],
+	['nullif(a, 1)', 'nullif'],
+	['exists (select 1)', 'exists'],
+	['array[a]', 'array'],
+	['array(select 1)', 'array'],
+	['row(a, b)', 'row'],
+	['current_date', 'current_date'],
+	['current_timestamp', 'current_timestamp'],
+	['localtime', 'localtime'],
+	['localtimestamp', 'localtimestamp'],
+	['current_user', 'current_user'],
+	['b collate "C"', 'b'],
+	["at at time zone 'UTC'", 'timezone'],
+	['extract(year from at)', 'extract'],
+	['trim(b)', 'btrim'],
+	["trim(leading 'x' from b)", 'ltrim'],
+	['substring(b from 1 for 2)', 'substring'],
+	["position('a' in b)", 'position'],
+	["overlay(b placing 'x' from 1)", 'overlay'],
+	['xmlelement(name x)', 'xmlelement'],
+	["json_object('a': 1)", 'json_object'],
+	['grouping(a)', 'grouping'],
+	['l[1]', 'l'],
+	['(t).a', 'a'],
+	['treat(a as integer)', 'int4'],
+	['(select a from t limit 1)', 'a'],
+	['(select a from t limit 1)::text', 'a'],
+	['(select 1 as q)', 'q'],
+	['(select 1)', null],
+	['(select 1)::text', null],
+	['(values (1))', 'column1'],
+	['(select a from t union select 2 limit 1)', 'a'],
+	['(select * from (select 1 as k) s)', 'k'],
+	['(with c as (select 1 as k) select * from c)', 'k'],
+];
+
+test('an expression gives the output column name of Postgres', () => {
+	for (const [expression, name] of serverOutputNames) assert.equal(outputNameOf(expression), name, expression);
+});
+
+test('the output column name is undefined when it depends on the columns of a table', () => {
+	for (const expression of ['(select * from one)', '(select * from one)::text', 'case when a > 0 then 1 else (select * from one) end', '(table one)', 't.*', '(t).*']) {
+		assert.equal(outputNameOf(expression), undefined, expression);
+	}
+});
+
+test('a subquery with * over an unknown table gives a column with an unknown name', () => {
+	for (const subquery of ['(select * from auth.one)', '(select * from auth.one)::text', '(case when true then 1 else (select * from auth.one) end)']) {
+		assert.deepEqual(columnKinds(`select s.z from (select ${subquery}) s`), ['s.z=unknown'], subquery);
+	}
+});
 
 test('a schema that the description does not hold, and a name with a database, are unknown', () => {
 	assert.deepEqual(relationStatuses('select * from auth.users, otherdb.public.t, public.nope', schema), ['auth.users:unknown', 'otherdb.public.t:unknown', 'public.nope:missing']);

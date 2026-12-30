@@ -1,5 +1,6 @@
 import type { SchemaDescription } from '../../../../shared/names/index.ts';
 import * as shared from '../../../../shared/names/index.ts';
+import type { Expression } from '../ast/types/expressions.ts';
 import type { AstNode } from '../ast/types/nodes.ts';
 import type { QualifiedName } from '../ast/types/node.ts';
 import { nameRules } from '../names.ts';
@@ -40,4 +41,12 @@ export function findRelation(name: QualifiedName, schema: SchemaDescription | un
 export function analyze(statement: AstNode, options: shared.AnalyzeOptions = {}): NameAnalysis {
 	// The analysis gives only nodes of the statement that it reads, so they are Postgres nodes.
 	return shared.analyze(nameRules, statement, options) as NameAnalysis;
+}
+
+/** The name that Postgres gives to a select list column without an alias: null for `?column?`, and undefined when the name depends on the columns of a table. */
+export function outputColumnName(expression: Expression): string | null | undefined {
+	const isStar = expression.kind === 'allColumns' || (expression.kind === 'indirection' && expression.path.at(-1)?.kind === 'allFieldsSelection');
+	if (isStar) return undefined;
+	const name = shared.outputName(nameRules, expression);
+	return name === '?column?' ? null : name;
 }

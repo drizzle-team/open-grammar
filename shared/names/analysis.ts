@@ -557,7 +557,7 @@ class Analysis implements NameAnalysis {
 				relation = new RelationInstance(this, { kind: 'subquery', role, name: null, schema: null, alias, referenceName: alias, node: item });
 				break;
 			case 'functionSource': {
-				const name = item.function.kind === 'functionCall' ? lastOf(item.function.name) : (this.#outputName(item.function) ?? null);
+				const name = item.function.kind === 'functionCall' ? lastOf(item.function.name) : (this.outputName(item.function) ?? null);
 				relation = new RelationInstance(this, { kind: 'function', role, name, schema: item.function.kind === 'functionCall' && item.function.name.length > 1 ? item.function.name[item.function.name.length - 2] : null, alias, referenceName: alias ?? name, node: item });
 				break;
 			}
@@ -897,7 +897,7 @@ class Analysis implements NameAnalysis {
 			} else if (expression.kind === 'indirection' && expression.path[expression.path.length - 1]?.kind === 'allFieldsSelection') {
 				markIncomplete();
 			} else {
-				const name = target.alias ?? this.#outputName(expression);
+				const name = target.alias ?? this.outputName(expression);
 				if (name === undefined) markIncomplete();
 				else entries.push({ name, relation: outputRelation, column: '', mergedWith: [], target });
 			}
@@ -911,7 +911,7 @@ class Analysis implements NameAnalysis {
 		return found.kind === 'item' ? [found.item] : null;
 	}
 
-	#outputName(expression: Expression): string | undefined {
+	outputName(expression: Expression): string | undefined {
 		return this.#rules.outputName(expression, (query) => this.#outputsOf(query).entries[0]?.name);
 	}
 
@@ -1377,4 +1377,9 @@ class Analysis implements NameAnalysis {
  */
 export function analyze(rules: NameRules, statement: AstNode, options: AnalyzeOptions = {}): NameAnalysis {
 	return new Analysis(rules, statement, options);
+}
+
+/** The name of the output column that the expression gives, or undefined when the expression does not show it. */
+export function outputName(rules: NameRules, expression: Expression): string | undefined {
+	return new Analysis(rules, expression, {}).outputName(expression);
 }

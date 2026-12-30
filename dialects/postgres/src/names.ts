@@ -92,7 +92,8 @@ const fixedNames: Readonly<Record<string, string>> = {
 
 /**
  * The column name that Postgres gives to an expression, with the strength of the choice, as `FigureColnameInternal` of
- * Postgres finds it. A weak name of a cast or CASE gives way to a strong name inside it.
+ * Postgres finds it. A weak name of a cast or CASE gives way to a strong name inside it. Strength 2 without a name means
+ * that the name depends on columns that are not known.
  */
 function figureName(expression: Expression, firstOutputName: (query: SelectStatement) => string | undefined): [string | undefined, number] {
 	switch (expression.kind) {
@@ -121,10 +122,8 @@ function figureName(expression: Expression, firstOutputName: (query: SelectState
 			const inner: [string | undefined, number] = expression.defaultResult === null ? [undefined, 0] : figureName(expression.defaultResult, firstOutputName);
 			return inner[1] <= 1 ? ['case', 1] : inner;
 		}
-		case 'scalarSubquery': {
-			const first = firstOutputName(expression.query);
-			return first === undefined ? [undefined, 0] : [first, 2];
-		}
+		case 'scalarSubquery':
+			return [firstOutputName(expression.query), 2];
 		case 'sqlValueFunction':
 			return [sqlValueFunctionNames[expression.function], 2];
 		case 'trim':
@@ -166,7 +165,8 @@ export const nameRules: NameRules = {
 	isDatabaseSchema: false,
 	valuesColumnName: (index) => `column${index + 1}`,
 	outputName(expression: Expression, firstOutputName) {
-		return figureName(expression, firstOutputName)[0] ?? '?column?';
+		const [name, strength] = figureName(expression, firstOutputName);
+		return name ?? (strength === 0 ? '?column?' : undefined);
 	},
 };
 

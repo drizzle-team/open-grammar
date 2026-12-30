@@ -278,6 +278,10 @@ A new definition is one line in `startRules` of `dialects/postgres/grammar/chang
 
 The tables of this entry point hold only these statement kinds and the rules of the definitions, and `npm run generate -- postgres` builds them (see `dialects.md`). The parse runs the grammar checks of the rules that these statements reach, so the entry point rejects what Postgres rejects. A statement with an error has the first error as Postgres reports it, and its CST has an `error` root, because this entry point has no error recovery. A statement of another kind is a syntax error, `syntax error at or near "<word>"`. The word is the first token of the statement, but a `CREATE` or `WITH` statement fails at the first token that no view or query allows, for example `table` in `create table t (a int)`.
 
+### Name of an output column
+
+`utils.names.outputColumnName(expression)` gives the name that Postgres gives to a select list column without an alias. The result is `null` for `?column?` and `undefined` when the name depends on the columns of a table (see [utils.md](utils.md#name-an-output-column)).
+
 ### Names of a text
 
 `readNames(kind, source)` gives the names that a text uses, for a tool that orders statements by what they read. A `query` is one query or one view definition. An `expression` is one expression or one column of an index.
