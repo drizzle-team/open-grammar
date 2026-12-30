@@ -2,7 +2,7 @@
 // and counts the answers by error code. The server refuses a write with error 1290, so a read with that error is a write
 // that the summary misses. The other errors, such as a table that does not exist, end the statement before it runs.
 //
-// Usage: node dialects/mysql/tools/summary.ts [version]   (the default is 9.7.4)
+// Usage: bun dialects/mysql/tools/summary.ts [version]   (the default is 9.7.4)
 //
 // The check starts a container of its own, because super_read_only would change the answers of the shared oracle, and
 // removes it at the end.

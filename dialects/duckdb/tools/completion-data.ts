@@ -1,7 +1,7 @@
 // Writes the built-in functions of DuckDB into dialects/duckdb/src/completion/data.ts, from duckdb_functions() of the
 // DuckDB of the development dependency @duckdb/node-api, with the extensions that this build loads by itself.
 //
-// node dialects/duckdb/tools/completion-data.ts
+// bun dialects/duckdb/tools/completion-data.ts
 
 import { DuckDBInstance } from '@duckdb/node-api';
 import { writeFileSync } from 'node:fs';
@@ -23,7 +23,7 @@ const rows = (await connection.runAndReadAll(
 )).getRows();
 const lines = rows.map(([name, type]) => `\t[${JSON.stringify(name)}, ${JSON.stringify(type)}],`);
 const text =
-	`// This file is written by \`node dialects/duckdb/tools/completion-data.ts\` from DuckDB ${version} with the extensions ${
+	`// This file is written by \`bun dialects/duckdb/tools/completion-data.ts\` from DuckDB ${version} with the extensions ${
 		extensions.join(', ')
 	}. Do not edit it.
 

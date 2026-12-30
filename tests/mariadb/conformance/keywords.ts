@@ -3,7 +3,7 @@
 // each version whether the word can be a column name, an alias after AS and an alias without AS, with the default
 // sql_mode of the manual. PREPARE parses the text and runs nothing.
 //
-// Usage: node tests/mariadb/conformance/keywords.ts
+// Usage: bun tests/mariadb/conformance/keywords.ts
 
 import type mysql from 'mysql2/promise';
 import { writeFileSync } from 'node:fs';

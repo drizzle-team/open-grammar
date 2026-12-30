@@ -1,6 +1,6 @@
 // Compares the query entry point with the full Postgres parser on the statements of the conformance corpus.
 //
-// node tests/postgres/conformance/query-subset.ts
+// bun tests/postgres/conformance/query-subset.ts
 //
 // For a statement whose kind is in the subset, both must accept or give the same first error, and both ASTs must be equal.
 // The full parser gives the kind: the child of `stmt` in its CST, also in a repaired CST.

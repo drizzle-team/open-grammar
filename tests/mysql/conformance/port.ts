@@ -3,7 +3,7 @@
 // A statement that also appears in mysql-test is removed, because mysql-test
 // is GPL-2.0.
 //
-// Usage: node tests/mysql/conformance/port.ts [directory]
+// Usage: bun tests/mysql/conformance/port.ts [directory]
 // The directory holds the downloads, outside of the repository. The default
 // is ~/.cache/open-grammar-mysql-test.
 

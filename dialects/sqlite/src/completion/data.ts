@@ -1,4 +1,4 @@
-// This file is written by `node dialects/sqlite/tools/completion-data.ts` from @sqlite.org/sqlite-wasm with SQLite 3.55.0. Do not edit it.
+// This file is written by `bun dialects/sqlite/tools/completion-data.ts` from @sqlite.org/sqlite-wasm with SQLite 3.55.0. Do not edit it.
 
 /** The functions of `pragma function_list`: the scalar, aggregate and window functions. */
 export const builtInFunctions: readonly string[] = [

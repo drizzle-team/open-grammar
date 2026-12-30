@@ -367,11 +367,11 @@ ScriptDOM reads as identifiers. Of these, `DISK`, `DUMP`, `LABEL`, `LOAD`,
 ## Regenerate
 
 ```sh
-node tests/mssql/conformance/port.ts [download directory]
-node tests/mssql/conformance/server-oracle.ts
-node tests/mssql/conformance/structure.ts
-node tests/mssql/conformance/keywords.ts [download directory]
-node tests/mssql/conformance/catalog.ts [download directory]
+bun tests/mssql/conformance/port.ts [download directory]
+bun tests/mssql/conformance/server-oracle.ts
+bun tests/mssql/conformance/structure.ts
+bun tests/mssql/conformance/keywords.ts [download directory]
+bun tests/mssql/conformance/catalog.ts [download directory]
 ```
 
 The download directory must be outside of the repository. The default is
@@ -403,10 +403,10 @@ parser must have the ranges of ScriptDOM, with the `;` after a statement in
 its range. Each text with an answer that depends on QUOTED_IDENTIFIER is
 compared with the setting off too.
 
-`node tests/mssql/conformance/compare.ts` compares the full set, and
-`node tests/mssql/conformance/compare.ts corpus.json corpus-oracle.json
+`bun tests/mssql/conformance/compare.ts` compares the full set, and
+`bun tests/mssql/conformance/compare.ts corpus.json corpus-oracle.json
 <output> server-oracle.json` the stored corpus. The server can also judge
-the full set: `node tests/mssql/conformance/server-oracle.ts
+the full set: `bun tests/mssql/conformance/server-oracle.ts
 corpus-full.json corpus-full-oracle.json <answers>` asks it under
 PARSEONLY about the texts that ScriptDOM rejects, because there its verdict
 can change what counts, and writes null for the other texts. The answers

@@ -2,7 +2,7 @@
 // functions, the global variables, the data types, the table hints, the query
 // hints, the SET statements and the system stored procedures. It stores names only.
 //
-// Usage: node tests/mssql/conformance/catalog.ts [download directory]
+// Usage: bun tests/mssql/conformance/catalog.ts [download directory]
 // The download is the one of port.ts.
 
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';

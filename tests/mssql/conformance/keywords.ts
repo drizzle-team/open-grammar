@@ -2,7 +2,7 @@
 // docs, the keyword tokens of ScriptDOM, and for each of these words whether
 // ScriptDOM and the server take it as a name.
 //
-// Usage: node tests/mssql/conformance/keywords.ts [download directory]
+// Usage: bun tests/mssql/conformance/keywords.ts [download directory]
 // The download is the one of port.ts.
 
 import { readFileSync, writeFileSync } from 'node:fs';

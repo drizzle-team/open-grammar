@@ -1,4 +1,4 @@
-// This file is written by `node dialects/mysql/tools/completion-data.ts` from the servers 8.0.46, 8.4.13, 9.7.4. Do not edit it.
+// This file is written by `bun dialects/mysql/tools/completion-data.ts` from the servers 8.0.46, 8.4.13, 9.7.4. Do not edit it.
 
 /** The supported versions, in the order of the bits of the version masks below. */
 export const dataVersions: readonly string[] = ["8.0.46", "8.4.13", "9.7.4"];

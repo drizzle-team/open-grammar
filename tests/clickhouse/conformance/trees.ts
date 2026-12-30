@@ -11,7 +11,7 @@
 // tuple of literals without arrays and an array of literals without tuples print as literals, as the judge folds them. A
 // query parameter in a name is the empty part, as the judge gives it.
 //
-// Usage: node tests/clickhouse/conformance/trees.ts
+// Usage: bun tests/clickhouse/conformance/trees.ts
 // Asks the judge for each statement of corpus.json and extra.json that it accepts, and writes the printed tree of the
 // judge into trees.json. tests/clickhouse/conformance/trees.test.ts compares the AST with it.
 

@@ -1,6 +1,6 @@
 # Grammar checks in the actions of gram.y
 
-This file is written by `npm run grammar:import` from dialects/postgres/upstream/REL_19_0/gram.y. Do not edit it.
+This file is written by `bun run grammar:import` from dialects/postgres/upstream/REL_19_0/gram.y. Do not edit it.
 
 It lists the 91 productions whose action calls `ereport`, `parser_yyerror`, `strcmp` or `pg_strcasecmp`, or a helper function of the epilogue that reports an error. A helper counts when it calls `ereport` or `parser_yyerror`, or when it calls another helper that counts.
 

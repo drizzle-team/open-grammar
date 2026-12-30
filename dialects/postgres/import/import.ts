@@ -23,7 +23,7 @@ export const upstreamDir = new URL('../upstream/REL_19_0/', import.meta.url);
 export const importedFile = 'dialects/postgres/grammar/postgres.ts';
 const hashesFile = 'dialects/postgres/import/production-hashes.ts';
 const checksFile = 'dialects/postgres/import/checks.md';
-const command = 'npm run grammar:import';
+const command = 'bun run grammar:import';
 
 /** All files that the import writes, keyed by their path relative to the repository, from the text of gram.y, kwlist.h and scan.l. */
 export function importGrammar(gramText: string, kwlistText: string, scanText: string): Map<string, string> {

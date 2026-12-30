@@ -1,7 +1,7 @@
 // Shows how each MariaDB server version groups the operators of an expression, with the tool of
 // tests/mysql/conformance/structure.ts. The expressions are those of tests/mysql/conformance/structure.json.
 //
-// Usage: node tests/mariadb/conformance/structure.ts
+// Usage: bun tests/mariadb/conformance/structure.ts
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

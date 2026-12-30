@@ -4,7 +4,7 @@
 // picks the part of the set that the repository keeps, by the rule of
 // tests/clickhouse/conformance/README.md.
 //
-// Usage: node tests/clickhouse/conformance/port.ts [download directory]
+// Usage: bun tests/clickhouse/conformance/port.ts [download directory]
 // The default directory is ~/.cache/open-grammar-clickhouse-tests. It must be
 // outside of the repository.
 

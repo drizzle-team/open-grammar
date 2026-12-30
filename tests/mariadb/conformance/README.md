@@ -78,13 +78,13 @@ does not keep 113 of the accepted statements under another delimiter as one stat
 ## Regenerate
 
 ```sh
-node tests/mariadb/conformance/oracle.ts tests/mysql/conformance/ported.json tests/mariadb/conformance/mysql-ported-oracle.json
-node tests/mariadb/conformance/oracle.ts tests/mysql/conformance/extra.sql.json tests/mariadb/conformance/mysql-extra-oracle.json
-node tests/mariadb/conformance/oracle.ts tests/mysql/conformance/definition.sql.json tests/mariadb/conformance/mysql-definition-oracle.json
-node tests/mariadb/conformance/oracle.ts tests/mysql/conformance/programs.sql.json tests/mariadb/conformance/mysql-programs-oracle.json
-node tests/mariadb/conformance/oracle.ts tests/mariadb/conformance/mariadb.sql.json tests/mariadb/conformance/mariadb-oracle.json
-node tests/mariadb/conformance/keywords.ts
-node tests/mariadb/conformance/structure.ts
-node tests/mariadb/conformance/mysql-test.ts [download directory]
-node tests/mariadb/conformance/compare.ts [answers.json]
+bun tests/mariadb/conformance/oracle.ts tests/mysql/conformance/ported.json tests/mariadb/conformance/mysql-ported-oracle.json
+bun tests/mariadb/conformance/oracle.ts tests/mysql/conformance/extra.sql.json tests/mariadb/conformance/mysql-extra-oracle.json
+bun tests/mariadb/conformance/oracle.ts tests/mysql/conformance/definition.sql.json tests/mariadb/conformance/mysql-definition-oracle.json
+bun tests/mariadb/conformance/oracle.ts tests/mysql/conformance/programs.sql.json tests/mariadb/conformance/mysql-programs-oracle.json
+bun tests/mariadb/conformance/oracle.ts tests/mariadb/conformance/mariadb.sql.json tests/mariadb/conformance/mariadb-oracle.json
+bun tests/mariadb/conformance/keywords.ts
+bun tests/mariadb/conformance/structure.ts
+bun tests/mariadb/conformance/mysql-test.ts [download directory]
+bun tests/mariadb/conformance/compare.ts [answers.json]
 ```

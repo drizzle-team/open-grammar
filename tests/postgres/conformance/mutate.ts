@@ -2,11 +2,11 @@
 // accepted corpus statements, changes one token of each, and checks that both reject the mutant with the same
 // message, code and position, or that both accept it.
 //
-// Usage: node tests/postgres/conformance/mutate.ts [--count 20000] [--seed 1] [--output tests/postgres/conformance/mutation-disagreements.json]
+// Usage: bun tests/postgres/conformance/mutate.ts [--count 20000] [--seed 1] [--output tests/postgres/conformance/mutation-disagreements.json]
 //
 // With --audit, it runs the AST audit of tests/kit/ast-audit.ts on the mutants that Postgres accepts instead. The accepted
 // mutants are saved to the file of --mutants-file, and a later run reads them from it.
-// Usage: node tests/postgres/conformance/mutate.ts --audit [--count 20000] [--seed 1] [--mutants-file path]
+// Usage: bun tests/postgres/conformance/mutate.ts --audit [--count 20000] [--seed 1] [--mutants-file path]
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';

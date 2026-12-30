@@ -4,7 +4,7 @@
 // goes next to the download, and the repository keeps a part of it.
 // tests/mssql/conformance/README.md states the rules.
 //
-// Usage: node tests/mssql/conformance/port.ts [download directory]
+// Usage: bun tests/mssql/conformance/port.ts [download directory]
 // The default download directory is ~/.cache/open-grammar-mssql-tests.
 
 import { execFileSync } from 'node:child_process';

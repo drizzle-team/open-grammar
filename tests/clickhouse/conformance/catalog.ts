@@ -7,7 +7,7 @@
 // system tables. It stores
 // names only.
 //
-// Usage: node tests/clickhouse/conformance/catalog.ts
+// Usage: bun tests/clickhouse/conformance/catalog.ts
 
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';

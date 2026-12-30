@@ -120,8 +120,7 @@ interface Bundle {
 function bundle(entry: string, dir: string): Bundle {
 	const outfile = join(dir, `${entry.replaceAll('/', '-')}.js`);
 	const metafile = `${outfile}.meta.json`;
-	execFileSync('npx', [
-		'--yes',
+	execFileSync('bunx', [
 		'esbuild',
 		join(repositoryDir, entry),
 		'--bundle',

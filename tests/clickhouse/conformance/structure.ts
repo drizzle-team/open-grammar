@@ -2,7 +2,7 @@
 // The judge parses `SELECT <expression>` and gives the tree, and this tool
 // prints its first select item as nested function calls.
 //
-// Usage: node tests/clickhouse/conformance/structure.ts [cases.json]
+// Usage: bun tests/clickhouse/conformance/structure.ts [cases.json]
 // The default is tests/clickhouse/conformance/structure.json. Each case is
 // { expression }. The tool writes the printed tree into the "tree" field.
 

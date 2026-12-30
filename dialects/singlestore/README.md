@@ -21,10 +21,10 @@ The method of the tool is not checked either. SingleStore does not support all s
 ## The grammar
 
 ```
-dialects/mysql/grammar/index.ts + dialects/singlestore/grammar/changes/*.ts  --npm run generate -- singlestore-->  dialects/singlestore/src/generated/tables.ts
+dialects/mysql/grammar/index.ts + dialects/singlestore/grammar/changes/*.ts  --bun run generate singlestore-->  dialects/singlestore/src/generated/tables.ts
 ```
 
-`dialects/singlestore/grammar/index.ts` adds the change sets to the grammar of the MySQL dialect, as libSQL adds its change set to SQLite. `npm run generate -- singlestore` writes the tables and the keyword list `src/generated/keywords.ts`. The grammar has 0 conflicts. The choices of shift or reduce that precedence decides are in [Precedence](#precedence).
+`dialects/singlestore/grammar/index.ts` adds the change sets to the grammar of the MySQL dialect, as libSQL adds its change set to SQLite. `bun run generate singlestore` writes the tables and the keyword list `src/generated/keywords.ts`. The grammar has 0 conflicts. The choices of shift or reduce that precedence decides are in [Precedence](#precedence).
 
 The change sets are split by topic:
 
@@ -98,4 +98,4 @@ Without a server, no syntax of MySQL is removed. These parts are not supported b
 
 1. Read the pages of `sources.md` again, and the SQL Commands List for new statements.
 2. Change the rules of `grammar/changes/`, add each new page to `sources.md` and statements of your own for it to `tests/singlestore/conformance/statements.json`.
-3. Run `npm run generate -- singlestore` and `npm test`.
+3. Run `bun run generate singlestore` and `bun run test`.

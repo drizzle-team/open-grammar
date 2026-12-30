@@ -4,14 +4,14 @@ The MySQL dialect parses the SQL that any of the MySQL servers 8.0.46, 8.4.13 an
 
 - `src/`: the dialect.
 - `grammar/`: the rules in files by topic, their grammar `mysql.ts` and the grammar definition `index.ts`.
-- `tools/`: the program that writes the names of the completion from the servers (`completion-data.ts`) and the check of the statement summary on a server (`summary.ts`). `node tests/kit/ast-audit.ts mysql` runs the audit of the AST builders.
+- `tools/`: the program that writes the names of the completion from the servers (`completion-data.ts`) and the check of the statement summary on a server (`summary.ts`). `bun tests/kit/ast-audit.ts mysql` runs the audit of the AST builders.
 
 The MariaDB dialect (`dialects/mariadb/`) is a change set on these rules and uses the lexer, the splitter, the token filter and the checks of this directory with its own words and tables. The tests are in `tests/mysql/`. `tests/mysql/conformance/` compares the parser with the servers, and its README describes the data and the method.
 
 ## The grammar
 
 ```
-dialects/mysql/grammar/*.ts  --'  dialects/mysql/grammar/mysql.ts  --npm run generate -- mysql-->  dialects/mysql/src/generated/tables.ts
+dialects/mysql/grammar/*.ts  --'  dialects/mysql/grammar/mysql.ts  --bun run generate mysql-->  dialects/mysql/src/generated/tables.ts
 ```
 
 The MySQL server is GPL-2.0, so nothing is imported. We write the rules from the syntax of the MySQL reference manual, and the answers of real servers decide each case. `dialects/mysql/sources.md` names the pages and the data that come from the servers. The rule format is the format of `docs/dialects.md`, without an import: nobody overwrites these files, and a new server version is a change by hand.

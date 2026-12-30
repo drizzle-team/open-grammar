@@ -33,7 +33,7 @@ test('the committed imported files are the files that the import writes, so nobo
 	for (const [path, text] of files) {
 		assert.ok(
 			readFileSync(join(repositoryDir, path), 'utf8') === text,
-			`${path} differs from the import. Run npm run grammar:import:duckdb, and put your own changes into dialects/duckdb/grammar/.`,
+			`${path} differs from the import. Run bun run grammar:import:duckdb, and put your own changes into dialects/duckdb/grammar/.`,
 		);
 	}
 });

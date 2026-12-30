@@ -1,4 +1,4 @@
-// A type-level test, checked by `npm run typecheck`: a second dialect builds its AST types from the shared fields
+// A type-level test, checked by `bun run typecheck`: a second dialect builds its AST types from the shared fields
 // without a cast. It adds a field to a shared node, adds its own node, and has no field of Postgres.
 import type {
 	Expression as PostgresExpression,

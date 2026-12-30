@@ -11,7 +11,7 @@ No answer of a SingleStore server is stored here yet. The SingleStore Dev Image 
 ## The judge
 
 ```
-SINGLESTORE_PASSWORD=... node tests/singlestore/conformance/oracle.ts answers.json
+SINGLESTORE_PASSWORD=... bun tests/singlestore/conformance/oracle.ts answers.json
 ```
 
 `SINGLESTORE_HOST` (default 127.0.0.1), `SINGLESTORE_PORT` (default 3306), `SINGLESTORE_USER` (default root) and `SINGLESTORE_PASSWORD` give the connection. The tool writes none of them to a file. Set `warn_level` to errors on the server before the run (`SET GLOBAL warn_level = 'errors'`, page "Unsupported MySQL Features"), because with the default warnings the server accepts some statements whose unsupported parts it ignores. The output holds the version of the server (`@@memsql_version`), `@@warn_level`, the method and, for each page, the answer for each statement: accepted, rejected with the code and the message of the server, or undecided with the code and the message, when the error is no syntax error.

@@ -1,7 +1,7 @@
 // Checks the names that the MySQL completion offers against a MySQL server, with answers that the server gave before.
 // See "Completion" in tests/mysql/conformance/README.md.
 //
-// node tests/mysql/conformance/completion.ts --oracle   asks the servers and writes tests/mysql/conformance/completion-oracle.json
+// bun tests/mysql/conformance/completion.ts --oracle   asks the servers and writes tests/mysql/conformance/completion-oracle.json
 //
 // tests/mysql/conformance/completion.test.ts reads the answers. It needs an answer for each statement that it asks about, so a
 // change of the completion that offers other names needs a new run of the oracle.

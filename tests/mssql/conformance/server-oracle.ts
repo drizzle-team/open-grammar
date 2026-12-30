@@ -2,8 +2,8 @@
 // server-oracle.json, in the same order. The server parses each batch under
 // SET PARSEONLY ON and compiles it under SET NOEXEC ON, and it runs nothing.
 //
-// Usage: node tests/mssql/conformance/server-oracle.ts
-//        node tests/mssql/conformance/server-oracle.ts <corpus> <oracle> <output>
+// Usage: bun tests/mssql/conformance/server-oracle.ts
+//        bun tests/mssql/conformance/server-oracle.ts <corpus> <oracle> <output>
 //
 // With paths, such as the full set that port.ts writes, it asks the server under PARSEONLY only about the texts that
 // ScriptDOM rejects, because there the verdict of the server decides, and it writes null for the other texts. An

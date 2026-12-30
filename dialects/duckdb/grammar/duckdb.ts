@@ -1,4 +1,4 @@
-// This file is written by `npm run grammar:import:duckdb` from dialects/duckdb/upstream/legacy-parser-bcdf276132fe/third_party/libpg_query/grammar, assembled as scripts/generate_grammar.py of DuckDB 1.5.6 does. Do not edit it.
+// This file is written by `bun run grammar:import:duckdb` from dialects/duckdb/upstream/legacy-parser-bcdf276132fe/third_party/libpg_query/grammar, assembled as scripts/generate_grammar.py of DuckDB 1.5.6 does. Do not edit it.
 import { baseGrammar, bindsLike, choice, continueRule, keyword, left, list, nonAssociative, nothing, optional, precedenceName, right, rule, sequence, token, type BaseGrammar } from '../../../generator/rules.ts';
 import * as duckdb from './duckdb.ts';
 

@@ -1,6 +1,6 @@
 // Builds the tables of each grammar of the list of dialects, or those of the dialects that the arguments name.
 //
-// node tools/generate.ts [dialect...]
+// bun tools/generate.ts [dialect...]
 
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';

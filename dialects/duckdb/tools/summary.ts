@@ -14,7 +14,7 @@
 // read-only. A READ ONLY transaction refuses the same writes to the database: the check found no statement that one of
 // them refuses and the other runs, apart from the temporary objects and the settings, which both let pass.
 //
-// Usage: node dialects/duckdb/tools/summary.ts [--write]
+// Usage: bun dialects/duckdb/tools/summary.ts [--write]
 //
 // --write stores the counts and the misses in tests/duckdb/conformance/summary.json.
 

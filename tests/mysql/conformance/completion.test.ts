@@ -5,7 +5,7 @@ import { joinCases, quotedNames, readBackStatements, readCompletionOracle } from
 
 const oracle = readCompletionOracle();
 const missing =
-	'The stored answers have no answer for this statement. Run node tests/mysql/conformance/completion.ts --oracle.';
+	'The stored answers have no answer for this statement. Run bun tests/mysql/conformance/completion.ts --oracle.';
 
 function joinAnswer(sql: string): boolean {
 	const answer = oracle.joins[sql];

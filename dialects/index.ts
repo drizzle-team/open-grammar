@@ -1,4 +1,4 @@
-// The list of the dialects, for the tests, the tools, `npm run generate` and the demo. It holds paths and text only, so it
+// The list of the dialects, for the tests, the tools, `bun run generate` and the demo. It holds paths and text only, so it
 // loads no code of a dialect. No code of the package imports it: package.json and the union of the AST nodes in
 // shared/ast/dialects.ts name the dialects by hand, and tests/package/dialects.test.ts compares them with this list.
 
@@ -10,11 +10,11 @@ export interface EntryPoint {
 	readonly file: string;
 }
 
-/** A grammar definition and the directory that `npm run generate` writes its tables into, both relative to the repository. */
+/** A grammar definition and the directory that `bun run generate` writes its tables into, both relative to the repository. */
 export interface GrammarOutput {
 	readonly definition: string;
 	readonly output: string;
-	/** True when `npm run generate` also writes the types of the CST nodes. */
+	/** True when `bun run generate` also writes the types of the CST nodes. */
 	readonly hasCstTypes?: boolean;
 }
 

@@ -1,4 +1,4 @@
-// This file is written by `node dialects/duckdb/tools/completion-data.ts` from DuckDB v2.0.1 with the extensions autocomplete, core_functions, icu, json, parquet. Do not edit it.
+// This file is written by `bun dialects/duckdb/tools/completion-data.ts` from DuckDB v2.0.1 with the extensions autocomplete, core_functions, icu, json, parquet. Do not edit it.
 
 /** The kind of a function: `table` and `table_macro` stand in FROM, `pragma` after PRAGMA, and the others in expressions. */
 export type FunctionType = 'scalar' | 'aggregate' | 'window' | 'macro' | 'table' | 'table_macro' | 'pragma';

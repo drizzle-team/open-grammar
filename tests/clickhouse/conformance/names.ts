@@ -1,9 +1,9 @@
 // Compares the name problems of the ClickHouse dialect with the server. See "Name problems" in
 // tests/clickhouse/conformance/README.md for the method.
 //
-// node tests/clickhouse/conformance/names.ts --oracle [directory]   replays the test files on the server and writes names-oracle.json
-// node tests/clickhouse/conformance/names.ts                        prints the counts and every difference
-// node tests/clickhouse/conformance/names.ts --write                writes the false problems to name-differences.json,
+// bun tests/clickhouse/conformance/names.ts --oracle [directory]   replays the test files on the server and writes names-oracle.json
+// bun tests/clickhouse/conformance/names.ts                        prints the counts and every difference
+// bun tests/clickhouse/conformance/names.ts --write                writes the false problems to name-differences.json,
 //                                                                   with the reasons of the entries that the file already has
 
 import { readFileSync, writeFileSync } from 'node:fs';

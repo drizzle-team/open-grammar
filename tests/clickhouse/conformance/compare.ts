@@ -1,6 +1,6 @@
 // Compares the answers of the parser with the answers of the judge.
 //
-// Usage: node tests/clickhouse/conformance/compare.ts [corpus.json oracle.json [differences.json]]
+// Usage: bun tests/clickhouse/conformance/compare.ts [corpus.json oracle.json [differences.json]]
 // The default is the full set that port.ts writes to ~/.cache/open-grammar-clickhouse-tests. The tool prints the
 // differences by the leading words of the statement and writes them to the given file.
 

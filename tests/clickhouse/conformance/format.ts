@@ -1,6 +1,6 @@
 // Checks the format of ClickHouse on a corpus, outside of the tests.
 //
-// Usage: node tests/clickhouse/conformance/format.ts [--judge] [corpus.json oracle.json]
+// Usage: bun tests/clickhouse/conformance/format.ts [--judge] [corpus.json oracle.json]
 // Without --judge, the tool runs the format checks of tests/kit on the corpus, by default the full set that port.ts
 // writes to ~/.cache/open-grammar-clickhouse-tests. With --judge, it asks the judge for the tree of each accepted
 // statement and of its format, with each option set of the format checks, and fails when a tree differs. For an

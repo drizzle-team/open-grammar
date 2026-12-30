@@ -2,7 +2,7 @@
 // to the server. The scanner follows src/fe_utils/psqlscan.l and
 // src/bin/psql/psqlscanslash.l of Postgres 19.0.
 //
-// Usage: node tests/postgres/conformance/split-regress.ts
+// Usage: bun tests/postgres/conformance/split-regress.ts
 
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';

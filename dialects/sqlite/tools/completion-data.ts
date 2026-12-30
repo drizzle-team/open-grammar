@@ -1,7 +1,7 @@
 // Writes the built-in functions and the table functions of the SQLite of tests/sqlite/conformance/database.ts into
 // dialects/sqlite/src/completion/data.ts.
 //
-// node dialects/sqlite/tools/completion-data.ts
+// bun dialects/sqlite/tools/completion-data.ts
 //
 // The functions come from `pragma function_list`, without the operators `->` and `->>`, and without `unknown`, which only
 // the option SQLITE_ENABLE_UNKNOWN_SQL_FUNCTION of the package adds. The table functions are the modules of
@@ -78,7 +78,7 @@ const list = (names: readonly string[]): string => {
 
 writeFileSync(
 	join(repositoryDir, 'dialects', 'sqlite', 'src', 'completion', 'data.ts'),
-	`// This file is written by \`node dialects/sqlite/tools/completion-data.ts\` from @sqlite.org/sqlite-wasm with SQLite ${
+	`// This file is written by \`bun dialects/sqlite/tools/completion-data.ts\` from @sqlite.org/sqlite-wasm with SQLite ${
 		String(version)
 	}. Do not edit it.
 

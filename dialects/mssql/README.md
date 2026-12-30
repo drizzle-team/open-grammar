@@ -20,12 +20,12 @@ The tests are in `tests/mssql/`. `tests/mssql/conformance/` compares the parser 
 
 1. Set the versions in `tests/mssql/conformance/servers.ts` and run the tools of `tests/mssql/conformance/README.md`.
 2. Compare `TSql180.g`, or the grammar of the newer parser, with the hash in `src/lexer.ts`, and review the lexer against the lexer rules of the file.
-3. Run `node tests/mssql/conformance/compare.ts`, which compares the parser with ScriptDOM on the full set, and read the changes of the grammar of ScriptDOM for each new difference.
+3. Run `bun tests/mssql/conformance/compare.ts`, which compares the parser with ScriptDOM on the full set, and read the changes of the grammar of ScriptDOM for each new difference.
 
 ## The grammar
 
 ```
-dialects/mssql/grammar/*.ts  --'  dialects/mssql/grammar/mssql.ts  --npm run generate -- mssql-->  dialects/mssql/src/generated/tables.ts
+dialects/mssql/grammar/*.ts  --'  dialects/mssql/grammar/mssql.ts  --bun run generate mssql-->  dialects/mssql/src/generated/tables.ts
 ```
 
 The rules are split into files by topic: `tokens.ts` (the tokens of the lexer and of the token filter), `keywords.ts`, `names.ts`, `types.ts`, `expressions.ts` (the rule `expression` of scalar values and the rule `condition` of search conditions, with the precedence levels), `queries.ts` (SELECT, the set operations, FROM with joins, APPLY, PIVOT and table hints, and the CTEs, in the rule names of the queries of Postgres), `writes.ts` (INSERT, UPDATE, DELETE, MERGE and the bulk statements), `programs.ts` (control of flow, variables, EXECUTE, cursors, transactions, and the procedures, functions, triggers and views), `tables.ts` (tables, columns, constraints, indexes, statistics and types), `definitions.ts` (DROP, and CREATE and ALTER of the other objects), `security.ts` (GRANT, DENY, REVOKE, keys, Service Broker), `options.ts` (the option lists in brackets and the phrases) and `statements.ts` (the statement kinds and the start rule). The tables have 0 conflicts.

@@ -1,6 +1,6 @@
 // Compares the parser with the Postgres oracle on the conformance corpus and prints the differences.
 //
-// Usage: node tests/postgres/conformance/report.ts [corpus.json] [oracle.json]
+// Usage: bun tests/postgres/conformance/report.ts [corpus.json] [oracle.json]
 // The defaults are tests/postgres/conformance/corpus.json and tests/postgres/conformance/oracle.json.
 
 import { existsSync, readFileSync } from 'node:fs';

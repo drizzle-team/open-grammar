@@ -60,12 +60,12 @@ it starts, and it restarts PGlite if the session breaks.
 ## Regenerate
 
 ```sh
-node tests/postgres/conformance/split-regress.ts
-node tests/postgres/conformance/oracle.ts
+bun tests/postgres/conformance/split-regress.ts
+bun tests/postgres/conformance/oracle.ts
 ```
 
 For the extra statements:
 
 ```sh
-node tests/postgres/conformance/oracle.ts tests/postgres/conformance/extra.sql.json tests/postgres/conformance/extra-oracle.json
+bun tests/postgres/conformance/oracle.ts tests/postgres/conformance/extra.sql.json tests/postgres/conformance/extra-oracle.json
 ```

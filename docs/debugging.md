@@ -12,9 +12,9 @@ The parser runs generated tables, and the tables are only numbers. Two things ma
 ## The trace
 
 ```
-node dialects/postgres/tools/trace.ts "select a from t where b > 1"
-node dialects/postgres/tools/trace.ts --rules 5 "select a from t"
-node dialects/postgres/tools/trace.ts --query "select 1"
+bun dialects/postgres/tools/trace.ts "select a from t where b > 1"
+bun dialects/postgres/tools/trace.ts --rules 5 "select a from t"
+bun dialects/postgres/tools/trace.ts --query "select 1"
 ```
 
 The parser does two actions. It reads a token and puts it on a stack, or it takes the top items of the stack and builds one node from them by an alternative of a rule. The output has one line per step. A deeper indentation means a higher stack. After `in:`, a read line shows the rules in progress, with a dot where the parser is in each rule.
@@ -37,7 +37,7 @@ The demo page has a Trace tab with the same steps for the selected statement, in
 The output below is shortened.
 
 ```
-$ node dialects/postgres/tools/trace.ts "select a from from t"
+$ bun dialects/postgres/tools/trace.ts "select a from from t"
   read SELECT "select"                    in: simple_select: SELECT . opt_all_clause opt_target_list ...
     built opt_all_clause from nothing  (alternative 2, at 7)
       read IDENT "a"                      in: ColId: IDENT .  |  type_function_name: IDENT .
@@ -68,11 +68,11 @@ export const archiveStatement = addAlternatives(stmt, ArchiveStmt);
 `tests/postgres/fixtures/changes/dialects.ts` defines the dialect `archiveOnly` with this change set. Build it, then trace a statement:
 
 ```
-$ node generator/main.ts --grammar tests/postgres/fixtures/changes/dialects.ts --export archiveOnly --output /tmp/archive
+$ bun generator/main.ts --grammar tests/postgres/fixtures/changes/dialects.ts --export archiveOnly --output /tmp/archive
 Built 6585 states and 3485 rules in 1332 ms.
 Wrote /tmp/archive/tables.ts and /tmp/archive/keywords.ts.
 
-$ node dialects/postgres/tools/trace.ts --dialect /tmp/archive "archive table a, b cascade"
+$ bun dialects/postgres/tools/trace.ts --dialect /tmp/archive "archive table a, b cascade"
   read ARCHIVE "archive"                  in: ArchiveStmt: ARCHIVE . TABLE ArchiveStmt_qualified_name_list ArchiveStmt_optional_CASCADE
     read TABLE "table"                    in: ArchiveStmt: ARCHIVE TABLE . ArchiveStmt_qualified_name_list ArchiveStmt_optional_CASCADE
       read IDENT "a"                      in: ColId: IDENT .
@@ -92,6 +92,6 @@ $ node dialects/postgres/tools/trace.ts --dialect /tmp/archive "archive table a,
 2. `stmt` got the new alternative 127, after the 126 alternatives of Postgres. The grammar checks of Postgres keep their alternative indexes.
 3. The generator stops with a message if the change adds an LALR conflict. The message names the state, the token and the productions with their file and line.
 
-To put the change into the Postgres dialect, copy the file to `dialects/postgres/grammar/`, fix its import paths, add it to `dialects/postgres/grammar/index.ts`, and run `npm run generate`. The Bison tests in `tests/postgres/grammar.test.ts` compare every rule that no change touches with `gram.y`, and `node tests/postgres/conformance/report.ts` shows the effect on the conformance corpus.
+To put the change into the Postgres dialect, copy the file to `dialects/postgres/grammar/`, fix its import paths, add it to `dialects/postgres/grammar/index.ts`, and run `bun run generate`. The Bison tests in `tests/postgres/grammar.test.ts` compare every rule that no change touches with `gram.y`, and `bun tests/postgres/conformance/report.ts` shows the effect on the conformance corpus.
 
-For a new Postgres version, copy the new upstream files into `dialects/postgres/upstream/`, then run `npm run grammar:import` and `npm run generate`. A change set that quotes alternatives that no longer exist stops the build with the alternatives that the rule has now.
+For a new Postgres version, copy the new upstream files into `dialects/postgres/upstream/`, then run `bun run grammar:import` and `bun run generate`. A change set that quotes alternatives that no longer exist stops the build with the alternatives that the rule has now.

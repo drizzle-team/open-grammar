@@ -1,7 +1,7 @@
 // Builds the DuckDB conformance corpus with the answers of both parsers of DuckDB 2.0.1, and compares the parser with them.
 //
-// node tests/duckdb/conformance/oracle.ts <DuckDB checkout> <full file>   writes the full set to <full file> and the stored corpus
-// node tests/duckdb/conformance/oracle.ts --report [<full file>]          prints the differences, and the counts of what only the PEG parser accepts
+// bun tests/duckdb/conformance/oracle.ts <DuckDB checkout> <full file>   writes the full set to <full file> and the stored corpus
+// bun tests/duckdb/conformance/oracle.ts --report [<full file>]          prints the differences, and the counts of what only the PEG parser accepts
 //
 // The statements come from the sqllogictest files `test/sql/**/*.test` and `*.test_slow` of the tag v2.0.1, as README.md describes.
 

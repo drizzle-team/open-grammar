@@ -2,7 +2,7 @@
 // tests/mysql/conformance/conformance.ts. The conformance test uses it on the data of the repository, and a local run
 // uses it on the answers of mysql-test.
 //
-// Usage: node tests/mariadb/conformance/compare.ts [answers.json]
+// Usage: bun tests/mariadb/conformance/compare.ts [answers.json]
 
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';

@@ -43,7 +43,7 @@ const parserDir = 'third_party/libpg_query';
 export const importedFile = 'dialects/duckdb/grammar/duckdb.ts';
 const hashesFile = 'dialects/duckdb/import/production-hashes.ts';
 const checksFile = 'dialects/duckdb/import/checks.md';
-const command = 'npm run grammar:import:duckdb';
+const command = 'bun run grammar:import:duckdb';
 
 /** The files of `third_party/libpg_query/grammar` that the assembly reads, keyed by their path in that directory. */
 export type GrammarFiles = ReadonlyMap<string, string>;

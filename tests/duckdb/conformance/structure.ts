@@ -2,7 +2,7 @@
 // through json_serialize_sql, which parses and runs nothing, and the tool prints each tree as text with every operator in
 // parentheses.
 //
-// node tests/duckdb/conformance/structure.ts <extension directory>
+// bun tests/duckdb/conformance/structure.ts <extension directory>
 //
 // The extension directory holds the extension legacy_parser, as the build of the corpus downloads it (README.md). The tool
 // writes tests/duckdb/conformance/structure.json: each case is { expression, peg, legacy }, with the printed tree of each

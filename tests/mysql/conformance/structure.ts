@@ -3,7 +3,7 @@
 // every operator and every join in parentheses, so the text of SHOW CREATE
 // VIEW shows the grouping.
 //
-// Usage: node tests/mysql/conformance/structure.ts [cases.json]
+// Usage: bun tests/mysql/conformance/structure.ts [cases.json]
 // The default is tests/mysql/conformance/structure.json. Each case is
 // { expression, sqlMode? } over the varchar columns a, b, c and d of the
 // table t, or { from } over the tables a, b, c and d, which have the columns

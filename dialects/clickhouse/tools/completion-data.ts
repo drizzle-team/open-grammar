@@ -1,9 +1,9 @@
 // Writes the names of the server into dialects/clickhouse/src/completion/data.ts, from tests/clickhouse/conformance/catalog.json,
-// which `node tests/clickhouse/conformance/catalog.ts` reads from the pinned server: the functions with their case
+// which `bun tests/clickhouse/conformance/catalog.ts` reads from the pinned server: the functions with their case
 // sensitivity, the aggregate functions and their combinators, the table functions, the engines, the data types, the
 // formats, the settings, the codecs and the virtual columns.
 //
-// node dialects/clickhouse/tools/completion-data.ts
+// bun dialects/clickhouse/tools/completion-data.ts
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -53,7 +53,7 @@ const insensitive = catalog.functions.filter((item) => item.caseInsensitive).map
 const list = (comment: string, name: string, names: readonly string[]): string =>
 	`/** ${comment} */\nexport const ${name}: readonly string[] = [\n${lines(names)}\n];\n`;
 const text =
-	`// This file is written by \`node dialects/clickhouse/tools/completion-data.ts\` from the catalog of ClickHouse ${catalog.version}. Do not edit it.
+	`// This file is written by \`bun dialects/clickhouse/tools/completion-data.ts\` from the catalog of ClickHouse ${catalog.version}. Do not edit it.
 
 /** The functions of system.functions whose name compares with its case. */
 export const caseSensitiveFunctions: readonly string[] = [

@@ -2,7 +2,7 @@
 // them, with the tool of tests/mysql/conformance/mysql-test.ts. The suite is GPL-2.0, so the download, the statements
 // and the answers stay outside of the repository.
 //
-// Usage: node tests/mariadb/conformance/mysql-test.ts [directory]
+// Usage: bun tests/mariadb/conformance/mysql-test.ts [directory]
 // The default directory is ~/.cache/open-grammar-mariadb-test.
 
 import { homedir } from 'node:os';

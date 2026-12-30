@@ -366,8 +366,7 @@ test('an esbuild bundle of the Postgres entry point holds no trace code', (conte
 	try {
 		const inputsOf = (entry: string): string[] => {
 			const metafile = join(dir, 'meta.json');
-			execFileSync('npx', [
-				'--yes',
+			execFileSync('bunx', [
 				'esbuild',
 				join(repositoryDir, entry),
 				'--bundle',
@@ -382,7 +381,7 @@ test('an esbuild bundle of the Postgres entry point holds no trace code', (conte
 		try {
 			postgresInputs = inputsOf('dialects/postgres/src/index.ts');
 		} catch {
-			context.skip('esbuild is not available through npx.');
+			context.skip('esbuild is not available through bunx.');
 			return;
 		}
 		assert.ok(postgresInputs.some((input) => input.endsWith('shared/parser/parser.ts')));

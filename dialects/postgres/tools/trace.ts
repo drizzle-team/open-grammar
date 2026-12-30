@@ -1,10 +1,10 @@
 // Prints every step of the parse of a SQL text: the tokens that the parser reads, the nodes that it builds,
 // and the errors and repairs.
 //
-// node dialects/postgres/tools/trace.ts "select a from t where b > 1"
-// node dialects/postgres/tools/trace.ts --rules 5 "select a from t"         shows up to 5 rules in progress per line (the default is 2).
-// node dialects/postgres/tools/trace.ts --query "select 1"                  uses the query subset of the grammar.
-// node dialects/postgres/tools/trace.ts --dialect /tmp/purge "purge table t" uses the tables that the generator wrote into the directory.
+// bun dialects/postgres/tools/trace.ts "select a from t where b > 1"
+// bun dialects/postgres/tools/trace.ts --rules 5 "select a from t"         shows up to 5 rules in progress per line (the default is 2).
+// bun dialects/postgres/tools/trace.ts --query "select 1"                  uses the query subset of the grammar.
+// bun dialects/postgres/tools/trace.ts --dialect /tmp/purge "purge table t" uses the tables that the generator wrote into the directory.
 
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -32,7 +32,7 @@ const { values, positionals } = parseArgs({
 });
 if (positionals.length !== 1) {
 	console.error(
-		'Give the SQL text as one argument: node dialects/postgres/tools/trace.ts [--rules <count>] [--query | --dialect <dir>] "select 1"',
+		'Give the SQL text as one argument: bun dialects/postgres/tools/trace.ts [--rules <count>] [--query | --dialect <dir>] "select 1"',
 	);
 	process.exitCode = 2;
 } else {

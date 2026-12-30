@@ -161,14 +161,14 @@ The completion uses all that the description gives. The flags change only what t
 
 ### Cost
 
-The problems of a statement are computed on the first call and kept. A change of one statement analyzes only that statement, unless it changes the definitions of the text: a CREATE, ALTER, RENAME or DROP of a relation, a function definition, or one of the statements above that make names uncertain. Then all statements are analyzed again. The times with the schema of the regression tests (`node dialects/postgres/tools/names.ts --measure`):
+The problems of a statement are computed on the first call and kept. A change of one statement analyzes only that statement, unless it changes the definitions of the text: a CREATE, ALTER, RENAME or DROP of a relation, a function definition, or one of the statements above that make names uncertain. Then all statements are analyzed again. The times with the schema of the regression tests (`bun dialects/postgres/tools/names.ts --measure`):
 
 | Statements | First call | First call, ASTs built | After one character in a query | After a pasted `CREATE TABLE` | After `setSchema` |
 | ---: | ---: | ---: | ---: | ---: | ---: |
 | 300 | 9.5 ms | 2.9 ms | 0.1 ms | 2.9 ms | 2.6 ms |
 | 5,000 | 90.8 ms | 34.5 ms | 1.1 ms | 29.4 ms | 24.1 ms |
 
-Against the regression scripts of Postgres (`node dialects/postgres/tools/names.ts`), each script run in PGlite: 43,153 statements that Postgres runs without an error give no problem, both with the schema of the database right before each statement and with the whole script in one document and the schema before the script.
+Against the regression scripts of Postgres (`bun dialects/postgres/tools/names.ts`), each script run in PGlite: 43,153 statements that Postgres runs without an error give no problem, both with the schema of the database right before each statement and with the whole script in one document and the schema before the script.
 
 ## Entry points
 
@@ -274,9 +274,9 @@ parseAst('id > 0', ast.createIndex.parts.where).ast; // { kind: 'binaryExpressio
 
 #### Adding a definition
 
-A new definition is one line in `startRules` of `dialects/postgres/grammar/changes/start-rules.ts` and one constant in `dialects/postgres/src/query/ast.ts`, after the definitions of its parts. After the change, run `npm run generate -- postgres`. A test fails if the start tokens of the two files differ. A definition for a rule that the query statements already use costs two states of the tables in most cases. The most expensive one of these is `operator`, which costs 11 states. A definition for another rule adds the rules below it too: `tableConstraint` costs 137 states, the definitions of a column 125, `createPolicy` with `roleList` 45 and `createIndex` 43. All tables of the entry point have 3,413 states.
+A new definition is one line in `startRules` of `dialects/postgres/grammar/changes/start-rules.ts` and one constant in `dialects/postgres/src/query/ast.ts`, after the definitions of its parts. After the change, run `bun run generate postgres`. A test fails if the start tokens of the two files differ. A definition for a rule that the query statements already use costs two states of the tables in most cases. The most expensive one of these is `operator`, which costs 11 states. A definition for another rule adds the rules below it too: `tableConstraint` costs 137 states, the definitions of a column 125, `createPolicy` with `roleList` 45 and `createIndex` 43. All tables of the entry point have 3,413 states.
 
-The tables of this entry point hold only these statement kinds and the rules of the definitions, and `npm run generate -- postgres` builds them (see `dialects.md`). The parse runs the grammar checks of the rules that these statements reach, so the entry point rejects what Postgres rejects. A statement with an error has the first error as Postgres reports it, and its CST has an `error` root, because this entry point has no error recovery. A statement of another kind is a syntax error, `syntax error at or near "<word>"`. The word is the first token of the statement, but a `CREATE` or `WITH` statement fails at the first token that no view or query allows, for example `table` in `create table t (a int)`.
+The tables of this entry point hold only these statement kinds and the rules of the definitions, and `bun run generate postgres` builds them (see `dialects.md`). The parse runs the grammar checks of the rules that these statements reach, so the entry point rejects what Postgres rejects. A statement with an error has the first error as Postgres reports it, and its CST has an `error` root, because this entry point has no error recovery. A statement of another kind is a syntax error, `syntax error at or near "<word>"`. The word is the first token of the statement, but a `CREATE` or `WITH` statement fails at the first token that no view or query allows, for example `table` in `create table t (a int)`.
 
 ### Name of an output column
 

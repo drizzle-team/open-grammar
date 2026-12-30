@@ -2,7 +2,7 @@
 // or type of each node and its main fields, such as `select[col(a)|from:table(t)]`. The AST gets the same short form
 // through a mapping from its nodes to the classes of DuckDB, so a test compares the two without storing the trees.
 //
-// node tests/duckdb/conformance/trees.ts [--text]   writes tests/duckdb/conformance/trees.json
+// bun tests/duckdb/conformance/trees.ts [--text]   writes tests/duckdb/conformance/trees.json
 //
 // trees.json keeps a hash of each short form. With --text it keeps the short forms themselves, which helps to read a difference.
 //

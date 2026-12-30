@@ -1,4 +1,4 @@
-// The type checks of this file run in `npm run typecheck`. Each `@ts-expect-error` line must fail to compile.
+// The type checks of this file run in `bun run typecheck`. Each `@ts-expect-error` line must fail to compile.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';

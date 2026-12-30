@@ -1,7 +1,7 @@
 // Adds the comments of the AST fields to the type files of the schemas in dist/. TypeScript writes a spread object without the
 // comments when the object is in another file, so the editor of a user of the package would not show them.
 //
-// node tools/add-field-comments.ts
+// bun tools/add-field-comments.ts
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';

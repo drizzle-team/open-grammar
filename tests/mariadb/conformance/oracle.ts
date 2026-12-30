@@ -2,7 +2,7 @@
 // method is the one of the MySQL oracle (tests/mysql/conformance/oracle.ts). tests/mariadb/conformance/README.md
 // describes what differs on MariaDB.
 //
-// Usage: node tests/mariadb/conformance/oracle.ts input.json output.json
+// Usage: bun tests/mariadb/conformance/oracle.ts input.json output.json
 
 import { fileURLToPath } from 'node:url';
 import { main, type OracleTarget, syntaxAnswers } from '../../mysql/conformance/oracle.ts';
@@ -99,5 +99,5 @@ export const mariadbTarget: OracleTarget = {
 };
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-	await main(mariadbTarget, 'Usage: node tests/mariadb/conformance/oracle.ts input.json output.json');
+	await main(mariadbTarget, 'Usage: bun tests/mariadb/conformance/oracle.ts input.json output.json');
 }

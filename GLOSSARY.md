@@ -21,7 +21,7 @@ The build-time programs in `generator/` and the import of each imported grammar 
 _Avoid_: compiler, codegen, extractor
 
 **Imported rules**:
-The grammar rules that an import writes from the upstream snapshot: `dialects/postgres/grammar/postgres.ts` from `gram.y` with `npm run grammar:import`, and `dialects/sqlite/grammar/sqlite.ts` from `parse.y` with `npm run grammar:import:sqlite`, in the order of the source and with its comments. Nobody edits them by hand, and a new version of the database overwrites them.
+The grammar rules that an import writes from the upstream snapshot: `dialects/postgres/grammar/postgres.ts` from `gram.y` with `bun run grammar:import`, and `dialects/sqlite/grammar/sqlite.ts` from `parse.y` with `bun run grammar:import:sqlite`, in the order of the source and with its comments. Nobody edits them by hand, and a new version of the database overwrites them.
 _Avoid_: base files, generated grammar
 
 **Own rules**:

@@ -1,7 +1,7 @@
 // Shows how ScriptDOM groups the operators of an expression, and how the
 // server evaluates expressions whose value depends on the grouping.
 //
-// Usage: node tests/mssql/conformance/structure.ts
+// Usage: bun tests/mssql/conformance/structure.ts
 // It reads the expressions and queries of structure.json and writes the
 // "tree" and "value" fields.
 

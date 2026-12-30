@@ -2,7 +2,7 @@
 // statements and asks the oracle about them. The suite is GPL-2.0, so the
 // download, the statements and the answers stay outside of the repository.
 //
-// Usage: node tests/mysql/conformance/mysql-test.ts [directory]
+// Usage: bun tests/mysql/conformance/mysql-test.ts [directory]
 // The default directory is ~/.cache/open-grammar-mysql-test.
 
 import { execFileSync } from 'node:child_process';

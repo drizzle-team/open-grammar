@@ -1,4 +1,4 @@
-// This file is written by `npm run grammar:import` from dialects/postgres/upstream/REL_19_0/gram.y, kwlist.h and scan.l. Do not edit it.
+// This file is written by `bun run grammar:import` from dialects/postgres/upstream/REL_19_0/gram.y, kwlist.h and scan.l. Do not edit it.
 import { baseGrammar, bindsLike, choice, keyword, left, list, nonAssociative, nothing, optional, precedenceName, right, rule, sequence, token, type BaseGrammar } from '../../../generator/rules.ts';
 import * as postgres from './postgres.ts';
 

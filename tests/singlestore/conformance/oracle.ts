@@ -1,7 +1,7 @@
 // Asks a SingleStore server whether it accepts each statement of statements.json, page by page, without running the
 // statement. See tests/singlestore/conformance/README.md: nobody has run this tool yet, so its method is unchecked.
 //
-// Usage: node tests/singlestore/conformance/oracle.ts output.json
+// Usage: bun tests/singlestore/conformance/oracle.ts output.json
 // The connection comes from the environment: SINGLESTORE_HOST (default 127.0.0.1), SINGLESTORE_PORT (default 3306),
 // SINGLESTORE_USER (default root) and SINGLESTORE_PASSWORD. Nothing of it is written to a file.
 
@@ -99,7 +99,7 @@ async function chooseMethod(connection: mysql.Connection): Promise<Method> {
 async function main(): Promise<void> {
 	const output = process.argv[2];
 	if (output === undefined) {
-		throw new Error('Give the path of the output file: node tests/singlestore/conformance/oracle.ts output.json');
+		throw new Error('Give the path of the output file: bun tests/singlestore/conformance/oracle.ts output.json');
 	}
 	const pages = JSON.parse(readFileSync(new URL('statements.json', import.meta.url), 'utf8')) as PageStatements[];
 	const connection = await mysql.createConnection({

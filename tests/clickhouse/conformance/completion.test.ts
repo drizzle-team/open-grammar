@@ -4,7 +4,7 @@ import { insertedNames, joinCases, quotedNames, readBackStatement, readCompletio
 
 const oracle = readCompletionOracle();
 const missing =
-	'The stored answers have no answer for this statement. Run node tests/clickhouse/conformance/completion.ts --oracle.';
+	'The stored answers have no answer for this statement. Run bun tests/clickhouse/conformance/completion.ts --oracle.';
 
 function joinAnswer(sql: string): boolean {
 	const answer = oracle.joins[sql];

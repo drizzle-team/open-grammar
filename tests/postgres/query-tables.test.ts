@@ -156,7 +156,7 @@ test('the committed query tables equal a fresh build of the query definition', (
 	// The file stores an array in an Int16Array when its values fit, and the build gives Int32Array.
 	const plain = (value: unknown): unknown => (ArrayBuffer.isView(value) ? Array.from(value as Int32Array) : value);
 	for (const key of Object.keys(tables) as (keyof Tables)[]) {
-		assert.deepEqual(plain(queryTables[key]), plain(tables[key]), `The field ${key} differs. Run npm run generate.`);
+		assert.deepEqual(plain(queryTables[key]), plain(tables[key]), `The field ${key} differs. Run bun run generate.`);
 	}
 });
 

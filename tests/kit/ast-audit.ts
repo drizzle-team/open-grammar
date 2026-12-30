@@ -1,6 +1,6 @@
 // Checks that the AST of every statement that the parser accepts keeps the values of the source, has a valid shape and does
 // not ignore a keyword that changes the meaning, and finds the productions of the built statement kinds that no statement reaches.
-// Usage: node tests/kit/ast-audit.ts <dialect> [--kinds] [--productions] [--audit]   (all three without an option)
+// Usage: bun tests/kit/ast-audit.ts <dialect> [--kinds] [--productions] [--audit]   (all three without an option)
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -465,7 +465,7 @@ async function main(): Promise<void> {
 	});
 	const name = positionals[0];
 	if (name === undefined) {
-		throw new Error('Give the name of a dialect, for example: node tests/kit/ast-audit.ts sqlite');
+		throw new Error('Give the name of a dialect, for example: bun tests/kit/ast-audit.ts sqlite');
 	}
 	const dialect = dialects.find((item) => item.name === name);
 	if (dialect === undefined) throw new Error(`The list of dialects in dialects/index.ts has no dialect ${name}.`);

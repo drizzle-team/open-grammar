@@ -4,9 +4,9 @@ The Postgres dialect parses the SQL of PostgreSQL 19.0. Its grammar is imported 
 
 - `src/`: the dialect, and in `src/query/` the query entry point `open-grammar/postgres/query`.
 - `grammar/`: the imported rules, the grammar changes and the grammar definitions of the dialect and of the query entry point.
-- `import/`: `npm run grammar:import` (`import.ts` with the keyword reader `keywords.ts`), the production hashes and the report of the grammar checks that it writes, and `bison.ts`, which builds tables with Bison for a comparison.
+- `import/`: `bun run grammar:import` (`import.ts` with the keyword reader `keywords.ts`), the production hashes and the report of the grammar checks that it writes, and `bison.ts`, which builds tables with Bison for a comparison.
 - `upstream/REL_19_0/`: the upstream snapshot of the tag `REL_19_0`: `gram.y`, `kwlist.h`, `scan.l`, `scansup.c`, `parser.c`, the regression scripts in `regress/sql/` and `COPYRIGHT`.
-- `tools/`: the trace (`trace.ts`) and the false alarms of the name problems on the regression scripts (`names.ts`). `node tests/kit/ast-audit.ts postgres` reports the coverage of the AST builders.
+- `tools/`: the trace (`trace.ts`) and the false alarms of the name problems on the regression scripts (`names.ts`). `bun tests/kit/ast-audit.ts postgres` reports the coverage of the AST builders.
 
 The tests are in `tests/postgres/`. `tests/postgres/conformance/` compares the parser with the raw parser of Postgres 19.0 in PGlite, and its README describes the corpus.
 
@@ -17,14 +17,14 @@ The snapshot is of the tag `REL_19_0`. The oracle of the tests is PGlite, the de
 ## Where the rules live
 
 ```
-gram.y + kwlist.h + scan.l  --npm run grammar:import-->  dialects/postgres/grammar/postgres.ts   --npm run generate-->  tables
+gram.y + kwlist.h + scan.l  --bun run grammar:import-->  dialects/postgres/grammar/postgres.ts   --bun run generate-->  tables
                                                          dialects/postgres/grammar/changes/*.ts  --'
 ```
 
-- `dialects/postgres/grammar/postgres.ts` holds the imported rules. `npm run grammar:import` writes it from `dialects/postgres/upstream/REL_19_0/gram.y`, `kwlist.h` and `scan.l`. Nobody edits this file: `tests/generator/grammar-import.test.ts` fails when it differs from a new import. A new Postgres version is a new import that overwrites it.
+- `dialects/postgres/grammar/postgres.ts` holds the imported rules. `bun run grammar:import` writes it from `dialects/postgres/upstream/REL_19_0/gram.y`, `kwlist.h` and `scan.l`. Nobody edits this file: `tests/generator/grammar-import.test.ts` fails when it differs from a new import. A new Postgres version is a new import that overwrites it.
 - `dialects/postgres/grammar/changes/` holds our grammar changes, and `dialects/postgres/grammar/index.ts` lists them. The list is empty today, so the directory does not exist.
 - `dialects/postgres/grammar/index.ts` defines the grammar of the Postgres dialect: the imported rules with our changes. `dialects/postgres/grammar/query.ts` defines the query entry point.
-- `npm run generate` builds the tables from these files. It never reads `dialects/postgres/upstream/`.
+- `bun run generate` builds the tables from these files. It never reads `dialects/postgres/upstream/`.
 
 ## The layout of the imported file
 
@@ -45,7 +45,7 @@ export const grammar = defineGrammar({ base: postgres, statements: [SelectStmt, 
 
 - All tokens stay declared, because the keyword lists name them. The command reports how many tokens a rule of Postgres uses, but only the keyword category rules of the subset: 234 for the subset above. Four of them are the start tokens of the PL/pgSQL modes, and the others are keywords.
 - A rule keeps all its productions in their order, so the grammar checks and the AST builders work on a subset unchanged. The AST builders find a production by its text, which they read from the tables of the dialect. The grammar checks find it by its index in gram.y, which a subset keeps.
-- `npm run generate` builds the tables of each dialect, and `npm run generate -- postgres` the Postgres tables and the tables of the query entry point. `tests/postgres/query-tables.test.ts` compares the query tables with Bison on `gram.y` with the same alternatives removed.
+- `bun run generate` builds the tables of each dialect, and `bun run generate postgres` the Postgres tables and the tables of the query entry point. `tests/postgres/query-tables.test.ts` compares the query tables with Bison on `gram.y` with the same alternatives removed.
 
 ## The dialect object
 
@@ -78,8 +78,8 @@ A change that removes alternatives before others, or that replaces a rule, moves
 
 ## A new Postgres version
 
-1. Copy the new upstream files into `dialects/postgres/upstream/`, then run `npm run grammar:import` and `npm run generate`. A change set that quotes alternatives that no longer exist stops the build with the alternatives that the rule has now.
+1. Copy the new upstream files into `dialects/postgres/upstream/`, then run `bun run grammar:import` and `bun run generate`. A change set that quotes alternatives that no longer exist stops the build with the alternatives that the rule has now.
 2. For each hand port whose hash test fails, review the diff against its port, then record the new hash. The hand ports are the lexer, the token filter, the splitter and the grammar checks, and each records the hash of the upstream text that it was ported from.
 3. Review the grammar checks and the design of the AST nodes against the new version, as ADR 0001 and ADR 0003 require.
-4. Run `node tests/postgres/conformance/split-regress.ts` and `node tests/postgres/conformance/oracle.ts` to build the corpus and its oracle again, then `node tests/postgres/conformance/report.ts`. Each new difference needs a fix or a reason.
+4. Run `bun tests/postgres/conformance/split-regress.ts` and `bun tests/postgres/conformance/oracle.ts` to build the corpus and its oracle again, then `bun tests/postgres/conformance/report.ts`. Each new difference needs a fix or a reason.
 5. Replace the old version in the docs and in NOTICE.

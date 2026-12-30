@@ -1,4 +1,4 @@
-# What Lemon reports for dialects/sqlite/upstream/version-3.55.0/parse.y without -D options. Written by node dialects/sqlite/import/lemon.ts. Do not edit it.
+# What Lemon reports for dialects/sqlite/upstream/version-3.55.0/parse.y without -D options. Written by bun dialects/sqlite/import/lemon.ts. Do not edit it.
 
 ## Statistics
 terminal symbols 187

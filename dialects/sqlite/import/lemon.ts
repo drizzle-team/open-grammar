@@ -2,7 +2,7 @@
 // the statistics, the symbols in Lemon's order and each rule with its precedence symbol.
 // tests/sqlite/grammar.test.ts compares the import with this report, so the test needs no Lemon.
 //
-// node dialects/sqlite/import/lemon.ts <lemon binary> <lempar.c>
+// bun dialects/sqlite/import/lemon.ts <lemon binary> <lempar.c>
 //
 // Build Lemon from tool/lemon.c of the same SQLite tag: cc -O1 -o lemon lemon.c
 
@@ -17,7 +17,7 @@ export const lemonReportFile = 'dialects/sqlite/import/lemon.txt';
 
 const [lemonPath, lemparPath] = process.argv.slice(2).map((path) => resolve(path));
 if (lemonPath === undefined || lemparPath === undefined) {
-	console.error('node dialects/sqlite/import/lemon.ts <lemon binary> <lempar.c>');
+	console.error('bun dialects/sqlite/import/lemon.ts <lemon binary> <lempar.c>');
 	process.exit(2);
 }
 const dir = mkdtempSync(join(tmpdir(), 'lemon-report-'));
@@ -32,7 +32,7 @@ try {
 		...report.slice(report.indexOf('\nRules:\n')).matchAll(/^\s*\d+: (.*?\.)(?: \[(\w+) precedence=\d+\])?$/gm),
 	].map((match) => (match[2] === undefined ? match[1] : `${match[1]} [${match[2]}]`));
 	const lines = [
-		`# What Lemon reports for ${sqliteUpstreamName}/parse.y without -D options. Written by node dialects/sqlite/import/lemon.ts. Do not edit it.`,
+		`# What Lemon reports for ${sqliteUpstreamName}/parse.y without -D options. Written by bun dialects/sqlite/import/lemon.ts. Do not edit it.`,
 		'',
 		'## Statistics',
 		...statistics

@@ -1,9 +1,9 @@
 // Compares the name problems of the MySQL dialect with a MySQL server on the queries and writes of the corpus.
 // See "Name problems" in tests/mysql/conformance/README.md for the method.
 //
-// node tests/mysql/conformance/names.ts --oracle   asks the server and writes tests/mysql/conformance/names-oracle.json
-// node tests/mysql/conformance/names.ts            prints the counts and every difference
-// node tests/mysql/conformance/names.ts --write    writes the false problems to tests/mysql/conformance/name-differences.json,
+// bun tests/mysql/conformance/names.ts --oracle   asks the server and writes tests/mysql/conformance/names-oracle.json
+// bun tests/mysql/conformance/names.ts            prints the counts and every difference
+// bun tests/mysql/conformance/names.ts --write    writes the false problems to tests/mysql/conformance/name-differences.json,
 //                                             with the reasons of the entries that the file already has
 
 import { readFileSync, writeFileSync } from 'node:fs';

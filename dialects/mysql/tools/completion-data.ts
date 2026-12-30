@@ -1,7 +1,7 @@
 // Writes the names that the MySQL completion offers into dialects/mysql/src/completion/data.ts, from the servers of
 // tests/mysql/conformance/servers.ts.
 //
-// node dialects/mysql/tools/completion-data.ts
+// bun dialects/mysql/tools/completion-data.ts
 //
 // - The functions are the topics of the help tables (mysql.help_topic) in the categories of functions, kept when the server
 //   takes a call of it: PREPARE of `SELECT name()`, `name(1)` or `name(1, 2)` succeeds or
@@ -135,7 +135,7 @@ const list = (names: readonly string[]): string => {
 
 writeFileSync(
 	join(repositoryDir, 'dialects', 'mysql', 'src', 'completion', 'data.ts'),
-	`// This file is written by \`node dialects/mysql/tools/completion-data.ts\` from the servers ${
+	`// This file is written by \`bun dialects/mysql/tools/completion-data.ts\` from the servers ${
 		versions.join(', ')
 	}. Do not edit it.
 

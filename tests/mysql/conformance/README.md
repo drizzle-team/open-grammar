@@ -297,7 +297,7 @@ and counts them by kind.
   syntax error. The parser takes `?` as a parameter of a prepared
   statement, so a syntax error at a `?` counts as accepted.
 
-`node tests/mysql/conformance/conformance.ts [answers.json]` prints the new
+`bun tests/mysql/conformance/conformance.ts [answers.json]` prints the new
 differences, for the repository data or for the answers of mysql-test.
 On the answers of `mysql-9.7.4`, all 178,432 statements are compared, and
 the parser agrees with the servers on all of them but two: an empty text,
@@ -405,8 +405,8 @@ after it. `t.a` of two tables named `t`, where neither has `a`, is an unknown co
 the document. For ALTER JSON DUALITY VIEW of a missing view, the server reports the view first.
 
 ```sh
-node tests/mysql/conformance/names.ts --oracle
-node tests/mysql/conformance/names.ts [--write]
+bun tests/mysql/conformance/names.ts --oracle
+bun tests/mysql/conformance/names.ts [--write]
 ```
 
 ## Completion
@@ -433,23 +433,23 @@ lacks. A change of the completion that offers other names needs a new run.
   puts into backticks does not read back without them in some version.
 
 ```sh
-node tests/mysql/conformance/completion.ts --oracle
+bun tests/mysql/conformance/completion.ts --oracle
 ```
 
 ## Regenerate
 
 ```sh
-node tests/mysql/conformance/port.ts [download directory]
-node tests/mysql/conformance/oracle.ts tests/mysql/conformance/ported.json tests/mysql/conformance/ported-oracle.json
-node tests/mysql/conformance/oracle.ts tests/mysql/conformance/extra.sql.json tests/mysql/conformance/extra-oracle.json
-node tests/mysql/conformance/oracle.ts tests/mysql/conformance/definition.sql.json tests/mysql/conformance/definition-oracle.json
-node tests/mysql/conformance/oracle.ts tests/mysql/conformance/programs.sql.json tests/mysql/conformance/programs-oracle.json
-node tests/mysql/conformance/keywords.ts
-node tests/mysql/conformance/structure.ts
-node tests/mysql/conformance/completion.ts --oracle
-node dialects/mysql/tools/completion-data.ts
-node tests/mysql/conformance/mysql-test.ts [download directory]
-node dialects/mysql/tools/summary.ts [version]
+bun tests/mysql/conformance/port.ts [download directory]
+bun tests/mysql/conformance/oracle.ts tests/mysql/conformance/ported.json tests/mysql/conformance/ported-oracle.json
+bun tests/mysql/conformance/oracle.ts tests/mysql/conformance/extra.sql.json tests/mysql/conformance/extra-oracle.json
+bun tests/mysql/conformance/oracle.ts tests/mysql/conformance/definition.sql.json tests/mysql/conformance/definition-oracle.json
+bun tests/mysql/conformance/oracle.ts tests/mysql/conformance/programs.sql.json tests/mysql/conformance/programs-oracle.json
+bun tests/mysql/conformance/keywords.ts
+bun tests/mysql/conformance/structure.ts
+bun tests/mysql/conformance/completion.ts --oracle
+bun dialects/mysql/tools/completion-data.ts
+bun tests/mysql/conformance/mysql-test.ts [download directory]
+bun dialects/mysql/tools/summary.ts [version]
 ```
 
 The port needs the mysql-test download, because it removes the statements

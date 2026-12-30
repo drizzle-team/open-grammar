@@ -1,7 +1,7 @@
 // Compares the name problems of the SQLite dialect with SQLite on the statements of the conformance corpus.
 //
-// node tests/sqlite/conformance/names.ts            prints the counts and every difference
-// node tests/sqlite/conformance/names.ts --write    writes the false problems to tests/sqlite/conformance/name-differences.json,
+// bun tests/sqlite/conformance/names.ts            prints the counts and every difference
+// bun tests/sqlite/conformance/names.ts --write    writes the false problems to tests/sqlite/conformance/name-differences.json,
 //                                              with the reasons of the entries that the file already has
 //
 // The statements of each test file run in their own in-memory database of tests/sqlite/conformance/database.ts, in the order of the

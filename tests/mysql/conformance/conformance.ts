@@ -1,7 +1,7 @@
 // Compares the MySQL parser with the answers of the servers. The conformance test uses it on the data of
 // tests/mysql/conformance/, and a local run uses it on the answers of mysql-test.
 //
-// Usage: node tests/mysql/conformance/conformance.ts [answers.json]
+// Usage: bun tests/mysql/conformance/conformance.ts [answers.json]
 // Without an argument it prints the differences of the repository data. With the answers file that
 // tests/mysql/conformance/mysql-test.ts writes, it prints the counts and the differences of that run.
 

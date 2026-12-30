@@ -1,8 +1,8 @@
 // Writes the answers of libSQL into tests/libsql/conformance/oracle.json, and prints where the libSQL dialect differs from them.
 //
-// node tests/libsql/conformance/oracle.ts <directory>
+// bun tests/libsql/conformance/oracle.ts <directory>
 //
-// The directory holds the npm package `libsql` in node_modules (`npm install --prefix <directory> libsql`). The package runs
+// The directory holds the npm package `libsql` in node_modules (`bun add --cwd <directory> libsql`). The package runs
 // libSQL in the process, and it is no dependency of this repository. Its libSQL is a release on SQLite 3.45.1, so the file
 // holds only statements whose syntax that release and the dialect share. Each answer is true when `prepare` passes the parser
 // of libSQL, or the message of the parser. An error after the parse, such as `no such table` or a missing WebAssembly runtime
@@ -38,7 +38,7 @@ interface PreparingDatabase {
 
 if (import.meta.main) {
 	const dir = process.argv[2];
-	if (dir === undefined) throw new Error('Give the directory in which `npm install libsql` ran.');
+	if (dir === undefined) throw new Error('Give the directory in which `bun add libsql` ran.');
 	const Database = createRequire(join(dir, 'package.json'))('libsql') as new(path: string) => PreparingDatabase;
 	const answers = readAnswers().map(([sql]): LibsqlAnswer => {
 		try {

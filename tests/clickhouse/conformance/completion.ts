@@ -1,7 +1,7 @@
 // Checks the names that the ClickHouse completion offers against the server, with answers that the server gave before.
 // See "Completion" in tests/clickhouse/conformance/README.md.
 //
-// node tests/clickhouse/conformance/completion.ts --oracle   asks the server and writes completion-oracle.json
+// bun tests/clickhouse/conformance/completion.ts --oracle   asks the server and writes completion-oracle.json
 //
 // tests/clickhouse/conformance/completion.test.ts reads the answers. It needs an answer for each statement that it asks
 // about, so a change of the completion that offers other names needs a new run of the oracle.

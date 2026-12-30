@@ -4,20 +4,20 @@ The SQLite dialect parses the SQL of SQLite 3.55.0 in its default build. Its gra
 
 - `src/`: the dialect.
 - `grammar/`: the imported rules `sqlite.ts`, the change set `changes/statement.ts` and the grammar definition `index.ts`.
-- `import/`: `npm run grammar:import:sqlite` (`import.ts`), the Lemon report `lemon.txt` and the program `lemon.ts` that writes it.
+- `import/`: `bun run grammar:import:sqlite` (`import.ts`), the Lemon report `lemon.txt` and the program `lemon.ts` that writes it.
 - `upstream/version-3.55.0/`: the upstream snapshot of the tag `version-3.55.0`: `complete.c`, `global.c`, `parse.y`, `tokenize.c`, `mkkeywordhash.c` and `LICENSE.md`.
-- `tools/`: the program that writes the built-in functions of the completion (`completion-data.ts`). `node tests/kit/ast-audit.ts sqlite` runs the audit of the AST builders.
+- `tools/`: the program that writes the built-in functions of the completion (`completion-data.ts`). `bun tests/kit/ast-audit.ts sqlite` runs the audit of the AST builders.
 
 The tests are in `tests/sqlite/`. libSQL is a dialect of its own on this one, in `dialects/libsql/`.
 
 ## The grammar
 
 ```
-parse.y  --npm run grammar:import:sqlite-->  dialects/sqlite/grammar/sqlite.ts            --npm run generate -- sqlite-->  dialects/sqlite/src/generated/tables.ts
+parse.y  --bun run grammar:import:sqlite-->  dialects/sqlite/grammar/sqlite.ts            --bun run generate sqlite-->  dialects/sqlite/src/generated/tables.ts
                                              dialects/sqlite/grammar/changes/*.ts  --'
 ```
 
-`npm run grammar:import:sqlite` (`dialects/sqlite/import/import.ts`) reads `dialects/sqlite/upstream/version-3.55.0/parse.y` and writes `dialects/sqlite/grammar/sqlite.ts` in the rule format of `docs/dialects.md`, with the guarantees of the Postgres import: the order and the comments of parse.y outside the C code, and nobody edits the file. `tests/sqlite/grammar.test.ts` fails when the file differs from a new import or loses a comment. The import keeps the parts of `%ifdef`, `%ifndef` and `%if` for the default build, in which no option macro is defined: the ordered-set aggregates and `SQLITE_ENABLE_UPDATE_DELETE_LIMIT` are out, and every `SQLITE_OMIT_` part is in.
+`bun run grammar:import:sqlite` (`dialects/sqlite/import/import.ts`) reads `dialects/sqlite/upstream/version-3.55.0/parse.y` and writes `dialects/sqlite/grammar/sqlite.ts` in the rule format of `docs/dialects.md`, with the guarantees of the Postgres import: the order and the comments of parse.y outside the C code, and nobody edits the file. `tests/sqlite/grammar.test.ts` fails when the file differs from a new import or loses a comment. The import keeps the parts of `%ifdef`, `%ifndef` and `%if` for the default build, in which no option macro is defined: the ordered-set aggregates and `SQLITE_ENABLE_UPDATE_DELETE_LIMIT` are out, and every `SQLITE_OMIT_` part is in.
 
 The forms for the parts of Lemon:
 
@@ -27,7 +27,7 @@ The forms for the parts of Lemon:
 - `%fallback ID A B` is `export const fallbacks = fallback(ID, A, B)`, `%wildcard ANY` is `wildcard: ANY`, and `conflictRules: 'lemon'` gives the rules of Lemon: a rule takes the precedence of its left-most terminal that has one, and a reduce/reduce conflict goes to the rule with the higher precedence. `%nonassoc` works as in Bison; the SQLite grammar has no conflict where it matters.
 - A token is declared at its first place in parse.y, so the tokens have the numbers of Lemon. The rule `with` has a reserved word as its name, so its constant is `with_`, and `rule(..., 'with')` gives the rule its name.
 
-`tests/sqlite/grammar.test.ts` compares the imported rules with `dialects/sqlite/import/lemon.txt`, which `node dialects/sqlite/import/lemon.ts <lemon> <lempar.c>` writes from Lemon built from `tool/lemon.c` of the same tag: the 186 terminals in the order of Lemon, the nonterminals, each of the 412 rules expanded into its productions with the precedence that Lemon gives it, and no conflict that precedence does not resolve. Lemon also counts `part_opt`, which only `%type` names. The builder makes 946 states and Lemon 600, because Lemon folds a shift and a reduce into one action, and the expanded multiterminals add states.
+`tests/sqlite/grammar.test.ts` compares the imported rules with `dialects/sqlite/import/lemon.txt`, which `bun dialects/sqlite/import/lemon.ts <lemon> <lempar.c>` writes from Lemon built from `tool/lemon.c` of the same tag: the 186 terminals in the order of Lemon, the nonterminals, each of the 412 rules expanded into its productions with the precedence that Lemon gives it, and no conflict that precedence does not resolve. Lemon also counts `part_opt`, which only `%type` names. The builder makes 946 states and Lemon 600, because Lemon folds a shift and a reduce into one action, and the expanded multiterminals add states.
 
 The grammar of parse.y reads a list of statements, each with its `;` (`ecmd ::= cmdx SEMI`). The core parses one statement at a time and keeps its terminator apart from the tree, for every dialect. The change set `dialects/sqlite/grammar/changes/statement.ts` therefore replaces the start rule `input` with one statement, which can be empty, and the build removes `cmdlist` and `ecmd`. This keeps the core free of a flag for one dialect, and the CST of a statement, the splitter, the document and the editor work the same for all dialects. At the end of a statement without `;`, SQLite reads an empty `;` and reports `incomplete input`; the SQLite dialect gives that message for an error at the end of the input. The SQLite tables have 940 states and 461 rules.
 
@@ -37,11 +37,11 @@ The hand ports of `dialects/sqlite/src/` record the hashes of their upstream fil
 
 ## A new SQLite version
 
-1. Set `sqliteVersion` in `dialects/sqlite/import/import.ts`, and install the package of that version: `npm install --save-dev --save-exact @sqlite.org/sqlite-wasm@<version>-build<n>`.
+1. Set `sqliteVersion` in `dialects/sqlite/import/import.ts`, and install the package of that version: `bun add --dev --exact @sqlite.org/sqlite-wasm@<version>-build<n>`.
 2. `git mv` the directory `dialects/sqlite/upstream/version-<old>` to the new version, and copy `src/complete.c`, `src/global.c`, `src/parse.y`, `src/tokenize.c`, `tool/mkkeywordhash.c` and `LICENSE.md` of the tag into it.
-3. Run `npm run grammar:import:sqlite`, `npm run generate -- sqlite libsql`. Build Lemon from `tool/lemon.c` of the tag and run `node dialects/sqlite/import/lemon.ts <lemon> tool/lempar.c`.
+3. Run `bun run grammar:import:sqlite`, `bun run generate sqlite libsql`. Build Lemon from `tool/lemon.c` of the tag and run `bun dialects/sqlite/import/lemon.ts <lemon> tool/lempar.c`.
 4. For each file whose hash test fails, review the diff against its port, then record the new hash. Also diff the C functions that the header of `dialects/sqlite/src/checks/index.ts` names, because they have no hash.
-5. Build the corpus from `test/*.test` of the tag, as its README shows, with a Node whose `node:sqlite` has FTS3, FTS4 and Geopoly, such as Node 24.19.0, then run `node tests/sqlite/conformance/oracle.ts --report`, `node tests/sqlite/conformance/names.ts --write` and `node dialects/sqlite/tools/completion-data.ts`. Each new difference needs a fix or a reason.
+5. Build the corpus from `test/*.test` of the tag, as its README shows, with a Node whose `node:sqlite` has FTS3, FTS4 and Geopoly, such as Node 24.19.0, then run `node tests/sqlite/conformance/oracle.ts --report`, `bun tests/sqlite/conformance/names.ts --write` and `bun dialects/sqlite/tools/completion-data.ts`. Each new difference needs a fix or a reason.
 6. Check the pragma data of `dialects/sqlite/src/summary.ts` and `dialects/sqlite/src/completion/marks.ts`, which is kept by hand. The package lacks the pragmas `encoding`, `default_cache_size` and `lock_proxy_file`, so the data keeps them without a check.
 7. Replace the old version in the docs and in NOTICE.
 

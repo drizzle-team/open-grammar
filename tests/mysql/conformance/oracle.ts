@@ -3,7 +3,7 @@
 // for the method and the reasons. The MariaDB oracle uses the same method
 // with its own target (tests/mariadb/conformance/oracle.ts).
 //
-// Usage: node tests/mysql/conformance/oracle.ts input.json output.json
+// Usage: bun tests/mysql/conformance/oracle.ts input.json output.json
 // The input is a JSON list of objects with a "sql" field and an optional
 // "sqlMode" field. The output has one object per statement with one answer
 // per server version.
@@ -524,5 +524,5 @@ export async function main(target: OracleTarget, usage: string) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-	await main(mysqlTarget, 'Usage: node tests/mysql/conformance/oracle.ts input.json output.json');
+	await main(mysqlTarget, 'Usage: bun tests/mysql/conformance/oracle.ts input.json output.json');
 }

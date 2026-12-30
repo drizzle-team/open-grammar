@@ -18,7 +18,6 @@
 		".beads",
 		".claude",
 		"test",
-		"**/package-lock.json",
 		"dialects/*/upstream",
 		"dialects/**/generated",
 		"dialects/postgres/grammar/postgres.ts",

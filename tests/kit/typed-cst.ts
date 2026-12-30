@@ -14,7 +14,7 @@ export async function assertCstTypesAreFresh(dialect: string): Promise<void> {
 	const { tables } = buildTables(compileGrammar(await loadDefinition(`dialects/${dialect}/grammar/index.ts`)).grammar);
 	const [header] = generatedText.split('\n');
 	const typesModule = /from '([^']+)'/.exec(generatedText)![1];
-	assert.ok(renderCstTypesModule(tables, header, typesModule) === generatedText, 'Run npm run generate.');
+	assert.ok(renderCstTypesModule(tables, header, typesModule) === generatedText, 'Run bun run generate.');
 }
 
 /** The type names of a tuple or a union. A token whose name holds the separator gets another spelling before the split. */

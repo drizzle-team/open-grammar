@@ -1,0 +1,9 @@
+[test]
+root = "tests"
+# The script test:node of package.json runs these files.
+# package.test.ts loads the built package in Node. The two format tests expect the call stack limit of V8.
+pathIgnorePatterns = [
+	"**/tests/package/package.test.ts",
+	"**/tests/duckdb/format.test.ts",
+	"**/tests/mssql/format.test.ts",
+]

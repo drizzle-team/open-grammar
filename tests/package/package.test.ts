@@ -125,15 +125,14 @@ test('the query entry point imports no completion, knowledge, name problem, high
 	);
 });
 
-/** The repository files with bytes in an esbuild bundle of the source, or null when esbuild cannot run. esbuild is not a dependency, so npx runs it. */
+/** The repository files with bytes in an esbuild bundle of the source, or null when esbuild cannot run. esbuild is not a dependency, so bunx runs it. */
 function bundledFiles(source: string): string[] | null {
 	const dir = mkdtempSync(join(tmpdir(), 'open-grammar-bundle-'));
 	try {
 		writeFileSync(join(dir, 'consumer.ts'), source);
 		const metafile = join(dir, 'meta.json');
 		try {
-			execFileSync('npx', [
-				'--yes',
+			execFileSync('bunx', [
 				'esbuild',
 				join(dir, 'consumer.ts'),
 				'--bundle',

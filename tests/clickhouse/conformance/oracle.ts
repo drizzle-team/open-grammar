@@ -2,7 +2,7 @@
 // statement of a corpus file, without running the statement. See
 // tests/clickhouse/conformance/README.md for the method and the reasons.
 //
-// Usage: node tests/clickhouse/conformance/oracle.ts input.json output.json
+// Usage: bun tests/clickhouse/conformance/oracle.ts input.json output.json
 // The input is a JSON list of objects with a "sql" field and an optional
 // "settings" field. The output has one answer per statement.
 
@@ -240,7 +240,7 @@ export function writeJsonLines(path: string, items: readonly unknown[]) {
 async function main() {
 	const [inputPath, outputPath] = process.argv.slice(2).map((path) => resolve(path));
 	if (!inputPath || !outputPath) {
-		throw new Error('Usage: node tests/clickhouse/conformance/oracle.ts input.json output.json');
+		throw new Error('Usage: bun tests/clickhouse/conformance/oracle.ts input.json output.json');
 	}
 	const statements: Statement[] = JSON.parse(readFileSync(inputPath, 'utf8'));
 	await withJudge(async ({ judge }) => {

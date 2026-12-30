@@ -7,7 +7,7 @@
 // passed the raw parser. Any other error comes from the raw parser, so the
 // statement never runs and cannot change the session.
 //
-// Usage: node tests/postgres/conformance/oracle.ts [input.json] [output.json]
+// Usage: bun tests/postgres/conformance/oracle.ts [input.json] [output.json]
 // The input is a JSON list of objects with a "sql" field. The defaults are
 // tests/postgres/conformance/corpus.json and tests/postgres/conformance/oracle.json.
 

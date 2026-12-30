@@ -15,7 +15,7 @@ The corpus measures the parser against both parsers of DuckDB 2.0.1: the PEG par
 
 ## The operators
 
-`structure.json` holds the trees that both parsers give for `SELECT <expression>` through `json_serialize_sql`, with each operator call in parentheses: each pair of operators of the same or of neighboring levels of `expression.gram` in three groupings, each prefix and postfix operator with each binary operator, and the arrow `->` against each level. `structure.ts` writes it: `node tests/duckdb/conformance/structure.ts <extension directory>`, with the extension directory of the build below. `run.test.ts` compares the grouping of the CST of two cases with the same tokens: they must group in the same way exactly when the PEG parser gives the same tree. Where the PEG parser rejects one of the two texts, the legacy parser decides, and also for an expression with `->` that the two parsers read in different ways, because the parser binds the arrow as the legacy parser does.
+`structure.json` holds the trees that both parsers give for `SELECT <expression>` through `json_serialize_sql`, with each operator call in parentheses: each pair of operators of the same or of neighboring levels of `expression.gram` in three groupings, each prefix and postfix operator with each binary operator, and the arrow `->` against each level. `structure.ts` writes it: `bun tests/duckdb/conformance/structure.ts <extension directory>`, with the extension directory of the build below. `run.test.ts` compares the grouping of the CST of two cases with the same tokens: they must group in the same way exactly when the PEG parser gives the same tree. Where the PEG parser rejects one of the two texts, the legacy parser decides, and also for an expression with `->` that the two parsers read in different ways, because the parser binds the arrow as the legacy parser does.
 
 ## How the corpus is built
 
@@ -23,9 +23,9 @@ The corpus measures the parser against both parsers of DuckDB 2.0.1: the PEG par
 git clone --filter=blob:none --sparse https://github.com/duckdb/duckdb.git duckdb
 git -C duckdb sparse-checkout set test/sql
 git -C duckdb checkout v2.0.1
-node tests/duckdb/conformance/oracle.ts duckdb <scratch directory>/full.json
-node tests/duckdb/conformance/oracle.ts --report
-node tests/duckdb/conformance/oracle.ts --peg-only
+bun tests/duckdb/conformance/oracle.ts duckdb <scratch directory>/full.json
+bun tests/duckdb/conformance/oracle.ts --report
+bun tests/duckdb/conformance/oracle.ts --peg-only
 ```
 
 `tests/duckdb/conformance/oracle.ts` reads the statements of each test file as the sqllogictest parser of DuckDB does: the lines after `statement` and `query` up to an empty line, a line that starts with `#`, or `----`. A `loop` takes its first value, because its values are numbers. A `foreach` takes each of its values, with the groups such as `<integral>` and `<all_types_columns>`, and without a value that `!value` removes. Two `foreach` lines take the values of a variable of the test runner (`<variable:...>`), which the tool keeps as text. The tool replaces no other part of the text, such as `{TEST_DIR}` or `__TEST_DIR__`: they stand in strings, and both parsers read the same text. It reads no `include` file, because each included file is a test file of its own. Each statement text is kept once. Both parsers answer with `json_serialize_sql`, which parses the text and runs nothing. Each parser runs in a child process, because DuckDB can stop the process on the two statements of `test/sql/parser/test_deep_expression_nesting.test`, which nest an expression 1,000 levels deep. It does not do so on each run, so a build has none, one or two of them, and a statement on which it stops has no answer.
@@ -37,7 +37,7 @@ The full set has about 89,086 statements and 18 MB, so the tool writes it to the
 ## The format
 
 ```sh
-node tests/duckdb/conformance/oracle.ts --format <scratch directory>/duckdb-extensions [<scratch directory>/full.json]
+bun tests/duckdb/conformance/oracle.ts --format <scratch directory>/duckdb-extensions [<scratch directory>/full.json]
 ```
 
 The command formats each statement that a parser of DuckDB parses, with each option set of the corpus check of the format and with lower case keywords, and asks both parsers about each format that changes the text. It reads the stored corpus, or the full set of the path. For a statement that `json_serialize_sql` serializes, the tree of the format must equal the tree of the source, without the positions and with the case of each name. For the other statements, each parser must give the format the answer of the source, apart from the position of a syntax error and the case of the keyword that its message quotes. The extension directory is the one of the build, so the command needs the network only when the directory has no extension `legacy_parser` yet. A format on which DuckDB stops the process has no answer, and the command counts it. DuckDB 2.0.1 finds no difference: on the stored corpus, 104,088 formats change the text and 66,251 of them have a tree, and on the full set 230,289 formats change the text and 143,386 of them have a tree. DuckDB stops on a format of a statement of `test/sql/parser/test_deep_expression_nesting.test` on some runs.

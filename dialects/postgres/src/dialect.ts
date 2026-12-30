@@ -12,7 +12,7 @@ import { splitStatements } from './split.ts';
 import { createRecoveryCosts, describeSyntaxError, filterWithReadEnd } from './token-filter.ts';
 
 export interface PostgresDialectOptions {
-	/** The tables of a grammar with grammar changes, as `node generator/main.ts --grammar <file>` writes them. */
+	/** The tables of a grammar with grammar changes, as `bun generator/main.ts --grammar <file>` writes them. */
 	readonly tables: Tables;
 	/** All keywords of the grammar, the Postgres keywords included. The default is the Postgres keyword list. */
 	readonly keywords?: readonly Keyword[];

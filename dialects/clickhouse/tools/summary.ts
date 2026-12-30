@@ -1,6 +1,6 @@
 // Checks the statement summary of ClickHouse on the pinned server of tests/clickhouse/conformance/servers.ts.
 //
-// node dialects/clickhouse/tools/summary.ts
+// bun dialects/clickhouse/tools/summary.ts
 //
 // - Two users have all the privileges of the default user, one with readonly = 1 and one with readonly = 2, and limits of
 //   time, rows and memory, so that a query of the corpus ends soon.

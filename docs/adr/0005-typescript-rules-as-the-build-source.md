@@ -7,7 +7,7 @@ status: accepted
 ADR 0004 builds the tables from `gram.y` directly. We decided that the syntax rules are TypeScript, and that the build reads only TypeScript. For each new Postgres version, an import writes the rules of `gram.y`, `kwlist.h` and `scan.l` into one file, `dialects/postgres/grammar/postgres.ts`. Nobody edits this file. Our own changes and extensions are change sets in other TypeScript files, which add, replace or remove rules, alternatives, keywords and precedence levels. A dialect combines the imported rules with any number of change sets.
 
 ```
-gram.y + kwlist.h + scan.l  --npm run grammar:import-->  dialects/postgres/grammar/postgres.ts   --npm run generate-->  tables
+gram.y + kwlist.h + scan.l  --bun run grammar:import-->  dialects/postgres/grammar/postgres.ts   --bun run generate-->  tables
                                                          dialects/postgres/grammar/changes/*.ts  --'
 ```
 

@@ -27,13 +27,13 @@ The phrases of SYSTEM and of the forms of SHOW in `src/checks/phrases.ts` are th
 
 1. Set the tag in `tests/clickhouse/conformance/servers.ts` and run the tools of `tests/clickhouse/conformance/README.md`: `port.ts` checks the hashes of the files of the split and writes the full set of statements.
 2. Compare the files of the table above with the hashes in `src/lexer.ts`. Review the port against a file that changed, then record its new hash.
-3. Run `node tests/clickhouse/conformance/compare.ts`, which compares the parser with the judge on the full set, and read the changes of `src/Parsers` for each new difference.
+3. Run `bun tests/clickhouse/conformance/compare.ts`, which compares the parser with the judge on the full set, and read the changes of `src/Parsers` for each new difference.
 4. Ask the judge for `SYSTEM FOO` and `SHOW FOO`, and update `src/checks/phrases.ts` with the lists of its messages.
 
 ## The grammar
 
 ```
-dialects/clickhouse/grammar/*.ts  --'  dialects/clickhouse/grammar/clickhouse.ts  --npm run generate:clickhouse-->  dialects/clickhouse/src/generated/tables.ts
+dialects/clickhouse/grammar/*.ts  --'  dialects/clickhouse/grammar/clickhouse.ts  --bun run generate:clickhouse-->  dialects/clickhouse/src/generated/tables.ts
 ```
 
 The rules are split into files by topic: `tokens.ts` (the tokens of the lexer and of the token filter), `keywords.ts` (the words that the grammar branches on), `names.ts`, `expressions.ts` (the rule `expression` with the precedence levels, the calls with keywords in their arguments, CASE and INTERVAL), `types.ts`, `queries.ts` (SELECT, set operations, FROM, joins, windows, the pipe syntax and the output clauses), `writes.ts` (INSERT, DELETE, UPDATE), `tables.ts` (columns, table elements, storage, TTL, ALTER), `definitions.ts` (CREATE, ATTACH, DROP, DETACH, TRUNCATE, UNDROP, RENAME, EXCHANGE, indexes, functions, named collections, workloads, resources, handlers), `security.ts` (access management), `administration.ts` (EXPLAIN, DESCRIBE, EXISTS, CHECK, OPTIMIZE, KILL, SHOW, SYSTEM, BACKUP, RESTORE), `sessions.ts` (SET, USE, transactions, settings) and `statements.ts`. The tables have 0 conflicts.

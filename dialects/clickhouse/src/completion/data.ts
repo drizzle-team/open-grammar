@@ -1,4 +1,4 @@
-// This file is written by `node dialects/clickhouse/tools/completion-data.ts` from the catalog of ClickHouse 26.11.23.9. Do not edit it.
+// This file is written by `bun dialects/clickhouse/tools/completion-data.ts` from the catalog of ClickHouse 26.11.23.9. Do not edit it.
 
 /** The functions of system.functions whose name compares with its case. */
 export const caseSensitiveFunctions: readonly string[] = [

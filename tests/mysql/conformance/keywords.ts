@@ -1,7 +1,7 @@
 // Writes the keywords of each MySQL server version with their reserved flag
 // from INFORMATION_SCHEMA.KEYWORDS into tests/mysql/conformance/keywords.json.
 //
-// Usage: node tests/mysql/conformance/keywords.ts
+// Usage: bun tests/mysql/conformance/keywords.ts
 
 import type mysql from 'mysql2/promise';
 import { writeFileSync } from 'node:fs';

@@ -270,7 +270,7 @@ is compared only when the message of the judge gives one.
   `structure.json` from the CST, in the notation of `structure.ts`, and
   compares it with the tree of the judge. All 255 trees and error
   positions are equal.
-- `node tests/clickhouse/conformance/compare.ts` compares the full set
+- `bun tests/clickhouse/conformance/compare.ts` compares the full set
   that `port.ts` writes and prints the differences by the leading words of
   the statement. On the full set of 244,646 statements, of which the judge
   accepts 244,204, the parser differs on 147: 70 statements that only the
@@ -351,14 +351,14 @@ the scope and the inserted names with the answers.
 ## Regenerate
 
 ```sh
-node tests/clickhouse/conformance/port.ts [download directory]
-node tests/clickhouse/conformance/structure.ts
-node tests/clickhouse/conformance/keywords.ts [download directory]
-node tests/clickhouse/conformance/catalog.ts
-node dialects/clickhouse/tools/completion-data.ts
-node tests/clickhouse/conformance/oracle.ts input.json output.json
-node tests/clickhouse/conformance/names.ts --oracle [download directory]
-node tests/clickhouse/conformance/completion.ts --oracle
+bun tests/clickhouse/conformance/port.ts [download directory]
+bun tests/clickhouse/conformance/structure.ts
+bun tests/clickhouse/conformance/keywords.ts [download directory]
+bun tests/clickhouse/conformance/catalog.ts
+bun dialects/clickhouse/tools/completion-data.ts
+bun tests/clickhouse/conformance/oracle.ts input.json output.json
+bun tests/clickhouse/conformance/names.ts --oracle [download directory]
+bun tests/clickhouse/conformance/completion.ts --oracle
 ```
 
 The download directory must be outside of the repository. The default is

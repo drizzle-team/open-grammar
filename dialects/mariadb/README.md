@@ -19,7 +19,7 @@ comparison.
 ## The grammar
 
 ```
-dialects/mysql/grammar/index.ts + dialects/mariadb/grammar/changes/*.ts  --npm run generate -- mariadb-->  dialects/mariadb/src/generated/tables.ts
+dialects/mysql/grammar/index.ts + dialects/mariadb/grammar/changes/*.ts  --bun run generate mariadb-->  dialects/mariadb/src/generated/tables.ts
 ```
 
 The change sets by topic:
@@ -82,4 +82,4 @@ statement with a body outside of a stored program.
 1. Pin the image of the new version by tag and digest in `tests/mariadb/conformance/servers.ts`.
 2. Run the commands of "Regenerate" in `tests/mariadb/conformance/README.md`, then regenerate the keyword change set and
    `src/keywords.ts` from `keywords.json`, as `tests/mariadb/parse.test.ts` checks them.
-3. Run `npm run generate -- mariadb` and the tests, and decide each new difference.
+3. Run `bun run generate mariadb` and the tests, and decide each new difference.

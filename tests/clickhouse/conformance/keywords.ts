@@ -3,7 +3,7 @@
 // tests/clickhouse/conformance/keywords.json, and compares them with the
 // table system.keywords of the server.
 //
-// Usage: node tests/clickhouse/conformance/keywords.ts [download directory]
+// Usage: bun tests/clickhouse/conformance/keywords.ts [download directory]
 // The download is the one of port.ts.
 
 import assert from 'node:assert/strict';

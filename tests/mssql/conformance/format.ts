@@ -1,6 +1,6 @@
 // Checks the format of SQL Server on a corpus, outside of the tests.
 //
-// Usage: node tests/mssql/conformance/format.ts [--judge] [corpus.json oracle.json [server answers]]
+// Usage: bun tests/mssql/conformance/format.ts [--judge] [corpus.json oracle.json [server answers]]
 // Without --judge, the tool runs the format checks of tests/kit on the corpus, by default the full set that port.ts
 // writes to ~/.cache/open-grammar-mssql-tests. With --judge, it asks ScriptDOM for the tree of each accepted text and of
 // its format, with each option set of the format checks and with the keywords in lower case, with the setting of

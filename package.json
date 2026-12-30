@@ -23,6 +23,7 @@
 		"autocomplete"
 	],
 	"type": "module",
+	"packageManager": "bun@1.4.3",
 	"exports": {
 		"./parser": {
 			"types": "./dist/shared/parser/index.d.ts",
@@ -66,13 +67,14 @@
 	],
 	"sideEffects": false,
 	"scripts": {
-		"build": "tsc -p tsconfig.build.json && node tools/add-field-comments.ts",
-		"generate": "node tools/generate.ts",
-		"grammar:import": "node dialects/postgres/import/import.ts",
-		"grammar:import:sqlite": "node dialects/sqlite/import/import.ts",
-		"grammar:import:duckdb": "node dialects/duckdb/import/import.ts",
-		"generate:bison": "node dialects/postgres/import/bison.ts",
-		"test": "node --test \"tests/**/*.test.ts\"",
+		"build": "tsc -p tsconfig.build.json && bun tools/add-field-comments.ts",
+		"generate": "bun tools/generate.ts",
+		"grammar:import": "bun dialects/postgres/import/import.ts",
+		"grammar:import:sqlite": "bun dialects/sqlite/import/import.ts",
+		"grammar:import:duckdb": "bun dialects/duckdb/import/import.ts",
+		"generate:bison": "bun dialects/postgres/import/bison.ts",
+		"test": "bun test --parallel=4 --timeout=600000 && bun run test:node",
+		"test:node": "node --test tests/package/package.test.ts tests/duckdb/format.test.ts tests/mssql/format.test.ts",
 		"typecheck": "tsc --noEmit",
 		"lint": "oxlint",
 		"lint:check": "oxlint --max-warnings=0",

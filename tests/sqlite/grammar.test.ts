@@ -21,7 +21,7 @@ const importedText = readFileSync(join(repositoryDir, sqliteImportedFile), 'utf8
 test('the committed SQLite rules are the rules that the import writes, so nobody edited them by hand', () => {
 	assert.ok(
 		renderSqliteGrammar(parseText) === importedText,
-		`${sqliteImportedFile} differs from the import. Run npm run grammar:import:sqlite, and put your own changes into a change set.`,
+		`${sqliteImportedFile} differs from the import. Run bun run grammar:import:sqlite, and put your own changes into a change set.`,
 	);
 });
 

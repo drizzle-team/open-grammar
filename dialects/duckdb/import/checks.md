@@ -1,6 +1,6 @@
 # Grammar checks in the actions of the grammar of DuckDB
 
-This file is written by `npm run grammar:import:duckdb` from dialects/duckdb/upstream/legacy-parser-bcdf276132fe/third_party/libpg_query/grammar, assembled as scripts/generate_grammar.py of DuckDB 1.5.6 does. Do not edit it.
+This file is written by `bun run grammar:import:duckdb` from dialects/duckdb/upstream/legacy-parser-bcdf276132fe/third_party/libpg_query/grammar, assembled as scripts/generate_grammar.py of DuckDB 1.5.6 does. Do not edit it.
 
 It lists the 59 productions whose action calls `ereport`, `parser_yyerror`, `strcmp` or `pg_strcasecmp`, or a helper function of the epilogue that reports an error. A helper counts when it calls `ereport` or `parser_yyerror`, or when it calls another helper that counts.
 

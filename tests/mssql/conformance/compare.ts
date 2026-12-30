@@ -1,6 +1,6 @@
 // Compares the answers of the parser with the answers of the judges.
 //
-// Usage: node tests/mssql/conformance/compare.ts [corpus.json corpus-oracle.json [differences.json [server-oracle.json]]]
+// Usage: bun tests/mssql/conformance/compare.ts [corpus.json corpus-oracle.json [differences.json [server-oracle.json]]]
 // The default is the full set that port.ts writes to ~/.cache/open-grammar-mssql-tests, with the answers of ScriptDOM. The
 // answers of the server are optional; server-oracle.ts writes them for the full set, with null for a text not asked.
 // The tool prints the differences by the leading words of the text and writes them to the given file.

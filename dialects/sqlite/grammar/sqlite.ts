@@ -1,4 +1,4 @@
-// This file is written by `npm run grammar:import:sqlite` from dialects/sqlite/upstream/version-3.55.0/parse.y. Do not edit it.
+// This file is written by `bun run grammar:import:sqlite` from dialects/sqlite/upstream/version-3.55.0/parse.y. Do not edit it.
 import { baseGrammar, bindsLike, choice, continueRule, fallback, left, list, nonAssociative, nothing, optional, right, rule, sequence, token, type BaseGrammar } from '../../../generator/rules.ts';
 import * as sqlite from './sqlite.ts';
 

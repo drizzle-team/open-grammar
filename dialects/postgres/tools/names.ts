@@ -7,8 +7,8 @@
 //   This is what an editor sees: the text defines tables that the database does not have yet.
 // A problem of a statement that Postgres runs without an error is a false alarm.
 //
-// Usage: node dialects/postgres/tools/names.ts [file name filter]
-//        node dialects/postgres/tools/names.ts --measure
+// Usage: bun dialects/postgres/tools/names.ts [file name filter]
+//        bun dialects/postgres/tools/names.ts --measure
 // Each script runs in its own process, because a crash of PGlite ends the process.
 // The second form measures the time of nameProblems on the first 300 and 5,000 corpus statements.
 

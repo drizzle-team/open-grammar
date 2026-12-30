@@ -34,5 +34,5 @@ The rules:
 - A bundle that walks an AST holds the whole schema. A bundle that only parses does not hold it.
 - The type check is slower, because the compiler computes the node types. The check of the whole repository makes 15 percent more type instantiations. The check of one builder file makes 30 to 90 percent more, which costs 30 to 120 ms.
 - A new node needs three entries: the schema, the interface and the line in the map of `types/nodes.ts`. The compiler reports a missing line in the map.
-- TypeScript leaves the comments of a spread object from another file out of the published types, so `npm run build` adds them with `tools/add-field-comments.ts`.
+- TypeScript leaves the comments of a spread object from another file out of the published types, so `bun run build` adds them with `tools/add-field-comments.ts`.
 - Where a message prints the base of a node type, it prints `NodeOf<"sequenceOptions">` and not `SequenceOptions`.

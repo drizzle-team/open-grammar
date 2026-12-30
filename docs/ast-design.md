@@ -59,7 +59,7 @@ export const schema = defineNodes({
 - `{ words: ['none', null], or: 'numberValue' }`: one of these words or the named type, here also with null.
 - `{ anyOf: ['typeName', 'string'] }`: one of several named types.
 
-The comment of a field is in the schema, and the editor shows it on the field of the type. The comment of a node is on its interface in `types/`, because TypeScript shows no comment of a schema key on an interface. `npm run build` runs `tools/add-field-comments.ts`, because TypeScript leaves the comments of a spread object from another file out of the published types.
+The comment of a field is in the schema, and the editor shows it on the field of the type. The comment of a node is on its interface in `types/`, because TypeScript shows no comment of a schema key on an interface. `bun run build` runs `tools/add-field-comments.ts`, because TypeScript leaves the comments of a spread object from another file out of the published types.
 
 To add a node:
 
@@ -188,7 +188,7 @@ Rules that several families use have one owner. The owner writes the types into 
 - C: role names (`RoleSpec`, `role_list`) and privileges, also for OWNER TO and policies.
 - D: setting values (`var_value`, `var_list`, `set_rest`), also for ALTER ROLE SET and function SET clauses, and the object types of DROP, COMMENT and SECURITY LABEL (`object_type_any_name`, `object_type_name`).
 
-Testing: use `tests/postgres/ast/helpers.ts`. Compare `statementData(sql)` or `expressionData(text)` (the AST without offsets) with the expected data written out, add a few offset checks, and use `assertSameAst` for spellings that must give one AST. Then run `node tests/kit/ast-audit.ts postgres`. The audit checks that every value token of the source (identifiers, strings, numbers, parameters and operators) is in the AST, after the normalizations in the tables of `tests/postgres/kit.ts`. It checks the node shape against the schema, and it finds keywords that the AST ignores. After a change of the schema, run `npm run generate -- <dialect>`. Add a row to these tables only for a normalization that the design describes. An exception other than `AstNotImplementedError` on SQL that Postgres accepts is a bug, and the count for the family must be zero. `node tests/kit/ast-audit.ts postgres --kinds` lists every statement kind with its corpus count and builder state, and `node tests/postgres/conformance/mutate.ts --audit` runs the audit on the broken statements that Postgres accepts.
+Testing: use `tests/postgres/ast/helpers.ts`. Compare `statementData(sql)` or `expressionData(text)` (the AST without offsets) with the expected data written out, add a few offset checks, and use `assertSameAst` for spellings that must give one AST. Then run `bun tests/kit/ast-audit.ts postgres`. The audit checks that every value token of the source (identifiers, strings, numbers, parameters and operators) is in the AST, after the normalizations in the tables of `tests/postgres/kit.ts`. It checks the node shape against the schema, and it finds keywords that the AST ignores. After a change of the schema, run `bun run generate <dialect>`. Add a row to these tables only for a normalization that the design describes. An exception other than `AstNotImplementedError` on SQL that Postgres accepts is a bug, and the count for the family must be zero. `bun tests/kit/ast-audit.ts postgres --kinds` lists every statement kind with its corpus count and builder state, and `bun tests/postgres/conformance/mutate.ts --audit` runs the audit on the broken statements that Postgres accepts.
 
 ## Statement families
 
@@ -324,7 +324,7 @@ The canonical forms of SQLite:
 
 The chains that the parser nests on one side are loops, as in Postgres: the operators with a left operand (also COLLATE, IS and the null tests), AND and OR, redundant parentheses, the joins of FROM, compound selects, and the lists that nest once per item (`selcollist`, `sortlist`, `setlist`, `columnlist`, `conslist`, `mvalues`, `case_exprlist`) and the ON CONFLICT clauses, which nest on the right. Nesting that the SQL writes recurses, and the builders reach deeper than SQLite itself allows: SQLite stops at 43 nested subqueries, 831 nested calls and 415 nested subqueries in FROM.
 
-`node tests/kit/ast-audit.ts sqlite` runs the builders on the SQLite corpus. It lists the statement kinds with their counts, the productions of the built kinds that no corpus statement reaches, the values of the source that the AST does not hold, the shape errors and the keywords that the AST ignores. The tables of `tests/sqlite/kit.ts` name each normalization above. `tests/sqlite/ast/audit.test.ts` runs the audit on a sample of the corpus, and checks that the corpus and a few more statements reach every production of the built kinds. The tests of the constructs check the AST of these statements. `collate` in a list of column names and an index clause in a trigger step are not reachable, because grammar checks reject them.
+`bun tests/kit/ast-audit.ts sqlite` runs the builders on the SQLite corpus. It lists the statement kinds with their counts, the productions of the built kinds that no corpus statement reaches, the values of the source that the AST does not hold, the shape errors and the keywords that the AST ignores. The tables of `tests/sqlite/kit.ts` name each normalization above. `tests/sqlite/ast/audit.test.ts` runs the audit on a sample of the corpus, and checks that the corpus and a few more statements reach every production of the built kinds. The tests of the constructs check the AST of these statements. `collate` in a list of column names and an index clause in a trigger step are not reachable, because grammar checks reject them.
 
 ## libSQL
 
@@ -338,7 +338,7 @@ The schema of libSQL in `dialects/libsql/src/ast/schema.ts` spreads the schema o
 - `createUserFunction` is CREATE FUNCTION with `hasIfNotExists`, `name`, `language` and `body`, a `stringLiteral` or a `blobLiteral`. It is no `createFunction` of Postgres, because it has no parameters and no return type.
 - `explain` holds a libSQL statement.
 
-`node tests/kit/ast-audit.ts libsql` runs the audit of SQLite on the stored statements of libSQL, with one more normalization in `tests/libsql/kit.ts`: the type after the old name of ALTER COLUMN. `tests/libsql/ast/audit.test.ts` runs it, and checks that these statements and the SQLite corpus reach every production that libSQL adds.
+`bun tests/kit/ast-audit.ts libsql` runs the audit of SQLite on the stored statements of libSQL, with one more normalization in `tests/libsql/kit.ts`: the type after the old name of ALTER COLUMN. `tests/libsql/ast/audit.test.ts` runs it, and checks that these statements and the SQLite corpus reach every production that libSQL adds.
 
 ## MySQL
 
@@ -387,7 +387,7 @@ The joins group as the servers group them. One token of lookahead makes the CST 
 
 The chains that the parser nests on one side are loops: the operators with a left operand, AND and OR, the upper bound of BETWEEN, the prefix operators, `:=`, `INTERVAL ... + x`, redundant parentheses around expressions and queries, set operations, both sides of a chain of joins, and the lists. They build at 50,000 levels. The commands of ALTER TABLE, which nest once per command, and the branches of IF and CASE, which nest to the right, are loops too. Blocks and loops that the body writes inside each other recurse.
 
-`node tests/kit/ast-audit.ts mysql` runs the builders on the statements of `tests/mysql/conformance/`. It lists the statement kinds, the productions of the built kinds that no statement reaches, the values of the source that the AST does not hold, the shape errors and the keywords that the AST ignores. The tables of `tests/mysql/kit.ts` name each normalization above. `tests/mysql/ast/audit.test.ts` runs the audit on a sample, and lists the productions that only grammar checks keep out of these statements.
+`bun tests/kit/ast-audit.ts mysql` runs the builders on the statements of `tests/mysql/conformance/`. It lists the statement kinds, the productions of the built kinds that no statement reaches, the values of the source that the AST does not hold, the shape errors and the keywords that the AST ignores. The tables of `tests/mysql/kit.ts` name each normalization above. `tests/mysql/ast/audit.test.ts` runs the audit on a sample, and lists the productions that only grammar checks keep out of these statements.
 
 ## DuckDB
 
@@ -402,7 +402,7 @@ The builders are in `dialects/duckdb/src/ast/`, with the layout of `dialects/mys
 - AND and OR are flattened also through parentheses, as DuckDB does. A word as the value of an option, such as `csv` of `FORMAT csv`, is a string, and the name of an option is in lower case.
 - The chains that the parser nests on one side are loops: operators, casts, AND and OR, parentheses, set operations, joins and the rows of VALUES.
 
-`tests/duckdb/ast/judge.test.ts` compares the AST with the trees of DuckDB, and `node tests/kit/ast-audit.ts duckdb` runs the audit with the normalizations of `tests/duckdb/kit.ts`.
+`tests/duckdb/ast/judge.test.ts` compares the AST with the trees of DuckDB, and `bun tests/kit/ast-audit.ts duckdb` runs the audit with the normalizations of `tests/duckdb/kit.ts`.
 
 ## ClickHouse
 
@@ -424,4 +424,4 @@ Names keep the spelling of the source without their quotes, and a string keeps i
 
 SHOW, SYSTEM, BACKUP, RESTORE, the statements of access management and the named objects have a grammar of words. Their builders read the words into fields, such as the form and the LIKE of SHOW, the command of SYSTEM, the elements and the destination of BACKUP and the privileges of GRANT. The words that have no field stay in `clauses`, a list of `wordClause` nodes. The rows after VALUES of an INSERT are the inline data that the input format reads, and the builder reads them again as rows of expressions. The data of another format stays text.
 
-`tests/clickhouse/conformance/trees.ts` writes the AST and the tree of `parseQueryToJSON` as one compact text for each accepted statement of the stored corpus, and `trees.json` holds the trees of the judge. `trees.test.ts` compares them, apart from the known differences with their reasons in `tree-differences.json`. `node tests/kit/ast-audit.ts clickhouse` runs the audit, and `tests/clickhouse/ast/audit.test.ts` adds the statements that reach the productions that no corpus statement reaches.
+`tests/clickhouse/conformance/trees.ts` writes the AST and the tree of `parseQueryToJSON` as one compact text for each accepted statement of the stored corpus, and `trees.json` holds the trees of the judge. `trees.test.ts` compares them, apart from the known differences with their reasons in `tree-differences.json`. `bun tests/kit/ast-audit.ts clickhouse` runs the audit, and `tests/clickhouse/ast/audit.test.ts` adds the statements that reach the productions that no corpus statement reaches.

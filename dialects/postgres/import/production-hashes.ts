@@ -1,4 +1,4 @@
-// This file is written by `npm run grammar:import` from dialects/postgres/upstream/REL_19_0/gram.y. Do not edit it.
+// This file is written by `bun run grammar:import` from dialects/postgres/upstream/REL_19_0/gram.y. Do not edit it.
 
 /**
  * The SHA-256 hash of each production, keyed by rule name and indexed by the alternative.
