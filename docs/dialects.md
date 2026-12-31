@@ -76,21 +76,22 @@ Each role has the same file name in every dialect, so a person who knows one dia
 - `generated/`: the tables that `bun run generate` writes.
 - `utils/`: `utils` of the entry point. `index.ts` lists the parts, `ast.ts` binds the AST helpers to the nodes of the dialect, and `names.ts` the name analysis.
 - `query/`: the query entry point of Postgres, with its own `index.ts`, `dialect.ts` and `generated/`.
+- `types/`: the type analysis of Postgres, an entry point of its own that no other code of the dialect loads. `analysis.ts` walks a statement, `scope.ts` holds its query levels, `resolve.ts` chooses functions, operators and common types, `catalog.ts` reads the system catalog from `generated/catalog.ts`, `nullability.ts` lists what can give NULL, `literal.ts` checks the text of a literal, and `describe.ts` makes the schema description from statements.
 
 In SQLite, only `dialect.ts`, `document.ts`, `format.ts` and `ast/index.ts` load the SQLite tables, so libSQL puts its dialect, its document and its format together from the other files of SQLite with its own tables. For the same reason, the query entry point of Postgres takes its token filter and its checks from `token-filter.ts` and `checks/`, which load no tables.
 
 `dialects/<name>/grammar/`: `index.ts` defines the grammar of the dialect, the file with the name of the dialect (`postgres.ts`, `sqlite.ts`, `mysql.ts`) holds its base rules, and `changes/` the change sets. Postgres also has `query.ts`, the grammar of the query entry point, and the MySQL, ClickHouse and SQL Server rules stand in files by topic next to `mysql.ts`, `clickhouse.ts` and `mssql.ts`.
 
-`dialects/<name>/import/`: `import.ts` writes the imported rules. Postgres also has `keywords.ts`, the reports `production-hashes.ts` and `checks.md`, and `bison.ts`, the build with Bison for the comparison. SQLite also has `lemon.ts`, which writes the report of Lemon `lemon.txt`. DuckDB also has `keywords.ts`, the reader of its keyword lists, and the reports `production-hashes.ts` and `checks.md`.
+`dialects/<name>/import/`: `import.ts` writes the imported rules. Postgres also has `keywords.ts`, `catalog.ts`, which writes the system catalog for the type analysis, the reports `production-hashes.ts` and `checks.md`, and `bison.ts`, the build with Bison for the comparison. SQLite also has `lemon.ts`, which writes the report of Lemon `lemon.txt`. DuckDB also has `keywords.ts`, the reader of its keyword lists, and the reports `production-hashes.ts` and `checks.md`.
 
-`dialects/<name>/tools/`: `completion-data.ts` writes `src/completion/data.ts`, `names.ts` measures the false name problems on the regression scripts of Postgres, `summary.ts` checks the summary of MySQL on a server and of DuckDB in DuckDB, and `trace.ts` prints the steps of a parse of Postgres.
+`dialects/<name>/tools/`: `completion-data.ts` writes `src/completion/data.ts`, `names.ts` measures the false name problems on the regression scripts of Postgres, `types.ts` compares the type analysis with Postgres on them, `summary.ts` checks the summary of MySQL on a server and of DuckDB in DuckDB, and `trace.ts` prints the steps of a parse of Postgres.
 
 `tests/<name>/`:
 
 - `parse.test.ts`, `lexer.test.ts`, `token-filter.test.ts`, `split.test.ts`, `checks.test.ts`, `grammar.test.ts` (the import and the tables against the upstream generator), `ast/`, `names.test.ts`, `knowledge.test.ts` (what the text shows about the database), `completion.test.ts`, `highlight.test.ts`, `format.test.ts` and `summary.test.ts`.
 - `kit.ts`: what the dialect gives the test kit, as [The test kit](#the-test-kit) describes it.
 - `conformance/`: the comparison with the real database. `run.test.ts` compares the parser with the stored answers, `data.test.ts` checks the stored data, `names.test.ts` compares the name problems, `oracle.ts` writes the answers, and `README.md` describes the data. MySQL and ClickHouse also have `completion.test.ts`, Postgres `mutation.test.ts`, and ClickHouse `trees.test.ts`, which compares the AST with the trees of the database.
-- `grammar-changes.test.ts` builds the grammar with the change sets of `fixtures/`, for Postgres, SQLite and MySQL. Postgres also has `query-parse.test.ts` and `query-tables.test.ts`.
+- `grammar-changes.test.ts` builds the grammar with the change sets of `fixtures/`, for Postgres, SQLite and MySQL. Postgres also has `query-parse.test.ts` and `query-tables.test.ts`, and for the type analysis `types.test.ts`, `types-null.test.ts` (the lists of what can give NULL), `catalog.test.ts` (the import) and `database-schema.ts`, which reads the schema description from a database.
 
 The cases that prove shared code with the SQL of one dialect are in `tests/shared/`. The roles that a dialect does not test in its own directory:
 

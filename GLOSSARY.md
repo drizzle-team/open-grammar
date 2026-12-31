@@ -108,6 +108,18 @@ _Avoid_: visible names, context
 A name of a statement that the schema description or the document knowledge proves wrong: an unknown or ambiguous column or relation, with the message of the database and a hint. A name problem is no parse error. The name problems live in `shared/problems/`.
 _Avoid_: name error, diagnostic
 
+**System catalog**:
+The types, casts, operators and functions that a new Postgres database has. `bun run catalog:import` writes them from the upstream snapshot for the type analysis. The objects of the user are in the schema description.
+_Avoid_: builtins, pg_catalog dump
+
+**Type analysis**:
+What Postgres computes about the types of one statement, without a database: the types of its result, its parameters and its expressions, with our own rules for what can be NULL. `analyzeTypes` in `dialects/postgres/src/types/` reads it from the AST, the system catalog and the schema description.
+_Avoid_: type checker, type inference
+
+**Type problem**:
+A place of a statement whose types Postgres rejects, with the message and the SQLSTATE of Postgres. The type analysis reports it only where the system catalog and the schema description prove it. It is no parse error and no name problem.
+_Avoid_: type error, diagnostic
+
 **Dialect directory**:
 The directory `dialects/<name>/` of one dialect: `src/` with its code in the package, `grammar/` with its rules, `tools/` and a README. An imported grammar also has `import/` and `upstream/`. Everything outside `dialects/` is shared, and the tests of a dialect are in `tests/<name>/`.
 _Avoid_: dialect package, dialect module

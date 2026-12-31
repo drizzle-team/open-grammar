@@ -139,6 +139,7 @@ export const dialects: readonly DialectEntry[] = [
 		entryPoints: [
 			{ packagePath: './postgres', file: 'dialects/postgres/src/index.ts' },
 			{ packagePath: './postgres/query', file: 'dialects/postgres/src/query/index.ts' },
+			{ packagePath: './postgres/types', file: 'dialects/postgres/src/types/index.ts' },
 		],
 		grammars: [
 			{

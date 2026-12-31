@@ -37,6 +37,10 @@
 			"types": "./dist/dialects/postgres/src/query/index.d.ts",
 			"default": "./dist/dialects/postgres/src/query/index.js"
 		},
+		"./postgres/types": {
+			"types": "./dist/dialects/postgres/src/types/index.d.ts",
+			"default": "./dist/dialects/postgres/src/types/index.js"
+		},
 		"./sqlite": {
 			"types": "./dist/dialects/sqlite/src/index.d.ts",
 			"default": "./dist/dialects/sqlite/src/index.js"
@@ -72,6 +76,7 @@
 		"grammar:import": "bun dialects/postgres/import/import.ts",
 		"grammar:import:sqlite": "bun dialects/sqlite/import/import.ts",
 		"grammar:import:duckdb": "bun dialects/duckdb/import/import.ts",
+		"catalog:import": "bun dialects/postgres/import/catalog.ts",
 		"generate:bison": "bun dialects/postgres/import/bison.ts",
 		"test": "bun test --parallel=4 --timeout=600000 && bun run test:node",
 		"test:node": "node --test tests/package/package.test.ts tests/duckdb/format.test.ts tests/mssql/format.test.ts",

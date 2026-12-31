@@ -228,8 +228,10 @@ if (import.meta.main) {
 				if (sizes.raw > 1) console.log(row(part, sizes));
 			}
 			console.log('\nThe parts are compressed one by one, so their sum is above the total.');
-			const time = parseTime(result.path, entry.example);
 			console.log(`Module load: ${loadTime(result.path).toFixed(1)} ms (median of 5 processes).`);
+			// The type analysis reads an AST and has no parser.
+			if (entry.packagePath === './postgres/types') continue;
+			const time = parseTime(result.path, entry.example);
 			console.log(
 				`Parse and AST of the 30-line example query: first call ${time.first.toFixed(2)} ms, then ${
 					time.median.toFixed(3)
