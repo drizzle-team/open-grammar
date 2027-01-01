@@ -2,11 +2,11 @@
 
 The Postgres dialect parses the SQL of PostgreSQL 19.0. Its grammar is imported from the source of Postgres, and the lexer, the token filter, the splitter and the grammar checks are hand ports.
 
-- `src/`: the dialect, and in `src/query/` the query entry point `open-grammar/postgres/query`.
+- `src/`: the dialect, in `src/query/` the query entry point `open-grammar/postgres/query`, and in `src/types/` the type analysis `open-grammar/postgres/types` (see [docs/types.md](../../docs/types.md)).
 - `grammar/`: the imported rules, the grammar changes and the grammar definitions of the dialect and of the query entry point.
-- `import/`: `bun run grammar:import` (`import.ts` with the keyword reader `keywords.ts`), the production hashes and the report of the grammar checks that it writes, and `bison.ts`, which builds tables with Bison for a comparison.
-- `upstream/REL_19_0/`: the upstream snapshot of the tag `REL_19_0`: `gram.y`, `kwlist.h`, `scan.l`, `scansup.c`, `parser.c`, the regression scripts in `regress/sql/` and `COPYRIGHT`.
-- `tools/`: the trace (`trace.ts`) and the false alarms of the name problems on the regression scripts (`names.ts`). `bun tests/kit/ast-audit.ts postgres` reports the coverage of the AST builders.
+- `import/`: `bun run grammar:import` (`import.ts` with the keyword reader `keywords.ts`), the production hashes and the report of the grammar checks that it writes, and `bison.ts`, which builds tables with Bison for a comparison. `bun run catalog:import` (`catalog.ts`) writes the system catalog of the type analysis.
+- `upstream/REL_19_0/`: the upstream snapshot of the tag `REL_19_0`: `gram.y`, `kwlist.h`, `scan.l`, `scansup.c`, `parser.c`, the files of the system catalog in `catalog/`, the regression scripts in `regress/sql/` and `COPYRIGHT`.
+- `tools/`: the trace (`trace.ts`), the false alarms of the name problems on the regression scripts (`names.ts`) and the comparison of the type analysis with Postgres on them (`types.ts`). `bun tests/kit/ast-audit.ts postgres` reports the coverage of the AST builders.
 
 The tests are in `tests/postgres/`. `tests/postgres/conformance/` compares the parser with the raw parser of Postgres 19.0 in PGlite, and its README describes the corpus.
 
@@ -78,8 +78,9 @@ A change that removes alternatives before others, or that replaces a rule, moves
 
 ## A new Postgres version
 
-1. Copy the new upstream files into `dialects/postgres/upstream/`, then run `bun run grammar:import` and `bun run generate`. A change set that quotes alternatives that no longer exist stops the build with the alternatives that the rule has now.
+1. Copy the new upstream files into `dialects/postgres/upstream/`, then run `bun run grammar:import`, `bun run generate` and `bun run catalog:import`. A change set that quotes alternatives that no longer exist stops the build with the alternatives that the rule has now.
 2. For each hand port whose hash test fails, review the diff against its port, then record the new hash. The hand ports are the lexer, the token filter, the splitter and the grammar checks, and each records the hash of the upstream text that it was ported from.
 3. Review the grammar checks and the design of the AST nodes against the new version, as ADR 0001 and ADR 0003 require.
 4. Run `bun tests/postgres/conformance/split-regress.ts` and `bun tests/postgres/conformance/oracle.ts` to build the corpus and its oracle again, then `bun tests/postgres/conformance/report.ts`. Each new difference needs a fix or a reason.
-5. Replace the old version in the docs and in NOTICE.
+5. Run `bun dialects/postgres/tools/types.ts` and review the differences of the type analysis. `tests/postgres/types-null.test.ts` reports a listed function that is gone. A new function counts as one that can give NULL until a list has it.
+6. Replace the old version in the docs and in NOTICE.

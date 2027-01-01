@@ -18,7 +18,7 @@ npm install open-grammar
 
 | Dialect | Entry point | In the npm package |
 | --- | --- | --- |
-| Postgres | `open-grammar/postgres`, `open-grammar/postgres/query` | Yes |
+| Postgres | `open-grammar/postgres`, `open-grammar/postgres/query`, `open-grammar/postgres/types` | Yes |
 | SQLite | `open-grammar/sqlite` | Yes |
 | libSQL | `open-grammar/libsql` | Yes |
 | MySQL, MariaDB, SingleStore, ClickHouse, DuckDB, SQL Server | | Not yet. The code is in `dialects/`. |
@@ -58,6 +58,23 @@ parseAst('lower(email)', ast.expression).ast; // { kind: 'functionCall', ... }
 parseAst('id > 0', ast.createIndex.parts.where).ast; // { kind: 'binaryExpression', ... }
 ```
 
+## Types of a query
+
+`open-grammar/postgres/types` gives the columns and the parameters of a Postgres query with their types, says which can be NULL, and reports what Postgres would reject. It needs no database.
+
+```ts
+import { createDocument } from 'open-grammar/postgres';
+import { analyzeTypes, describeSchema } from 'open-grammar/postgres/types';
+
+const schema = describeSchema([createDocument('create table users (id int primary key, age int)').ast(0)]);
+const query = createDocument('select age from users where id = $1').ast(0);
+const { columns, parameters } = analyzeTypes(query, { schema });
+columns[0]; // { name: 'age', type: { name: 'int4', ... }, isNullable: true }
+parameters[0]; // { number: 1, type: { name: 'int4', ... }, isNullable: false }
+```
+
+[docs/types.md](docs/types.md) describes the result, the schema and the limits.
+
 ## Editor
 
 The editor extension needs CodeMirror 6, which you install yourself.
@@ -78,7 +95,7 @@ const view = new EditorView({
 
 ## Size
 
-A bundle holds only the dialects that it imports. The sizes of a minified bundle, with brotli: `open-grammar/postgres` 185 KB, `open-grammar/postgres/query` 96 KB, `open-grammar/sqlite` 74 KB.
+A bundle holds only the dialects that it imports. The sizes of a minified bundle, with brotli: `open-grammar/postgres` 185 KB, `open-grammar/postgres/query` 96 KB, `open-grammar/postgres/types` 65 KB, `open-grammar/sqlite` 74 KB.
 
 ## License
 

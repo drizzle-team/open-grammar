@@ -1,4 +1,4 @@
-This package contains a parser that is derived from the source of PostgreSQL 19.0: the grammar tables, the lexer, the keyword list and the grammar checks. PostgreSQL has this license:
+This package contains a parser that is derived from the source of PostgreSQL 19.0: the grammar tables, the lexer, the keyword list and the grammar checks. The type analysis for PostgreSQL holds its system catalog and is derived from its rules for types. PostgreSQL has this license:
 
 PostgreSQL Database Management System
 (also known as Postgres, formerly known as Postgres95)

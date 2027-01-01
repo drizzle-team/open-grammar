@@ -30,11 +30,13 @@ const knownNames: Readonly<Record<string, readonly string[]>> = {
 		'generated',
 		'utils',
 		'query',
+		'types',
 	],
 	'dialects/<dialect>/src/completion': ['marks.ts', 'scope.ts', 'data.ts'],
 	'dialects/<dialect>/src/utils': ['index.ts', 'ast.ts', 'names.ts'],
 	'dialects/<dialect>/import': [
 		'import.ts',
+		'catalog.ts',
 		'keywords.ts',
 		'checks.md',
 		'production-hashes.ts',
@@ -42,7 +44,7 @@ const knownNames: Readonly<Record<string, readonly string[]>> = {
 		'lemon.ts',
 		'lemon.txt',
 	],
-	'dialects/<dialect>/tools': ['completion-data.ts', 'names.ts', 'summary.ts', 'trace.ts'],
+	'dialects/<dialect>/tools': ['completion-data.ts', 'names.ts', 'summary.ts', 'trace.ts', 'types.ts'],
 	'tests/<dialect>': [
 		'README.md',
 		'kit.ts',
@@ -65,6 +67,10 @@ const knownNames: Readonly<Record<string, readonly string[]>> = {
 		'query-tables.test.ts',
 		'query-ast.test.ts',
 		'query-compare.test.ts',
+		'types.test.ts',
+		'types-null.test.ts',
+		'catalog.test.ts',
+		'database-schema.ts',
 		'fixtures',
 	],
 };

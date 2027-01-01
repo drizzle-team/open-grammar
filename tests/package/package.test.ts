@@ -251,10 +251,14 @@ test('each entry point of a dialect imports only the files of the dialect, of it
 	for (const dialect of dialects) {
 		for (const entry of dialect.entryPoints) {
 			const names = reachedFiles(entry.file.replace(/\.ts$/, '.js'));
-			assert.ok(
-				names.some((name) => tablesOf(dialect, '.js').includes(name)),
+			// The type analysis reads an AST, so it is the entry point without a parser.
+			const hasParser = entry.packagePath !== './postgres/types';
+			assert.equal(
+				names.some((name) => tablesOf(dialect, '.js').includes(name) || name === 'shared/parser/parser.js'),
+				hasParser,
 				`${entry.packagePath}: ${names.join(', ')}`,
 			);
+			if (hasParser) assert.ok(names.some((name) => tablesOf(dialect, '.js').includes(name)), entry.packagePath);
 			assert.deepEqual(
 				names.filter((name) =>
 					isForeign(dialect, name, '.js') || (!name.startsWith('dialects/') && !name.startsWith('shared/'))
